@@ -592,6 +592,12 @@ tasks.named("test") {
         exclude("**/org/checkerframework/checker/test/junit/CalledMethodsDisableReturnsReceiverTest.class")
         exclude("**/org/checkerframework/checker/test/junit/NullnessNoDelombokTest.class")
     }
+    if (findProperty("release") == "true") {
+        // The jars of a release build lack the source files of the annotated JDK, which these
+        // tests need. Every other build runs them.
+        exclude("**/org/checkerframework/checker/test/junit/ParseAllJdkTest.class")
+        exclude("**/org/checkerframework/checker/test/junit/NullnessBinaryStubDiffTest.class")
+    }
 
     useJUnit {
         // These categories are run in task ainferTest.
