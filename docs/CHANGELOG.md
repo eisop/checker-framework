@@ -30,10 +30,15 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
+The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
+with a diamond as a constructor argument whose type arguments are inferred together with it, as in
+`new Baz<>(new Bar<>() {})`.
+
 ### Implementation details
 
 ### Closed issues
 
+eisop#2691
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

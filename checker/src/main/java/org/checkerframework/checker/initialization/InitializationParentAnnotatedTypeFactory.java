@@ -1013,24 +1013,51 @@ public abstract class InitializationParentAnnotatedTypeFactory
         @Override
         public Void visitNewClass(NewClassTree tree, AnnotatedTypeMirror p) {
             super.visitNewClass(tree, p);
-            boolean allInitialized = true;
-            Type type = ((JCTree) tree).type;
-            for (ExpressionTree a : tree.getArguments()) {
-                if (!TreeUtils.isStandaloneExpression(a)) {
-                    continue;
-                }
-                AnnotatedTypeMirror t = getAnnotatedType(a);
-                if (!(isInitialized(t) || isFbcBottom(t))) {
-                    allInitialized = false;
-                    break;
-                }
-            }
-            if (!allInitialized) {
+            if (!areArgumentsInitialized(tree)) {
+                Type type = ((JCTree) tree).type;
                 p.replaceAnnotation(createUnderInitializationAnnotation(type));
                 return null;
             }
             p.replaceAnnotation(INITIALIZED);
             return null;
+        }
+
+        /**
+         * Returns true if every standalone argument of {@code tree} is initialized or
+         * {@code @FBCBottom}. The initialization qualifier of {@code tree} is {@code @Initialized}
+         * exactly when this method returns true.
+         *
+         * <p>An argument that creates an anonymous class with a diamond, as in {@code new C<>(args)
+         * {...}}, is checked through its own arguments rather than through its type: its type
+         * arguments are inferred together with {@code tree}, and that inference asks for the
+         * constructor type of {@code tree}, which this tree annotator computes. Requesting the type
+         * of the argument here would therefore recurse without end. The qualifier that this tree
+         * annotator computes for the argument depends only on its arguments, so checking them gives
+         * the same result as checking the type of the argument.
+         *
+         * @param tree a new class tree
+         * @return true if every standalone argument of {@code tree} is initialized or
+         *     {@code @FBCBottom}
+         */
+        private boolean areArgumentsInitialized(NewClassTree tree) {
+            for (ExpressionTree a : tree.getArguments()) {
+                ExpressionTree arg = TreeUtils.withoutParens(a);
+                if (arg instanceof NewClassTree
+                        && TreeUtils.isAnonymousDiamondTree((NewClassTree) arg)) {
+                    if (!areArgumentsInitialized((NewClassTree) arg)) {
+                        return false;
+                    }
+                    continue;
+                }
+                if (!TreeUtils.isStandaloneExpression(a)) {
+                    continue;
+                }
+                AnnotatedTypeMirror t = getAnnotatedType(a);
+                if (!(isInitialized(t) || isFbcBottom(t))) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         @Override
