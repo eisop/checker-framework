@@ -79,6 +79,12 @@ JARS_IN_ZIP_FILES = {
     ),
 }
 
+# The artifacts whose jar contains the annotated JDK, as its binary stub file.  A release leaves the
+# source files of the annotated JDK out of every jar.
+ANNOTATED_JDK_ARTIFACTS = ("framework", "framework-all")
+ANNOTATED_JDK_BINARY = "annotated-jdk/annotated-jdk.bin.gz"
+ANNOTATED_JDK_SOURCES = "annotated-jdk/src/"
+
 POM_NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
 
 # Files that are checksums of other files, which the bundle for the Portal gets fresh.
@@ -406,6 +412,26 @@ def jar_problems(jar: Path, kind: str, placeholder: bool) -> list[str]:
     return []
 
 
+def annotated_jdk_problems(jar: Path, artifact: str) -> list[str]:
+    """Return what is wrong with the annotated JDK in the given classes jar of a release artifact.
+
+    Returns:
+        a description of each problem
+    """
+    try:
+        with zipfile.ZipFile(jar) as contents:
+            names = contents.namelist()
+    except (OSError, zipfile.BadZipFile):
+        # jar_problems reports that the jar is not valid.
+        return []
+    problems = []
+    if any(name.startswith(ANNOTATED_JDK_SOURCES) for name in names):
+        problems.append(f"{jar} contains the source files of the annotated JDK.")
+    if artifact in ANNOTATED_JDK_ARTIFACTS and ANNOTATED_JDK_BINARY not in names:
+        problems.append(f"{jar} does not contain {ANNOTATED_JDK_BINARY}.")
+    return problems
+
+
 def zip_jar_problems(jar: Path, artifact: str, version: str) -> list[str]:
     """Return how the given jar differs from the same jar in a release zip file.
 
@@ -479,6 +505,7 @@ def verify_local_artifacts(version: str) -> list[str]:
         problems += pom_problems(pom, artifact, version)
         for kind, jar in jars.items():
             problems += jar_problems(jar, kind, kind in PLACEHOLDER_JARS.get(artifact, set()))
+        problems += annotated_jdk_problems(jars["classes"], artifact)
         if artifact in JARS_IN_ZIP_FILES:
             problems += zip_jar_problems(jars["classes"], artifact, version)
         for file in sorted(directory.iterdir()):
