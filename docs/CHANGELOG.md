@@ -31,8 +31,9 @@ cannot refer to a map key, nor that of its Initialization subchecker for methods
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
 Type argument inference no longer captures a wildcard type argument nested in the type of a method
-argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>`. It inferred a
-capture variable where javac infers `V`, which could crash the checkers.
+argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>` or
+`Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
+checkers.
 
 ### Implementation details
 
