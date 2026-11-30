@@ -102,9 +102,13 @@ def check_external(url: str, online: bool, errors: list[str], where: str) -> Non
     request_url = urldefrag(url)[0]
     last = None
     # A site that is down for a moment would otherwise fail the release build, so each link is
-    # tried three times, a little apart.
+    # tried three times, a little apart.  A permanent error, such as 404 Not Found, is not retried:
+    # the link is genuinely broken, and retrying only wastes the release build's time.
+    retry = True
     for attempt in range(3):
         if attempt:
+            if not retry:
+                break
             time.sleep(10 * attempt)
         for method in ("HEAD", "GET"):
             req = urllib.request.Request(
@@ -117,8 +121,14 @@ def check_external(url: str, online: bool, errors: list[str], where: str) -> Non
                     return
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}"
+                # A 4xx client error other than 429 Too Many Requests will not change on a retry.
+                # A HEAD that is rejected (e.g. 405) may still work as a GET, so only the GET
+                # result decides whether to retry.
+                if method == "GET":
+                    retry = e.code >= 500 or e.code == 429
             except (urllib.error.URLError, OSError) as e:
                 last = str(e)
+                retry = True
     errors.append(f"{where}: cannot fetch {url}: {last}")
 
 
