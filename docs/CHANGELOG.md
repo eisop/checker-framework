@@ -30,10 +30,18 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
+Type argument inference no longer crashes for a diamond or a generic method invocation that is a
+result expression of a switch expression that is itself an argument of a generic method, nor for a
+generic method invocation in the guard of a `case`. A lambda or method reference that is yielded
+from a `switch` statement within a switch expression no longer crashes the Checker Framework.
+
 ### Implementation details
+
+New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 ### Closed issues
 
+eisop#2395
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

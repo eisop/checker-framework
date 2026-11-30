@@ -21,7 +21,6 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.Tree.Kind;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
@@ -7371,15 +7370,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                         AnnotatedTypes.leastUpperBound(this, trueType, falseType);
                 assertIsFunctionalInterface(conditionalType.getUnderlyingType(), parentTree, tree);
                 return conditionalType;
-            case CASE:
-                // Get the functional interface type of the whole switch expression.
-                Tree switchTree = parentPath.getParentPath().getLeaf();
-                return getFunctionalInterfaceType(switchTree);
-
             default:
-                if (parentTree.getKind().toString().equals("YIELD")) {
-                    TreePath pathToCase = TreePathUtil.pathTillOfKind(parentPath, Kind.CASE);
-                    return getFunctionalInterfaceType(pathToCase.getParentPath().getLeaf());
+                TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
+                if (switchPath != null) {
+                    // tree is a result expression of a switch expression, so it has the
+                    // functional interface type of the whole switch expression.
+                    return getFunctionalInterfaceType(switchPath.getLeaf());
                 }
                 throw new BugInCF(
                         "Could not find functional interface from assignment context. "
