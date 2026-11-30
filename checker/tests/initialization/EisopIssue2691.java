@@ -60,6 +60,17 @@ public class EisopIssue2691 {
         assigned = new Baz<>(new Bar<>(new Bar<>(this, true) {}, true) {});
     }
 
+    EisopIssue2691(long l) {
+        // A class instance creation with a diamond that is not anonymous is a poly expression.
+        // :: error: (assignment.type.incompatible)
+        assigned = new Baz<>(new Bar<>(this, true));
+    }
+
+    EisopIssue2691(char c) {
+        // :: error: (assignment.type.incompatible)
+        assigned = new Baz<>((new Bar<>(new Bar<>(this, true), true)));
+    }
+
     void method() {
         Baz<String> local = new Baz<>(new Bar<>() {});
         Supplier<Baz<String>> s = () -> new Baz<>(new Bar<>() {});

@@ -1023,27 +1023,26 @@ public abstract class InitializationParentAnnotatedTypeFactory
         }
 
         /**
-         * Returns true if every standalone argument of {@code tree} is initialized or
-         * {@code @FBCBottom}. The initialization qualifier of {@code tree} is {@code @Initialized}
-         * exactly when this method returns true.
+         * Returns true if every argument of {@code tree} that is a class instance creation or a
+         * standalone expression is initialized or {@code @FBCBottom}. The initialization qualifier
+         * of {@code tree} is {@code @Initialized} exactly when this method returns true.
          *
-         * <p>An argument that creates an anonymous class with a diamond, as in {@code new C<>(args)
-         * {...}}, is checked through its own arguments rather than through its type: its type
-         * arguments are inferred together with {@code tree}, and that inference asks for the
-         * constructor type of {@code tree}, which this tree annotator computes. Requesting the type
-         * of the argument here would therefore recurse without end. The qualifier that this tree
-         * annotator computes for the argument depends only on its arguments, so checking them gives
-         * the same result as checking the type of the argument.
+         * <p>An argument that is a class instance creation is checked through its own arguments
+         * rather than through its type, because the qualifier that this tree annotator computes for
+         * it depends only on its arguments. This also covers an argument that creates a class with
+         * a diamond, as in {@code new C<>(args)} or {@code new C<>(args) {...}}: its type arguments
+         * are inferred together with {@code tree}, and that inference asks for the constructor type
+         * of {@code tree}, which this tree annotator computes, so requesting the type of the
+         * argument here would recurse without end. Other poly expression arguments are skipped.
          *
          * @param tree a new class tree
-         * @return true if every standalone argument of {@code tree} is initialized or
-         *     {@code @FBCBottom}
+         * @return true if every argument of {@code tree} that is a class instance creation or a
+         *     standalone expression is initialized or {@code @FBCBottom}
          */
         private boolean areArgumentsInitialized(NewClassTree tree) {
             for (ExpressionTree a : tree.getArguments()) {
                 ExpressionTree arg = TreeUtils.withoutParens(a);
-                if (arg instanceof NewClassTree
-                        && TreeUtils.isAnonymousDiamondTree((NewClassTree) arg)) {
+                if (arg instanceof NewClassTree) {
                     if (!areArgumentsInitialized((NewClassTree) arg)) {
                         return false;
                     }

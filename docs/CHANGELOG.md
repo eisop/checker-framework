@@ -32,7 +32,9 @@ is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less alloc
 
 The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
 with a diamond as a constructor argument whose type arguments are inferred together with it, as in
-`new Baz<>(new Bar<>() {})`.
+`new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
+under initialization when an argument creates an object with a diamond from an argument that is
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor.
 
 ### Implementation details
 
