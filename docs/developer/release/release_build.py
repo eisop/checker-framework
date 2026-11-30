@@ -190,8 +190,8 @@ def check_prerequisites() -> None:
 
     # A dry run still connects to GitHub and checks the permission to push.  Pushing the master
     # that was just fetched never fails for another reason.
-    dry_run = ["git", "push", "--dry-run", "origin", "origin/master:refs/heads/master"]
-    if execute_status(dry_run, CHECKER_FRAMEWORK) != 0:
+    push_dry_run = ["git", "push", "--dry-run", "origin", "origin/master:refs/heads/master"]
+    if execute_status(push_dry_run, CHECKER_FRAMEWORK) != 0:
         problems.append(f"You cannot push to {LIVE_CHECKER_REPO}; release_push pushes the release.")
 
     if execute_status(["gh", "auth", "status", "--hostname", "github.com"]) != 0:
