@@ -30,8 +30,9 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
-An enhanced `for` loop over an expression whose type is a type variable with an intersection bound,
-such as `T extends List<String> & RandomAccess`, no longer crashes the checkers.
+An enhanced `for` loop over an expression whose type is an intersection type, such as a type variable
+declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`, no longer
+crashes the checkers.
 
 ### Implementation details
 

@@ -16,4 +16,8 @@ public class IntersectionForEach {
             for (String s : t) {}
         }
     }
+
+    void cast(Object o) {
+        for (Object x : (List<?> & RandomAccess) o) {}
+    }
 }
