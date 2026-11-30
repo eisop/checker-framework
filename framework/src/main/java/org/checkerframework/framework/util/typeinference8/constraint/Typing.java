@@ -48,6 +48,14 @@ public class Typing extends TypeConstraint {
     private boolean isCovarTypeArg;
 
     /**
+     * True if this is a subtyping constraint produced by reducing a containment constraint, so that
+     * {@link #S} is a type argument or the bound of a wildcard type argument. Such an {@code S} is
+     * not captured when the constraint is reduced: as for javac's containment check, which uses
+     * {@code Types.isSubtypeNoCapture}, only the type of an expression is captured.
+     */
+    private final boolean isFromContainment;
+
+    /**
      * Creates a typing constraint.
      *
      * @param parent the constraint whose reduction created this constraint
@@ -83,6 +91,27 @@ public class Typing extends TypeConstraint {
      */
     public Typing(
             Constraint parent, AbstractType S, AbstractType t, Kind kind, boolean covarTypeArg) {
+        this(parent, S, t, kind, covarTypeArg, false);
+    }
+
+    /**
+     * Creates a typing constraint.
+     *
+     * @param parent the constraint whose reduction created this constraint
+     * @param S left-hand side type
+     * @param t right-hand side type
+     * @param kind the kind of constraint
+     * @param covarTypeArg true if the constraint is for a covariant type argument
+     * @param isFromContainment true if this is a subtyping constraint produced by reducing a
+     *     containment constraint
+     */
+    private Typing(
+            Constraint parent,
+            AbstractType S,
+            AbstractType t,
+            Kind kind,
+            boolean covarTypeArg,
+            boolean isFromContainment) {
         super(parent, t);
         assert S != null;
         switch (kind) {
@@ -97,6 +126,19 @@ public class Typing extends TypeConstraint {
         this.S = S;
         this.kind = kind;
         this.isCovarTypeArg = covarTypeArg;
+        this.isFromContainment = isFromContainment;
+    }
+
+    /**
+     * Returns the subtyping constraint {@code S <: T} produced by reducing this containment
+     * constraint.
+     *
+     * @param S left-hand side type
+     * @param T right-hand side type
+     * @return the subtyping constraint {@code S <: T}
+     */
+    private Typing subtypeFromContainment(AbstractType S, AbstractType T) {
+        return new Typing(this, S, T, Kind.SUBTYPE, false, true);
     }
 
     /**
@@ -242,8 +284,12 @@ public class Typing extends TypeConstraint {
                 return ConstraintSet.FALSE;
             }
             // Capturing is not in the JLS, but otherwise wildcards appear in the constraints
-            // against the type arguments, which causes crashes.
-            sAsSuper = sAsSuper.capture(context);
+            // against the type arguments, which causes crashes. Like javac, do not capture S if
+            // it is a type argument: for Bar<? extends V> <: Bar<? extends alpha>, capturing would
+            // infer a fresh capture variable for alpha where javac infers V.
+            if (!isFromContainment) {
+                sAsSuper = sAsSuper.capture(context);
+            }
             if (sAsSuper.isRaw() || T.isRaw()) {
                 return ReductionResult.UNCHECKED_CONVERSION;
             }
@@ -361,7 +407,7 @@ public class Typing extends TypeConstraint {
                 return ConstraintSet.FALSE;
             }
             if (isCovarTypeArg) {
-                return new Typing(this, S, T, Kind.SUBTYPE);
+                return subtypeFromContainment(S, T);
             }
             return new Typing(this, S, T, Kind.TYPE_EQUALITY);
 
@@ -371,19 +417,19 @@ public class Typing extends TypeConstraint {
             AbstractType bound = T.getWildcardUpperBound();
             if (S.getTypeKind() == TypeKind.WILDCARD) {
                 if (S.isUnboundWildcard() || S.isUpperBoundedWildcard()) {
-                    return new Typing(this, S.getWildcardUpperBound(), bound, Kind.SUBTYPE);
+                    return subtypeFromContainment(S.getWildcardUpperBound(), bound);
                 } else {
                     return new Typing(this, S.getWildcardLowerBound(), bound, Kind.TYPE_EQUALITY);
                 }
             } else {
-                return new Typing(this, S, bound, Kind.SUBTYPE);
+                return subtypeFromContainment(S, bound);
             }
         } else { // T is lower bounded wildcard
             AbstractType tPrime = T.getWildcardLowerBound();
             if (S.getTypeKind() != TypeKind.WILDCARD) {
-                return new Typing(this, tPrime, S, Kind.SUBTYPE);
+                return subtypeFromContainment(tPrime, S);
             } else if (S.isLowerBoundedWildcard()) {
-                return new Typing(this, tPrime, S.getWildcardLowerBound(), Kind.SUBTYPE);
+                return subtypeFromContainment(tPrime, S.getWildcardLowerBound());
             } else {
                 return ConstraintSet.FALSE;
             }
@@ -544,7 +590,9 @@ public class Typing extends TypeConstraint {
 
         Typing typing = (Typing) o;
 
-        return S.equals(typing.S) && kind == typing.kind;
+        return S.equals(typing.S)
+                && kind == typing.kind
+                && isFromContainment == typing.isFromContainment;
     }
 
     /** Cached hash code to prevent repeated recomputation of complex deep-hashes. */
@@ -556,6 +604,7 @@ public class Typing extends TypeConstraint {
             int result = super.hashCode();
             result = 31 * result + S.hashCode();
             result = 31 * result + kind.hashCode();
+            result = 31 * result + Boolean.hashCode(isFromContainment);
             cachedHashCode = result == 0 ? 1 : result;
         }
         return cachedHashCode;

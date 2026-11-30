@@ -30,10 +30,15 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
+Type argument inference no longer captures a wildcard type argument nested in the type of a method
+argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>`. It inferred a
+capture variable where javac infers `V`, which could crash the checkers.
+
 ### Implementation details
 
 ### Closed issues
 
+eisop#2692
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
