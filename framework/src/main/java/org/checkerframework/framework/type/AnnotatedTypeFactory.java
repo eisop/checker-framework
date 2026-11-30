@@ -4703,6 +4703,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
             case DECLARED:
+            case INTERSECTION:
                 AnnotatedDeclaredType dt =
                         AnnotatedTypes.asSuper(this, iterableType, this.iterableDeclType);
                 if (dt.getTypeArguments().isEmpty()) {
