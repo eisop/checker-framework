@@ -30,10 +30,19 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
+A generic method call or diamond on the right of a compound assignment, such as
+`s += List.of()`, no longer makes type argument inference crash.  Its type arguments are inferred
+without a target type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the
+variable no longer influences the inferred type arguments.
+
 ### Implementation details
+
+`TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
+assignment.
 
 ### Closed issues
 
+eisop#2397
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

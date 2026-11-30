@@ -3,7 +3,6 @@ package org.checkerframework.javacutil;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -265,6 +264,9 @@ public final class TreePathUtil {
      * treePath}. The context then can be used to find the target type of the poly expression.
      * Returns null if the leaf of {@code treePath} is not a poly expression.
      *
+     * <p>The right-hand operand of a compound assignment such as {@code s += e} has no context: it
+     * is an operand of the binary operation, so it is a standalone expression (JLS 15.26.2).
+     *
      * @param treePath a path. If the leaf of the path is a poly expression, then its context is
      *     returned.
      * @return the tree representing the context for the poly expression which is the leaf of {@code
@@ -297,7 +299,7 @@ public final class TreePathUtil {
 
         Tree parent = parentPath.getLeaf();
         switch (parent.getKind()) {
-            case ASSIGNMENT: // See below for CompoundAssignmentTree.
+            case ASSIGNMENT:
             case LAMBDA_EXPRESSION:
             case METHOD_INVOCATION:
             case NEW_ARRAY:
@@ -360,11 +362,7 @@ public final class TreePathUtil {
                     // Otherwise use the context of the ConditionalExpressionTree.
                     return getContextForPolyExpression(parentPath, isLambdaOrMethodRef);
                 }
-                // 11 Tree.Kinds are CompoundAssignmentTrees,
-                // so use instanceof rather than listing all 11.
-                if (parent instanceof CompoundAssignmentTree) {
-                    return parent;
-                }
+                // In particular, a compound assignment is not a context for its right-hand operand.
                 return null;
         }
     }
