@@ -1313,6 +1313,12 @@ public class InferenceFactory {
         if (es.isEmpty()) {
             return ConstraintSet.TRUE;
         }
+        // JLS 18.2.5: each ei that is not a proper type gets the bound "throws ei", even if the
+        // lambda or method reference throws no checked exception, so that ei resolves to
+        // RuntimeException if nothing else constrains it.
+        for (UseOfVariable ei : es) {
+            ei.setHasThrowsBound(true);
+        }
         List<? extends AnnotatedTypeMirror> thrownTypes;
         List<? extends TypeMirror> thrownTypeMirrors;
         if (expression instanceof LambdaExpressionTree) {
@@ -1371,7 +1377,6 @@ public class InferenceFactory {
                                     new ProperType(xiAtm, xi, context),
                                     ei,
                                     TypeConstraint.Kind.SUBTYPE));
-                    ei.setHasThrowsBound(true);
                 }
             }
         }

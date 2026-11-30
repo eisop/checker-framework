@@ -30,10 +30,17 @@ The Nullness Checker does not run the dataflow analysis of its Key For subchecke
 cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
+Type argument inference no longer crashes on a lambda whose functional interface throws a type
+variable and whose body contains a `try` statement, a nested lambda, or an anonymous class.  For
+such a lambda, it now also includes the exceptions of the implicit `close` calls of a
+`try`-with-resources statement, and infers `RuntimeException` when the lambda throws no checked
+exception, as `javac` does.
+
 ### Implementation details
 
 ### Closed issues
 
+eisop#2398
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
