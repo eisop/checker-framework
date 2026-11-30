@@ -63,8 +63,10 @@ ORG_GRADLE_PROJECT_useJdkVersion=21 ./gradlew test  # cross-JDK
 ./gradlew test -PmaxParallelForks=2      # fewer test JVMs at once
 ```
 
-A test task runs one test JVM per processor by default, each with up to 4 GB of heap. On a
-machine with less memory than that, pass `-PmaxParallelForks`, and do not run two builds at once.
+Outside CI, each test task runs one test JVM per processor by default, each with up to 4 GB of
+heap, and Gradle may run several test tasks at once; `--max-workers` caps the total. On a machine
+with less memory than that, pass `-PmaxParallelForks` (or `--max-workers`), and do not run two
+builds at once.
 
 CI scripts live in [`checker/bin-devel/test-*.sh`](checker/bin-devel/);
 reproducing a CI failure locally usually means running the matching
