@@ -21,6 +21,7 @@ external links are not fetched.
 """
 
 import argparse
+import http.client
 import re
 import sys
 import time
@@ -126,8 +127,9 @@ def check_external(url: str, online: bool, errors: list[str], where: str) -> Non
                 # result decides whether to retry.
                 if method == "GET":
                     retry = e.code >= 500 or e.code == 429
-            except (urllib.error.URLError, OSError) as e:
-                last = str(e)
+            except (OSError, http.client.HTTPException) as e:
+                # A network error, or a malformed response such as a bad status line.
+                last = f"{type(e).__name__}: {e}"
                 retry = True
     errors.append(f"{where}: cannot fetch {url}: {last}")
 
