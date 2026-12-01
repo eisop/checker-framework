@@ -34,6 +34,14 @@ Type argument inference no longer crashes on an unchecked method invocation whos
 array of a generic type, such as `I<T>[]`, or an array of a type variable with a generic or
 intersection bound.
 
+For an unchecked method invocation, type argument inference follows javac instead of JLS 18.5.2.1:
+the type arguments are inferred without the target type, and the erasure of the instantiated return
+type is checked against the target type. This fixes crashes for code that javac accepts, such as
+`Comparable<String>[] r = m(rawList)` for `<T extends Object & Comparable<T>> T[] m(List<T> p)`.
+A qualifier of the target type no longer influences the inferred type argument: for
+`<T> T m(List<T> p)`, the Nullness Checker types `m(rawList)` as `@Nullable Object` in every
+context.
+
 ### Implementation details
 
 `AnnotatedArrayType#getErased` erases the underlying type together with the component type, and
@@ -43,6 +51,7 @@ intersection bound.
 
 eisop#2393
 eisop#2695
+eisop#2721
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

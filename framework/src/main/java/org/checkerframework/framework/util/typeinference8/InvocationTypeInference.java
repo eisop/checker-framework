@@ -40,6 +40,7 @@ import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -356,6 +357,11 @@ public class InvocationTypeInference {
      * href="https://docs.oracle.com/javase/specs/jls/se11/html/jls-18.html#jls-18.5.2.1">JLS
      * 18.5.2.1</a>.)
      *
+     * <p>If unchecked conversion was necessary for the method to be applicable, this method follows
+     * javac rather than the JLS: the inference variables in the return type are resolved with the
+     * bounds in {@code b2}, without the target type, and the constraint is between the erasure of
+     * the instantiated return type and the target type.
+     *
      * @param b2 BoundSet created by {@link #createB2(InvocationType, List, Theta)}
      * @param invocation a method or constructor invocation
      * @param methodType the type of the method or constructor invoked by expression
@@ -372,8 +378,17 @@ public class InvocationTypeInference {
         AbstractType r = methodType.getReturnType(map);
         if (b2.isUncheckedConversion()) {
             // If unchecked conversion was necessary for the method to be applicable during
-            // constraint set reduction in 18.5.1, the constraint formula <|R| -> T> is reduced and
-            // incorporated with B2.
+            // constraint set reduction in 18.5.1, JLS 18.5.2.1 reduces <|R| -> T>, where |R| is the
+            // erasure of the declared return type. javac instead does not use the target type to
+            // infer the type arguments of an unchecked invocation: it resolves the inference
+            // variables with the bounds in B2, erases the instantiated return type, and checks
+            // that type against the target type. (See Infer#instantiateMethod,
+            // Infer.PartiallyInferredMethodType#check, and Attr#checkMethod in javac.) The two
+            // differ if R mentions a type variable: for T[], where T is instantiated to String,
+            // |R| is Object[], but javac uses String[]. Follow javac, so that code that javac
+            // accepts does not lead to a false bound.
+            BoundSet resolved =
+                    Resolution.resolve(new LinkedHashSet<>(r.getInferenceVariables()), b2, context);
             String source =
                     "Constraint between method call type and target type for method call (unchecked"
                             + " conversion): "
@@ -381,10 +396,13 @@ public class InvocationTypeInference {
             BoundSet b =
                     new ConstraintSet(
                                     new Typing(
-                                            source, r.getErased(), target, Kind.TYPE_COMPATIBILITY))
+                                            source,
+                                            r.applyInstantiations().getErased(),
+                                            target,
+                                            Kind.TYPE_COMPATIBILITY))
                             .reduce(context);
-            b2.incorporateToFixedPoint(b);
-            return b2;
+            resolved.incorporateToFixedPoint(b);
+            return resolved;
         } else if (r.isWildcardParameterizedType()) {
             // Otherwise, if r is a parameterized type, G<A1, ..., An>, and one of A1, ...,
             // An is a wildcard, then, for fresh inference variables B1, ..., Bn, the constraint
