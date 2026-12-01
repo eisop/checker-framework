@@ -34,7 +34,8 @@ The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymo
 with a diamond as a constructor argument whose type arguments are inferred together with it, as in
 `new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
 under initialization when an argument creates an object with a diamond from an argument that is
-under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor.
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or when such an object
+is a result of a conditional or switch expression argument.
 
 ### Implementation details
 
@@ -42,6 +43,7 @@ under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor.
 
 eisop#2691
 eisop#2695
+eisop#2720
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
