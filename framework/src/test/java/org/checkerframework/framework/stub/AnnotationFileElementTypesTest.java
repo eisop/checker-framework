@@ -5,7 +5,6 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Trees;
 
-import org.checkerframework.checker.nullness.qual.Nullable;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -205,8 +204,9 @@ public class AnnotationFileElementTypesTest {
 
     /**
      * {@code findAnnotatedJdk} returns the annotated JDK in the jar or directory of the factory
-     * class if it has one, even when a jar earlier on the class path has an annotated JDK too, and
-     * otherwise the first one on the class path.
+     * class if it has one, even when a jar earlier on the class path has an annotated JDK too;
+     * otherwise the one in the jar of the framework class if it has one; and otherwise the first
+     * one on the class path.
      */
     @Test
     public void testFindAnnotatedJdk() throws Exception {
@@ -215,11 +215,19 @@ public class AnnotationFileElementTypesTest {
         Files.createDirectories(classes);
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         Assert.assertEquals(
-                0, compiler.run(null, null, null, "-d", classes.toString(), writeFactory(dir)));
+                0,
+                compiler.run(
+                        null,
+                        null,
+                        null,
+                        "-d",
+                        classes.toString(),
+                        writeClass(dir, "Factory"),
+                        writeClass(dir, "Framework")));
 
-        Path first = jar(dir.resolve("first.jar"), null);
-        Path own = jar(dir.resolve("own.jar"), classes);
-        Path plain = jar(dir.resolve("plain.jar"), classes, false);
+        Path first = jar(dir.resolve("first.jar"), true, classes);
+        Path own = jar(dir.resolve("own.jar"), true, classes, "Factory");
+        Path plain = jar(dir.resolve("plain.jar"), false, classes, "Factory");
         Path ownDir = dir.resolve("ownDir");
         Files.createDirectories(ownDir.resolve("annotated-jdk"));
         Files.copy(classes.resolve("Factory.class"), ownDir.resolve("Factory.class"));
@@ -235,53 +243,55 @@ public class AnnotationFileElementTypesTest {
         Path sibling = dir.resolve("plain.jar2");
         Files.createDirectories(sibling.resolve("annotated-jdk"));
         Assert.assertTrue(findIn(first, sibling, plain).contains("first.jar!/annotated-jdk"));
+
+        // The jar that holds the factory class has none, but the jar of the framework class has
+        // one: it wins over the first one, as for a checker of the checker Maven artifact, whose
+        // annotated JDK is in framework-all.
+        Path framework = jar(dir.resolve("framework.jar"), true, classes, "Framework");
+        Assert.assertTrue(findIn(first, framework, plain).contains("framework.jar!/annotated-jdk"));
+        // The jar that holds the factory class has one: it still wins over the framework's.
+        Assert.assertTrue(findIn(framework, own).contains("own.jar!/annotated-jdk"));
+        // Neither has one: the first one on the class path is used.
+        Path frameworkNoJdk = jar(dir.resolve("frameworkNoJdk.jar"), false, classes, "Framework");
+        Assert.assertTrue(
+                findIn(first, frameworkNoJdk, plain).contains("first.jar!/annotated-jdk"));
     }
 
     /**
-     * Writes the source of a class named {@code Factory} into {@code dir}.
+     * Writes the source of an empty public class named {@code name} into {@code dir}.
      *
      * @param dir a directory
+     * @param name the name of the class
      * @return the path of the source file, as a string
      * @throws IOException if the file cannot be written
      */
-    private static String writeFactory(Path dir) throws IOException {
-        Path src = dir.resolve("Factory.java");
-        Files.write(src, "public class Factory {}".getBytes(StandardCharsets.UTF_8));
+    private static String writeClass(Path dir, String name) throws IOException {
+        Path src = dir.resolve(name + ".java");
+        Files.write(src, ("public class " + name + " {}").getBytes(StandardCharsets.UTF_8));
         return src.toString();
     }
 
     /**
-     * Writes a jar with an {@code annotated-jdk/} directory entry and, if {@code classes} is
-     * non-null, the {@code Factory.class} in it.
+     * Writes a jar with an {@code annotated-jdk/} directory entry if {@code withJdk}, and with the
+     * given classes from {@code classes}.
      *
      * @param jar the jar to write
-     * @param classes a directory with {@code Factory.class}, or null
-     * @return {@code jar}
-     * @throws IOException if the jar cannot be written
-     */
-    private static Path jar(Path jar, @Nullable Path classes) throws IOException {
-        return jar(jar, classes, true);
-    }
-
-    /**
-     * Writes a jar with {@code Factory.class} if {@code classes} is non-null, and with an {@code
-     * annotated-jdk/} directory entry if {@code withJdk}.
-     *
-     * @param jar the jar to write
-     * @param classes a directory with {@code Factory.class}, or null
      * @param withJdk whether the jar gets an annotated JDK
+     * @param classes a directory with the compiled classes
+     * @param classNames the names of the classes to put in the jar
      * @return {@code jar}
      * @throws IOException if the jar cannot be written
      */
-    private static Path jar(Path jar, @Nullable Path classes, boolean withJdk) throws IOException {
+    private static Path jar(Path jar, boolean withJdk, Path classes, String... classNames)
+            throws IOException {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
             if (withJdk) {
                 out.putNextEntry(new JarEntry("annotated-jdk/"));
                 out.closeEntry();
             }
-            if (classes != null) {
-                out.putNextEntry(new JarEntry("Factory.class"));
-                out.write(Files.readAllBytes(classes.resolve("Factory.class")));
+            for (String name : classNames) {
+                out.putNextEntry(new JarEntry(name + ".class"));
+                out.write(Files.readAllBytes(classes.resolve(name + ".class")));
                 out.closeEntry();
             }
         }
@@ -289,8 +299,9 @@ public class AnnotationFileElementTypesTest {
     }
 
     /**
-     * Loads {@code Factory} from the last of {@code path} and returns the annotated JDK that {@code
-     * findAnnotatedJdk} finds for it, with the entries of {@code path} on the class path in order.
+     * Returns the annotated JDK that {@code findAnnotatedJdk} finds for {@code Factory}, with the
+     * entries of {@code path} on the class path in order. The framework class is {@code Framework}
+     * if one of the entries has it, and otherwise a class that none of them has.
      *
      * @param path the class path, ending with the jar or directory that holds {@code Factory}
      * @return the URL of the annotated JDK, as a string
@@ -303,7 +314,13 @@ public class AnnotationFileElementTypesTest {
         }
         try (URLClassLoader loader = new URLClassLoader(urls, null)) {
             Class<?> factory = Class.forName("Factory", false, loader);
-            return String.valueOf(AnnotationFileElementTypes.findAnnotatedJdk(factory));
+            Class<?> framework;
+            try {
+                framework = Class.forName("Framework", false, loader);
+            } catch (ClassNotFoundException e) {
+                framework = Object.class;
+            }
+            return String.valueOf(AnnotationFileElementTypes.findAnnotatedJdk(factory, framework));
         }
     }
 }
