@@ -2673,26 +2673,28 @@ public class AnnotationFileElementTypes {
      * factoryClass}, or null if there is none.
      *
      * <p>If the jar (or directory) that {@code factoryClass} was loaded from contains an annotated
-     * JDK, that one is used. Otherwise this returns the first annotated JDK that the class loader
-     * finds. {@link Class#getResource} alone is not enough: it searches the whole processor path in
-     * order, and {@code CheckerMain} puts checker.jar ahead of the jars of a downstream checker, so
-     * a checker that packages its own annotated JDK, such as the JSpecify reference checker, would
-     * get checker.jar's instead.
+     * JDK, that one is used. Otherwise, if the jar (or directory) that {@code frameworkClass} was
+     * loaded from contains one, that one is used. Otherwise this returns the first annotated JDK
+     * that the class loader finds. {@link Class#getResource} alone is not enough: it searches the
+     * whole processor path in order, and {@code CheckerMain} puts checker.jar ahead of the jars of
+     * a downstream checker, so a checker that packages its own annotated JDK, such as the JSpecify
+     * reference checker, would get checker.jar's instead. Conversely, the checkers of the {@code
+     * checker} Maven artifact, whose jar has no annotated JDK, would get that of a downstream
+     * checker earlier on the processor path instead of the one in {@code framework-all}.
      *
      * @param factoryClass the class of the checker's type factory
+     * @param frameworkClass a class of the framework, whose jar contains its annotated JDK
      * @return the URL of the root directory of the annotated JDK, or null if there is none
      */
-    static @Nullable URL findAnnotatedJdk(Class<?> factoryClass) {
+    static @Nullable URL findAnnotatedJdk(Class<?> factoryClass, Class<?> frameworkClass) {
         ClassLoader loader = factoryClass.getClassLoader();
         if (loader == null) {
             return factoryClass.getResource("/" + ANNOTATED_JDK_PATH);
         }
-        String ownLocation = null;
-        CodeSource codeSource = factoryClass.getProtectionDomain().getCodeSource();
-        if (codeSource != null && codeSource.getLocation() != null) {
-            ownLocation = codeSource.getLocation().toExternalForm();
-        }
+        String ownLocation = location(factoryClass);
+        String frameworkLocation = location(frameworkClass);
         URL first = null;
+        URL framework = null;
         try {
             Enumeration<URL> candidates = loader.getResources(ANNOTATED_JDK_PATH);
             while (candidates.hasMoreElements()) {
@@ -2701,20 +2703,50 @@ public class AnnotationFileElementTypes {
                     first = candidate;
                 }
                 String text = candidate.toExternalForm();
-                // A jar's location is "file:/x.jar" and its entries are "jar:file:/x.jar!/...";
-                // a directory's location "file:/x/" is a prefix of its entries.  Only a location
-                // that ends with "/" is a directory, so that "file:/x.jar" does not match
-                // "file:/x.jar2/...".
-                if (ownLocation != null
-                        && (text.startsWith("jar:" + ownLocation + "!/")
-                                || (ownLocation.endsWith("/") && text.startsWith(ownLocation)))) {
+                if (isEntryOf(text, ownLocation)) {
                     return candidate;
+                }
+                if (framework == null && isEntryOf(text, frameworkLocation)) {
+                    framework = candidate;
                 }
             }
         } catch (IOException e) {
             throw new BugInCF("cannot search for the annotated JDK of " + factoryClass, e);
         }
-        return first;
+        return framework != null ? framework : first;
+    }
+
+    /**
+     * Returns the location of the jar or directory that {@code clazz} was loaded from, or null if
+     * it is unknown.
+     *
+     * @param clazz a class
+     * @return the location of the jar or directory of {@code clazz}, or null
+     */
+    private static @Nullable String location(Class<?> clazz) {
+        CodeSource codeSource = clazz.getProtectionDomain().getCodeSource();
+        if (codeSource == null || codeSource.getLocation() == null) {
+            return null;
+        }
+        return codeSource.getLocation().toExternalForm();
+    }
+
+    /**
+     * Returns true if the resource URL {@code text} is an entry of the jar or directory at {@code
+     * location}.
+     *
+     * @param text the URL of a resource, as a string
+     * @param location the location of a jar or directory, or null
+     * @return true if {@code text} is an entry of {@code location}
+     */
+    private static boolean isEntryOf(String text, @Nullable String location) {
+        // A jar's location is "file:/x.jar" and its entries are "jar:file:/x.jar!/...";
+        // a directory's location "file:/x/" is a prefix of its entries.  Only a location
+        // that ends with "/" is a directory, so that "file:/x.jar" does not match
+        // "file:/x.jar2/...".
+        return location != null
+                && (text.startsWith("jar:" + location + "!/")
+                        || (location.endsWith("/") && text.startsWith(location)));
     }
 
     /**
@@ -2723,7 +2755,8 @@ public class AnnotationFileElementTypes {
      * @return a JarURLConnection to "/annotated-jdk"
      */
     private JarURLConnection getJarURLConnectionToJdk() {
-        URL resourceURL = findAnnotatedJdk(atypeFactory.getClass());
+        URL resourceURL =
+                findAnnotatedJdk(atypeFactory.getClass(), AnnotationFileElementTypes.class);
         JarURLConnection connection;
         try {
             connection = (JarURLConnection) resourceURL.openConnection();
@@ -2765,7 +2798,8 @@ public class AnnotationFileElementTypes {
      * #binaryStubCacheChecked} bookkeeping in one {@code finally} block.
      */
     private void prepJdkStubsImpl() {
-        URL resourceURL = findAnnotatedJdk(atypeFactory.getClass());
+        URL resourceURL =
+                findAnnotatedJdk(atypeFactory.getClass(), AnnotationFileElementTypes.class);
         URL binURL = resourceURL == null ? null : binaryStubURL(resourceURL);
         // -AparseAllJdk means "parse every JDK source file". Reading the binary stub file as well
         // would apply the same annotations a second time -- the text is parsed eagerly below, and
