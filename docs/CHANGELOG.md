@@ -39,6 +39,10 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
+An enhanced `for` loop over an expression whose type is an intersection type, such as a type
+variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
+no longer crashes the checkers.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -50,6 +54,7 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2555
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
