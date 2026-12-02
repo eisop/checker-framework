@@ -25,11 +25,6 @@ class EisopIssue2392 {
         return args.map(Arg::get).toArray(String[]::new);
     }
 
-    String[] rawTypeVariableReturnVar(Stream<Arg> args) {
-        var mapped = args.map(Arg::get);
-        return mapped.toArray(String[]::new);
-    }
-
     String[] rawProperReturn(Stream<Arg> args) {
         return args.map(Arg::name).toArray(String[]::new);
     }
