@@ -174,6 +174,23 @@ public class CaptureBound {
     }
 
     /**
+     * Returns the variables on the left-hand side of this capture whose corresponding type argument
+     * on the right-hand side is a wildcard. For any other variable {@code ai} on the left-hand
+     * side, this capture only implies the bound {@code ai = Ai}.
+     *
+     * @return the variables on the left-hand side of this capture that capture a wildcard
+     */
+    public List<CaptureVariable> getWildcardVariablesOnLHS() {
+        List<CaptureVariable> result = new ArrayList<>(tuples.size());
+        for (CaptureTuple t : tuples) {
+            if (t.capturedTypeArg.getTypeKind() == TypeKind.WILDCARD) {
+                result.add(t.alpha);
+            }
+        }
+        return result;
+    }
+
+    /**
      * Returns all variables on the right-hand side of this capture.
      *
      * @return all variables on the right-hand side of this capture

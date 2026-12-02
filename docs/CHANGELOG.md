@@ -39,6 +39,11 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
+Type argument inference no longer crashes or infers `Object` for nested generic method calls whose
+return types are captured, such as nested `Collectors.groupingBy` calls with lambdas. As in `javac`,
+a type argument that is not a wildcard does not make its capture variable depend on the other type
+arguments, so the variables of the other type arguments are not resolved before the lambdas are.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -50,6 +55,7 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2390
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
