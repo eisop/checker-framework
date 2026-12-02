@@ -43,6 +43,14 @@ An enhanced `for` loop over an expression whose type is an intersection type, su
 variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
 no longer crashes the checkers.
 
+The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
+with a diamond as a constructor argument whose type arguments are inferred together with it, as in
+`new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
+under initialization when an argument creates an object with a diamond from an argument that is
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or when an argument is
+a conditional or switch expression with such a result or a result under initialization, as in
+`new Qux(b ? this : x)`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -55,7 +63,9 @@ that names the artifact with that documentation.
 ### Closed issues
 
 eisop#2555
+eisop#2691
 eisop#2695
+eisop#2720
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
