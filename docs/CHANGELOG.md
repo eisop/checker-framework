@@ -43,6 +43,11 @@ An enhanced `for` loop over an expression whose type is an intersection type, su
 variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
 no longer crashes the checkers.
 
+The checkers no longer crash or report false errors on the members of an inner class that extends
+its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
+in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
+from a superclass.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -54,6 +59,7 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2446
 eisop#2555
 eisop#2695
 
