@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.typeinference8.util;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
@@ -16,10 +17,12 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.util.AnnotatedTypes;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import javax.lang.model.element.Element;
@@ -77,6 +80,14 @@ public class CheckedExceptionsUtil {
         private final Java8InferenceContext context;
 
         /**
+         * The checked exceptions that the try block of its catch clause can throw and that the
+         * catch clause catches, for each exception parameter. A {@code throw} of a final or
+         * effectively final exception parameter throws only these (JLS 11.2.2).
+         */
+        private final IdentityHashMap<Element, List<AnnotatedTypeMirror>> caughtExceptions =
+                new IdentityHashMap<>();
+
+        /**
          * Creates the visitor.
          *
          * @param context the context
@@ -132,6 +143,14 @@ public class CheckedExceptionsUtil {
                 addCloseExceptions(resource, results);
             }
 
+            List<AnnotatedTypeMirror> uncaught = new ArrayList<>(results);
+            for (CatchTree catchTree : node.getCatches()) {
+                List<AnnotatedTypeMirror> caught = new ArrayList<>(uncaught);
+                removeAssignable(TreeUtils.typeOf(catchTree.getParameter()), uncaught);
+                caught.removeAll(uncaught);
+                caughtExceptions.put(
+                        TreeUtils.elementFromDeclaration(catchTree.getParameter()), caught);
+            }
             if (!results.isEmpty()) {
                 for (CatchTree catchTree : node.getCatches()) {
                     // Remove any type that would be caught.
@@ -243,6 +262,19 @@ public class CheckedExceptionsUtil {
             List<AnnotatedTypeMirror> result = super.visitThrow(node, aVoid);
             if (result == null) {
                 result = new ArrayList<>();
+            }
+            ExpressionTree expression = TreeUtils.withoutParens(node.getExpression());
+            if (expression instanceof IdentifierTree) {
+                Element element = TreeUtils.elementFromUse(expression);
+                List<AnnotatedTypeMirror> caught = caughtExceptions.get(element);
+                if (caught != null
+                        && (ElementUtils.isFinal(element)
+                                || ElementUtils.isEffectivelyFinal(element))) {
+                    // A precise rethrow: the parameter can hold only an exception that the catch
+                    // clause catches from its try block, or an unchecked exception.
+                    result.addAll(caught);
+                    return result;
+                }
             }
             AnnotatedTypeMirror type = context.typeFactory.getAnnotatedType(node.getExpression());
             if (isCheckedException(type, context)) {

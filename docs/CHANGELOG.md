@@ -31,10 +31,12 @@ cannot refer to a map key, nor that of its Initialization subchecker for methods
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
 Type argument inference no longer crashes on a lambda whose functional interface throws a type
-variable and whose body contains a `try` statement, a nested lambda, or an anonymous class.  For
+variable and whose body contains a `try` statement, a nested lambda, or an anonymous class. For
 such a lambda, it now also includes the exceptions of the implicit `close` calls of a
-`try`-with-resources statement, and infers `RuntimeException` when the lambda throws no checked
-exception, as `javac` does.
+`try`-with-resources statement, rethrows only the caught exceptions for a final or effectively final
+exception parameter (JLS 11.2.2), and infers `RuntimeException` when the lambda throws no checked
+exception, as `javac` does. For a method reference, it uses the exceptions of the referenced method
+instead of those of the functional interface.
 
 ### Implementation details
 

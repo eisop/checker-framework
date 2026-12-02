@@ -70,4 +70,55 @@ public class EisopIssue2398 {
                             };
                 });
     }
+
+    static void io() throws IOException {}
+
+    static void noThrow() {}
+
+    static <E extends Exception> void generic() throws E {}
+
+    void preciseRethrow() {
+        // A final or effectively final exception parameter rethrows only what its try block
+        // throws and it catches.
+        RuntimeException e1 =
+                thrown(() -> {
+                    try {
+                    } catch (Exception e) {
+                        throw e;
+                    }
+                });
+        IOException e2 =
+                thrown(() -> {
+                    try {
+                        io();
+                    } catch (Exception e) {
+                        throw e;
+                    }
+                });
+        IOException e3 =
+                thrown(() -> {
+                    try {
+                        io();
+                    } catch (IOException | RuntimeException e) {
+                        throw e;
+                    }
+                });
+        Exception e4 =
+                thrown(() -> {
+                    try {
+                        io();
+                    } catch (Exception e) {
+                        e = new Exception();
+                        throw e;
+                    }
+                });
+    }
+
+    void methodReference() {
+        // The exceptions of a method reference are those of the referenced method.
+        RuntimeException e1 = thrown(EisopIssue2398::noThrow);
+        IOException e2 = thrown(EisopIssue2398::io);
+        RuntimeException e3 = thrown(EisopIssue2398::generic);
+        run(EisopIssue2398::noThrow);
+    }
 }
