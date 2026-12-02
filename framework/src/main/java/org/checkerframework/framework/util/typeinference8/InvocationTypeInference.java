@@ -36,6 +36,7 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.SwitchExpressionScanner;
 import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
+import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
@@ -206,11 +207,16 @@ public class InvocationTypeInference {
      */
     public InferenceResult infer(MemberReferenceTree invocation) throws FalseBoundException {
         ProperType target = context.inferenceTypeFactory.getTargetType();
+        // The target type may mention the inference variables of the invocation that provides
+        // it, which need not be the parent of the method reference: the method reference may be
+        // parenthesized, an operand of a conditional expression, or a result expression of a
+        // switch expression.
+        Tree contextTree = TreePathUtil.getContextForPolyExpression(context.pathToExpression);
         AbstractType target1 =
                 InferenceType.create(
                         target.getAnnotatedType(),
                         target.getJavaType(),
-                        context.maps.get(context.pathToExpression.getParentPath().getLeaf()),
+                        contextTree == null ? null : context.maps.get(contextTree),
                         context);
         target = (ProperType) target1.applyInstantiations();
         if (target == null) {

@@ -160,4 +160,18 @@ public class EisopIssue2395 {
                     default -> (new ArrayList<>());
                 });
     }
+
+    Supplier<List<String>> constructorReference(int k) {
+        return id(
+                switch (k) {
+                    case 1 -> ArrayList::new;
+                    default -> {
+                        yield ArrayList::new;
+                    }
+                });
+    }
+
+    Supplier<List<String>> constructorReferenceConditional(boolean b) {
+        return id(b ? ArrayList::new : (ArrayList::new));
+    }
 }

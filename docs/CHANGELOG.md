@@ -33,7 +33,9 @@ is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less alloc
 Type argument inference no longer crashes for a diamond or a generic method invocation that is a
 result expression of a switch expression that is itself an argument of a generic method, nor for a
 generic method invocation in the guard of a `case`. A lambda or method reference that is yielded
-from a `switch` statement within a switch expression no longer crashes the Checker Framework.
+from a `switch` statement within a switch expression no longer crashes the Checker Framework, nor
+does a constructor reference that is a result of a switch or conditional expression argument of a
+generic method.
 
 ### Implementation details
 
