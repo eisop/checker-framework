@@ -43,6 +43,11 @@ An enhanced `for` loop over an expression whose type is an intersection type, su
 variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
 no longer crashes the checkers.
 
+Type argument inference no longer ignores a generic method call in a conditional expression that is
+an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -54,6 +59,7 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2396
 eisop#2555
 eisop#2695
 

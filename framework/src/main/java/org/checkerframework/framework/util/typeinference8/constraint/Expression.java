@@ -91,7 +91,7 @@ public class Expression extends TypeConstraint {
     public ReductionResult reduce(Java8InferenceContext context) {
         // See JLS 18.2.1
         if (getT().isProper()) {
-            return reduceProperType();
+            return reduceProperType(context);
         } else if (!InferenceFactory.isPolyExpression(expression)) {
             AbstractType s;
             if (!context.isLambdaParam(expression)) {
@@ -143,16 +143,53 @@ public class Expression extends TypeConstraint {
      * JLS 18.2.1: "If T is a proper type, the constraint reduces to true if the expression is
      * compatible in a loose invocation context with T (5.3), and false otherwise."
      *
+     * <p>A method or constructor invocation whose inference variables are already part of this
+     * inference problem is the exception: it is a branch of a conditional or switch argument whose
+     * target type was not proper when the argument constraints were created (see {@code
+     * InvocationTypeInference#createAdditionalArgConstraints}), and became proper because the input
+     * variables of the constraint of the whole argument were resolved before the constraint was
+     * reduced. Its variables are resolved by this problem, so it is reduced against {@code T} here,
+     * which is what inferring it separately with target type {@code T} does.
+     *
+     * @param context the context
      * @return the result of reducing a proper type
      */
-    private ReductionResult reduceProperType() {
+    private ReductionResult reduceProperType(Java8InferenceContext context) {
         // Assume the constraint reduces to TRUE, if it did not the code wouldn't compile with
         // javac.
 
         // TODO: This should return false in some cases.
         // com.sun.tools.javac.code.Types.isConvertible(com.sun.tools.javac.code.Type,
         // com.sun.tools.javac.code.Type)
-        return new ConstraintSet();
+        switch (expression.getKind()) {
+            case PARENTHESIZED:
+                return new Expression(this, TreeUtils.withoutParens(expression), T);
+            case NEW_CLASS:
+            case METHOD_INVOCATION:
+                if (context.maps.containsKey(expression)) {
+                    return reduceMethodInvocation(context);
+                }
+                return new ConstraintSet();
+            case CONDITIONAL_EXPRESSION:
+                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
+                return new ConstraintSet(
+                        new Expression(this, conditional.getTrueExpression(), T),
+                        new Expression(this, conditional.getFalseExpression(), T));
+            default:
+                if (TreeUtils.isSwitchExpression(expression)) {
+                    ConstraintSet set = new ConstraintSet();
+                    SwitchExpressionScanner<Void, Void> scanner =
+                            new FunctionalSwitchExpressionScanner<>(
+                                    (ExpressionTree valueTree, Void unused) -> {
+                                        set.add(new Expression(this, valueTree, T));
+                                        return null;
+                                    },
+                                    (c1, c2) -> null);
+                    scanner.scanSwitchExpression(expression, null);
+                    return set;
+                }
+                return new ConstraintSet();
+        }
     }
 
     /**
