@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import json
 import os
 import re
@@ -320,7 +320,7 @@ def set_changelog_date(changelog: Path, version: str) -> None:
     if heading.search(text) is None:
         msg = f"{changelog} has no section for version {version}."
         raise ReleaseError(msg)
-    today = datetime.datetime.now(datetime.timezone.utc).date()
+    today = dt.datetime.now(dt.timezone.utc).date()
     date = f"{today:%B} {today.day}, {today.year}"
     changelog.write_text(heading.sub(rf"\g<1>{date}\g<2>", text, count=1), encoding="utf-8")
 
