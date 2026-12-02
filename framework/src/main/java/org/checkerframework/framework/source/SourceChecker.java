@@ -447,7 +447,8 @@ import javax.tools.Diagnostic;
     // org.checkerframework.common.basetype.BaseTypeVisitor.checkForAnnotatedJdk()
     "permitMissingJdk",
 
-    // Parse all JDK files at startup rather than as needed.
+    // Parse all JDK files at startup rather than as needed. Requires the source files of the
+    // annotated JDK, which a Checker Framework built from source contains but a release does not.
     // org.checkerframework.framework.stub.AnnotationFileElementTypes.AnnotationFileElementTypes
     "parseAllJdk",
 
@@ -458,7 +459,8 @@ import javax.tools.Diagnostic;
     // Test-only: compare the binary JDK stub path against the text parser for every class in
     // the binary stub and report any disagreement as an error. Requires
     // org.checkerframework.framework.stub.BinaryStubDiffChecker, which ships in the framework-test
-    // artifact rather than in checker.jar.
+    // artifact rather than in checker.jar, and the source files of the annotated JDK, which a
+    // release does not contain.
     "binaryStubDiffCheck",
 
     // Progress tracing
