@@ -4,6 +4,7 @@
 # See README-release-process.html for more information
 
 import filecmp
+import http.client
 import re
 import subprocess
 import sys
@@ -78,7 +79,9 @@ def download_github_release_file(url: str, destination: Path) -> str | None:
     try:
         with urllib.request.urlopen(url, timeout=300) as response:
             destination.write_bytes(response.read())
-    except OSError as e:
+    # An HTTPException, such as IncompleteRead for a download that was cut short, is not an
+    # OSError.
+    except (OSError, http.client.HTTPException) as e:
         return f"Could not download {url}: {e}"
     return None
 
@@ -366,7 +369,7 @@ def website_shows(version: str) -> bool:
     try:
         with urllib.request.urlopen(WEBSITE, timeout=60) as response:
             return version in response.read().decode(errors="replace")
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return False
 
 
