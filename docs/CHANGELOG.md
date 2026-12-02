@@ -39,15 +39,6 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
-### Implementation details
-
-The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
-smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow
-artifacts bundle only the dependency classes they use, the `framework` sources jar no longer
-contains the annotated JDK, and the Javadoc jars of `framework-all`, the shaded dataflow artifacts
-and `checker-qual-android`, and the sources jars of the shaded dataflow artifacts, contain a README
-that names the artifact with that documentation.
-
 Type argument inference no longer crashes for a diamond or a generic method invocation that is a
 result expression of a switch expression that is itself an argument of a generic method, nor for a
 generic method invocation in the guard of a `case`. A lambda or method reference that is yielded
@@ -56,6 +47,13 @@ does a constructor reference that is a result of a switch or conditional express
 generic method.
 
 ### Implementation details
+
+The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
+smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow
+artifacts bundle only the dependency classes they use, the `framework` sources jar no longer
+contains the annotated JDK, and the Javadoc jars of `framework-all`, the shaded dataflow artifacts
+and `checker-qual-android`, and the sources jars of the shaded dataflow artifacts, contain a README
+that names the artifact with that documentation.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
