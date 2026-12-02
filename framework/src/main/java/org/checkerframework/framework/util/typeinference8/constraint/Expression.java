@@ -271,13 +271,25 @@ public class Expression extends TypeConstraint {
             b2 =
                     context.inference.createB2MethodRef(
                             compileTimeDecl, T.getFunctionTypeParameterTypes(), map);
-            if (!compileTimeReturn.isProper()) {
+            if (b2.isUncheckedConversion()) {
+                // Unchecked conversion was necessary for the compile-time declaration to be
+                // applicable, for example because the type before :: is a raw type and so is the
+                // corresponding parameter type of the function type. javac then erases the return
+                // type of the compile-time declaration (Types#memberType for a raw type to search,
+                // Attr#checkMethod otherwise). That does not make the enclosing invocation an
+                // unchecked invocation: javac resolves the method reference with its own
+                // resolution context. The enclosing invocation is unchecked only if the constraint
+                // between the erased return type and the return type of the function type
+                // requires unchecked conversion, which reducing the constraint below records.
+                b2.setUncheckedConversion(false);
+                compileTimeReturn = compileTimeReturn.getErased();
+            } else if (!compileTimeReturn.isProper()) {
                 return context.inference.createB3(b2, memRef, compileTimeDecl, r, map);
             }
         } else {
             b2 = new BoundSet(context);
         }
-        if (!thetaWasCached) {
+        if (!thetaWasCached && compileTimeReturn.isProper()) {
             // The variables in map are not part of this inference problem, but every cached map
             // is resolved with it (see BoundSet#getDependencies). Nothing constrains them here, so
             // they would be resolved to their bounds: for Merged::name with a raw Merged<X>, X

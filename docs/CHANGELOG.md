@@ -39,6 +39,11 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
+Type argument inference no longer crashes on a method reference whose type before `::` is a raw
+type, such as `args.map(Arg::get).toArray(String[]::new)` for a `Stream<Arg>`. As in `javac`, the
+return type of the referenced method is erased, and the enclosing invocation is not an unchecked
+invocation unless that erased type needs an unchecked conversion.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -50,6 +55,7 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2392
 eisop#2695
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
