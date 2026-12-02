@@ -39,6 +39,18 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
+An enhanced `for` loop over an expression whose type is an intersection type, such as a type
+variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
+no longer crashes the checkers.
+
+The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
+with a diamond as a constructor argument whose type arguments are inferred together with it, as in
+`new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
+under initialization when an argument creates an object with a diamond from an argument that is
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or when an argument is
+a conditional or switch expression with such a result or a result under initialization, as in
+`new Qux(b ? this : x)`.
+
 Type argument inference no longer captures a wildcard type argument nested in the type of a method
 argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>` or
 `Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
@@ -55,8 +67,11 @@ that names the artifact with that documentation.
 
 ### Closed issues
 
+eisop#2555
+eisop#2691
 eisop#2692
 eisop#2695
+eisop#2720
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
