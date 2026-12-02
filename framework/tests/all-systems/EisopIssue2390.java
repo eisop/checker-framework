@@ -1,6 +1,7 @@
 // Test case for EISOP issue #2390:
 // https://github.com/eisop/checker-framework/issues/2390
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -24,45 +25,50 @@ class EisopIssue2390 {
         throw new Error();
     }
 
-    // The invocations of collect have no target type, so the type of the key of the map is only
-    // known from the lambdas.
+    // Returns an element of c; it avoids Iterator.next, which some checkers restrict.
+    static <E> E first(Collection<E> c) {
+        throw new Error();
+    }
+
+    // The invocations of collect are receivers, so they have no target type, and the type of the
+    // key of the map is only known from the lambdas.
 
     static StringBuilder nested(Str<String> s) {
-        return s.collect(gb(e -> new StringBuilder(e), gb(it -> it))).keySet().iterator().next();
+        return first(s.collect(gb(e -> new StringBuilder(e), gb(it -> it))).keySet());
     }
 
     static String nestedInner(Str<String> s) {
-        Map<String, List<String>> inner =
-                s.collect(gb(e -> new StringBuilder(e), gb(it -> it))).values().iterator().next();
-        return inner.keySet().iterator().next();
+        return first(
+                first(s.collect(gb(e -> new StringBuilder(e), gb(it -> it))).values()).keySet());
     }
 
     static Integer nestedTwice(Str<String> s) {
-        return s.collect(gb(e -> new StringBuilder(e), gb(e -> e, gb(it -> it.length()))))
-                .values()
-                .iterator()
-                .next()
-                .values()
-                .iterator()
-                .next()
-                .keySet()
-                .iterator()
-                .next();
+        return first(
+                first(
+                                first(
+                                                s.collect(
+                                                                gb(
+                                                                        e -> new StringBuilder(e),
+                                                                        gb(
+                                                                                e -> e,
+                                                                                gb(it ->
+                                                                                        it
+                                                                                                .length()))))
+                                                        .values())
+                                        .values())
+                        .keySet());
     }
 
     static StringBuilder collectors(Stream<String> s) {
-        return s.collect(
-                        Collectors.groupingBy(
-                                e -> new StringBuilder(e), Collectors.groupingBy(it -> it)))
-                .keySet()
-                .iterator()
-                .next();
+        return first(
+                s.collect(
+                                Collectors.groupingBy(
+                                        e -> new StringBuilder(e), Collectors.groupingBy(it -> it)))
+                        .keySet());
     }
 
     static String collectorsSameKey(Stream<String> s) {
-        return s.collect(Collectors.groupingBy(e -> e, Collectors.groupingBy(it -> it)))
-                .keySet()
-                .iterator()
-                .next();
+        return first(
+                s.collect(Collectors.groupingBy(e -> e, Collectors.groupingBy(it -> it))).keySet());
     }
 }
