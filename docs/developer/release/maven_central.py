@@ -155,8 +155,8 @@ def request(
 ) -> tuple[int, str]:
     """Send a request to Maven Central.
 
-    An error status raises urllib.error.HTTPError, and a failure to reach Maven Central raises
-    another OSError.
+    An error status raises urllib.error.HTTPError, a failure to reach Maven Central raises another
+    OSError, and a malformed response raises http.client.HTTPException.
 
     Returns:
         the HTTP status and the body of the response
@@ -186,7 +186,7 @@ def check_central_token(username: str, password: str) -> str | None:
             f" SONATYPE_NEXUS_PASSWORD (HTTP {e.code}); generate a new one at"
             " https://central.sonatype.com/usertoken."
         )
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return f"Could not reach Maven Central to check the user token: {e}"
     return None
 
@@ -237,7 +237,7 @@ def verify_with_published_key(gpg: str, signed_files: list[Path]) -> list[str]:
         if e.code == 404:
             return [f"{KEYSERVER} does not have your key {fingerprint}.  {upload}"]
         return [f"Could not get your key {fingerprint} from {KEYSERVER}: {e}"]
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return [f"Could not reach {KEYSERVER} to check your public key: {e}"]
 
     problems = []
@@ -587,7 +587,7 @@ def drop_deployment(deployment_id: str, version: str) -> str | None:
     """
     try:
         request("DELETE", f"{PORTAL_API}/deployment/{deployment_id}", user_authorization())
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return (
             f"Could not drop deployment {deployment_id}: {e}.  Drop it at {DEPLOYMENTS_URL}, and"
             f" delete {deployment_file(version)}."
@@ -638,7 +638,7 @@ def on_maven_central(version: str) -> bool:
     try:
         with urllib.request.urlopen(f"https://repo1.maven.org/maven2/{path}", timeout=60):
             return True
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return False
 
 
@@ -777,7 +777,7 @@ def publish_deployment(deployment_id: str) -> bool:
         status, _ = request(
             "POST", f"{PORTAL_API}/deployment/{deployment_id}", user_authorization()
         )
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         print(f"The request to publish the deployment failed: {e}")
         return False
     print(f"Maven Central is publishing the deployment (HTTP {status}); see {DEPLOYMENTS_URL}.")

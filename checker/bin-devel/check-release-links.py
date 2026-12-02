@@ -105,12 +105,10 @@ def check_external(url: str, online: bool, errors: list[str], where: str) -> Non
     # A site that is down for a moment would otherwise fail the release build, so each link is
     # tried three times, a little apart.  A permanent error, such as 404 Not Found, is not retried:
     # the link is genuinely broken, and retrying only wastes the release build's time.
-    retry = True
     for attempt in range(3):
         if attempt:
-            if not retry:
-                break
             time.sleep(10 * attempt)
+        retry = True
         for method in ("HEAD", "GET"):
             req = urllib.request.Request(
                 request_url,
@@ -130,7 +128,8 @@ def check_external(url: str, online: bool, errors: list[str], where: str) -> Non
             except (OSError, http.client.HTTPException) as e:
                 # A network error, or a malformed response such as a bad status line.
                 last = f"{type(e).__name__}: {e}"
-                retry = True
+        if not retry:
+            break
     errors.append(f"{where}: cannot fetch {url}: {last}")
 
 
