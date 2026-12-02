@@ -40,7 +40,8 @@ type is checked against the target type. This fixes crashes for code that javac 
 `Comparable<String>[] r = m(rawList)` for `<T extends Object & Comparable<T>> T[] m(List<T> p)`.
 A qualifier of the target type no longer influences the inferred type argument: for
 `<T> T m(List<T> p)`, the Nullness Checker types `m(rawList)` as `@Nullable Object` in every
-context.
+context, so returning it, or using it where a `@NonNull` type is expected, is an error. Write the
+type argument explicitly, as in `C.<Object>m(rawList)`, to use a different type.
 
 ### Implementation details
 

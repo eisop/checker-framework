@@ -401,6 +401,12 @@ public class InvocationTypeInference {
                                             target,
                                             Kind.TYPE_COMPATIBILITY))
                             .reduce(context);
+            // The type arguments are already resolved, so a qualifier mismatch in this
+            // constraint is not an inference failure: it is reported by the check of the
+            // invocation against its target type. Reporting it as an inference failure would
+            // also suppress the checks of the arguments of the invocation.
+            b.annoInferenceFailed = false;
+            b.errorMsg = "";
             resolved.incorporateToFixedPoint(b);
             return resolved;
         } else if (r.isWildcardParameterizedType()) {
