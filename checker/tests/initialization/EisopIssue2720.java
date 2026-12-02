@@ -12,6 +12,12 @@ public class EisopIssue2720 {
         Baz(@UnknownInitialization Bar<T> b) {}
     }
 
+    static class Qux {
+        Qux(@UnknownInitialization Object owner) {}
+    }
+
+    static void take(Qux q) {}
+
     Baz<String> assigned;
 
     EisopIssue2720(boolean b, Bar<String> x) {
@@ -31,5 +37,11 @@ public class EisopIssue2720 {
 
     EisopIssue2720(char c, Bar<String> x, Bar<String> y) {
         assigned = new Baz<String>(c > 0 ? x : y);
+    }
+
+    EisopIssue2720(short s, Bar<String> x) {
+        // :: error: (argument.type.incompatible)
+        take(new Qux(s > 0 ? this : x));
+        assigned = new Baz<String>(x);
     }
 }
