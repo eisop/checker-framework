@@ -55,9 +55,20 @@ EXPECTED_ARTIFACTS = (
     "javacutil",
 )
 
+# The sources and Javadoc jars that contain only a README.md, which names the artifact whose jar
+# has those sources or that Javadoc: artifact -> kinds of jar.
+PLACEHOLDER_JARS = {
+    "checker-qual-android": {"javadoc"},
+    "dataflow-errorprone": {"sources", "javadoc"},
+    "dataflow-nullaway": {"sources", "javadoc"},
+    "dataflow-shaded": {"sources", "javadoc"},
+    "framework-all": {"javadoc"},
+}
+
 # The artifacts whose jar is also in a release zip file: artifact -> (zip file name, jar in it).
 # Every file in the artifact's jar must be in the zip's jar, with the same contents.  The zip's
-# checker.jar also contains the qualifiers, which the checker artifact takes from checker-qual.
+# checker.jar is self-contained: it also contains the classes that the checker artifact takes from
+# framework-all, checker-qual, and checker-util.
 JARS_IN_ZIP_FILES = {
     "checker": ("checker-framework", "checker/dist/checker.jar"),
     "checker-qual": ("checker-framework", "checker/dist/checker-qual.jar"),
@@ -67,6 +78,12 @@ JARS_IN_ZIP_FILES = {
         "annotation-file-utilities/dist/annotation-file-utilities.jar",
     ),
 }
+
+# The artifacts whose jar contains the annotated JDK, as its binary stub file.  A release leaves the
+# source files of the annotated JDK out of every jar.
+ANNOTATED_JDK_ARTIFACTS = ("framework", "framework-all")
+ANNOTATED_JDK_BINARY = "annotated-jdk/annotated-jdk.bin.gz"
+ANNOTATED_JDK_SOURCES = "annotated-jdk/src/"
 
 POM_NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
 
@@ -155,8 +172,8 @@ def request(
 ) -> tuple[int, str]:
     """Send a request to Maven Central.
 
-    An error status raises urllib.error.HTTPError, and a failure to reach Maven Central raises
-    another OSError.
+    An error status raises urllib.error.HTTPError, a failure to reach Maven Central raises another
+    OSError, and a malformed response raises http.client.HTTPException.
 
     Returns:
         the HTTP status and the body of the response
@@ -186,7 +203,7 @@ def check_central_token(username: str, password: str) -> str | None:
             f" SONATYPE_NEXUS_PASSWORD (HTTP {e.code}); generate a new one at"
             " https://central.sonatype.com/usertoken."
         )
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return f"Could not reach Maven Central to check the user token: {e}"
     return None
 
@@ -237,7 +254,7 @@ def verify_with_published_key(gpg: str, signed_files: list[Path]) -> list[str]:
         if e.code == 404:
             return [f"{KEYSERVER} does not have your key {fingerprint}.  {upload}"]
         return [f"Could not get your key {fingerprint} from {KEYSERVER}: {e}"]
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return [f"Could not reach {KEYSERVER} to check your public key: {e}"]
 
     problems = []
@@ -363,12 +380,13 @@ def pom_problems(pom: Path, artifact: str, version: str) -> list[str]:
     return problems
 
 
-def jar_problems(jar: Path, kind: str) -> list[str]:
+def jar_problems(jar: Path, kind: str, placeholder: bool) -> list[str]:
     """Return what is wrong with the given jar of a release artifact.
 
     Args:
         jar: the jar
         kind: "classes", "sources", or "javadoc"
+        placeholder: whether the jar contains only a README.md
 
     Returns:
         a description of each problem
@@ -381,10 +399,37 @@ def jar_problems(jar: Path, kind: str) -> list[str]:
         return [f"{jar} is not a valid jar: {e}"]
     if corrupt is not None:
         return [f"{jar} is corrupt: {corrupt}"]
+    if placeholder:
+        files = [
+            name for name in names if not name.endswith("/") and not name.startswith("META-INF/")
+        ]
+        if files != ["README.md"]:
+            return [f"{jar} contains {files}, not only README.md."]
+        return []
     suffix = {"classes": ".class", "sources": ".java", "javadoc": "index.html"}[kind]
     if not any(name.endswith(suffix) for name in names):
         return [f"{jar} contains no {suffix} file."]
     return []
+
+
+def annotated_jdk_problems(jar: Path, artifact: str) -> list[str]:
+    """Return what is wrong with the annotated JDK in the given classes jar of a release artifact.
+
+    Returns:
+        a description of each problem
+    """
+    try:
+        with zipfile.ZipFile(jar) as contents:
+            names = contents.namelist()
+    except (OSError, zipfile.BadZipFile):
+        # jar_problems reports that the jar is not valid.
+        return []
+    problems = []
+    if any(name.startswith(ANNOTATED_JDK_SOURCES) for name in names):
+        problems.append(f"{jar} contains the source files of the annotated JDK.")
+    if artifact in ANNOTATED_JDK_ARTIFACTS and ANNOTATED_JDK_BINARY not in names:
+        problems.append(f"{jar} does not contain {ANNOTATED_JDK_BINARY}.")
+    return problems
 
 
 def zip_jar_problems(jar: Path, artifact: str, version: str) -> list[str]:
@@ -410,7 +455,11 @@ def zip_jar_problems(jar: Path, artifact: str, version: str) -> list[str]:
             differing = [
                 info.filename
                 for info in maven.infolist()
-                if not info.is_dir() and in_zip.get(info.filename) != info.CRC
+                if not info.is_dir()
+                and in_zip.get(info.filename) != info.CRC
+                # The jar of the checker artifact has a manifest of its own, without the
+                # Main-Class of the self-contained checker.jar.
+                and not (artifact == "checker" and info.filename == "META-INF/MANIFEST.MF")
             ]
     if differing:
         return [
@@ -455,7 +504,8 @@ def verify_local_artifacts(version: str) -> list[str]:
             continue
         problems += pom_problems(pom, artifact, version)
         for kind, jar in jars.items():
-            problems += jar_problems(jar, kind)
+            problems += jar_problems(jar, kind, kind in PLACEHOLDER_JARS.get(artifact, set()))
+        problems += annotated_jdk_problems(jars["classes"], artifact)
         if artifact in JARS_IN_ZIP_FILES:
             problems += zip_jar_problems(jars["classes"], artifact, version)
         for file in sorted(directory.iterdir()):
@@ -587,7 +637,7 @@ def drop_deployment(deployment_id: str, version: str) -> str | None:
     """
     try:
         request("DELETE", f"{PORTAL_API}/deployment/{deployment_id}", user_authorization())
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         return (
             f"Could not drop deployment {deployment_id}: {e}.  Drop it at {DEPLOYMENTS_URL}, and"
             f" delete {deployment_file(version)}."
@@ -638,7 +688,7 @@ def on_maven_central(version: str) -> bool:
     try:
         with urllib.request.urlopen(f"https://repo1.maven.org/maven2/{path}", timeout=60):
             return True
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return False
 
 
@@ -777,7 +827,7 @@ def publish_deployment(deployment_id: str) -> bool:
         status, _ = request(
             "POST", f"{PORTAL_API}/deployment/{deployment_id}", user_authorization()
         )
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         print(f"The request to publish the deployment failed: {e}")
         return False
     print(f"Maven Central is publishing the deployment (HTTP {status}); see {DEPLOYMENTS_URL}.")

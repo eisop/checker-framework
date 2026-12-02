@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import json
 import os
 import re
@@ -190,8 +190,8 @@ def check_prerequisites() -> None:
 
     # A dry run still connects to GitHub and checks the permission to push.  Pushing the master
     # that was just fetched never fails for another reason.
-    dry_run = ["git", "push", "--dry-run", "origin", "origin/master:refs/heads/master"]
-    if execute_status(dry_run, CHECKER_FRAMEWORK) != 0:
+    push_dry_run = ["git", "push", "--dry-run", "origin", "origin/master:refs/heads/master"]
+    if execute_status(push_dry_run, CHECKER_FRAMEWORK) != 0:
         problems.append(f"You cannot push to {LIVE_CHECKER_REPO}; release_push pushes the release.")
 
     if execute_status(["gh", "auth", "status", "--hostname", "github.com"]) != 0:
@@ -320,7 +320,7 @@ def set_changelog_date(changelog: Path, version: str) -> None:
     if heading.search(text) is None:
         msg = f"{changelog} has no section for version {version}."
         raise ReleaseError(msg)
-    today = datetime.datetime.now(datetime.timezone.utc).date()
+    today = dt.datetime.now(dt.timezone.utc).date()
     date = f"{today:%B} {today.day}, {today.year}"
     changelog.write_text(heading.sub(rf"\g<1>{date}\g<2>", text, count=1), encoding="utf-8")
 
