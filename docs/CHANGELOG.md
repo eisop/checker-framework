@@ -31,10 +31,9 @@ cannot refer to a map key, nor that of its Initialization subchecker for methods
 is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
 
 The `io.github.eisop:checker` Maven artifact contains only the checkers and depends on
-`framework-all`, `checker-qual`, and `checker-util`, like `framework` and `framework-all`.  Build
-tools that read the Maven metadata, such as Gradle, Maven, and Bazel, are unaffected.  A manually
-downloaded processor path needs the self-contained `checker-<version>-all.jar`, which is
-unchanged.
+`framework-all`, `checker-qual`, and `checker-util`, like `framework` and `framework-all`. Build
+tools that read the Maven metadata, such as Gradle, Maven, and Bazel, are unaffected. A manually
+downloaded processor path needs the self-contained `checker-<version>-all.jar`, which is unchanged.
 
 A release contains the annotated JDK only as its binary stub file, not its source files.
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
