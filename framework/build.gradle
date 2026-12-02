@@ -348,6 +348,18 @@ tasks.named("clean") {
 }
 
 
+if (findProperty("release") == "true") {
+    tasks.named("test") {
+        // -AbinaryStubDiffCheck needs the source files of the annotated JDK, which the jars of a
+        // release build lack. Every other build runs these tests.
+        filter {
+            excludeTestsMatching("*.StubAnnotationValuesTest.constantExpressionValuesMatchJava")
+            excludeTestsMatching("*.BinaryStubsCommandLineTest.annotatedForOn*")
+            excludeTestsMatching("*.BinaryStubsCommandLineTest.mergeStubsWithSourceTextParsesTheAnnotatedJdk")
+        }
+    }
+}
+
 if (skipDelombok) {
     tasks.named("test") {
         exclude("**/ReturnsReceiverLombokTest.java")
