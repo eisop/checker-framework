@@ -1,9 +1,15 @@
 package org.checkerframework.framework.type;
 
+import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.util.TreePath;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
@@ -212,43 +218,67 @@ final class SupertypeFinder {
                                         .getTypeVarSubstitutor()
                                         .substitute(typeVarToTypeArg, dt));
             }
-            if (ElementUtils.isAnonymous(typeElement) && !superTypesNew.isEmpty()) {
-                adaptAnonymousSuperclassEnclosingType(type, superTypesNew.get(0));
+            if (classTree != null
+                    && typeElement.getKind() == ElementKind.CLASS
+                    && !superTypesNew.isEmpty()) {
+                if (ElementUtils.isAnonymous(typeElement)) {
+                    adaptSuperclassEnclosingType(
+                            type, superTypesNew.get(0), explicitEnclosingInstanceType(classTree));
+                } else if (classTree.getExtendsClause() != null
+                        && !writesEnclosingType(classTree.getExtendsClause())) {
+                    adaptSuperclassEnclosingType(type, superTypesNew.get(0), null);
+                }
             }
 
             return superTypesNew;
         }
 
         /**
-         * Sets the enclosing type of the superclass of an anonymous class to the type of the
-         * enclosing instance.
+         * Sets the enclosing type of the superclass of a class to the type of the enclosing
+         * instance of the superclass.
          *
-         * <p>The enclosing type of the type of an anonymous class instance creation such as {@code
-         * outer.new Inner() {}} is the type of the enclosing instance, here the type of {@code
-         * outer} (see {@link AnnotatedTypeFactory#getConstructorReceiverType}). The superclass of
-         * the anonymous class is {@code Inner} as a member of that type, but the type created from
-         * the class tree has the defaulted annotations of the Java type instead. Without this
-         * method, an {@code Outer<@Nullable String>.Inner} would not be a supertype of {@code
-         * outer.new Inner() {}} when {@code outer} has type {@code Outer<@Nullable String>}.
+         * <p>The superclass of a class that extends an inner class, as in {@code class Sub extends
+         * Inner} or {@code outer.new Inner() {}}, is {@code Inner} as a member of the type of its
+         * enclosing instance: the type of {@code outer}, or, without an explicit enclosing
+         * instance, the innermost enclosing type of the class that is a subclass of the enclosing
+         * class of {@code Inner} (JLS 8.1.3, 15.9.2). The type created from the class tree has the
+         * defaulted annotations of the Java type instead. Without this method, in a class that
+         * extends {@code Outer<@Nullable String>}, the superclass of {@code class Sub extends
+         * Inner} would be {@code Outer<@NonNull String>.Inner}, and an {@code Outer<@Nullable
+         * String>.Inner} would not be a supertype of {@code outer.new Inner() {}} when {@code
+         * outer} has type {@code Outer<@Nullable String>}.
          *
-         * @param type the type of an anonymous class
+         * @param type the type of a class
          * @param superclass the superclass of {@code type}; side-effected by this method
+         * @param explicitEnclosing the type of the explicit enclosing instance of an anonymous
+         *     class instance creation, or null if there is none
          */
-        private void adaptAnonymousSuperclassEnclosingType(
-                AnnotatedDeclaredType type, AnnotatedDeclaredType superclass) {
-            AnnotatedDeclaredType enclosing = type.getEnclosingType();
+        private void adaptSuperclassEnclosingType(
+                AnnotatedDeclaredType type,
+                AnnotatedDeclaredType superclass,
+                @Nullable AnnotatedTypeMirror explicitEnclosing) {
             AnnotatedDeclaredType superclassEnclosing = superclass.getEnclosingType();
-            if (enclosing == null || superclassEnclosing == null) {
+            if (superclassEnclosing == null) {
                 return;
             }
-            // Without an explicit enclosing instance, the enclosing instance of the superclass is
-            // the innermost enclosing instance of a subclass of the superclass's enclosing class
-            // (JLS 15.9.2), which need not be the anonymous class's own enclosing instance.
-            enclosing =
-                    AnnotatedTypes.innermostEnclosingSubtype(
-                            enclosing, superclassEnclosing.getUnderlyingType(), types);
-            if (enclosing == null) {
-                return;
+            AnnotatedDeclaredType enclosing;
+            if (explicitEnclosing instanceof AnnotatedDeclaredType) {
+                enclosing = (AnnotatedDeclaredType) explicitEnclosing;
+            } else {
+                // Without an explicit enclosing instance, the enclosing instance of the
+                // superclass is the innermost enclosing instance of a subclass of the
+                // superclass's enclosing class, which need not be the class's own enclosing
+                // instance.
+                enclosing = type.getEnclosingType();
+                if (enclosing == null) {
+                    return;
+                }
+                enclosing =
+                        AnnotatedTypes.innermostEnclosingSubtype(
+                                enclosing, superclassEnclosing.getUnderlyingType(), types);
+                if (enclosing == null) {
+                    return;
+                }
             }
             TypeMirror enclosingAsSuper =
                     TypesUtils.asSuper(
@@ -264,6 +294,52 @@ final class SupertypeFinder {
             }
             superclass.setEnclosingType(
                     AnnotatedTypes.asSuper(atypeFactory, enclosing, superclassEnclosing));
+        }
+
+        /**
+         * Returns the type of the explicit enclosing instance of the instance creation of an
+         * anonymous class, as {@code outer} in {@code outer.new Inner() {}}, or null if there is
+         * none.
+         *
+         * @param classTree the body of an anonymous class
+         * @return the type of the explicit enclosing instance, or null
+         */
+        private @Nullable AnnotatedTypeMirror explicitEnclosingInstanceType(ClassTree classTree) {
+            TreePath path = atypeFactory.getPath(classTree);
+            Tree parent = path == null ? null : path.getParentPath().getLeaf();
+            if (!(parent instanceof NewClassTree)) {
+                return null;
+            }
+            ExpressionTree enclosing = ((NewClassTree) parent).getEnclosingExpression();
+            return enclosing == null ? null : atypeFactory.getAnnotatedType(enclosing);
+        }
+
+        /**
+         * Returns true if the given extends clause writes the type arguments of the enclosing type
+         * of the superclass, as in {@code extends Outer<String>.Inner}.
+         *
+         * @param extendsClause the extends clause of a class
+         * @return true if {@code extendsClause} writes the enclosing type with type arguments
+         */
+        private static boolean writesEnclosingType(Tree extendsClause) {
+            Tree tree = extendsClause;
+            if (tree instanceof AnnotatedTypeTree) {
+                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+            }
+            if (tree instanceof ParameterizedTypeTree) {
+                tree = ((ParameterizedTypeTree) tree).getType();
+            }
+            if (tree instanceof AnnotatedTypeTree) {
+                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+            }
+            if (!(tree instanceof MemberSelectTree)) {
+                return false;
+            }
+            Tree qualifier = ((MemberSelectTree) tree).getExpression();
+            if (qualifier instanceof AnnotatedTypeTree) {
+                qualifier = ((AnnotatedTypeTree) qualifier).getUnderlyingType();
+            }
+            return qualifier instanceof ParameterizedTypeTree;
         }
 
         /**

@@ -113,7 +113,10 @@ the other type arguments are not resolved before the lambdas are.
 The checkers no longer crash or report false errors on the members of an inner class that extends
 its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
 in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
-from a superclass.
+from a superclass. A class that extends an inner class without writing its enclosing type, as
+`class Sub extends Inner` in a subclass of `Outer<@Nullable String>`, or an anonymous class created
+as `outer.new Inner() {...}`, now has `Inner` as a member of the type of its enclosing instance, such
+as `Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`.
 
 ### Implementation details
 

@@ -580,6 +580,18 @@ public class AnnotatedTypes {
         AnnotatedTypeMirror outer = receiverType;
         for (int i = 0; i < levels; i++) {
             TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
+            if (enclosingTypeElement.getTypeParameters().isEmpty()
+                    && outer.getKind() == TypeKind.DECLARED
+                    && ((AnnotatedDeclaredType) outer).getUnderlyingType().asElement()
+                            == enclosingTypeElement
+                    && ((AnnotatedDeclaredType) outer).getEnclosingType() != null) {
+                // outer is the class itself, which has no type parameters: its enclosing type is
+                // the base for the next level.  This is the common case of a member of a
+                // non-generic inner class, such as an iterator, of a generic class.
+                outer = ((AnnotatedDeclaredType) outer).getEnclosingType();
+                enclosingType = enclosingDeclaredType(enclosingType);
+                continue;
+            }
             AnnotatedDeclaredType enclosingDecl =
                     atypeFactory.getAnnotatedType(enclosingTypeElement);
             AnnotatedTypeMirror base = asOuterSuper(types, atypeFactory, outer, enclosingDecl);
