@@ -31,7 +31,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -280,11 +279,18 @@ final class SupertypeFinder {
                 // instance.
                 enclosing = type.getEnclosingType();
                 if (enclosing == null) {
-                    return;
+                    // A class in a static context: the simple name of the superclass is the
+                    // member of the innermost lexically enclosing class that is a subclass of the
+                    // superclass's enclosing class.
+                    enclosing =
+                            lexicallyEnclosingSubtype(
+                                    (TypeElement) type.getUnderlyingType().asElement(),
+                                    superclassEnclosing.getUnderlyingType());
+                } else {
+                    enclosing =
+                            AnnotatedTypes.innermostEnclosingSubtype(
+                                    enclosing, superclassEnclosing.getUnderlyingType(), types);
                 }
-                enclosing =
-                        AnnotatedTypes.innermostEnclosingSubtype(
-                                enclosing, superclassEnclosing.getUnderlyingType(), types);
                 if (enclosing == null) {
                     return;
                 }
@@ -337,12 +343,67 @@ final class SupertypeFinder {
             if (!(tree instanceof MemberSelectTree)) {
                 return null;
             }
-            Element qualifier =
-                    TreeUtils.elementFromTree(((MemberSelectTree) tree).getExpression());
-            if (!(qualifier instanceof TypeElement)) {
+            return classNameType(((MemberSelectTree) tree).getExpression());
+        }
+
+        /**
+         * Returns the type of the class that a class name denotes, or null if it does not denote a
+         * class. For a name {@code Sub.Mid} of an inner class {@code Mid}, the result is {@code
+         * Mid} as a member of {@code Sub}, whose enclosing type is {@code Sub} as a subtype of the
+         * class that declares {@code Mid}.
+         *
+         * @param name a class name, possibly qualified
+         * @return the type of the class that {@code name} denotes, or null
+         */
+        private @Nullable AnnotatedDeclaredType classNameType(Tree name) {
+            Tree tree = withoutAnnotationsAndTypeArguments(name);
+            if (!(TreeUtils.elementFromTree(tree) instanceof TypeElement)) {
                 return null;
             }
-            return atypeFactory.getAnnotatedType((TypeElement) qualifier);
+            AnnotatedTypeMirror treeType = atypeFactory.getAnnotatedTypeFromTypeTree(tree);
+            if (treeType.getKind() != TypeKind.DECLARED) {
+                return null;
+            }
+            AnnotatedDeclaredType result = (AnnotatedDeclaredType) treeType.deepCopy();
+            AnnotatedDeclaredType enclosing = result.getEnclosingType();
+            if (tree instanceof MemberSelectTree && enclosing != null) {
+                AnnotatedDeclaredType qualifier =
+                        classNameType(((MemberSelectTree) tree).getExpression());
+                if (qualifier != null) {
+                    TypeMirror qualifierAsSuper =
+                            TypesUtils.asSuper(
+                                    qualifier.getUnderlyingType(),
+                                    enclosing.getUnderlyingType(),
+                                    atypeFactory.getProcessingEnv());
+                    if (qualifierAsSuper != null
+                            && types.isSameType(qualifierAsSuper, enclosing.getUnderlyingType())) {
+                        result.setEnclosingType(
+                                AnnotatedTypes.asSuper(atypeFactory, qualifier, enclosing));
+                    }
+                }
+            }
+            return result;
+        }
+
+        /**
+         * Returns the declared type of the innermost class that lexically encloses {@code element}
+         * and is a subclass of {@code enclosingClass}, or null if there is none.
+         *
+         * @param element a class
+         * @param enclosingClass the enclosing class of an inner superclass of {@code element}
+         * @return the declared type of the innermost lexically enclosing subclass, or null
+         */
+        private @Nullable AnnotatedDeclaredType lexicallyEnclosingSubtype(
+                TypeElement element, TypeMirror enclosingClass) {
+            TypeMirror erasedEnclosingClass = types.erasure(enclosingClass);
+            for (TypeElement outer = ElementUtils.strictEnclosingTypeElement(element);
+                    outer != null;
+                    outer = ElementUtils.strictEnclosingTypeElement(outer)) {
+                if (types.isSubtype(types.erasure(outer.asType()), erasedEnclosingClass)) {
+                    return atypeFactory.getAnnotatedType(outer);
+                }
+            }
+            return null;
         }
 
         /**

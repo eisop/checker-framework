@@ -2709,8 +2709,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * fixed by the extends clause, so its enclosing instance, the {@code o} of {@code o.super()} or
      * else the innermost enclosing instance of a subclass of {@code Outer}, must be an {@code
      * Outer<String>}: otherwise the members that {@code Sub} inherits from {@code Inner} have the
-     * wrong type arguments. The qualifiers of the enclosing instance itself are checked only with
-     * {@code -AcheckEnclosingExpr}, as for {@code outer.new Inner()}.
+     * wrong type arguments. The qualifiers of the enclosing instance itself are not checked.
      *
      * @param superCall a superclass constructor invocation
      */
@@ -2751,6 +2750,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                             ? null
                             : AnnotatedTypes.innermostEnclosingSubtype(
                                     enclosing, formal.getUnderlyingType(), types);
+        }
+        while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
+            actual = ((AnnotatedTypeVariable) actual).getUpperBound();
         }
         if (actual == null || actual.getKind() != TypeKind.DECLARED) {
             return;

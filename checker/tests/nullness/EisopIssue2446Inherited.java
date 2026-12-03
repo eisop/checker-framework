@@ -105,6 +105,25 @@ class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
         }
     }
 
+    // A static nested class has no enclosing instance; Inner is the member of this class.
+    static class StaticNested extends Inner {
+        StaticNested(EisopIssue2446Enclosing e) {
+            e.super(null);
+        }
+
+        void use() {
+            // :: error: (dereference.of.nullable)
+            get().length();
+        }
+    }
+
+    class TypeVariable extends Inner {
+        <T extends EisopIssue2446Outer<String>> TypeVariable(T o) {
+            // :: error: (enclosingexpr.type.incompatible) :: error: (argument.type.incompatible)
+            o.super(null);
+        }
+    }
+
     class QualifiedOk extends Inner {
         QualifiedOk(EisopIssue2446Outer<@Nullable String> o) {
             o.super(null);
