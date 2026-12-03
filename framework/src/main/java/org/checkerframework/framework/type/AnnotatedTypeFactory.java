@@ -9,7 +9,6 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -7348,29 +7347,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return methodExe.getReturnType();
 
             case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditionalExpressionTree =
-                        (ConditionalExpressionTree) parentTree;
-                AnnotatedTypeMirror trueType =
-                        getAnnotatedType(conditionalExpressionTree.getTrueExpression());
-                AnnotatedTypeMirror falseType =
-                        getAnnotatedType(conditionalExpressionTree.getFalseExpression());
-
-                // Known cases where we must use LUB because falseType/trueType will not be equal:
-                // a) when one of the types is a type variable that extends a functional interface
-                //    or extends a type variable that extends a functional interface
-                // b) When one of the two sides of the expression is a reference to a sub-interface.
-                //   e.g.   interface ConsumeStr {
-                //              public void consume(String s)
-                //          }
-                //          interface SubConsumer extends ConsumeStr {
-                //              default void someOtherMethod() { ... }
-                //          }
-                //   SubConsumer s = ...;
-                //   ConsumeStr stringConsumer = (someCondition) ? s : System.out::println;
-                AnnotatedTypeMirror conditionalType =
-                        AnnotatedTypes.leastUpperBound(this, trueType, falseType);
-                assertIsFunctionalInterface(conditionalType.getUnderlyingType(), parentTree, tree);
-                return conditionalType;
+                // An operand of a conditional expression has the target type of the conditional
+                // expression (JLS 15.25.3).
+                return getFunctionalInterfaceType(parentTree);
             default:
                 TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
                 if (switchPath != null) {

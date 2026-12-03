@@ -4085,6 +4085,37 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Returns true if a result expression of {@code tree}, a conditional or switch expression, is a
+     * lambda expression or a method reference, possibly nested in parentheses or in another
+     * conditional or switch expression.
+     *
+     * @param tree an expression
+     * @return true if a result expression of {@code tree} is a lambda expression or a method
+     *     reference
+     */
+    private static boolean hasFunctionalResult(ExpressionTree tree) {
+        tree = TreeUtils.withoutParens(tree);
+        if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) {
+            return true;
+        }
+        if (tree instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
+            return hasFunctionalResult(conditional.getTrueExpression())
+                    || hasFunctionalResult(conditional.getFalseExpression());
+        }
+        if (TreeUtils.isSwitchExpression(tree)) {
+            Boolean result =
+                    new FunctionalSwitchExpressionScanner<Boolean, Void>(
+                                    (ExpressionTree resultTree, Void unused) ->
+                                            hasFunctionalResult(resultTree),
+                                    (r1, r2) -> (r1 != null && r1) || (r2 != null && r2))
+                            .scanSwitchExpression(tree, null);
+            return result != null && result;
+        }
+        return false;
+    }
+
+    /**
      * Checks the validity of an assignment (or pseudo-assignment) from a value to a variable and
      * emits an error message (through the compiler's messaging interface) if it is not valid.
      *
@@ -4099,6 +4130,36 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             ExpressionTree valueExpTree,
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
+        // A poly conditional or switch expression is compatible with its target type if each of
+        // its result expressions is (JLS 15.25.3, 15.28.1). Its own type, the least upper bound of
+        // the types of its result expressions, is not meaningful for a lambda expression or a
+        // method reference result, whose type is the target type.
+        ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
+        if (TreeUtils.isPolyExpression(withoutParens) && hasFunctionalResult(withoutParens)) {
+            if (withoutParens instanceof ConditionalExpressionTree) {
+                ConditionalExpressionTree conditional = (ConditionalExpressionTree) withoutParens;
+                boolean trueResult =
+                        commonAssignmentCheck(
+                                varType, conditional.getTrueExpression(), errorKey, extraArgs);
+                boolean falseResult =
+                        commonAssignmentCheck(
+                                varType, conditional.getFalseExpression(), errorKey, extraArgs);
+                return trueResult && falseResult;
+            }
+            if (TreeUtils.isSwitchExpression(withoutParens)) {
+                boolean[] result = {true};
+                new FunctionalSwitchExpressionScanner<Void, Void>(
+                                (ExpressionTree resultTree, Void unused) -> {
+                                    result[0] &=
+                                            commonAssignmentCheck(
+                                                    varType, resultTree, errorKey, extraArgs);
+                                    return null;
+                                },
+                                (r1, r2) -> null)
+                        .scanSwitchExpression(withoutParens, null);
+                return result[0];
+            }
+        }
         if (shouldSkipUses(valueExpTree)) {
             if (showchecks) {
                 System.out.printf(
