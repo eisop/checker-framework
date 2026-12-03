@@ -1360,13 +1360,8 @@ subprojects {
     // When checker:runtimeClasspath resolves project dependencies (e.g. framework), Gradle may
     // select shadowRuntimeElements, which points to the shadow jar (framework-VERSION-all.jar).
     // Change its Usage attribute so it doesn't conflict with standard runtimeElements.
-    //
-    // :checker is exempt: its published `checker` artifact IS the shadow jar, published via
-    // `components.shadow`, whose only runtime variant is shadowRuntimeElements. Renaming that
-    // variant's Usage there would leave the published module metadata with no variant a
-    // consumer can select for java-runtime, which is the failure PR #1822 reported.
     configurations.all {
-        if (name == "shadowRuntimeElements" && project.name != "checker") {
+        if (name == "shadowRuntimeElements") {
             attributes {
                 attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, "shadow-runtime-elements"))
             }
@@ -1377,9 +1372,9 @@ subprojects {
     // uses `from components.java` (dataflow, javacutil, framework) would therefore advertise
     // the fat "-all.jar" in its Gradle Module Metadata, under the placeholder Usage set above
     // that no consumer ever requests -- and really upload that jar, several MB per artifact.
-    // Nothing consumes those: :checker publishes its shadow jar deliberately through
-    // `components.shadow`, and framework-all is its own publication. Drop the variant so each
-    // module's metadata describes only the artifacts we actually intend to ship.
+    // Nothing consumes those: checker-all and framework-all are artifacts of their own
+    // publications. Drop the variant so each module's metadata describes only the artifacts we
+    // actually intend to ship.
     afterEvaluate {
         def javaComponent = components.findByName("java")
         def shadowRuntime = configurations.findByName("shadowRuntimeElements")
@@ -1403,6 +1398,16 @@ subprojects {
     java {
         withJavadocJar()
         withSourcesJar()
+    }
+
+    // A release ships the annotated JDK as its binary stub file only. Its source files are needed
+    // only by -AparseAllJdk and -AbinaryStubDiffCheck, debugging options for a Checker Framework
+    // built from source. The tests that use those options do not run in a release build (see
+    // framework/build.gradle and checker/build.gradle).
+    if (findProperty("release") == "true") {
+        tasks.withType(Jar).configureEach {
+            exclude("annotated-jdk/src/**")
+        }
     }
 
     // Things in this block reference definitions in the subproject that do not exist,
@@ -1578,6 +1583,20 @@ subprojects {
             }
         }
 
+        // The number of test JVMs that a Test task runs at once, outside CI: -PmaxParallelForks=N, or
+        // maxParallelForks=N in the gradle.properties of the Gradle user home. Each test JVM may use
+        // up to maxHeapSize, so a machine with less than 4 GB of memory per processor needs fewer than
+        // the default of one per processor.
+        int localMaxParallelForks = Runtime.runtime.availableProcessors()
+        String maxParallelForksProperty = findProperty("maxParallelForks")?.toString()
+        if (maxParallelForksProperty != null) {
+            if (!maxParallelForksProperty.isInteger() || maxParallelForksProperty.toInteger() < 1) {
+                throw new GradleException(
+                "maxParallelForks must be a positive integer, not '" + maxParallelForksProperty + "'")
+            }
+            localMaxParallelForks = maxParallelForksProperty.toInteger()
+        }
+
         // Configure JUnit tests
         tasks.withType(Test).configureEach {
             // How the tests get javac depends on the JDK that runs them.
@@ -1595,7 +1614,7 @@ subprojects {
             if (!System.getenv("TF_BUILD")?.equals("True")) {
                 // Not running under Azure Pipelines CI.
 
-                maxParallelForks = Runtime.runtime.availableProcessors()
+                maxParallelForks = localMaxParallelForks
             } else {
                 // Running under Azure Pipelines CI.
 
@@ -1854,6 +1873,31 @@ final addCheckerQualDependencyToPom(MavenPublication publication, String checker
         .appendNode("artifactId", "checker-qual").parent()
         .appendNode("version", checkerQualVersion).parent()
         .appendNode("scope", "runtime")
+    }
+}
+
+/**
+ * Registers a task that builds a sources or Javadoc jar that contains only a README.md, for a
+ * publication whose sources or Javadoc are those of another artifact. Maven Central requires a
+ * sources and a Javadoc jar for every published jar, and accepts such a placeholder.
+ *
+ * @param project the project to register the task in
+ * @param taskName the name of the task
+ * @param archiveBaseName the base name of the jar, such as "framework-all"
+ * @param classifier "sources" or "javadoc"
+ * @param readme the contents of README.md
+ */
+final registerPlaceholderJar(Project project, String taskName, String archiveBaseName,
+        String classifier, String readme) {
+    project.tasks.register(taskName, Jar) {
+        group = "Build"
+        description = "Builds a ${classifier} jar for ${archiveBaseName} that contains only a README.md."
+        it.archiveBaseName = archiveBaseName
+        archiveClassifier = classifier
+        destinationDirectory = project.layout.buildDirectory.dir("placeholder/${taskName}")
+        from(project.resources.text.fromString(readme)) {
+            rename { "README.md" }
+        }
     }
 }
 
