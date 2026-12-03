@@ -56,6 +56,11 @@ argument, such as the `? extends V` in an argument of type `List<Bar<? extends V
 `Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
 checkers.
 
+Type argument inference no longer crashes with a `False bound` for an invocation whose lambda
+argument contains an invocation with a lambda argument that in turn contains a generic invocation,
+as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
+parameter of `run` instead of the type argument that the innermost lambda determines.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -70,6 +75,7 @@ that names the artifact with that documentation.
 eisop#2555
 eisop#2691
 eisop#2692
+eisop#2693
 eisop#2695
 eisop#2720
 
