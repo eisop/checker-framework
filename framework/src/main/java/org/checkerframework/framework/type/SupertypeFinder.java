@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -222,11 +223,19 @@ final class SupertypeFinder {
                     && typeElement.getKind() == ElementKind.CLASS
                     && !superTypesNew.isEmpty()) {
                 if (ElementUtils.isAnonymous(typeElement)) {
-                    adaptSuperclassEnclosingType(
-                            type, superTypesNew.get(0), explicitEnclosingInstanceType(classTree));
+                    if (superTypesNew.get(0).getEnclosingType() != null) {
+                        adaptSuperclassEnclosingType(
+                                type,
+                                superTypesNew.get(0),
+                                explicitEnclosingInstanceType(classTree));
+                    }
                 } else if (classTree.getExtendsClause() != null
+                        && superTypesNew.get(0).getEnclosingType() != null
                         && !writesEnclosingType(classTree.getExtendsClause())) {
-                    adaptSuperclassEnclosingType(type, superTypesNew.get(0), null);
+                    adaptSuperclassEnclosingType(
+                            type,
+                            superTypesNew.get(0),
+                            qualifyingClassType(classTree.getExtendsClause()));
                 }
             }
 
@@ -315,14 +324,58 @@ final class SupertypeFinder {
         }
 
         /**
-         * Returns true if the given extends clause writes the type arguments of the enclosing type
-         * of the superclass, as in {@code extends Outer<String>.Inner}.
+         * Returns the type of the class that qualifies the superclass in the given extends clause,
+         * as {@code Sub} in {@code extends Sub.Inner}, or null if the superclass is not qualified
+         * by a class name. {@code Sub.Inner} is {@code Inner} as a member of {@code Sub}, so its
+         * enclosing type is {@code Sub} as a subtype of the class that declares {@code Inner}.
          *
          * @param extendsClause the extends clause of a class
-         * @return true if {@code extendsClause} writes the enclosing type with type arguments
+         * @return the type of the class that qualifies the superclass, or null
+         */
+        private @Nullable AnnotatedDeclaredType qualifyingClassType(Tree extendsClause) {
+            Tree tree = withoutAnnotationsAndTypeArguments(extendsClause);
+            if (!(tree instanceof MemberSelectTree)) {
+                return null;
+            }
+            Element qualifier =
+                    TreeUtils.elementFromTree(((MemberSelectTree) tree).getExpression());
+            if (!(qualifier instanceof TypeElement)) {
+                return null;
+            }
+            return atypeFactory.getAnnotatedType((TypeElement) qualifier);
+        }
+
+        /**
+         * Returns true if the given extends clause writes type arguments of an enclosing type of
+         * the superclass, as in {@code extends Outer<String>.Inner} or {@code extends
+         * Outer<String>.Mid.Inner}.
+         *
+         * @param extendsClause the extends clause of a class
+         * @return true if {@code extendsClause} writes type arguments of an enclosing type
          */
         private static boolean writesEnclosingType(Tree extendsClause) {
-            Tree tree = extendsClause;
+            Tree tree = withoutAnnotationsAndTypeArguments(extendsClause);
+            while (tree instanceof MemberSelectTree) {
+                Tree qualifier = ((MemberSelectTree) tree).getExpression();
+                if (qualifier instanceof AnnotatedTypeTree) {
+                    qualifier = ((AnnotatedTypeTree) qualifier).getUnderlyingType();
+                }
+                if (qualifier instanceof ParameterizedTypeTree) {
+                    return true;
+                }
+                tree = qualifier;
+            }
+            return false;
+        }
+
+        /**
+         * Returns the type tree without the annotations and type arguments of its outermost type,
+         * as {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
+         *
+         * @param tree a type tree
+         * @return {@code tree} without annotations and type arguments of its outermost type
+         */
+        private static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
             if (tree instanceof AnnotatedTypeTree) {
                 tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
             }
@@ -332,14 +385,7 @@ final class SupertypeFinder {
             if (tree instanceof AnnotatedTypeTree) {
                 tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
             }
-            if (!(tree instanceof MemberSelectTree)) {
-                return false;
-            }
-            Tree qualifier = ((MemberSelectTree) tree).getExpression();
-            if (qualifier instanceof AnnotatedTypeTree) {
-                qualifier = ((AnnotatedTypeTree) qualifier).getUnderlyingType();
-            }
-            return qualifier instanceof ParameterizedTypeTree;
+            return tree;
         }
 
         /**

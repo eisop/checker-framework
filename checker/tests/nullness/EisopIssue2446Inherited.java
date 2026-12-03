@@ -82,6 +82,48 @@ public class EisopIssue2446Inherited extends EisopIssue2446Outer<@Nullable Strin
     }
 }
 
+// The enclosing instance of a superclass constructor invocation must have the type arguments of the
+// enclosing type of the superclass.
+class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
+    EisopIssue2446Enclosing() {
+        super(null);
+    }
+
+    // The implicit enclosing instance, EisopIssue2446Enclosing.this, is an
+    // EisopIssue2446Outer<@Nullable String>.
+    class Explicit extends EisopIssue2446Outer<String>.Inner {
+        Explicit() {
+            // :: error: (enclosingexpr.type.incompatible)
+            super("");
+        }
+    }
+
+    class Qualified extends Inner {
+        Qualified(EisopIssue2446Outer<String> o) {
+            // :: error: (enclosingexpr.type.incompatible) :: error: (argument.type.incompatible)
+            o.super(null);
+        }
+    }
+
+    class QualifiedOk extends Inner {
+        QualifiedOk(EisopIssue2446Outer<@Nullable String> o) {
+            o.super(null);
+        }
+    }
+}
+
+// Inner as a member of EisopIssue2446Enclosing is EisopIssue2446Outer<@Nullable String>.Inner.
+class EisopIssue2446Top extends EisopIssue2446Enclosing.Inner {
+    EisopIssue2446Top(EisopIssue2446Enclosing e) {
+        e.super(null);
+    }
+
+    void use() {
+        // :: error: (dereference.of.nullable)
+        get().length();
+    }
+}
+
 class EisopIssue2446NonNull extends EisopIssue2446Outer<String> {
     EisopIssue2446NonNull() {
         super("");

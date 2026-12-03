@@ -582,8 +582,10 @@ public class AnnotatedTypes {
             TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
             if (enclosingTypeElement.getTypeParameters().isEmpty()
                     && outer.getKind() == TypeKind.DECLARED
-                    && ((AnnotatedDeclaredType) outer).getUnderlyingType().asElement()
-                            == enclosingTypeElement
+                    && ((AnnotatedDeclaredType) outer)
+                            .getUnderlyingType()
+                            .asElement()
+                            .equals(enclosingTypeElement)
                     && ((AnnotatedDeclaredType) outer).getEnclosingType() != null) {
                 // outer is the class itself, which has no type parameters: its enclosing type is
                 // the base for the next level.  This is the common case of a member of a

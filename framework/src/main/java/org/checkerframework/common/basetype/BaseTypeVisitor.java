@@ -2699,6 +2699,79 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     protected void checkSuperConstructorCall(MethodInvocationTree superCall) {
         checkThisOrSuperConstructorCall(superCall, "super.invocation.invalid");
+        checkSuperclassEnclosingInstance(superCall);
+    }
+
+    /**
+     * Checks that the qualifiers of the type arguments of the enclosing instance of a superclass
+     * constructor invocation are those of the enclosing type of the superclass, if the Java type
+     * arguments are the same. The superclass of {@code class Sub extends Outer<String>.Inner} is
+     * fixed by the extends clause, so its enclosing instance, the {@code o} of {@code o.super()} or
+     * else the innermost enclosing instance of a subclass of {@code Outer}, must be an {@code
+     * Outer<String>}: otherwise the members that {@code Sub} inherits from {@code Inner} have the
+     * wrong type arguments. The qualifiers of the enclosing instance itself are checked only with
+     * {@code -AcheckEnclosingExpr}, as for {@code outer.new Inner()}.
+     *
+     * @param superCall a superclass constructor invocation
+     */
+    private void checkSuperclassEnclosingInstance(MethodInvocationTree superCall) {
+        ClassTree classTree = TreePathUtil.enclosingClass(atypeFactory.getPath(superCall));
+        if (classTree == null) {
+            return;
+        }
+        TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
+        if (ElementUtils.isAnonymous(classElement)
+                || classElement.getSuperclass().getKind() != TypeKind.DECLARED) {
+            // The superclass of an anonymous class is a member of its enclosing instance's type.
+            return;
+        }
+        Element superclassElement = ((DeclaredType) classElement.getSuperclass()).asElement();
+        AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
+        AnnotatedDeclaredType superclass = null;
+        for (AnnotatedDeclaredType supertype : classType.directSupertypes()) {
+            if (supertype.getUnderlyingType().asElement().equals(superclassElement)) {
+                superclass = supertype;
+                break;
+            }
+        }
+        AnnotatedDeclaredType formal = superclass == null ? null : superclass.getEnclosingType();
+        if (formal == null || superclass.isUnderlyingTypeRaw()) {
+            return;
+        }
+        AnnotatedTypeMirror actual;
+        ExpressionTree methodSelect = superCall.getMethodSelect();
+        if (methodSelect instanceof MemberSelectTree) {
+            actual =
+                    atypeFactory.getAnnotatedType(
+                            ((MemberSelectTree) methodSelect).getExpression());
+        } else {
+            AnnotatedDeclaredType enclosing = classType.getEnclosingType();
+            actual =
+                    enclosing == null
+                            ? null
+                            : AnnotatedTypes.innermostEnclosingSubtype(
+                                    enclosing, formal.getUnderlyingType(), types);
+        }
+        if (actual == null || actual.getKind() != TypeKind.DECLARED) {
+            return;
+        }
+        AnnotatedDeclaredType actualAsFormal = AnnotatedTypes.asSuper(atypeFactory, actual, formal);
+        if (!types.isSameType(actualAsFormal.getUnderlyingType(), formal.getUnderlyingType())) {
+            // Java does not require the type arguments of the enclosing instance to be those of
+            // the enclosing type of the superclass; only check the qualifiers when they are.
+            return;
+        }
+        // Compare only the type arguments.
+        for (AnnotatedDeclaredType a = actualAsFormal, f = formal;
+                a != null && f != null;
+                a = a.getEnclosingType(), f = f.getEnclosingType()) {
+            a.replaceAnnotations(f.getAnnotations());
+        }
+        if (!typeHierarchy.isSubtype(actualAsFormal, formal)) {
+            FoundRequired pair = FoundRequired.of(actualAsFormal, formal);
+            checker.reportError(
+                    superCall, "enclosingexpr.type.incompatible", pair.found, pair.required);
+        }
     }
 
     /**
