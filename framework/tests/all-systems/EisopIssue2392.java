@@ -61,8 +61,12 @@ class EisopIssue2392 {
         Map<A, B> map();
     }
 
+    static Set keys(Map m) {
+        throw new Error();
+    }
+
     Set[] chain(Stream<Two> twos) {
-        return twos.map(Two::map).map(Map::keySet).toArray(Set[]::new);
+        return twos.map(Two::map).map(EisopIssue2392::keys).toArray(Set[]::new);
     }
 
     ArrayList[] constructorReference(Stream<Collection> colls) {
