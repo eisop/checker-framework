@@ -4668,12 +4668,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the element type of {@code expression}. This is usually the type of {@code
-     * expression.itertor().next()}. If {@code expression} is an array, it is the component type of
+     * expression.iterator().next()}. If {@code expression} is an array, it is the component type of
      * the array.
      *
      * @param expression an expression whose type is an array or implements {@link Iterable}
-     * @return the type of {@code expression.itertor().next()} or if {@code expression} is an array,
-     *     the component type of the array
+     * @return the type of {@code expression.iterator().next()} or if {@code expression} is an
+     *     array, the component type of the array
      */
     public AnnotatedTypeMirror getIterableElementType(ExpressionTree expression) {
         return getIterableElementType(expression, getAnnotatedType(expression));
@@ -4681,13 +4681,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the element type of {@code iterableType}. This is usually the type of {@code
-     * expression.itertor().next()}. If {@code expression} is an array, it is the component type of
+     * expression.iterator().next()}. If {@code expression} is an array, it is the component type of
      * the array.
      *
      * @param expression an expression whose type is an array or implements {@link Iterable}
      * @param iterableType the type of the expression
-     * @return the type of {@code expression.itertor().next()} or if {@code expression} is an array,
-     *     the component type of the array
+     * @return the type of {@code expression.iterator().next()} or if {@code expression} is an
+     *     array, the component type of the array
      */
     protected AnnotatedTypeMirror getIterableElementType(
             ExpressionTree expression, AnnotatedTypeMirror iterableType) {
@@ -4702,6 +4702,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
             case DECLARED:
+            case INTERSECTION:
                 AnnotatedDeclaredType dt =
                         AnnotatedTypes.asSuper(this, iterableType, this.iterableDeclType);
                 if (dt.getTypeArguments().isEmpty()) {
