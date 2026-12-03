@@ -2112,15 +2112,22 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             return shallowCopy(true);
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * <p>The erasure of an array type {@code T[]} is {@code |T|[]}. The underlying type is
+         * erased along with the component type, so that the two agree: the erasure of {@code
+         * List<String>[]} has the underlying type {@code List[]}.
+         *
+         * @return the erasure of this array type
+         */
         @Override
         public AnnotatedArrayType getErased() {
-            // IMPORTANT NOTE: The returned type is a fresh Object because
-            // the componentType is the only component of arrays and the
-            // call to getErased will return a fresh object.
-            // | T[ ] | = |T| [ ]
-            AnnotatedArrayType at = shallowCopy();
-            AnnotatedTypeMirror ct = at.getComponentType().getErased();
-            at.setComponentType(ct);
+            AnnotatedArrayType at =
+                    new AnnotatedArrayType(
+                            (ArrayType) atypeFactory.types.erasure(underlyingType), atypeFactory);
+            at.addAnnotations(this.getAnnotationsField());
+            at.setComponentType(getComponentType().getErased());
             return at;
         }
     }
@@ -3009,6 +3016,19 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         @Override
         public AnnotatedIntersectionType shallowCopy() {
             return shallowCopy(true);
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>The erasure of an intersection type {@code A & B} is {@code |A|}, the erasure of its
+         * first bound.
+         *
+         * @return the erasure of the first bound of this intersection type
+         */
+        @Override
+        public AnnotatedTypeMirror getErased() {
+            return getBounds().get(0).getErased();
         }
 
         /**

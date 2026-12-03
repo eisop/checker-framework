@@ -74,6 +74,19 @@ exception parameter (JLS 11.2.2), and infers `RuntimeException` when the lambda 
 exception, as `javac` does. For a method reference, it uses the exceptions of the referenced method
 instead of those of the functional interface.
 
+Type argument inference no longer crashes on an unchecked method invocation whose return type is an
+array of a generic type, such as `I<T>[]`, or an array of a type variable with a generic or
+intersection bound.
+
+For an unchecked method invocation, type argument inference follows javac instead of JLS 18.5.2.1:
+the type arguments are inferred without the target type, and the erasure of the instantiated return
+type is checked against the target type. This fixes crashes for code that javac accepts, such as
+`Comparable<String>[] r = m(rawList)` for `<T extends Object & Comparable<T>> T[] m(List<T> p)`.
+A qualifier of the target type no longer influences the inferred type argument: for
+`<T> T m(List<T> p)`, the Nullness Checker types `m(rawList)` as `@Nullable Object` in every
+context, so returning it, or using it where a `@NonNull` type is expected, is an error. Write the
+type argument explicitly, as in `C.<Object>m(rawList)`, to use a different type.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -86,8 +99,12 @@ that names the artifact with that documentation.
 `TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
 assignment.
 
+`AnnotatedArrayType#getErased` erases the underlying type together with the component type, and
+`AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
+
 ### Closed issues
 
+eisop#2393
 eisop#2397
 eisop#2398
 eisop#2555
@@ -96,6 +113,7 @@ eisop#2692
 eisop#2693
 eisop#2695
 eisop#2720
+eisop#2721
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
