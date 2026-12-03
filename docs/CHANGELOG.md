@@ -74,6 +74,11 @@ exception parameter (JLS 11.2.2), and infers `RuntimeException` when the lambda 
 exception, as `javac` does. For a method reference, it uses the exceptions of the referenced method
 instead of those of the functional interface.
 
+An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
+overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
+warning like any other bound, and in the type of an `instanceof` test, which is now checked for
+`instanceof.unsafe` and refines the type of the tested expression.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -86,6 +91,8 @@ that names the artifact with that documentation.
 `TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
 assignment.
 
+New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
 ### Closed issues
 
 eisop#2397
@@ -96,6 +103,7 @@ eisop#2692
 eisop#2693
 eisop#2695
 eisop#2720
+eisop#2730
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
