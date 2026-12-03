@@ -51,6 +51,11 @@ under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or wh
 a conditional or switch expression with such a result or a result under initialization, as in
 `new Qux(b ? this : x)`.
 
+Type argument inference no longer captures a wildcard type argument nested in the type of a method
+argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>` or
+`Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
+checkers.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -64,6 +69,7 @@ that names the artifact with that documentation.
 
 eisop#2555
 eisop#2691
+eisop#2692
 eisop#2695
 eisop#2720
 
