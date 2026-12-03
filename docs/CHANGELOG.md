@@ -103,6 +103,13 @@ type are their bounds, as for an invocation of the method on the raw type: with 
 `Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports `Function<Arg,
 Object> f = Arg::get`.
 
+Type argument inference no longer crashes or infers `Object` for nested `Collectors` with lambdas,
+such as `groupingBy(e -> e, groupingBy(it -> it))`, `groupingBy(a -> a.list(), mapping(a -> a.get(),
+toList()))`, or `collectingAndThen` and `partitioningBy` with `mapping`, nor for an F-bounded type
+parameter in a captured return type with a target type. As in `javac`, a type argument that is not a
+wildcard does not make its capture variable depend on the other type arguments, so the variables of
+the other type arguments are not resolved before the lambdas are.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -122,6 +129,7 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 ### Closed issues
 
+eisop#2390
 eisop#2392
 eisop#2393
 eisop#2395
@@ -134,6 +142,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
