@@ -87,6 +87,13 @@ A qualifier of the target type no longer influences the inferred type argument: 
 context, so returning it, or using it where a `@NonNull` type is expected, is an error. Write the
 type argument explicitly, as in `C.<Object>m(rawList)`, to use a different type.
 
+Type argument inference no longer crashes for a diamond or a generic method invocation that is a
+result expression of a switch expression that is itself an argument of a generic method, nor for a
+generic method invocation in the guard of a `case`. A lambda or method reference that is yielded
+from a `switch` statement within a switch expression no longer crashes the Checker Framework, nor
+does a constructor reference that is a result of a switch or conditional expression argument of a
+generic method.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -102,9 +109,12 @@ assignment.
 `AnnotatedArrayType#getErased` erases the underlying type together with the component type, and
 `AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
 
+New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
 ### Closed issues
 
 eisop#2393
+eisop#2395
 eisop#2397
 eisop#2398
 eisop#2555
