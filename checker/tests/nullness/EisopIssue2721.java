@@ -20,6 +20,10 @@ public class EisopIssue2721 {
         throw new Error();
     }
 
+    static <T extends Comparable<T>> T max(List<T> c) {
+        throw new Error();
+    }
+
     static <U> U id(U u) {
         return u;
     }
@@ -63,5 +67,11 @@ public class EisopIssue2721 {
         // :: error: (return.type.incompatible)
         // :: error: (argument.type.incompatible)
         return withArg(c, null);
+    }
+
+    void boundedTypeVariable(List c) {
+        // The erasure of T is its bound, @NonNull Comparable, so no target type is needed.
+        Comparable a = max(c);
+        @NonNull Object o = max(c);
     }
 }
