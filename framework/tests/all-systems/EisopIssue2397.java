@@ -1,6 +1,7 @@
 // The right-hand operand of a compound assignment is a standalone expression: the type arguments
 // of a generic method call there are inferred without a target type.
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -25,7 +26,7 @@ public class EisopIssue2397 {
     }
 
     static String diamond(String s) {
-        s += new java.util.ArrayList<>();
+        s += new ArrayList<>();
         return s;
     }
 }
