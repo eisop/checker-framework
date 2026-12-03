@@ -113,10 +113,18 @@ the other type arguments are not resolved before the lambdas are.
 The checkers no longer crash or report false errors on the members of an inner class that extends
 its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
 in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
-from a superclass. A class that extends an inner class without writing its enclosing type, as
-`class Sub extends Inner` in a subclass of `Outer<@Nullable String>`, or an anonymous class created
-as `outer.new Inner() {...}`, now has `Inner` as a member of the type of its enclosing instance, such
-as `Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`.
+from a superclass.
+
+A class that extends an inner class of a generic superclass without writing the type arguments of
+the enclosing type, as `class S extends Inner` or `class S extends Sub.Inner` for a
+`Sub extends Outer<@Nullable String>`, and an anonymous class created as `outer.new Inner() {...}`,
+now have `Inner` as a member of the type of the enclosing instance or of the qualifier, as
+`Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`. This also
+holds for classes in a static context and for such classes read from class files. A superclass
+constructor invocation, such as `o.super()` or an implicit `super()`, whose enclosing instance has
+different qualifiers on its type arguments than the enclosing type of the superclass is now an
+`enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
+instance creation, this check does not need `-AcheckEnclosingExpr`.
 
 ### Implementation details
 

@@ -2719,21 +2719,21 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return;
         }
         TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
-        if (ElementUtils.isAnonymous(classElement)
-                || classElement.getSuperclass().getKind() != TypeKind.DECLARED) {
+        TypeMirror javaSuperclass = classElement.getSuperclass();
+        if (javaSuperclass.getKind() != TypeKind.DECLARED
+                || ((DeclaredType) javaSuperclass).getEnclosingType().getKind()
+                        != TypeKind.DECLARED) {
+            // The superclass is not an inner class.
+            return;
+        }
+        if (ElementUtils.isAnonymous(classElement)) {
             // The superclass of an anonymous class is a member of its enclosing instance's type.
             return;
         }
-        Element superclassElement = ((DeclaredType) classElement.getSuperclass()).asElement();
         AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
-        AnnotatedDeclaredType superclass = null;
-        for (AnnotatedDeclaredType supertype : classType.directSupertypes()) {
-            if (supertype.getUnderlyingType().asElement().equals(superclassElement)) {
-                superclass = supertype;
-                break;
-            }
-        }
-        AnnotatedDeclaredType formal = superclass == null ? null : superclass.getEnclosingType();
+        // The first direct supertype of a class is its superclass.
+        AnnotatedDeclaredType superclass = classType.directSupertypes().get(0);
+        AnnotatedDeclaredType formal = superclass.getEnclosingType();
         if (formal == null || superclass.isUnderlyingTypeRaw()) {
             return;
         }
@@ -2753,6 +2753,19 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
         while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
             actual = ((AnnotatedTypeVariable) actual).getUpperBound();
+        }
+        if (actual != null && actual.getKind() == TypeKind.INTERSECTION) {
+            // The bound that is a subtype of the enclosing type of the superclass.
+            AnnotatedTypeMirror subtypeBound = null;
+            for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) actual).getBounds()) {
+                if (types.isSubtype(
+                        types.erasure(bound.getUnderlyingType()),
+                        types.erasure(formal.getUnderlyingType()))) {
+                    subtypeBound = bound;
+                    break;
+                }
+            }
+            actual = subtypeBound;
         }
         if (actual == null || actual.getKind() != TypeKind.DECLARED) {
             return;

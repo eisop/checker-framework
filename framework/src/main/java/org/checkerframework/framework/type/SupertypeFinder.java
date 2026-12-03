@@ -218,23 +218,30 @@ final class SupertypeFinder {
                                         .getTypeVarSubstitutor()
                                         .substitute(typeVarToTypeArg, dt));
             }
-            if (classTree != null
-                    && typeElement.getKind() == ElementKind.CLASS
-                    && !superTypesNew.isEmpty()) {
-                if (ElementUtils.isAnonymous(typeElement)) {
-                    if (superTypesNew.get(0).getEnclosingType() != null) {
-                        adaptSuperclassEnclosingType(
-                                type,
-                                superTypesNew.get(0),
-                                explicitEnclosingInstanceType(classTree));
-                    }
-                } else if (classTree.getExtendsClause() != null
-                        && superTypesNew.get(0).getEnclosingType() != null
-                        && !writesEnclosingType(classTree.getExtendsClause())) {
+            if (typeElement.getKind() == ElementKind.CLASS
+                    && !superTypesNew.isEmpty()
+                    && superTypesNew.get(0).getEnclosingType() != null) {
+                // The superclass is an inner class.
+                AnnotatedDeclaredType superclass = superTypesNew.get(0);
+                if (classTree == null) {
+                    // A class file does not record how the superclass was written; use the
+                    // enclosing instance.
+                    adaptSuperclassEnclosingType(type, superclass, null);
+                } else if (ElementUtils.isAnonymous(typeElement)) {
                     adaptSuperclassEnclosingType(
-                            type,
-                            superTypesNew.get(0),
-                            qualifyingClassType(classTree.getExtendsClause()));
+                            type, superclass, explicitEnclosingInstanceType(classTree));
+                } else if (classTree.getExtendsClause() != null) {
+                    Tree extendsName =
+                            withoutAnnotationsAndTypeArguments(classTree.getExtendsClause());
+                    if (!writesEnclosingTypeArguments(extendsName)) {
+                        // For a qualified name Q.Inner, the superclass is Inner as a member of Q.
+                        AnnotatedDeclaredType qualifier =
+                                extendsName instanceof MemberSelectTree
+                                        ? classNameType(
+                                                ((MemberSelectTree) extendsName).getExpression())
+                                        : null;
+                        adaptSuperclassEnclosingType(type, superclass, qualifier);
+                    }
                 }
             }
 
@@ -258,38 +265,41 @@ final class SupertypeFinder {
          *
          * @param type the type of a class
          * @param superclass the superclass of {@code type}; side-effected by this method
-         * @param explicitEnclosing the type of the explicit enclosing instance of an anonymous
-         *     class instance creation, or null if there is none
+         * @param memberOf the type that the superclass is a member of, if it is known from the
+         *     source: the type of the explicit enclosing instance of an anonymous class instance
+         *     creation, or the type of the qualifier {@code Q} of a superclass written as {@code
+         *     Q.Inner}; otherwise null
          */
         private void adaptSuperclassEnclosingType(
                 AnnotatedDeclaredType type,
                 AnnotatedDeclaredType superclass,
-                @Nullable AnnotatedTypeMirror explicitEnclosing) {
+                @Nullable AnnotatedTypeMirror memberOf) {
             AnnotatedDeclaredType superclassEnclosing = superclass.getEnclosingType();
             if (superclassEnclosing == null) {
                 return;
             }
             AnnotatedDeclaredType enclosing;
-            if (explicitEnclosing instanceof AnnotatedDeclaredType) {
-                enclosing = (AnnotatedDeclaredType) explicitEnclosing;
+            if (memberOf instanceof AnnotatedDeclaredType) {
+                enclosing = (AnnotatedDeclaredType) memberOf;
             } else {
                 // Without an explicit enclosing instance, the enclosing instance of the
                 // superclass is the innermost enclosing instance of a subclass of the
                 // superclass's enclosing class, which need not be the class's own enclosing
                 // instance.
                 enclosing = type.getEnclosingType();
+                if (enclosing != null) {
+                    enclosing =
+                            AnnotatedTypes.innermostEnclosingSubtype(
+                                    enclosing, superclassEnclosing.getUnderlyingType(), types);
+                }
                 if (enclosing == null) {
-                    // A class in a static context: the simple name of the superclass is the
-                    // member of the innermost lexically enclosing class that is a subclass of the
-                    // superclass's enclosing class.
+                    // No enclosing instance is a subclass, as for a class in a static context:
+                    // the simple name of the superclass is the member of the innermost lexically
+                    // enclosing class that is a subclass of the superclass's enclosing class.
                     enclosing =
                             lexicallyEnclosingSubtype(
                                     (TypeElement) type.getUnderlyingType().asElement(),
                                     superclassEnclosing.getUnderlyingType());
-                } else {
-                    enclosing =
-                            AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, superclassEnclosing.getUnderlyingType(), types);
                 }
                 if (enclosing == null) {
                     return;
@@ -330,23 +340,6 @@ final class SupertypeFinder {
         }
 
         /**
-         * Returns the type of the class that qualifies the superclass in the given extends clause,
-         * as {@code Sub} in {@code extends Sub.Inner}, or null if the superclass is not qualified
-         * by a class name. {@code Sub.Inner} is {@code Inner} as a member of {@code Sub}, so its
-         * enclosing type is {@code Sub} as a subtype of the class that declares {@code Inner}.
-         *
-         * @param extendsClause the extends clause of a class
-         * @return the type of the class that qualifies the superclass, or null
-         */
-        private @Nullable AnnotatedDeclaredType qualifyingClassType(Tree extendsClause) {
-            Tree tree = withoutAnnotationsAndTypeArguments(extendsClause);
-            if (!(tree instanceof MemberSelectTree)) {
-                return null;
-            }
-            return classNameType(((MemberSelectTree) tree).getExpression());
-        }
-
-        /**
          * Returns the type of the class that a class name denotes, or null if it does not denote a
          * class. For a name {@code Sub.Mid} of an inner class {@code Mid}, the result is {@code
          * Mid} as a member of {@code Sub}, whose enclosing type is {@code Sub} as a subtype of the
@@ -360,11 +353,9 @@ final class SupertypeFinder {
             if (!(TreeUtils.elementFromTree(tree) instanceof TypeElement)) {
                 return null;
             }
-            AnnotatedTypeMirror treeType = atypeFactory.getAnnotatedTypeFromTypeTree(tree);
-            if (treeType.getKind() != TypeKind.DECLARED) {
-                return null;
-            }
-            AnnotatedDeclaredType result = (AnnotatedDeclaredType) treeType.deepCopy();
+            // A fresh type, which this method may side-effect.
+            AnnotatedDeclaredType result =
+                    (AnnotatedDeclaredType) atypeFactory.getAnnotatedTypeFromTypeTree(tree);
             AnnotatedDeclaredType enclosing = result.getEnclosingType();
             if (tree instanceof MemberSelectTree && enclosing != null) {
                 AnnotatedDeclaredType qualifier =
@@ -407,15 +398,15 @@ final class SupertypeFinder {
         }
 
         /**
-         * Returns true if the given extends clause writes type arguments of an enclosing type of
-         * the superclass, as in {@code extends Outer<String>.Inner} or {@code extends
-         * Outer<String>.Mid.Inner}.
+         * Returns true if the given superclass name writes type arguments of an enclosing type, as
+         * {@code Outer<String>.Inner} or {@code Outer<String>.Mid.Inner}.
          *
-         * @param extendsClause the extends clause of a class
-         * @return true if {@code extendsClause} writes type arguments of an enclosing type
+         * @param name the name of a superclass, without the annotations and type arguments of the
+         *     named class
+         * @return true if {@code name} writes type arguments of an enclosing type
          */
-        private static boolean writesEnclosingType(Tree extendsClause) {
-            Tree tree = withoutAnnotationsAndTypeArguments(extendsClause);
+        private static boolean writesEnclosingTypeArguments(Tree name) {
+            Tree tree = name;
             while (tree instanceof MemberSelectTree) {
                 Tree qualifier = ((MemberSelectTree) tree).getExpression();
                 if (qualifier instanceof AnnotatedTypeTree) {
@@ -430,11 +421,11 @@ final class SupertypeFinder {
         }
 
         /**
-         * Returns the type tree without the annotations and type arguments of its outermost type,
+         * Returns the type tree without the annotations and type arguments of the class it names,
          * as {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
          *
          * @param tree a type tree
-         * @return {@code tree} without annotations and type arguments of its outermost type
+         * @return {@code tree} without the annotations and type arguments of the class it names
          */
         private static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
             if (tree instanceof AnnotatedTypeTree) {

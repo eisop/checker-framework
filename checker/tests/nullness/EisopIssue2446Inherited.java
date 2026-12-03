@@ -117,6 +117,21 @@ class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
         }
     }
 
+    // No enclosing instance of an inner class of a static nested class is a subclass of
+    // EisopIssue2446Outer; Inner is the member of the lexically enclosing class.
+    static class StaticHolder {
+        class InHolder extends Inner {
+            InHolder(EisopIssue2446Enclosing e) {
+                e.super(null);
+            }
+
+            void use() {
+                // :: error: (dereference.of.nullable)
+                get().length();
+            }
+        }
+    }
+
     class TypeVariable extends Inner {
         <T extends EisopIssue2446Outer<String>> TypeVariable(T o) {
             // :: error: (enclosingexpr.type.incompatible) :: error: (argument.type.incompatible)
@@ -128,6 +143,41 @@ class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
         QualifiedOk(EisopIssue2446Outer<@Nullable String> o) {
             o.super(null);
         }
+    }
+}
+
+// A superclass named through two levels: Mid as a member of EisopIssue2446MidSub is
+// EisopIssue2446Mid<@Nullable String>.Mid.
+class EisopIssue2446Mid<V extends @Nullable Object> {
+    V f;
+
+    EisopIssue2446Mid(V v) {
+        f = v;
+    }
+
+    class Mid {
+        class Deep {
+            V get() {
+                return f;
+            }
+        }
+    }
+}
+
+class EisopIssue2446MidSub extends EisopIssue2446Mid<@Nullable String> {
+    EisopIssue2446MidSub() {
+        super(null);
+    }
+}
+
+class EisopIssue2446Deeper extends EisopIssue2446MidSub.Mid.Deep {
+    EisopIssue2446Deeper(EisopIssue2446MidSub s) {
+        s.new Mid().super();
+    }
+
+    void use() {
+        // :: error: (dereference.of.nullable)
+        get().length();
     }
 }
 
