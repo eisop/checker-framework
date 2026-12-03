@@ -443,29 +443,34 @@ public class ConstraintSet implements ReductionResult {
     /**
      * Reduces the additional argument constraints in this set whose invocation has been reduced as
      * part of this inference problem (see {@link AdditionalArgument#isInvocationReduced}) and adds
-     * the resulting constraints to this set.
+     * the resulting constraints to this set. A resulting constraint may itself be such an
+     * additional argument constraint, for an invocation in a lambda that is an argument of the
+     * reduced invocation, so this repeats until there are none left.
      *
      * @param context the context
      */
     public void reduceAdditionalArgsOfReducedInvocations(Java8InferenceContext context) {
-        ConstraintSet reduced = null;
-        for (Iterator<Constraint> iter = list.iterator(); iter.hasNext(); ) {
-            Constraint constraint = iter.next();
-            if (constraint instanceof AdditionalArgument
-                    && ((AdditionalArgument) constraint).isInvocationReduced(context)) {
-                iter.remove();
-                fastLookup.remove(constraint);
-                ConstraintSet set = ((AdditionalArgument) constraint).reduce(context);
-                if (reduced == null) {
-                    reduced = set;
-                } else {
-                    reduced.addAll(set);
+        ConstraintSet reduced;
+        do {
+            reduced = null;
+            for (Iterator<Constraint> iter = list.iterator(); iter.hasNext(); ) {
+                Constraint constraint = iter.next();
+                if (constraint instanceof AdditionalArgument
+                        && ((AdditionalArgument) constraint).isInvocationReduced(context)) {
+                    iter.remove();
+                    fastLookup.remove(constraint);
+                    ConstraintSet set = ((AdditionalArgument) constraint).reduce(context);
+                    if (reduced == null) {
+                        reduced = set;
+                    } else {
+                        reduced.addAll(set);
+                    }
                 }
             }
-        }
-        if (reduced != null) {
-            addAll(reduced);
-        }
+            if (reduced != null) {
+                addAll(reduced);
+            }
+        } while (reduced != null);
     }
 
     /**

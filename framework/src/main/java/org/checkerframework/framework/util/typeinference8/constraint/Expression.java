@@ -7,6 +7,7 @@ import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
@@ -271,7 +272,24 @@ public class Expression extends TypeConstraint {
             b2 =
                     context.inference.createB2MethodRef(
                             compileTimeDecl, T.getFunctionTypeParameterTypes(), map);
-            if (!compileTimeReturn.isProper()) {
+            if (b2.isUncheckedConversion() && isMemberOfRawTypeToSearch(memRef)) {
+                // As javac does (Types#memberType), use the erasure of the member: its return type
+                // is the erasure of the declared return type, whatever the other parameter types
+                // of the function type are. The bounds in b2 come from those parameter types and
+                // do not apply.
+                compileTimeReturn = compileTimeDecl.getReturnType(null).getErased();
+                b2 = new BoundSet(context);
+            } else if (b2.isUncheckedConversion()) {
+                // Unchecked conversion was necessary for the compile-time declaration to be
+                // applicable. As for an unchecked invocation, javac resolves the type arguments
+                // without the target type and checks the erasure of the instantiated return type
+                // against the return type of the function type. The method reference is resolved
+                // in its own context, so the enclosing invocation needs unchecked conversion only
+                // if that check does.
+                b2.setUncheckedConversion(false);
+                return context.inference.createB3ForUncheckedInvocation(
+                        b2, memRef, compileTimeReturn, r);
+            } else if (!compileTimeReturn.isProper()) {
                 return context.inference.createB3(b2, memRef, compileTimeDecl, r, map);
             }
         } else {
@@ -300,6 +318,24 @@ public class Expression extends TypeConstraint {
                                 r,
                                 TypeConstraint.Kind.TYPE_COMPATIBILITY)),
                 b2);
+    }
+
+    /**
+     * Returns true if the type to search of {@code memRef} is raw (JLS 15.13.1) and the
+     * compile-time declaration is a non-static member of a generic class, whose type javac erases
+     * (Types#memberType). A member of a class that is not generic, such as {@code getClass}, is not
+     * erased.
+     *
+     * @param memRef a method reference
+     * @return true if the type of the compile-time declaration of {@code memRef} is erased
+     */
+    private static boolean isMemberOfRawTypeToSearch(MemberReferenceTree memRef) {
+        if (!MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()
+                || !TypesUtils.isRaw(TreeUtils.typeOf(memRef.getQualifierExpression()))) {
+            return false;
+        }
+        Symbol member = (Symbol) TreeUtils.elementFromUse(memRef);
+        return !member.isStatic() && member.owner.type.allparams().nonEmpty();
     }
 
     /**
