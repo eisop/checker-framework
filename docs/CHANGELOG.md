@@ -66,6 +66,14 @@ no longer makes type argument inference crash. Its type arguments are inferred w
 type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
 influences the inferred type arguments.
 
+Type argument inference no longer crashes on a lambda whose functional interface throws a type
+variable and whose body contains a `try` statement, a nested lambda, or an anonymous class. For
+such a lambda, it now also includes the exceptions of the implicit `close` calls of a
+`try`-with-resources statement, rethrows only the caught exceptions for a final or effectively final
+exception parameter (JLS 11.2.2), and infers `RuntimeException` when the lambda throws no checked
+exception, as `javac` does. For a method reference, it uses the exceptions of the referenced method
+instead of those of the functional interface.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -81,6 +89,7 @@ assignment.
 ### Closed issues
 
 eisop#2397
+eisop#2398
 eisop#2555
 eisop#2691
 eisop#2692
