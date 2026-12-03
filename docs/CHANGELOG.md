@@ -39,6 +39,33 @@ A release contains the annotated JDK only as its binary stub file, not its sourc
 `-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
 `-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
 
+An enhanced `for` loop over an expression whose type is an intersection type, such as a type
+variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
+no longer crashes the checkers.
+
+The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
+with a diamond as a constructor argument whose type arguments are inferred together with it, as in
+`new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
+under initialization when an argument creates an object with a diamond from an argument that is
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or when an argument is
+a conditional or switch expression with such a result or a result under initialization, as in
+`new Qux(b ? this : x)`.
+
+Type argument inference no longer captures a wildcard type argument nested in the type of a method
+argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>` or
+`Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
+checkers.
+
+Type argument inference no longer crashes with a `False bound` for an invocation whose lambda
+argument contains an invocation with a lambda argument that in turn contains a generic invocation,
+as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
+parameter of `run` instead of the type argument that the innermost lambda determines.
+
+A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
+no longer makes type argument inference crash. Its type arguments are inferred without a target
+type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
+influences the inferred type arguments.
+
 Type argument inference no longer crashes on a lambda whose functional interface throws a type
 variable and whose body contains a `try` statement, a nested lambda, or an anonymous class. For
 such a lambda, it now also includes the exceptions of the implicit `close` calls of a
@@ -56,10 +83,19 @@ contains the annotated JDK, and the Javadoc jars of `framework-all`, the shaded 
 and `checker-qual-android`, and the sources jars of the shaded dataflow artifacts, contain a README
 that names the artifact with that documentation.
 
+`TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
+assignment.
+
 ### Closed issues
 
+eisop#2397
 eisop#2398
+eisop#2555
+eisop#2691
+eisop#2692
+eisop#2693
 eisop#2695
+eisop#2720
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

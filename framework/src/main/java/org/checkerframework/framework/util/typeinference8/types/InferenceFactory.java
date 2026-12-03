@@ -1,7 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -242,17 +241,9 @@ public class InferenceFactory {
                     return new ProperType(res, res.getUnderlyingType(), this.context);
                 }
             default:
-                if (context.getKind().asInterface() == CompoundAssignmentTree.class) {
-                    // 11 Tree kinds are compound assignments, so don't use it in the switch
-                    ExpressionTree var = ((CompoundAssignmentTree) context).getVariable();
-                    AnnotatedTypeMirror res = factory.getAnnotatedTypeLhs(var);
-
-                    return new ProperType(res, TreeUtils.typeOf(var), this.context);
-                } else {
-                    throw new BugInCF(
-                            "Unexpected assignment context.%nKind: %s%nTree: %s",
-                            context.getKind(), context);
-                }
+                throw new BugInCF(
+                        "Unexpected assignment context.%nKind: %s%nTree: %s",
+                        context.getKind(), context);
         }
     }
 
