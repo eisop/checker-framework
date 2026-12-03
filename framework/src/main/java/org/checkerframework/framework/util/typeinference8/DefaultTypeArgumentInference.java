@@ -17,6 +17,7 @@ import org.checkerframework.framework.util.typeinference8.types.Variable;
 import org.checkerframework.framework.util.typeinference8.util.InferenceBudgetExceededError;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayDeque;
@@ -390,22 +391,16 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                 }
                 return tree;
             default:
-                if (TreeUtils.isYield(parentTree)) {
-                    parentPath = parentPath.getParentPath();
-                    // The first parent is a case statement.
-                    parentPath = parentPath.getParentPath();
-                    parentTree = parentPath.getLeaf();
+                TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
+                if (switchPath == null) {
+                    return tree;
                 }
-                if (TreeUtils.isSwitchExpression(parentTree)) {
-                    // case SWITCH_EXPRESSION:
-                    ExpressionTree outerTree =
-                            outerInference((ExpressionTree) parentTree, parentPath.getParentPath());
-                    if (outerTree == parentTree) {
-                        return tree;
-                    }
-                    return outerTree;
+                ExpressionTree switchTree = (ExpressionTree) switchPath.getLeaf();
+                ExpressionTree outerTree = outerInference(switchTree, switchPath.getParentPath());
+                if (outerTree == switchTree) {
+                    return tree;
                 }
-                return tree;
+                return outerTree;
         }
     }
 

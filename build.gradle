@@ -1583,6 +1583,20 @@ subprojects {
             }
         }
 
+        // The number of test JVMs that a Test task runs at once, outside CI: -PmaxParallelForks=N, or
+        // maxParallelForks=N in the gradle.properties of the Gradle user home. Each test JVM may use
+        // up to maxHeapSize, so a machine with less than 4 GB of memory per processor needs fewer than
+        // the default of one per processor.
+        int localMaxParallelForks = Runtime.runtime.availableProcessors()
+        String maxParallelForksProperty = findProperty("maxParallelForks")?.toString()
+        if (maxParallelForksProperty != null) {
+            if (!maxParallelForksProperty.isInteger() || maxParallelForksProperty.toInteger() < 1) {
+                throw new GradleException(
+                "maxParallelForks must be a positive integer, not '" + maxParallelForksProperty + "'")
+            }
+            localMaxParallelForks = maxParallelForksProperty.toInteger()
+        }
+
         // Configure JUnit tests
         tasks.withType(Test).configureEach {
             // How the tests get javac depends on the JDK that runs them.
@@ -1600,7 +1614,7 @@ subprojects {
             if (!System.getenv("TF_BUILD")?.equals("True")) {
                 // Not running under Azure Pipelines CI.
 
-                maxParallelForks = Runtime.runtime.availableProcessors()
+                maxParallelForks = localMaxParallelForks
             } else {
                 // Running under Azure Pipelines CI.
 

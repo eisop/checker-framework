@@ -48,6 +48,14 @@ public class Typing extends TypeConstraint {
     private boolean isCovarTypeArg;
 
     /**
+     * True if this is a subtyping constraint whose left-hand side {@link #S} is not captured when
+     * the constraint is reduced. Only the type of an expression is captured; as in javac's {@code
+     * Types.isSubtypeNoCapture}, a type argument, the bound of a wildcard, an array component type,
+     * an enclosing type, and the upper bound of a type variable are not.
+     */
+    private final boolean noCapture;
+
+    /**
      * Creates a typing constraint.
      *
      * @param parent the constraint whose reduction created this constraint
@@ -83,6 +91,26 @@ public class Typing extends TypeConstraint {
      */
     public Typing(
             Constraint parent, AbstractType S, AbstractType t, Kind kind, boolean covarTypeArg) {
+        this(parent, S, t, kind, covarTypeArg, false);
+    }
+
+    /**
+     * Creates a typing constraint.
+     *
+     * @param parent the constraint whose reduction created this constraint
+     * @param S left-hand side type
+     * @param t right-hand side type
+     * @param kind the kind of constraint
+     * @param covarTypeArg true if the constraint is for a covariant type argument
+     * @param noCapture true if this is a subtyping constraint whose left-hand side is not captured
+     */
+    private Typing(
+            Constraint parent,
+            AbstractType S,
+            AbstractType t,
+            Kind kind,
+            boolean covarTypeArg,
+            boolean noCapture) {
         super(parent, t);
         assert S != null;
         switch (kind) {
@@ -97,6 +125,31 @@ public class Typing extends TypeConstraint {
         this.S = S;
         this.kind = kind;
         this.isCovarTypeArg = covarTypeArg;
+        this.noCapture = noCapture;
+    }
+
+    /**
+     * Returns the subtyping constraint {@code S <: T}, produced by reducing this constraint, whose
+     * left-hand side is not captured.
+     *
+     * @param S left-hand side type
+     * @param T right-hand side type
+     * @return the subtyping constraint {@code S <: T}
+     */
+    private Typing subtypeNoCapture(AbstractType S, AbstractType T) {
+        return new Typing(this, S, T, Kind.SUBTYPE, false, true);
+    }
+
+    /**
+     * Returns the subtyping constraint {@code S <: T}, produced by reducing this subtyping
+     * constraint, whose left-hand side is captured if and only if this constraint's is.
+     *
+     * @param S left-hand side type
+     * @param T right-hand side type
+     * @return the subtyping constraint {@code S <: T}
+     */
+    private Typing subtypeSameCapture(AbstractType S, AbstractType T) {
+        return new Typing(this, S, T, Kind.SUBTYPE, false, noCapture);
     }
 
     /**
@@ -237,13 +290,17 @@ public class Typing extends TypeConstraint {
                     // an inference variable here, as for a capture of "? extends alpha". Reduce
                     // upperBound(S) <: T, as javac's Types.isSubtype does (JLS 4.10.2); a proper
                     // bound still reduces to false.
-                    return new Typing(this, S.getTypeVarUpperBound(), T, Kind.SUBTYPE);
+                    return subtypeNoCapture(S.getTypeVarUpperBound(), T);
                 }
                 return ConstraintSet.FALSE;
             }
             // Capturing is not in the JLS, but otherwise wildcards appear in the constraints
-            // against the type arguments, which causes crashes.
-            sAsSuper = sAsSuper.capture(context);
+            // against the type arguments, which causes crashes. Like javac, do not capture S if
+            // it is not the type of an expression: for Bar<? extends V> <: Bar<? extends alpha>,
+            // capturing would infer a fresh capture variable for alpha where javac infers V.
+            if (!noCapture) {
+                sAsSuper = sAsSuper.capture(context);
+            }
             if (sAsSuper.isRaw() || T.isRaw()) {
                 return ReductionResult.UNCHECKED_CONVERSION;
             }
@@ -272,7 +329,7 @@ public class Typing extends TypeConstraint {
                     // sAsSuper is a raw type such as Outer.Inner, whose enclosing type is raw.
                     return ReductionResult.UNCHECKED_CONVERSION;
                 }
-                set.add(new Typing(this, sEnclosing, tEnclosing, Kind.SUBTYPE));
+                set.add(subtypeNoCapture(sEnclosing, tEnclosing));
             }
 
             return set;
@@ -281,7 +338,7 @@ public class Typing extends TypeConstraint {
             // The supertypes of a captured type variable are those of its upper bound, which here
             // mentions an inference variable, so whether T is among them is not yet known.  See
             // the comment in reduceSubtypeTypeVariable.
-            return new Typing(this, S.getTypeVarUpperBound(), T, Kind.SUBTYPE);
+            return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             // The constraint reduces to true if T is among the supertypes of S, and false
             // otherwise.
@@ -303,8 +360,7 @@ public class Typing extends TypeConstraint {
         if (msArrayType.isPrimitiveArray() && T.isPrimitiveArray()) {
             return ConstraintSet.TRUE;
         } else {
-            return new Typing(
-                    this, msArrayType.getComponentType(), T.getComponentType(), Kind.SUBTYPE);
+            return subtypeNoCapture(msArrayType.getComponentType(), T.getComponentType());
         }
     }
 
@@ -318,9 +374,9 @@ public class Typing extends TypeConstraint {
         if (S.getTypeKind() == TypeKind.INTERSECTION) {
             return ConstraintSet.TRUE;
         } else if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
-            return new Typing(this, S, T.getTypeVarLowerBound(), Kind.SUBTYPE);
+            return subtypeSameCapture(S, T.getTypeVarLowerBound());
         } else if (T.getTypeKind() == TypeKind.WILDCARD && T.isLowerBoundedWildcard()) {
-            return new Typing(this, S, T.getWildcardLowerBound(), Kind.SUBTYPE);
+            return subtypeSameCapture(S, T.getWildcardLowerBound());
         } else if (S.getTypeKind() == TypeKind.TYPEVAR
                 && TypesUtils.isCapturedTypeVariable(S.getJavaType())) {
             // JLS 18.2.3 lists only the three cases above and otherwise reduces to false, which is
@@ -329,7 +385,7 @@ public class Typing extends TypeConstraint {
             // -- "? extends X", "? super X", or unbounded -- it was captured from.  It therefore
             // suffices for that upper bound to be a subtype of T.  This is a sound step, not an
             // equivalence: it can turn a true constraint into a false one, never the reverse.
-            return new Typing(this, S.getTypeVarUpperBound(), T, Kind.SUBTYPE);
+            return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             return ConstraintSet.FALSE;
         }
@@ -344,7 +400,7 @@ public class Typing extends TypeConstraint {
     private ReductionResult reduceSubtypingIntersection() {
         ConstraintSet constraintSet = new ConstraintSet();
         for (AbstractType bound : T.getIntersectionBounds()) {
-            constraintSet.add(new Typing(this, S, bound, Kind.SUBTYPE));
+            constraintSet.add(subtypeSameCapture(S, bound));
         }
         return constraintSet;
     }
@@ -361,7 +417,7 @@ public class Typing extends TypeConstraint {
                 return ConstraintSet.FALSE;
             }
             if (isCovarTypeArg) {
-                return new Typing(this, S, T, Kind.SUBTYPE);
+                return subtypeNoCapture(S, T);
             }
             return new Typing(this, S, T, Kind.TYPE_EQUALITY);
 
@@ -371,19 +427,19 @@ public class Typing extends TypeConstraint {
             AbstractType bound = T.getWildcardUpperBound();
             if (S.getTypeKind() == TypeKind.WILDCARD) {
                 if (S.isUnboundWildcard() || S.isUpperBoundedWildcard()) {
-                    return new Typing(this, S.getWildcardUpperBound(), bound, Kind.SUBTYPE);
+                    return subtypeNoCapture(S.getWildcardUpperBound(), bound);
                 } else {
                     return new Typing(this, S.getWildcardLowerBound(), bound, Kind.TYPE_EQUALITY);
                 }
             } else {
-                return new Typing(this, S, bound, Kind.SUBTYPE);
+                return subtypeNoCapture(S, bound);
             }
         } else { // T is lower bounded wildcard
             AbstractType tPrime = T.getWildcardLowerBound();
             if (S.getTypeKind() != TypeKind.WILDCARD) {
-                return new Typing(this, tPrime, S, Kind.SUBTYPE);
+                return subtypeNoCapture(tPrime, S);
             } else if (S.isLowerBoundedWildcard()) {
-                return new Typing(this, tPrime, S.getWildcardLowerBound(), Kind.SUBTYPE);
+                return subtypeNoCapture(tPrime, S.getWildcardLowerBound());
             } else {
                 return ConstraintSet.FALSE;
             }
@@ -544,7 +600,7 @@ public class Typing extends TypeConstraint {
 
         Typing typing = (Typing) o;
 
-        return S.equals(typing.S) && kind == typing.kind;
+        return S.equals(typing.S) && kind == typing.kind && noCapture == typing.noCapture;
     }
 
     /** Cached hash code to prevent repeated recomputation of complex deep-hashes. */
@@ -556,6 +612,7 @@ public class Typing extends TypeConstraint {
             int result = super.hashCode();
             result = 31 * result + S.hashCode();
             result = 31 * result + kind.hashCode();
+            result = 31 * result + Boolean.hashCode(noCapture);
             cachedHashCode = result == 0 ? 1 : result;
         }
         return cachedHashCode;

@@ -2,8 +2,8 @@ package org.checkerframework.javacutil;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -12,12 +12,11 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.Tree.Kind;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.checkerframework.javacutil.TreeUtilsAfterJava11.SwitchExpressionUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.CaseUtils;
 
 import java.util.EnumSet;
 import java.util.Iterator;
@@ -265,6 +264,9 @@ public final class TreePathUtil {
      * treePath}. The context then can be used to find the target type of the poly expression.
      * Returns null if the leaf of {@code treePath} is not a poly expression.
      *
+     * <p>The right-hand operand of a compound assignment such as {@code s += e} has no context: it
+     * is an operand of the binary operation, so it is a standalone expression (JLS 15.26.2).
+     *
      * @param treePath a path. If the leaf of the path is a poly expression, then its context is
      *     returned.
      * @return the tree representing the context for the poly expression which is the leaf of {@code
@@ -297,7 +299,7 @@ public final class TreePathUtil {
 
         Tree parent = parentPath.getLeaf();
         switch (parent.getKind()) {
-            case ASSIGNMENT: // See below for CompoundAssignmentTree.
+            case ASSIGNMENT:
             case LAMBDA_EXPRESSION:
             case METHOD_INVOCATION:
             case NEW_ARRAY:
@@ -334,39 +336,57 @@ public final class TreePathUtil {
                 // Otherwise use the context of the ConditionalExpressionTree.
                 return getContextForPolyExpression(parentPath, isLambdaOrMethodRef);
             case PARENTHESIZED:
-            case CASE:
                 return getContextForPolyExpression(parentPath, isLambdaOrMethodRef);
             default:
-                if (TreeUtils.isYield(parent)) {
-                    // A yield statement is only legal within a switch expression. Walk up the path
-                    // to the case tree instead of the switch expression tree so the code remains
-                    // backward compatible.
-                    TreePath pathToCase = pathTillOfKind(parentPath, Kind.CASE);
-                    assert pathToCase != null
-                            : "@AssumeAssertion(nullness): yield statements must be enclosed in a CaseTree";
-                    parentPath = pathToCase.getParentPath();
-                    parent = parentPath.getLeaf();
+                // A result expression of a switch expression has the context of the switch
+                // expression. The selector expression, the labels, and the guards have no
+                // context.
+                TreePath switchPath =
+                        pathToSwitchExpressionOfResult(treePath.getLeaf(), parentPath);
+                if (switchPath != null) {
+                    return getContextForPolyExpression(switchPath, isLambdaOrMethodRef);
                 }
-                if (TreeUtils.isSwitchExpression(parent)) {
-                    @SuppressWarnings("interning:not.interned") // AST node comparison
-                    boolean switchIsLeaf =
-                            SwitchExpressionUtils.getExpression(parent) == treePath.getLeaf();
-                    if (switchIsLeaf) {
-                        // The assignment context for the switch selector expression is simply
-                        // boolean.
-                        // No point in going on.
-                        return null;
-                    }
-                    // Otherwise use the context of the ConditionalExpressionTree.
-                    return getContextForPolyExpression(parentPath, isLambdaOrMethodRef);
-                }
-                // 11 Tree.Kinds are CompoundAssignmentTrees,
-                // so use instanceof rather than listing all 11.
-                if (parent instanceof CompoundAssignmentTree) {
-                    return parent;
-                }
+                // In particular, a compound assignment is not a context for its right-hand operand.
                 return null;
         }
+    }
+
+    /**
+     * Returns the path to the switch expression that has {@code tree} as one of its result
+     * expressions (JLS 15.28.1), or null if there is none. A result expression is the expression
+     * body of a {@code case ... ->} rule or the operand of a {@code yield} statement, which may be
+     * nested in other statements.
+     *
+     * @param tree a tree
+     * @param parentPath path to the parent of {@code tree}
+     * @return the path to the switch expression that has {@code tree} as a result expression, or
+     *     null if {@code tree} is not a result expression
+     */
+    @SuppressWarnings("interning:not.interned") // Checking for exact object.
+    public static @Nullable TreePath pathToSwitchExpressionOfResult(
+            Tree tree, TreePath parentPath) {
+        Tree parentTree = parentPath.getLeaf();
+        if (parentTree instanceof CaseTree) {
+            // A label or a guard of a case is not a result expression. A case that has statements
+            // has no body, and the body of a rule of a switch statement is never an expression.
+            CaseTree caseTree = (CaseTree) parentTree;
+            if (caseTree.getStatements() != null || CaseUtils.getBody(caseTree) != tree) {
+                return null;
+            }
+            TreePath switchPath = parentPath.getParentPath();
+            return TreeUtils.isSwitchExpression(switchPath.getLeaf()) ? switchPath : null;
+        }
+        if (TreeUtils.isYield(parentTree)) {
+            // A yield statement transfers control to the innermost enclosing switch expression.
+            for (TreePath path = parentPath.getParentPath();
+                    path != null;
+                    path = path.getParentPath()) {
+                if (TreeUtils.isSwitchExpression(path.getLeaf())) {
+                    return path;
+                }
+            }
+        }
+        return null;
     }
 
     //
