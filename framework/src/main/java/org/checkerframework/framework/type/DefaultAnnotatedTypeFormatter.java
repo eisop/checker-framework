@@ -16,6 +16,8 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcard
 import org.checkerframework.framework.type.visitor.AnnotatedTypeVisitor;
 import org.checkerframework.framework.util.AnnotationFormatter;
 import org.checkerframework.framework.util.DefaultAnnotationFormatter;
+import org.checkerframework.javacutil.AnnotationMirrorSet;
+import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TypeAnnotationUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeVariable;
@@ -420,6 +423,13 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
         public String visitTypeVariable(
                 AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
             StringBuilder sb = new StringBuilder();
+            if (!currentPrintVerboseGenerics) {
+                // A qualifier that both bounds have is the qualifier of this use, as in
+                // "@Nullable T". The verbose form shows it in the bounds instead.
+                sb.append(
+                        annoFormatter.formatAnnotationString(
+                                commonBoundAnnotations(type), currentPrintInvisibleSetting));
+            }
             if (TypesUtils.isCapturedTypeVariable(type.underlyingType)) {
                 // underlyingType.toString() has this form: "capture#826 of ? extends
                 // java.lang.Object".
@@ -460,6 +470,28 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 }
             }
             return sb.toString();
+        }
+
+        /**
+         * Returns the annotations that the upper and the lower bound of {@code type} both have as
+         * primary annotations. Such an annotation is the qualifier of the type variable use.
+         *
+         * @param type a type variable use
+         * @return the primary annotations that both bounds of {@code type} have
+         */
+        private AnnotationMirrorSet commonBoundAnnotations(AnnotatedTypeVariable type) {
+            AnnotationMirrorSet result = new AnnotationMirrorSet();
+            AnnotatedTypeMirror upper = type.getUpperBoundField();
+            AnnotatedTypeMirror lower = type.getLowerBoundField();
+            if (upper == null || lower == null) {
+                return result;
+            }
+            for (AnnotationMirror anno : upper.getAnnotationsField()) {
+                if (AnnotationUtils.containsSame(lower.getAnnotationsField(), anno)) {
+                    result.add(anno);
+                }
+            }
+            return result;
         }
 
         @SideEffectFree

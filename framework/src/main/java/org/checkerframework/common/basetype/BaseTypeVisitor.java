@@ -105,6 +105,7 @@ import org.checkerframework.framework.util.Contract.ConditionalPostcondition;
 import org.checkerframework.framework.util.Contract.Postcondition;
 import org.checkerframework.framework.util.Contract.Precondition;
 import org.checkerframework.framework.util.ContractsFromMethod;
+import org.checkerframework.framework.util.DefaultAnnotationFormatter;
 import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.JavaParserUtil;
 import org.checkerframework.framework.util.StringToJavaExpression;
@@ -4232,6 +4233,46 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         FoundRequired pair = FoundRequired.of(valueType, varType);
         Object valueTypeString = pair.found;
         Object varTypeString = pair.required;
+        if (valueType.getKind() == TypeKind.TYPEVAR
+                && varType.getKind() == TypeKind.TYPEVAR
+                && TypesUtils.areSame(
+                        (TypeVariable) valueType.getUnderlyingType(),
+                        (TypeVariable) varType.getUnderlyingType())) {
+            // Both are uses of the same type variable, so they differ only in their qualifiers:
+            // the value has a qualifier on the use of the type variable that the declaration does
+            // not have.
+            AnnotationMirrorSet valueLower =
+                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(
+                            qualHierarchy, (AnnotatedTypeVariable) valueType);
+            AnnotationMirrorSet varLower =
+                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(
+                            qualHierarchy, (AnnotatedTypeVariable) varType);
+            AnnotationMirrorSet qualifiers = new AnnotationMirrorSet();
+            for (AnnotationMirror anno : valueLower) {
+                if (!AnnotationUtils.containsSame(varLower, anno)) {
+                    qualifiers.add(anno);
+                }
+            }
+            if (!qualifiers.isEmpty()) {
+                String name = varType.getUnderlyingType().toString();
+                String qualified =
+                        new DefaultAnnotationFormatter().formatAnnotationString(qualifiers, false)
+                                + name;
+                Object required = varTypeString;
+                varTypeString =
+                        new Object() {
+                            @Override
+                            public String toString() {
+                                return String.format(
+                                        "%s%nNote: %s has its qualifier for every type argument"
+                                                + " of %s, but %s has the qualifier of its type"
+                                                + " argument. If the value may have that qualifier"
+                                                + " for every type argument, declare it as %s.",
+                                        required, qualified, name, name, qualified);
+                            }
+                        };
+            }
+        }
         checker.reportError(
                 valueTree,
                 errorKey,
