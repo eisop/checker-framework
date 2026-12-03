@@ -143,19 +143,13 @@ public class CheckedExceptionsUtil {
                 addCloseExceptions(resource, results);
             }
 
-            List<AnnotatedTypeMirror> uncaught = new ArrayList<>(results);
+            // Remove what each catch clause catches, and record it for its exception parameter.
             for (CatchTree catchTree : node.getCatches()) {
-                List<AnnotatedTypeMirror> caught = new ArrayList<>(uncaught);
-                removeAssignable(TreeUtils.typeOf(catchTree.getParameter()), uncaught);
-                caught.removeAll(uncaught);
+                List<AnnotatedTypeMirror> caught = new ArrayList<>(results);
+                removeAssignable(TreeUtils.typeOf(catchTree.getParameter()), results);
+                caught.removeAll(results);
                 caughtExceptions.put(
                         TreeUtils.elementFromDeclaration(catchTree.getParameter()), caught);
-            }
-            if (!results.isEmpty()) {
-                for (CatchTree catchTree : node.getCatches()) {
-                    // Remove any type that would be caught.
-                    removeAssignable(TreeUtils.typeOf(catchTree.getParameter()), results);
-                }
             }
             // scan returns null for a tree that throws nothing, such as an empty finally block.
             results = reduce(results, scan(node.getCatches(), aVoid));
