@@ -128,9 +128,6 @@ public class PropagationTreeAnnotator extends TreeAnnotator {
                 if (!TreeUtils.isVariableTreeDeclaredUsingVar((VariableTree) parentTree)) {
                     contextType = atypeFactory.getAnnotatedType(parentTree);
                 }
-            } else if (parentTree instanceof CompoundAssignmentTree) {
-                Tree var = ((CompoundAssignmentTree) parentTree).getVariable();
-                contextType = atypeFactory.getAnnotatedType(var);
             } else if (parentTree instanceof ReturnTree) {
                 Tree methodTree = TreePathUtil.enclosingMethodOrLambda(path.getParentPath());
                 if (methodTree instanceof MethodTree) {

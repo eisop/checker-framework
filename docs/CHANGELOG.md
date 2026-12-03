@@ -61,6 +61,11 @@ argument contains an invocation with a lambda argument that in turn contains a g
 as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
 parameter of `run` instead of the type argument that the innermost lambda determines.
 
+A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
+no longer makes type argument inference crash. Its type arguments are inferred without a target
+type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
+influences the inferred type arguments.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -70,8 +75,12 @@ contains the annotated JDK, and the Javadoc jars of `framework-all`, the shaded 
 and `checker-qual-android`, and the sources jars of the shaded dataflow artifacts, contain a README
 that names the artifact with that documentation.
 
+`TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
+assignment.
+
 ### Closed issues
 
+eisop#2397
 eisop#2555
 eisop#2691
 eisop#2692
