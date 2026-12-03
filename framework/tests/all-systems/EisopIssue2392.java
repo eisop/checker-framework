@@ -1,7 +1,11 @@
 // Test case for EISOP issue 2392:
 // https://github.com/eisop/checker-framework/issues/2392
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -51,5 +55,17 @@ class EisopIssue2392 {
     // The parameter type of the function type is parameterized, so javac searches Arg<String>.
     String[] parameterized(Stream<Arg<String>> args) {
         return args.map(Arg::get).toArray(String[]::new);
+    }
+
+    interface Two<A, B extends Number> {
+        Map<A, B> map();
+    }
+
+    Set[] chain(Stream<Two> twos) {
+        return twos.map(Two::map).map(Map::keySet).toArray(Set[]::new);
+    }
+
+    ArrayList[] constructorReference(Stream<Collection> colls) {
+        return colls.map(ArrayList::new).toArray(ArrayList[]::new);
     }
 }
