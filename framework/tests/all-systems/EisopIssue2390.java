@@ -71,4 +71,18 @@ class EisopIssue2390 {
         return first(
                 s.collect(Collectors.groupingBy(e -> e, Collectors.groupingBy(it -> it))).keySet());
     }
+
+    // A type parameter with an F-bound and a target type.
+    static <T extends Comparable<T>> Coll<T, ?, List<T>> fBounded() {
+        throw new Error();
+    }
+
+    static <X> X id(X x) {
+        return x;
+    }
+
+    static Object fBoundedTarget() {
+        Object o = fBounded();
+        return id(fBounded());
+    }
 }

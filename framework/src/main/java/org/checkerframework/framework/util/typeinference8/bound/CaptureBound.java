@@ -54,6 +54,12 @@ public class CaptureBound {
      */
     private final List<CaptureVariable> captureVariables = new ArrayList<>();
 
+    /**
+     * The capture variables in this capture whose type argument on the right-hand side is a
+     * wildcard.
+     */
+    private final List<CaptureVariable> wildcardVariables = new ArrayList<>();
+
     /** Method invocation where variable is from. */
     private final ExpressionTree invocation;
 
@@ -83,6 +89,9 @@ public class CaptureBound {
 
             CaptureVariable alphai = (CaptureVariable) alphas.next();
             captureVariables.add(alphai);
+            if (Ai.getTypeKind() == TypeKind.WILDCARD) {
+                wildcardVariables.add(alphai);
+            }
             alphai.initialBounds(map);
 
             tuples.add(CaptureTuple.of(alphai, Ai, Bi));
@@ -181,13 +190,7 @@ public class CaptureBound {
      * @return the variables on the left-hand side of this capture that capture a wildcard
      */
     public List<CaptureVariable> getWildcardVariablesOnLHS() {
-        List<CaptureVariable> result = new ArrayList<>(tuples.size());
-        for (CaptureTuple t : tuples) {
-            if (t.capturedTypeArg.getTypeKind() == TypeKind.WILDCARD) {
-                result.add(t.alpha);
-            }
-        }
-        return result;
+        return wildcardVariables;
     }
 
     /**

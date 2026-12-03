@@ -6,6 +6,8 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -65,5 +67,53 @@ public class EisopIssue2390 {
         args.collect(
                 Collectors.groupingBy(
                         Arg::list, Collectors.mapping(Arg::get, Collectors.toList())));
+    }
+
+    static class P {
+        String name() {
+            return "";
+        }
+
+        int age() {
+            return 0;
+        }
+
+        @Nullable String nick() {
+            return null;
+        }
+    }
+
+    void reducing(Stream<Optional<P>> so) {
+        so.collect(
+                        Collectors.groupingBy(
+                                x -> x.map(p -> p.name()).orElse("a"),
+                                Collectors.reducing(0, x -> 1, Integer::sum)))
+                .forEach((k, v) -> k.length());
+    }
+
+    void collectingAndThen(Stream<P> s) {
+        s.collect(
+                        Collectors.collectingAndThen(
+                                Collectors.mapping(p -> p.name(), Collectors.toList()),
+                                l -> l.get(0)))
+                .length();
+    }
+
+    void partitioningBy(Stream<P> s) {
+        Map<Boolean, java.util.Set<String>> m =
+                s.collect(
+                        Collectors.partitioningBy(
+                                p -> p.age() > 3,
+                                Collectors.mapping(p -> p.name(), Collectors.toSet())));
+        first(first(m.values())).length();
+    }
+
+    void mapSupplier(Stream<P> s) {
+        for (@Nullable String k :
+                s.collect(Collectors.groupingBy(p -> p.nick(), TreeMap::new, Collectors.counting()))
+                        .keySet()) {
+            // :: error: (dereference.of.nullable)
+            k.length();
+        }
     }
 }

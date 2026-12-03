@@ -103,10 +103,12 @@ type are their bounds, as for an invocation of the method on the raw type: with 
 `Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports `Function<Arg,
 Object> f = Arg::get`.
 
-Type argument inference no longer crashes or infers `Object` for nested generic method calls whose
-return types are captured, such as nested `Collectors.groupingBy` calls with lambdas. As in `javac`,
-a type argument that is not a wildcard does not make its capture variable depend on the other type
-arguments, so the variables of the other type arguments are not resolved before the lambdas are.
+Type argument inference no longer crashes or infers `Object` for nested `Collectors` with lambdas,
+such as `groupingBy(e -> e, groupingBy(it -> it))`, `groupingBy(a -> a.list(), mapping(a -> a.get(),
+toList()))`, or `collectingAndThen` and `partitioningBy` with `mapping`, nor for an F-bounded type
+parameter in a captured return type with a target type. As in `javac`, a type argument that is not a
+wildcard does not make its capture variable depend on the other type arguments, so the variables of
+the other type arguments are not resolved before the lambdas are.
 
 ### Implementation details
 
