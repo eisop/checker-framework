@@ -23,6 +23,6 @@ public class EisopIssue2730 {
 
     Object cast(Object o) {
         // :: warning: (explicit.annotation.ignored)
-        return (Serializable & @Nullable Comparable<String>) o;
+        return (Serializable & @Nullable Comparable<?>) o;
     }
 }
