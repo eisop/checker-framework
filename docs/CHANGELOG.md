@@ -110,6 +110,12 @@ parameter in a captured return type with a target type. As in `javac`, a type ar
 wildcard does not make its capture variable depend on the other type arguments, so the variables of
 the other type arguments are not resolved before the lambdas are.
 
+An error message prints a type variable use with a qualifier with that qualifier, as in
+`@Nullable T`, instead of printing both types with their bounds when they differ only in the
+qualifier of the use. An error between two uses of the same type variable, such as returning a
+`@Nullable T` as a `T`, also explains that the qualified use has its qualifier for every type
+argument, and suggests declaring the qualified type.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
