@@ -4,6 +4,7 @@
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.io.Serializable;
 import java.util.List;
 
 @SuppressWarnings({"unchecked", "rawtypes"})
@@ -35,6 +36,22 @@ public class EisopIssue2721 {
     Object returnPlain(List c) {
         // :: error: (return.type.incompatible)
         return plain(c);
+    }
+
+    Object parameterized(List<String> c) {
+        return plain(c);
+    }
+
+    void unsound() {
+        List<@Nullable Object> l = new java.util.ArrayList<>();
+        l.add(null);
+        // The raw list may contain null, so plain cannot return @NonNull Object here.
+        returnPlain(l).toString();
+    }
+
+    Object conditional(boolean b, List c) {
+        // :: error: (return.type.incompatible)
+        return b ? plain(c) : "";
     }
 
     Object returnExplicit(List c) {
@@ -73,5 +90,26 @@ public class EisopIssue2721 {
         // The erasure of T is its bound, @NonNull Comparable, so no target type is needed.
         Comparable a = max(c);
         @NonNull Object o = max(c);
+    }
+
+    // The erasure of an intersection is its first bound; the annotations of all bounds agree.
+
+    // :: warning: (explicit.annotation.ignored)
+    <T extends Comparable<T> & @Nullable Serializable> void nonNullFirstBound(T t) {
+        @NonNull Object o = t;
+        t.toString();
+    }
+
+    <T extends Object & @Nullable Comparable<T>> void nullableSecondBound(T t) {
+        @NonNull Object o = t;
+        t.toString();
+    }
+
+    // :: error: (type.argument.type.incompatible)
+    <T extends @Nullable Object & Comparable<T>> void nullableFirstBound(T t) {
+        // :: error: (assignment.type.incompatible)
+        @NonNull Object o = t;
+        // :: error: (dereference.of.nullable)
+        t.toString();
     }
 }
