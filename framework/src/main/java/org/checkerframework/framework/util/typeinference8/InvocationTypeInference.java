@@ -358,6 +358,54 @@ public class InvocationTypeInference {
     }
 
     /**
+     * Returns the bound set B3 for an invocation that needs unchecked conversion to be applicable.
+     *
+     * <p>If unchecked conversion was necessary for the method to be applicable during constraint
+     * set reduction in 18.5.1, JLS 18.5.2.1 reduces &lt;|R| -&gt; T&gt;, where |R| is the erasure
+     * of the declared return type. javac instead does not use the target type to infer the type
+     * arguments of an unchecked invocation: it resolves the inference variables with the bounds in
+     * B2, erases the instantiated return type, and checks that type against the target type. (See
+     * Infer#instantiateMethod, Infer.PartiallyInferredMethodType#check, and Attr#checkMethod in
+     * javac.) The two differ if R mentions a type variable: for T[], where T is instantiated to
+     * String, |R| is Object[], but javac uses String[]. Follow javac, so that code that javac
+     * accepts does not lead to a false bound.
+     *
+     * @param b2 the bound set created by {@link #createB2(InvocationType, List, Theta)}, or {@link
+     *     #createB2MethodRef} for a method reference
+     * @param invocation a method or constructor invocation, or a method reference
+     * @param r the return type of the invoked method, with its type variables replaced by inference
+     *     variables
+     * @param target target type of the invocation
+     * @return b2 with the inference variables of {@code r} resolved, and with the bounds from the
+     *     constraint between the erasure of the instantiated return type and the target type
+     */
+    public BoundSet createB3ForUncheckedInvocation(
+            BoundSet b2, ExpressionTree invocation, AbstractType r, AbstractType target) {
+        BoundSet resolved =
+                Resolution.resolve(new LinkedHashSet<>(r.getInferenceVariables()), b2, context);
+        String source =
+                "Constraint between method call type and target type for method call (unchecked"
+                        + " conversion): "
+                        + InferenceFactory.describe(invocation);
+        BoundSet b =
+                new ConstraintSet(
+                                new Typing(
+                                        source,
+                                        r.applyInstantiations().getErased(),
+                                        target,
+                                        Kind.TYPE_COMPATIBILITY))
+                        .reduce(context);
+        // The type arguments are already resolved, so a qualifier mismatch in this
+        // constraint is not an inference failure: it is reported by the check of the
+        // invocation against its target type. Reporting it as an inference failure would
+        // also suppress the checks of the arguments of the invocation.
+        b.annoInferenceFailed = false;
+        b.errorMsg = "";
+        resolved.incorporateToFixedPoint(b);
+        return resolved;
+    }
+
+    /**
      * Creates constraints against the target type of {@code invocation} and then reduces and
      * incorporates those constraints with {@code b2}. (See <a
      * href="https://docs.oracle.com/javase/specs/jls/se11/html/jls-18.html#jls-18.5.2.1">JLS
@@ -383,38 +431,7 @@ public class InvocationTypeInference {
             Theta map) {
         AbstractType r = methodType.getReturnType(map);
         if (b2.isUncheckedConversion()) {
-            // If unchecked conversion was necessary for the method to be applicable during
-            // constraint set reduction in 18.5.1, JLS 18.5.2.1 reduces <|R| -> T>, where |R| is the
-            // erasure of the declared return type. javac instead does not use the target type to
-            // infer the type arguments of an unchecked invocation: it resolves the inference
-            // variables with the bounds in B2, erases the instantiated return type, and checks
-            // that type against the target type. (See Infer#instantiateMethod,
-            // Infer.PartiallyInferredMethodType#check, and Attr#checkMethod in javac.) The two
-            // differ if R mentions a type variable: for T[], where T is instantiated to String,
-            // |R| is Object[], but javac uses String[]. Follow javac, so that code that javac
-            // accepts does not lead to a false bound.
-            BoundSet resolved =
-                    Resolution.resolve(new LinkedHashSet<>(r.getInferenceVariables()), b2, context);
-            String source =
-                    "Constraint between method call type and target type for method call (unchecked"
-                            + " conversion): "
-                            + InferenceFactory.describe(invocation);
-            BoundSet b =
-                    new ConstraintSet(
-                                    new Typing(
-                                            source,
-                                            r.applyInstantiations().getErased(),
-                                            target,
-                                            Kind.TYPE_COMPATIBILITY))
-                            .reduce(context);
-            // The type arguments are already resolved, so a qualifier mismatch in this
-            // constraint is not an inference failure: it is reported by the check of the
-            // invocation against its target type. Reporting it as an inference failure would
-            // also suppress the checks of the arguments of the invocation.
-            b.annoInferenceFailed = false;
-            b.errorMsg = "";
-            resolved.incorporateToFixedPoint(b);
-            return resolved;
+            return createB3ForUncheckedInvocation(b2, invocation, r, target);
         } else if (r.isWildcardParameterizedType()) {
             // Otherwise, if r is a parameterized type, G<A1, ..., An>, and one of A1, ...,
             // An is a wildcard, then, for fresh inference variables B1, ..., Bn, the constraint

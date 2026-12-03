@@ -97,7 +97,11 @@ generic method.
 Type argument inference no longer crashes on a method reference whose type before `::` is a raw
 type, such as `args.map(Arg::get).toArray(String[]::new)` for a `Stream<Arg>`. As in `javac`, the
 return type of the referenced method is erased, and the enclosing invocation is not an unchecked
-invocation unless that erased type needs an unchecked conversion.
+invocation unless that erased type needs an unchecked conversion. The type arguments of the raw
+type are their bounds, as for an invocation of the method on the raw type: with a `Stream<Arg>` for
+`interface Arg<T> { T get(); }`, the Nullness Checker types `args.map(Arg::get)` as
+`Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports `Function<Arg,
+Object> f = Arg::get`.
 
 ### Implementation details
 

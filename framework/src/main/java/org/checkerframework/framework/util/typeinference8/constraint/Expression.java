@@ -273,23 +273,23 @@ public class Expression extends TypeConstraint {
                             compileTimeDecl, T.getFunctionTypeParameterTypes(), map);
             if (b2.isUncheckedConversion()) {
                 // Unchecked conversion was necessary for the compile-time declaration to be
-                // applicable, for example because the type before :: is a raw type and so is the
-                // corresponding parameter type of the function type. javac then erases the return
-                // type of the compile-time declaration (Types#memberType for a raw type to search,
-                // Attr#checkMethod otherwise). That does not make the enclosing invocation an
-                // unchecked invocation: javac resolves the method reference with its own
-                // resolution context. The enclosing invocation is unchecked only if the constraint
-                // between the erased return type and the return type of the function type
-                // requires unchecked conversion, which reducing the constraint below records.
+                // applicable, for example because the type to search is raw. As for an unchecked
+                // invocation, javac resolves the type arguments without the target type and
+                // checks the erasure of the instantiated return type against the return type of
+                // the function type. For a raw type to search, the type arguments of the type are
+                // resolved to their bounds, as javac's erased member type has them. The method
+                // reference is resolved in its own context, so the enclosing invocation needs
+                // unchecked conversion only if that check does.
                 b2.setUncheckedConversion(false);
-                compileTimeReturn = compileTimeReturn.getErased();
+                return context.inference.createB3ForUncheckedInvocation(
+                        b2, memRef, compileTimeReturn, r);
             } else if (!compileTimeReturn.isProper()) {
                 return context.inference.createB3(b2, memRef, compileTimeDecl, r, map);
             }
         } else {
             b2 = new BoundSet(context);
         }
-        if (!thetaWasCached && compileTimeReturn.isProper()) {
+        if (!thetaWasCached) {
             // The variables in map are not part of this inference problem, but every cached map
             // is resolved with it (see BoundSet#getDependencies). Nothing constrains them here, so
             // they would be resolved to their bounds: for Merged::name with a raw Merged<X>, X
