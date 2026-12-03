@@ -76,6 +76,7 @@ fully-qualified type name?
 \\ \ref{faq-typestate}: How can I handle typestate, or phases of my program with different data properties?
 \\ \ref{faq-implicit-bounds}: Why are explicit and implicit bounds defaulted differently?
 \\ \ref{faq-writing-generics}: How should I annotate code that uses generics?
+\\ \ref{faq-nullable-type-variable-use}: Why do I need \code{@Nullable T} when the bound of \code{T} is already \code{@Nullable}?
 \\ \ref{faq-runtime-retention}: Why are type annotations declared with \<@Retention(RetentionPolicy.RUNTIME)>?
 \\ \ref{faq-annotatedfor-runtime-retention}: Why are \<@AnnotatedFor> and \<@UnannotatedFor> declared with \<@Retention(RetentionPolicy.RUNTIME)>?
 
@@ -1632,6 +1633,61 @@ using nullness annotations for concreteness.
 
 For more details about how the Checker Framework supports generics and
 polymorphism, see \chapterpageref{polymorphism}.
+
+
+\subsectionAndLabel{Why do I need \code{@Nullable T} when the bound of \code{T} is already \code{@Nullable}?}{faq-nullable-type-variable-use}
+
+The bound and an annotation on a use of \code{T} mean different things.
+The bound \code{<T extends @Nullable Object>} \emph{permits} a client to
+instantiate \code{T} with a nullable type, such as \code{@Nullable String},
+but a client may also instantiate it with \code{@NonNull String}.  A use of
+\code{T} without an annotation has exactly the nullness of the type
+argument:  it is non-null for \code{@NonNull String}.  A use
+\code{@Nullable T} is nullable for every type argument (see
+Section~\ref{type-variable-use}).
+
+So a method whose result may be \code{null} for every type argument must
+declare its result as \code{@Nullable T}, even if the bound of \code{T} is
+\code{@Nullable}:
+
+\begin{Verbatim}
+  <T extends @Nullable Object> @Nullable T get(Property<T> key, @Nullable T defaultValue) {
+    return (T) map.getOrDefault(key, defaultValue);  // may be null even if T is non-null
+  }
+\end{Verbatim}
+
+\noindent
+If the result were declared as \code{T}, a client that instantiates
+\code{T} with \code{@NonNull String} would get a \code{String} that may be
+\code{null}.  The Nullness Checker reports such a return as
+\code{@Nullable T} versus \code{T}.  A cast to a type variable does not
+change the nullness of its operand (see Section~\ref{type-variable-use}),
+so the cast in the example does not make the error go away.
+
+Before suppressing such an error, check whether the nullness of the value
+really depends on the type argument.  In this example, it does not:
+
+\begin{Verbatim}
+  interface MyList<T extends @Nullable Object> extends Iterable<T> {
+    default <S extends @Nullable Object> S[] toArray(Class<S> type) {
+      S[] result = (S[]) Array.newInstance(type, size());
+      int pos = 0;
+      for (T element : this) {
+        result[pos++] = type.cast(element);  // error: found @Nullable S, required S
+      }
+      return result;
+    }
+  }
+\end{Verbatim}
+
+\noindent
+\code{T} and \code{S} are independent:  a
+\code{MyList<@Nullable String>} may call \code{toArray(String.class)},
+which would store \code{null} into an array whose element type is
+\code{@NonNull String}.  The error is correct, and suppressing it is
+unsound.  Declare the result as \code{@Nullable S[]} instead, or relate the
+element types, for example by requiring \code{MyList<T extends @NonNull
+Object>}.
 
 
 \subsectionAndLabel{Why are type annotations declared with \<@Retention(RetentionPolicy.RUNTIME)>?}{faq-runtime-retention}

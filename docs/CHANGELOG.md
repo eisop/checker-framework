@@ -116,6 +116,11 @@ qualifier of the use. An error between two uses of the same type variable, such 
 `@Nullable T` as a `T`, also explains that the qualified use has its qualifier for every type
 argument, and suggests declaring the qualified type.
 
+The manual explains when a type variable use needs a qualifier although the bound of the type
+variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`, and what to do
+about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
+bound of `T` is already `@Nullable`?").
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
