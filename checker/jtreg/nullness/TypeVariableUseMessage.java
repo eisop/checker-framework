@@ -2,9 +2,11 @@
  * @test
  * @summary Test that a qualified use of a type variable prints with its qualifier, as in
  * "@Nullable T", and that an error between two uses of the same type variable explains the
- * qualifier, unless the target is a qualified use, too.
+ * qualifier, unless the target is a qualified use, too. Also test the note for null, a cast
+ * between uses of a type variable, and that -Adetailedmsgtext prints each type on one line.
  *
- * @compile/fail/ref=TypeVariableUseMessage.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker TypeVariableUseMessage.java
+ * @compile/fail/ref=TypeVariableUseMessage.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe TypeVariableUseMessage.java
+ * @compile/fail/ref=TypeVariableUseMessageDetailed.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe -Adetailedmsgtext TypeVariableUseMessage.java
  */
 
 import org.checkerframework.checker.nullness.qual.NonNull;
@@ -30,5 +32,13 @@ public class TypeVariableUseMessage {
 
     <T extends @Nullable Object> @NonNull T qualifiedTarget(@Nullable T value) {
         return value;
+    }
+
+    <T extends @Nullable Object> T returnNull() {
+        return null;
+    }
+
+    <T extends @Nullable Object> @NonNull T castToNonNull(T value) {
+        return (@NonNull T) value;
     }
 }

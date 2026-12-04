@@ -2420,8 +2420,9 @@ example, \code{-AexceptionLineSeparator="    "}.
 \item \code{-Adetailedmsgtext}: Output error/warning messages in a
   stylized format that is easy for tools to parse.  This is useful for
   tools that run the Checker Framework and parse its output, such as IDE
-  plugins.  See the source code of \<SourceChecker.java> for details about
-  the format.
+  plugins.  Each argument of the message, such as a found or required type,
+  is printed on one line, with `` / '' between its lines.  See the source
+  code of \<SourceChecker.java> for details about the format.
 
 \end{itemize}
 

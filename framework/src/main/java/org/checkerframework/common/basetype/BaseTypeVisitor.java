@@ -80,6 +80,7 @@ import org.checkerframework.framework.qual.HasQualifierParameter;
 import org.checkerframework.framework.qual.TypeUseLocation;
 import org.checkerframework.framework.qual.Unused;
 import org.checkerframework.framework.source.DiagMessage;
+import org.checkerframework.framework.source.DiagnosticNote;
 import org.checkerframework.framework.source.SourceVisitor;
 import org.checkerframework.framework.source.SuggestedFixData;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
@@ -3447,11 +3448,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean reported = false;
         for (AnnotationMirror top : atypeFactory.getQualifierParameterHierarchies(castType)) {
             if (!isTypeCastSafeInvariant(castType, exprType, top)) {
+                FoundRequired pair = FoundRequired.of(exprType, castType);
                 checker.reportError(
-                        typeCastTree,
-                        "invariant.cast.unsafe",
-                        exprType.toString(true),
-                        castType.toString(true));
+                        typeCastTree, "invariant.cast.unsafe", pair.found, pair.required);
             }
             reported = true; // don't issue cast unsafe warning.
         }
@@ -3461,8 +3460,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (!reported
                 && !isTypeCastSafe(castType, exprType)
                 && !isBoxingCastSafeForBoxedValue(typeCastTree, castType, exprType)) {
-            checker.reportWarning(
-                    typeCastTree, "cast.unsafe", exprType.toString(true), castType.toString(true));
+            // Print the types verbosely only if they would otherwise print the same.
+            FoundRequired pair = FoundRequired.of(exprType, castType);
+            checker.reportWarning(typeCastTree, "cast.unsafe", pair.found, pair.required);
         }
     }
 
@@ -4316,61 +4316,85 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         FoundRequired pair = FoundRequired.of(valueType, varType);
-        Object valueTypeString = pair.found;
-        Object varTypeString = pair.required;
-        if (valueType.getKind() == TypeKind.TYPEVAR
-                && varType.getKind() == TypeKind.TYPEVAR
-                && varType.getAnnotations().isEmpty()
+        DiagnosticNote note = typeVariableUseNote(varType, valueType);
+        Object[] args = ArraysPlume.concatenate(extraArgs, pair.found, pair.required);
+        if (note != null) {
+            args = ArraysPlume.concatenate(args, note);
+        }
+        checker.reportError(valueTree, errorKey, args);
+    }
+
+    /**
+     * Returns a note that explains an error for a value of type {@code valueType} that is not
+     * compatible with an unqualified use of a type variable, {@code varType}, or null if there is
+     * no such explanation. The value is a use of the same type variable with a qualifier, as in a
+     * {@code @Nullable T} for a {@code T}, or {@code null}. Either has its qualifier for every type
+     * argument, whereas the unqualified use has the qualifier of its type argument.
+     *
+     * @param varType the type of the variable
+     * @param valueType the type of the value
+     * @return a note that explains the error, or null
+     */
+    private @Nullable DiagnosticNote typeVariableUseNote(
+            AnnotatedTypeMirror varType, AnnotatedTypeMirror valueType) {
+        if (varType.getKind() != TypeKind.TYPEVAR || !varType.getAnnotations().isEmpty()) {
+            return null;
+        }
+        AnnotationMirrorSet valueQualifiers;
+        if (valueType.getKind() == TypeKind.NULL) {
+            valueQualifiers = valueType.getEffectiveAnnotations();
+        } else if (valueType.getKind() == TypeKind.TYPEVAR
                 && TypesUtils.areSame(
                         (TypeVariable) valueType.getUnderlyingType(),
                         (TypeVariable) varType.getUnderlyingType())) {
-            // Both are uses of the same type variable, and the variable's is unqualified, so they
-            // differ only in the qualifier on the use of the value.
-            AnnotationMirrorSet valueLower =
+            valueQualifiers =
                     AnnotatedTypes.findEffectiveLowerBoundAnnotations(
                             qualHierarchy, (AnnotatedTypeVariable) valueType);
-            AnnotationMirrorSet varLower =
-                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(
-                            qualHierarchy, (AnnotatedTypeVariable) varType);
-            AnnotationMirrorSet qualifiers = new AnnotationMirrorSet();
-            for (AnnotationMirror anno : valueLower) {
-                if (!AnnotationUtils.containsSame(varLower, anno)) {
-                    qualifiers.add(anno);
-                }
-            }
-            // Print the qualifiers even if they are invisible, as @UnknownInterned in the
-            // Interning Checker: the note is about them.
-            String qualifierString =
-                    atypeFactory.getAnnotationFormatter().formatAnnotationString(qualifiers, true);
-            if (!qualifierString.isEmpty()) {
-                // The simple name, as the type formatter prints it, not javac's string, which
-                // includes fully qualified type annotations.
-                String name =
-                        ((TypeVariable) varType.getUnderlyingType())
-                                .asElement()
-                                .getSimpleName()
-                                .toString();
-                String qualified = qualifierString + name;
-                Object required = varTypeString;
-                varTypeString =
-                        new Object() {
-                            @Override
-                            public String toString() {
-                                return String.format(
-                                        "%s%nNote: %s has its qualifier for every type argument"
-                                                + " of %s, but %s has the qualifier of its type"
-                                                + " argument. If the value may have that qualifier"
-                                                + " for every type argument, the required type"
-                                                + " must be %s, too.",
-                                        required, qualified, name, name, qualified);
-                            }
-                        };
+        } else {
+            return null;
+        }
+        AnnotationMirrorSet varLower =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(
+                        qualHierarchy, (AnnotatedTypeVariable) varType);
+        AnnotationMirrorSet qualifiers = new AnnotationMirrorSet();
+        for (AnnotationMirror anno : valueQualifiers) {
+            if (!AnnotationUtils.containsSame(varLower, anno)) {
+                qualifiers.add(anno);
             }
         }
-        checker.reportError(
-                valueTree,
-                errorKey,
-                ArraysPlume.concatenate(extraArgs, valueTypeString, varTypeString));
+        // Print the qualifiers even if they are invisible, as @UnknownInterned in the Interning
+        // Checker: the note is about them.
+        String qualifierString =
+                atypeFactory.getAnnotationFormatter().formatAnnotationString(qualifiers, true);
+        if (qualifierString.isEmpty()) {
+            return null;
+        }
+        // The simple name, as the type formatter prints it, not javac's string, which includes
+        // fully qualified type annotations.
+        String name =
+                ((TypeVariable) varType.getUnderlyingType()).asElement().getSimpleName().toString();
+        String qualified = qualifierString + name;
+        boolean isNull = valueType.getKind() == TypeKind.NULL;
+        return new DiagnosticNote(
+                new Object() {
+                    @Override
+                    public String toString() {
+                        if (isNull) {
+                            return String.format(
+                                    "Note: %s has the qualifier of its type argument, which need"
+                                            + " not permit null. If the value may be null for"
+                                            + " every type argument, the required type must be"
+                                            + " %s.",
+                                    name, qualified);
+                        }
+                        return String.format(
+                                "Note: %s has its qualifier for every type argument of %s, but %s"
+                                        + " has the qualifier of its type argument. If the value"
+                                        + " may have that qualifier for every type argument, the"
+                                        + " required type must be %s, too.",
+                                qualified, name, name, qualified);
+                    }
+                });
     }
 
     /**

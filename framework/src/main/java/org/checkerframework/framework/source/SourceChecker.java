@@ -2095,6 +2095,18 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         for (int i = 0; i < args.length; ++i) {
             args[i] = processErrorMessageArg(args[i]);
         }
+        // Notes are not arguments of the message format; they are appended to the message text.
+        List<DiagnosticNote> notes = new ArrayList<>(0);
+        if (args.length > 0 && args[args.length - 1] instanceof DiagnosticNote) {
+            int formatArgs = args.length;
+            while (formatArgs > 0 && args[formatArgs - 1] instanceof DiagnosticNote) {
+                --formatArgs;
+            }
+            for (int i = formatArgs; i < args.length; ++i) {
+                notes.add((DiagnosticNote) args[i]);
+            }
+            args = Arrays.copyOf(args, formatArgs);
+        }
 
         if (kind == Diagnostic.Kind.NOTE) {
             System.err.println("(NOTE) " + String.format(messageKey, args));
@@ -2122,6 +2134,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         String messageText;
         try {
             messageText = prefix + (fmtString == null ? "" : String.format(fmtString, args));
+            if (fmtString != null) {
+                for (DiagnosticNote note : notes) {
+                    messageText += System.lineSeparator() + note;
+                }
+            }
         } catch (Exception e) {
             throw new BugInCF(
                     String.format(
@@ -2462,11 +2479,12 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         sj.add(defaultFormat);
 
         // (2) number of additional tokens, and those tokens; this depends on the error message, and
-        // an example is the found and expected types
+        // an example is the found and expected types. A line break in a token is printed as " / ".
         if (args != null) {
             sj.add(Integer.toString(args.length));
             for (Object arg : args) {
-                sj.add(Objects.toString(arg));
+                // Keep each argument on one line, so that a tool can parse the output by line.
+                sj.add(Objects.toString(arg).replace(System.lineSeparator(), " / "));
             }
         } else {
             // Output 0 for null arguments.
