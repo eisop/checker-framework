@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -482,7 +483,7 @@ public class AnnotatedTypes {
                         types, atypeFactory, receiverType, member, memberType);
             case DECLARED:
                 AnnotatedDeclaredType receiverTypeDT = (AnnotatedDeclaredType) receiverType;
-                if (isRawCall(receiverTypeDT, member, types)) {
+                if (isRawCall(receiverTypeDT, member, types, atypeFactory.getProcessingEnv())) {
                     return memberType.getErased();
                 }
                 return substituteTypeVariables(
@@ -498,9 +499,14 @@ public class AnnotatedTypes {
      * @param receiver type of the receiver of the call
      * @param method the element of a method or constructor
      * @param types type utilities
+     * @param env the processing environment
      * @return true if the call to {@code method} with {@code receiver} raw
      */
-    private static boolean isRawCall(AnnotatedDeclaredType receiver, Element method, Types types) {
+    private static boolean isRawCall(
+            AnnotatedDeclaredType receiver,
+            Element method,
+            Types types,
+            ProcessingEnvironment env) {
         // Section 4.8, "Raw Types".
         // (https://docs.oracle.com/javase/specs/jls/se11/html/jls-4.html#jls-4.8)
         //
@@ -509,7 +515,19 @@ public class AnnotatedTypes {
         // is the raw type that corresponds to the erasure of its type in the generic declaration
         // corresponding to C.
         if (method.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
-            return receiver.isUnderlyingTypeRaw();
+            return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
+        }
+
+        // A member inherited from a raw supertype has the type of the member of that raw type, so
+        // it is erased, too. For example, in `class Sub extends Box`, the method `T pick(T)` of
+        // `Box<T>` has the type `Object pick(Object)`, also when the receiver is `this`.
+        if (!InternalUtils.isInitName(method.getSimpleName())) {
+            TypeMirror declaringType =
+                    TypesUtils.asSuper(
+                            receiver.getUnderlyingType(),
+                            method.getEnclosingElement().asType(),
+                            env);
+            return declaringType != null && TypesUtils.isRawOrMemberOfRaw(declaringType);
         }
 
         // The below is checking for a super() call where the super type is a raw type.
