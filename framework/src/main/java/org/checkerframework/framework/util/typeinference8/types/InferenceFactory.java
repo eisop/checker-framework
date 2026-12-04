@@ -1,7 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -242,17 +241,9 @@ public class InferenceFactory {
                     return new ProperType(res, res.getUnderlyingType(), this.context);
                 }
             default:
-                if (context.getKind().asInterface() == CompoundAssignmentTree.class) {
-                    // 11 Tree kinds are compound assignments, so don't use it in the switch
-                    ExpressionTree var = ((CompoundAssignmentTree) context).getVariable();
-                    AnnotatedTypeMirror res = factory.getAnnotatedTypeLhs(var);
-
-                    return new ProperType(res, TreeUtils.typeOf(var), this.context);
-                } else {
-                    throw new BugInCF(
-                            "Unexpected assignment context.%nKind: %s%nTree: %s",
-                            context.getKind(), context);
-                }
+                throw new BugInCF(
+                        "Unexpected assignment context.%nKind: %s%nTree: %s",
+                        context.getKind(), context);
         }
     }
 
@@ -1313,6 +1304,12 @@ public class InferenceFactory {
         if (es.isEmpty()) {
             return ConstraintSet.TRUE;
         }
+        // JLS 18.2.5: each ei that is not a proper type gets the bound "throws ei", even if the
+        // lambda or method reference throws no checked exception, so that ei resolves to
+        // RuntimeException if nothing else constrains it.
+        for (UseOfVariable ei : es) {
+            ei.setHasThrowsBound(true);
+        }
         List<? extends AnnotatedTypeMirror> thrownTypes;
         List<? extends TypeMirror> thrownTypeMirrors;
         if (expression instanceof LambdaExpressionTree) {
@@ -1329,29 +1326,34 @@ public class InferenceFactory {
             }
             thrownTypeMirrors = underlyingTypes;
         } else {
-            thrownTypeMirrors =
-                    TypesUtils.findFunctionType(TreeUtils.typeOf(expression), context.env)
-                            .getThrownTypes();
-            thrownTypes =
+            // JLS 18.2.5: the checked exceptions that the compile-time declaration of the method
+            // reference can throw, not those of the function type of its target.
+            List<AnnotatedTypeMirror> checked = new ArrayList<>();
+            List<TypeMirror> underlyingTypes = new ArrayList<>();
+            ExecutableElement declaration =
+                    (ExecutableElement) TreeUtils.elementFromTree((MemberReferenceTree) expression);
+            for (AnnotatedTypeMirror thrownType :
                     compileTimeDeclarationType((MemberReferenceTree) expression, targetType)
                             .getAnnotatedType()
-                            .getThrownTypes();
-            if (thrownTypes.size() != thrownTypeMirrors.size()) {
-                // TODO: the thrown types are not stored in the ExecutableElements, so the above
-                // method doesn't find any thrown types.  Below gets the types thrown type from the
-                // ExecutableType and just adds default annotations.  This is just a work around for
-                // this problem.  We need to figure out how to get the type with the correct
-                // annotations.
-                List<AnnotatedTypeMirror> thrownTypesNew =
-                        new ArrayList<>(thrownTypeMirrors.size());
-                for (TypeMirror thrown : thrownTypeMirrors) {
-                    AnnotatedTypeMirror thrownATM =
-                            AnnotatedTypeMirror.createType(thrown, context.typeFactory, false);
-                    context.typeFactory.addDefaultAnnotations(thrownATM);
-                    thrownTypesNew.add(thrownATM);
+                            .getThrownTypes()) {
+                TypeMirror underlying = thrownType.getUnderlyingType();
+                // The type arguments that a generic method reference infers are not known here,
+                // so a thrown type variable of the method is skipped, as if it were inferred to
+                // be RuntimeException, which it is if nothing else constrains it (JLS 18.4).
+                if (underlying.getKind() == TypeKind.TYPEVAR
+                        && declaration
+                                .getTypeParameters()
+                                .contains(((TypeVariable) underlying).asElement())) {
+                    continue;
                 }
-                thrownTypes = thrownTypesNew;
+                if (!context.env.getTypeUtils().isSubtype(underlying, context.runtimeEx)
+                        && !context.env.getTypeUtils().isSubtype(underlying, context.error)) {
+                    checked.add(thrownType);
+                    underlyingTypes.add(underlying);
+                }
             }
+            thrownTypes = checked;
+            thrownTypeMirrors = underlyingTypes;
         }
 
         Iterator<? extends AnnotatedTypeMirror> iter2 = thrownTypes.iterator();
@@ -1371,7 +1373,6 @@ public class InferenceFactory {
                                     new ProperType(xiAtm, xi, context),
                                     ei,
                                     TypeConstraint.Kind.SUBTYPE));
-                    ei.setHasThrowsBound(true);
                 }
             }
         }
