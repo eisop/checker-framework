@@ -105,7 +105,6 @@ import org.checkerframework.framework.util.Contract.ConditionalPostcondition;
 import org.checkerframework.framework.util.Contract.Postcondition;
 import org.checkerframework.framework.util.Contract.Precondition;
 import org.checkerframework.framework.util.ContractsFromMethod;
-import org.checkerframework.framework.util.DefaultAnnotationFormatter;
 import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.JavaParserUtil;
 import org.checkerframework.framework.util.StringToJavaExpression;
@@ -4321,12 +4320,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         Object varTypeString = pair.required;
         if (valueType.getKind() == TypeKind.TYPEVAR
                 && varType.getKind() == TypeKind.TYPEVAR
+                && varType.getAnnotations().isEmpty()
                 && TypesUtils.areSame(
                         (TypeVariable) valueType.getUnderlyingType(),
                         (TypeVariable) varType.getUnderlyingType())) {
-            // Both are uses of the same type variable, so they differ only in their qualifiers:
-            // the value has a qualifier on the use of the type variable that the declaration does
-            // not have.
+            // Both are uses of the same type variable, and the variable's is unqualified, so they
+            // differ only in the qualifier on the use of the value.
             AnnotationMirrorSet valueLower =
                     AnnotatedTypes.findEffectiveLowerBoundAnnotations(
                             qualHierarchy, (AnnotatedTypeVariable) valueType);
@@ -4340,9 +4339,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 }
             }
             if (!qualifiers.isEmpty()) {
-                String name = varType.getUnderlyingType().toString();
+                // The simple name, as the type formatter prints it, not javac's string, which
+                // includes fully qualified type annotations.
+                String name =
+                        ((TypeVariable) varType.getUnderlyingType())
+                                .asElement()
+                                .getSimpleName()
+                                .toString();
                 String qualified =
-                        new DefaultAnnotationFormatter().formatAnnotationString(qualifiers, false)
+                        atypeFactory
+                                        .getAnnotationFormatter()
+                                        .formatAnnotationString(qualifiers, false)
                                 + name;
                 Object required = varTypeString;
                 varTypeString =
