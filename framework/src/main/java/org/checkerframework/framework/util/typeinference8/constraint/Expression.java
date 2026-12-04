@@ -6,9 +6,11 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
@@ -22,7 +24,6 @@ import org.checkerframework.framework.util.typeinference8.util.Java8InferenceCon
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
 import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
@@ -103,41 +104,54 @@ public class Expression extends TypeConstraint {
             }
             return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
+        }
         switch (expression.getKind()) {
-            case PARENTHESIZED:
-                return new Expression(this, TreeUtils.withoutParens(expression), T);
             case NEW_CLASS:
             case METHOD_INVOCATION:
                 return reduceMethodInvocation(context);
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-                TypeConstraint trueConstraint =
-                        new Expression(this, conditional.getTrueExpression(), T);
-                Constraint falseConstraint =
-                        new Expression(this, conditional.getFalseExpression(), T);
-                return new ConstraintSet(trueConstraint, falseConstraint);
             case LAMBDA_EXPRESSION:
                 return reduceLambda(context);
             case MEMBER_REFERENCE:
                 return reduceMethodRef(context);
             default:
-                if (TreeUtils.isSwitchExpression(expression)) {
-                    ConstraintSet set = new ConstraintSet();
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree valueTree, Void unused) -> {
-                                        Constraint c = new Expression(this, valueTree, T);
-                                        set.add(c);
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(expression, null);
-                    return set;
-                }
                 throw new BugInCF(
                         "Unexpected expression kind: %s, Expression: %s",
                         expression.getKind(), expression);
         }
+    }
+
+    /**
+     * If {@code expression} is a parenthesized, conditional, or switch expression, returns the
+     * constraints that each of its result expressions is compatible with {@code T} (JLS 18.2.1).
+     *
+     * @return the constraints for the result expressions of {@code expression}, or null if it is
+     *     not a parenthesized, conditional, or switch expression
+     */
+    private @Nullable ReductionResult reduceResultExpressions() {
+        if (expression instanceof ParenthesizedTree) {
+            return new Expression(this, TreeUtils.withoutParens(expression), T);
+        }
+        if (expression instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
+            return new ConstraintSet(
+                    new Expression(this, conditional.getTrueExpression(), T),
+                    new Expression(this, conditional.getFalseExpression(), T));
+        }
+        if (TreeUtils.isSwitchExpression(expression)) {
+            ConstraintSet set = new ConstraintSet();
+            new FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree valueTree, Void unused) -> {
+                                set.add(new Expression(this, valueTree, T));
+                                return null;
+                            },
+                            (c1, c2) -> null)
+                    .scanSwitchExpression(expression, null);
+            return set;
+        }
+        return null;
     }
 
     /**
@@ -162,35 +176,15 @@ public class Expression extends TypeConstraint {
         // TODO: This should return false in some cases.
         // com.sun.tools.javac.code.Types.isConvertible(com.sun.tools.javac.code.Type,
         // com.sun.tools.javac.code.Type)
-        switch (expression.getKind()) {
-            case PARENTHESIZED:
-                return new Expression(this, TreeUtils.withoutParens(expression), T);
-            case NEW_CLASS:
-            case METHOD_INVOCATION:
-                if (context.maps.containsKey(expression)) {
-                    return reduceMethodInvocation(context);
-                }
-                return new ConstraintSet();
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-                return new ConstraintSet(
-                        new Expression(this, conditional.getTrueExpression(), T),
-                        new Expression(this, conditional.getFalseExpression(), T));
-            default:
-                if (TreeUtils.isSwitchExpression(expression)) {
-                    ConstraintSet set = new ConstraintSet();
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree valueTree, Void unused) -> {
-                                        set.add(new Expression(this, valueTree, T));
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(expression, null);
-                    return set;
-                }
-                return new ConstraintSet();
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
         }
+        if ((expression instanceof MethodInvocationTree || expression instanceof NewClassTree)
+                && context.maps.containsKey(expression)) {
+            return reduceMethodInvocation(context);
+        }
+        return new ConstraintSet();
     }
 
     /**

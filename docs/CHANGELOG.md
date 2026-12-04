@@ -126,8 +126,8 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
-Type argument inference no longer ignores a generic method call in a conditional expression that is
-an argument of a generic method together with a lambda, as in
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
 `just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
 to false errors.
 
