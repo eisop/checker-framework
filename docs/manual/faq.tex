@@ -1685,9 +1685,8 @@ really depends on the type argument.  In this example, it does not:
 \code{MyList<@Nullable String>} may call \code{toArray(String.class)},
 which would store \code{null} into an array whose element type is
 \code{@NonNull String}.  The error is correct, and suppressing it is
-unsound.  Declare the result as \code{@Nullable S[]} instead, or relate the
-element types, for example by requiring \code{MyList<T extends @NonNull
-Object>}.
+unsound.  Declare the result as \code{@Nullable S[]} instead, or restrict the
+element type, for example to \code{MyList<T extends @NonNull Object>}.
 
 
 \subsectionAndLabel{Why are type annotations declared with \<@Retention(RetentionPolicy.RUNTIME)>?}{faq-runtime-retention}

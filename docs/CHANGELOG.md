@@ -136,9 +136,8 @@ overlooked in a bound of an intersection type, which now gets the `explicit.anno
 warning like any other bound, and in the type of an `instanceof` test, which is now checked for
 `instanceof.unsafe` and refines the type of the tested expression.
 
-An error message prints a type variable use with a qualifier with that qualifier, as in
-`@Nullable T`, instead of printing both types with their bounds when they differ only in the
-qualifier of the use. An error between two uses of the same type variable, such as returning a
+An error message now prints the qualifier of a qualified type variable use, as in `@Nullable T`,
+instead of printing both types with their bounds when they differ only in that qualifier. An error between two uses of the same type variable, such as returning a
 `@Nullable T` as a `T`, also explains that the qualified use has its qualifier for every type
 argument, and suggests declaring the qualified type.
 
