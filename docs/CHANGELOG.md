@@ -126,6 +126,13 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+Type argument inference keeps the bound of a captured wildcard, as `? extends List<T>`, in the return
+type of a generic method invocation that is an argument of another generic method, and resolves an
+F-bounded type parameter in such an invocation. This fixes a crash, false
+`type.argument.inference.crashed` errors, and false `dereference.of.nullable` and
+`method.invocation.invalid` errors, as for `id(entryF(...)).getValue()` with a return type
+`Map.Entry<K, ? extends V>`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -160,6 +167,9 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2738
+eisop#2740
+eisop#2741
+eisop#2742
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

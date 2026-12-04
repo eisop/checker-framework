@@ -160,6 +160,25 @@ public class CaptureBound {
                 } else {
                     set.addAll(newCon);
                 }
+                // The fresh type variable that captures a wildcard has the bound of the wildcard,
+                // in addition to the bound of the type parameter (JLS 5.1.10).  Without this
+                // bound, alphai is resolved to a fresh type variable that only has the bound of
+                // the type parameter.
+                if (t.capturedTypeArg.isUpperBoundedWildcard()) {
+                    t.alpha
+                            .getBounds()
+                            .addBound(
+                                    null,
+                                    VariableBounds.BoundKind.UPPER,
+                                    t.capturedTypeArg.getWildcardUpperBound());
+                } else if (t.capturedTypeArg.isLowerBoundedWildcard()) {
+                    t.alpha
+                            .getBounds()
+                            .addBound(
+                                    null,
+                                    VariableBounds.BoundKind.LOWER,
+                                    t.capturedTypeArg.getWildcardLowerBound());
+                }
             }
         }
 
@@ -210,7 +229,7 @@ public class CaptureBound {
      */
     public boolean isCaptureMentionsAny(Collection<Variable> variables) {
         for (Variable a : variables) {
-            if (map.containsValue(a)) {
+            if (wildcardVariables.contains(a)) {
                 return true;
             }
         }
