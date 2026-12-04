@@ -2721,8 +2721,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
         TypeMirror javaSuperclass = classElement.getSuperclass();
         if (javaSuperclass.getKind() != TypeKind.DECLARED
-                || ((DeclaredType) javaSuperclass).getEnclosingType().getKind()
-                        != TypeKind.DECLARED) {
+                || !TypesUtils.hasEnclosingType(javaSuperclass)) {
             // The superclass is not an inner class.
             return;
         }
@@ -2738,11 +2737,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return;
         }
         AnnotatedTypeMirror actual;
-        ExpressionTree methodSelect = superCall.getMethodSelect();
-        if (methodSelect instanceof MemberSelectTree) {
-            actual =
-                    atypeFactory.getAnnotatedType(
-                            ((MemberSelectTree) methodSelect).getExpression());
+        ExpressionTree explicitEnclosing = TreeUtils.getReceiverTree(superCall);
+        if (explicitEnclosing != null) {
+            actual = atypeFactory.getAnnotatedType(explicitEnclosing);
         } else {
             AnnotatedDeclaredType enclosing = classType.getEnclosingType();
             actual =

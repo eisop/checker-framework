@@ -2,14 +2,11 @@ package org.checkerframework.framework.type;
 
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.TreePath;
-import com.sun.tools.javac.tree.JCTree;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -338,16 +335,13 @@ final class SupertypeFinder {
                 return null;
             }
             NewClassTree newClass = (NewClassTree) parent;
-            ExpressionTree enclosing = newClass.getEnclosingExpression();
-            if (enclosing == null && TreeUtils.hasSyntheticArgument(newClass)) {
-                // Before Java 11, javac passes the enclosing expression of an anonymous class
-                // instance creation as a synthetic first argument, wrapped in a null check.
-                enclosing = newClass.getArguments().get(0);
-                if (((JCTree) enclosing).hasTag(JCTree.Tag.NULLCHK)) {
-                    enclosing = ((UnaryTree) enclosing).getExpression();
-                }
+            if (newClass.getEnclosingExpression() == null
+                    && !TreeUtils.hasSyntheticArgument(newClass)) {
+                return null;
             }
-            return enclosing == null ? null : atypeFactory.getAnnotatedType(enclosing);
+            // Before Java 11, javac passes the enclosing expression as a synthetic argument, which
+            // getReceiverType handles.
+            return atypeFactory.getReceiverType(newClass);
         }
 
         /**
