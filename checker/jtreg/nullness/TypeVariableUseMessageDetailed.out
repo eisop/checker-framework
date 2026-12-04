@@ -1,18 +1,25 @@
-TypeVariableUseMessage.java:26:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 1189, 1205 ) $$ incompatible types in return.
+TypeVariableUseMessage.java:30:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 1540, 1556 ) $$ incompatible types in return.
 type of expression: @Nullable T extends @Nullable Object
 method return type: T extends @Nullable Object
 Note: @Nullable T has its qualifier for every type argument of T, but T has the qualifier of its type argument. If the value may have that qualifier for every type argument, the required type must be @Nullable T, too.
-TypeVariableUseMessage.java:30:20: compiler.err.proc.messager: (assignment.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 1309, 1314 ) $$ incompatible types in assignment.
+TypeVariableUseMessage.java:34:20: compiler.err.proc.messager: (assignment.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 1660, 1665 ) $$ incompatible types in assignment.
 found   : @Nullable T extends @Nullable Object
 required: T extends @Nullable Object
 Note: @Nullable T has its qualifier for every type argument of T, but T has the qualifier of its type argument. If the value may have that qualifier for every type argument, the required type must be @Nullable T, too.
-TypeVariableUseMessage.java:34:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ @NonNull T extends @NonNull Object $$ ( 1419, 1424 ) $$ incompatible types in return.
+TypeVariableUseMessage.java:38:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ @NonNull T extends @NonNull Object $$ ( 1770, 1775 ) $$ incompatible types in return.
 type of expression: @Nullable T extends @Nullable Object
 method return type: @NonNull T extends @NonNull Object
-TypeVariableUseMessage.java:38:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable NullType $$ T extends @Nullable Object $$ ( 1498, 1502 ) $$ incompatible types in return.
+TypeVariableUseMessage.java:42:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable NullType $$ T extends @Nullable Object $$ ( 1849, 1853 ) $$ incompatible types in return.
 type of expression: @Nullable NullType
 method return type: T extends @Nullable Object
 Note: T has the qualifier of its type argument, which need not permit null. If the value may be null for every type argument, the required type must be @Nullable T.
-TypeVariableUseMessage.java:42:16: compiler.warn.proc.messager: (cast.unsafe) $$ 2 $$ T extends @Nullable Object $$ @NonNull T extends @NonNull Object $$ ( 1595, 1613 ) $$ cast from "T extends @Nullable Object" to "@NonNull T extends @NonNull Object" cannot be statically verified
-4 errors
+TypeVariableUseMessage.java:46:16: compiler.warn.proc.messager: (cast.unsafe) $$ 2 $$ T extends @Nullable Object $$ @NonNull T extends @NonNull Object $$ ( 1946, 1964 ) $$ cast from "T extends @Nullable Object" to "@NonNull T extends @NonNull Object" cannot be statically verified
+TypeVariableUseMessage.java:50:18: compiler.err.proc.messager: (argument.type.incompatible) $$ 4 $$ arg0 $$ List.add $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 2072, 2077 ) $$ incompatible argument for parameter arg0 of List.add.
+found   : @Nullable T extends @Nullable Object
+required: T extends @Nullable Object
+Note: @Nullable T has its qualifier for every type argument of T, but T has the qualifier of its type argument. If the value may have that qualifier for every type argument, the required type must be @Nullable T, too.
+TypeVariableUseMessage.java:55:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable S extends @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 2250, 2255 ) $$ incompatible types in return.
+type of expression: @Nullable S extends @Nullable T extends @Nullable Object
+method return type: T extends @Nullable Object
+6 errors
 1 warning
