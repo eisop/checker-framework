@@ -110,6 +110,22 @@ parameter in a captured return type with a target type. As in `javac`, a type ar
 wildcard does not make its capture variable depend on the other type arguments, so the variables of
 the other type arguments are not resolved before the lambdas are.
 
+The checkers no longer crash or report false errors on the members of an inner class that extends
+its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
+in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
+from a superclass.
+
+A class that extends an inner class of a generic superclass without writing the type arguments of
+the enclosing type, as `class S extends Inner` or `class S extends Sub.Inner` for a
+`Sub extends Outer<@Nullable String>`, and an anonymous class created as `outer.new Inner() {...}`,
+now have `Inner` as a member of the type of the enclosing instance or of the qualifier, as
+`Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`. This also
+holds for classes in a static context and for such classes read from class files. A superclass
+constructor invocation, such as `o.super()` or an implicit `super()`, whose enclosing instance has
+different qualifiers on its type arguments than the enclosing type of the superclass is now an
+`enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
+instance creation, this check does not need `-AcheckEnclosingExpr`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -135,6 +151,7 @@ eisop#2393
 eisop#2395
 eisop#2397
 eisop#2398
+eisop#2446
 eisop#2555
 eisop#2691
 eisop#2692

@@ -560,17 +560,66 @@ public class AnnotatedTypes {
         DeclaredType enclosingType = (DeclaredType) enclosingClassOfMember.asType();
         Map<TypeVariable, AnnotatedTypeMirror> mappings = new HashMap<>();
 
-        // Look for all enclosing types that have type variables
-        // and collect type to be substituted for those type variables
-        while (enclosingType != null) {
-            TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
-            addTypeVarMappings(types, atypeFactory, receiverType, enclosingTypeElement, mappings);
-            if (enclosingType.getEnclosingType() != null
-                    && enclosingType.getEnclosingType().getKind() == TypeKind.DECLARED) {
-                enclosingType = (DeclaredType) enclosingType.getEnclosingType();
-            } else {
-                enclosingType = null;
+        // The number of classes, from enclosingClassOfMember outwards, up to and including the
+        // outermost class that has type parameters.
+        int levels = 0;
+        int depth = 0;
+        for (DeclaredType dt = enclosingType; dt != null; dt = enclosingDeclaredType(dt)) {
+            depth++;
+            if (!dt.getTypeArguments().isEmpty()) {
+                levels = depth;
             }
+        }
+
+        // Look for all enclosing types that have type variables
+        // and collect type to be substituted for those type variables.
+        // As in javac's Types#memberType, the type arguments for the type variables of an outer
+        // class come from the enclosing type of the base type that was found for the class
+        // nested in it.  Searching from the receiver type again is wrong if an inner class is a
+        // subclass of its own outer class.
+        AnnotatedTypeMirror outer = receiverType;
+        for (int i = 0; i < levels; i++) {
+            TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
+            if (enclosingTypeElement.getTypeParameters().isEmpty()
+                    && outer.getKind() == TypeKind.DECLARED
+                    && ((AnnotatedDeclaredType) outer)
+                            .getUnderlyingType()
+                            .asElement()
+                            .equals(enclosingTypeElement)
+                    && ((AnnotatedDeclaredType) outer).getEnclosingType() != null) {
+                // outer is the class itself, which has no type parameters: its enclosing type is
+                // the base for the next level.  This is the common case of a member of a
+                // non-generic inner class, such as an iterator, of a generic class.
+                outer = ((AnnotatedDeclaredType) outer).getEnclosingType();
+                enclosingType = enclosingDeclaredType(enclosingType);
+                continue;
+            }
+            AnnotatedDeclaredType enclosingDecl =
+                    atypeFactory.getAnnotatedType(enclosingTypeElement);
+            AnnotatedTypeMirror base = asOuterSuper(types, atypeFactory, outer, enclosingDecl);
+            if (!enclosingTypeElement.getTypeParameters().isEmpty()) {
+                addTypeVarMappings(
+                        atypeFactory,
+                        receiverType,
+                        enclosingDecl,
+                        (AnnotatedDeclaredType) base,
+                        mappings);
+            }
+            // asOuterSuper returns its last argument if neither outer nor one of its enclosing
+            // types is a subtype of it.  For example, the receiver type of the constructor of an
+            // inner class is the type of the enclosing instance.  Then continue the search from
+            // the same type.
+            @SuppressWarnings("interning:not.interned") // asOuterSuper returns its argument.
+            boolean found = base != enclosingDecl;
+            if (found) {
+                AnnotatedDeclaredType baseEnclosing =
+                        base.getKind() == TypeKind.DECLARED
+                                ? ((AnnotatedDeclaredType) base).getEnclosingType()
+                                : null;
+                // Without an enclosing type, search from the receiver type.
+                outer = baseEnclosing != null ? baseEnclosing : receiverType;
+            }
+            enclosingType = enclosingDeclaredType(enclosingType);
         }
 
         if (!mappings.isEmpty()) {
@@ -580,18 +629,35 @@ public class AnnotatedTypes {
         return memberType;
     }
 
+    /**
+     * Returns the enclosing type of {@code type} if it is a declared type.
+     *
+     * @param type a declared type
+     * @return the enclosing type of {@code type}, or null if it is not a declared type
+     */
+    private static @Nullable DeclaredType enclosingDeclaredType(DeclaredType type) {
+        TypeMirror enclosing = type.getEnclosingType();
+        return enclosing != null && enclosing.getKind() == TypeKind.DECLARED
+                ? (DeclaredType) enclosing
+                : null;
+    }
+
+    /**
+     * Adds mappings from the type parameters of {@code enclosingType} to the type arguments of
+     * {@code base}.
+     *
+     * @param atypeFactory the type factory
+     * @param t the receiver type; used only for error messages
+     * @param enclosingType the declaration type of a class that encloses the member
+     * @param base the receiver type or one of its enclosing types, as {@code enclosingType}
+     * @param mappings the mappings to add to
+     */
     private static void addTypeVarMappings(
-            Types types,
             AnnotatedTypeFactory atypeFactory,
             AnnotatedTypeMirror t,
-            TypeElement enclosingClassOfElem,
+            AnnotatedDeclaredType enclosingType,
+            AnnotatedDeclaredType base,
             Map<TypeVariable, AnnotatedTypeMirror> mappings) {
-        if (enclosingClassOfElem.getTypeParameters().isEmpty()) {
-            return;
-        }
-        AnnotatedDeclaredType enclosingType = atypeFactory.getAnnotatedType(enclosingClassOfElem);
-        AnnotatedDeclaredType base =
-                (AnnotatedDeclaredType) asOuterSuper(types, atypeFactory, t, enclosingType);
         base = (AnnotatedDeclaredType) atypeFactory.applyCaptureConversion(base);
 
         List<AnnotatedTypeVariable> ownerParams =
@@ -601,7 +667,8 @@ public class AnnotatedTypes {
                 throw new BugInCF(
                         StringsPlume.joinLines(
                                 "Type arguments of a declaration should be type variables.",
-                                "  enclosingClassOfElem=" + enclosingClassOfElem,
+                                "  enclosingClassOfElem="
+                                        + enclosingType.getUnderlyingType().asElement(),
                                 "  enclosingType=" + enclosingType,
                                 "  typeMirror=" + t));
             }

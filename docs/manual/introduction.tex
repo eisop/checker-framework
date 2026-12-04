@@ -683,6 +683,8 @@ More sound (strict) checking: enable errors that are disabled by default
   and Section~\ref{invariant-arrays}.
 \item \<-AcheckEnclosingExpr>
   Enables type checking for enclosing expression types of inner class instantiations.
+  The type arguments of the enclosing instance of a superclass constructor
+  invocation, as in \<o.super()>, are checked regardless of this option.
 \item \<-AuseConservativeDefaultsForUncheckedCode>
   Enables conservative defaults, and suppresses all type-checking warnings,
   in unchecked code.  Takes arguments ``source,bytecode''.
