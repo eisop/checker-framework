@@ -3314,11 +3314,13 @@ public final class TreeUtils {
     }
 
     /**
-     * Returns true if {@code tree} is a method reference with a raw type to the left of {@code ::}.
-     * For example, {@code Class::getName}.
+     * Returns true if {@code tree} is an unbound method reference with a raw type to the left of
+     * {@code ::}, such as {@code Class::getName}. A member type of a raw type, such as {@code
+     * Outer.Inner} for a generic class {@code Outer}, is raw, too.
      *
      * @param tree a tree
-     * @return true if {@code tree} is a method reference with a raw type to the left of {@code ::}
+     * @return true if {@code tree} is an unbound method reference with a raw type to the left of
+     *     {@code ::}
      */
     public static boolean isLikeDiamondMemberReference(ExpressionTree tree) {
         if (!(tree instanceof MemberReferenceTree)) {
@@ -3326,8 +3328,13 @@ public final class TreeUtils {
         }
         MemberReferenceTree memberReferenceTree = (MemberReferenceTree) tree;
         if (TreeUtils.MemberReferenceKind.getMemberReferenceKind(memberReferenceTree).isUnbound()) {
-            TypeMirror preColonTreeType = typeOf(memberReferenceTree.getQualifierExpression());
-            return TypesUtils.isRaw(preColonTreeType);
+            TypeMirror type = typeOf(memberReferenceTree.getQualifierExpression());
+            while (type.getKind() == TypeKind.DECLARED) {
+                if (TypesUtils.isRaw(type)) {
+                    return true;
+                }
+                type = ((DeclaredType) type).getEnclosingType();
+            }
         }
         return false;
     }
