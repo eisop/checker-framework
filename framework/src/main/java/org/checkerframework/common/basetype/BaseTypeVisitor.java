@@ -1177,15 +1177,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * @see #checkExtendsOrImplements(Tree, AnnotationMirrorSet, TypeMirror, boolean)
      */
     protected void checkAnnotationOnSupertype(Tree boundClause) {
-        // In `@A C<T>`, the annotation is on `C`, inside the parameterized type.
-        Tree supertype =
-                boundClause instanceof ParameterizedTypeTree
-                        ? ((ParameterizedTypeTree) boundClause).getType()
-                        : boundClause;
-        if (!(supertype instanceof AnnotatedTypeTree)) {
+        AnnotatedTypeTree supertype = TreeUtils.getOutermostAnnotatedTypeTree(boundClause);
+        if (supertype == null) {
             return;
         }
-        List<? extends AnnotationTree> annoTrees = ((AnnotatedTypeTree) supertype).getAnnotations();
+        List<? extends AnnotationTree> annoTrees = supertype.getAnnotations();
         for (AnnotationTree annoTree : annoTrees) {
             // The annotation is as written, so it may need alias resolution before this checker
             // recognizes it as supported.
@@ -2037,11 +2033,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     protected void checkExplicitAnnotationsOnIntersectionBounds(
             AnnotatedIntersectionType intersection, List<? extends Tree> boundTrees) {
         for (Tree boundTree : boundTrees) {
-            if (!(boundTree instanceof AnnotatedTypeTree)) {
+            AnnotatedTypeTree annotatedBound = TreeUtils.getOutermostAnnotatedTypeTree(boundTree);
+            if (annotatedBound == null) {
                 continue;
             }
             List<? extends AnnotationMirror> explicitAnnos =
-                    TreeUtils.annotationsFromTree((AnnotatedTypeTree) boundTree);
+                    TreeUtils.annotationsFromTree(annotatedBound);
             for (AnnotationMirror writtenAnno : explicitAnnos) {
                 AnnotationMirror explicitAnno = atypeFactory.asSupportedQualifier(writtenAnno);
                 if (explicitAnno != null) {
@@ -3772,7 +3769,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         } else {
             Tree refTypeTree = tree.getType();
             validateTypeOf(refTypeTree);
-            if (refTypeTree instanceof AnnotatedTypeTree) {
+            if (TreeUtils.getOutermostAnnotatedTypeTree(refTypeTree) != null) {
                 AnnotatedTypeMirror refType = atypeFactory.getAnnotatedType(refTypeTree);
                 AnnotatedTypeMirror expType = atypeFactory.getAnnotatedType(tree.getExpression());
                 if (typeHierarchy.isSubtype(refType, expType)

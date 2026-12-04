@@ -131,6 +131,11 @@ expression that is an argument of a generic method together with a lambda, as in
 `just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
 to false errors.
 
+An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
+overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
+warning like any other bound, and in the type of an `instanceof` test, which is now checked for
+`instanceof.unsafe` and refines the type of the tested expression.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -147,6 +152,8 @@ assignment.
 `AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
+New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
 ### Closed issues
 
@@ -165,6 +172,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2730
 eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
