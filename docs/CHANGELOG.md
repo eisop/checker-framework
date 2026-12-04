@@ -126,6 +126,12 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
+for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
+This fixes a crash of type argument inference for a method reference such as `super::pick` or
+`this::pick`, and gives `pick("")` in `Sub` the same type as `raw.pick("")` for a `Box raw`, which
+can report new errors.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -159,6 +165,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2736
 eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
