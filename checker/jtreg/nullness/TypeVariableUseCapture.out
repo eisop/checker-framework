@@ -1,0 +1,7 @@
+TypeVariableUseCapture.java:16:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
+found   : @UnknownKeyFor NullType
+required: capture#01 [ extends @UnknownKeyFor Object super @KeyForBottom NullType ]
+TypeVariableUseCapture.java:16:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
+found   : @Nullable NullType
+required: capture#02 extends @Nullable Object
+2 errors

@@ -96,7 +96,7 @@ public class DiagMessage {
      * @param kind the kind of message
      * @param messageKey the message key
      * @param args the arguments that will be interpolated into the localized message
-     * @param fixes the suggested fixes; this constructor takes ownership of the list
+     * @param fixes the suggested fixes, an unmodifiable list
      * @param note a note that explains the diagnostic, or null
      */
     private DiagMessage(
@@ -108,7 +108,7 @@ public class DiagMessage {
         this.kind = kind;
         this.messageKey = messageKey;
         this.args = args;
-        this.fixes = fixes == EMPTY_FIXES ? EMPTY_FIXES : Collections.unmodifiableList(fixes);
+        this.fixes = fixes;
         this.note = note;
     }
 
@@ -209,7 +209,12 @@ public class DiagMessage {
         List<SuggestedFixData> combined = new ArrayList<>(this.fixes.size() + moreFixes.size());
         combined.addAll(this.fixes);
         combined.addAll(moreFixes);
-        return new DiagMessage(this.kind, this.messageKey, this.args, combined, this.note);
+        return new DiagMessage(
+                this.kind,
+                this.messageKey,
+                this.args,
+                Collections.unmodifiableList(combined),
+                this.note);
     }
 
     /**

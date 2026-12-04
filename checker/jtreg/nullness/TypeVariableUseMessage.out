@@ -1,31 +1,25 @@
-TypeVariableUseMessage.java:29:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
+TypeVariableUseMessage.java:28:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
 type of expression: @Nullable T extends @Nullable Object
 method return type: T extends @Nullable Object
 Note: @Nullable T is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
-TypeVariableUseMessage.java:33:20: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+TypeVariableUseMessage.java:32:20: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
 found   : @Nullable T extends @Nullable Object
 required: T extends @Nullable Object
 Note: @Nullable T is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
-TypeVariableUseMessage.java:37:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
+TypeVariableUseMessage.java:36:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
 type of expression: @Nullable T extends @Nullable Object
 method return type: @NonNull T extends @NonNull Object
-TypeVariableUseMessage.java:41:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
+TypeVariableUseMessage.java:40:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
 type of expression: @Nullable NullType
 method return type: T extends @Nullable Object
 Note: null is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
-TypeVariableUseMessage.java:45:16: compiler.warn.proc.messager: [cast.unsafe] cast from "T extends @Nullable Object" to "@NonNull T extends @NonNull Object" cannot be statically verified
-TypeVariableUseMessage.java:49:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
+TypeVariableUseMessage.java:44:16: compiler.warn.proc.messager: [cast.unsafe] cast from "T extends @Nullable Object" to "@NonNull T extends @NonNull Object" cannot be statically verified
+TypeVariableUseMessage.java:48:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
 found   : @Nullable T extends @Nullable Object
 required: T extends @Nullable Object
 Note: @Nullable T is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
-TypeVariableUseMessage.java:54:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
+TypeVariableUseMessage.java:53:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
 type of expression: @Nullable S extends @Nullable T extends @Nullable Object
 method return type: T extends @Nullable Object
-TypeVariableUseMessage.java:64:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
-found   : @UnknownKeyFor NullType
-required: capture#01 [ extends @UnknownKeyFor Object super @KeyForBottom NullType ]
-TypeVariableUseMessage.java:64:18: compiler.err.proc.messager: [argument.type.incompatible] incompatible argument for parameter arg0 of List.add.
-found   : @Nullable NullType
-required: capture#02 extends @Nullable Object
-8 errors
+6 errors
 1 warning
