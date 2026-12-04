@@ -282,9 +282,12 @@ final class SupertypeFinder {
                 enclosing = (AnnotatedDeclaredType) memberOf;
             } else {
                 // Without an explicit enclosing instance, the enclosing instance of the
-                // superclass is the innermost enclosing instance of a subclass of the
-                // superclass's enclosing class, which need not be the class's own enclosing
-                // instance.
+                // superclass is the innermost enclosing instance, other than the class itself, of
+                // a subclass of the superclass's enclosing class, which need not be the class's
+                // own enclosing instance (JLS 8.8.7.1). Neither
+                // AnnotatedTypeFactory#getImplicitReceiverType, which gives the enclosing class of
+                // a class instance creation, nor AnnotatedTypeFactory#getEnclosingSubType, which
+                // starts from the class itself, computes it.
                 enclosing = type.getEnclosingType();
                 if (enclosing != null) {
                     enclosing =
@@ -383,7 +386,10 @@ final class SupertypeFinder {
 
         /**
          * Returns the declared type of the innermost class that lexically encloses {@code element}
-         * and is a subclass of {@code enclosingClass}, or null if there is none.
+         * and is a subclass of {@code enclosingClass}, or null if there is none. Unlike {@link
+         * AnnotatedTypes#innermostEnclosingSubtype}, which follows enclosing instances, this
+         * follows lexically enclosing classes, so it also finds the class whose member an inner
+         * superclass is for a class in a static context, which has no enclosing instance.
          *
          * @param element a class
          * @param enclosingClass the enclosing class of an inner superclass of {@code element}
