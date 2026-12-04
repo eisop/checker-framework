@@ -2696,6 +2696,95 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     protected void checkSuperConstructorCall(MethodInvocationTree superCall) {
         checkThisOrSuperConstructorCall(superCall, "super.invocation.invalid");
+        checkSuperclassEnclosingInstance(superCall);
+    }
+
+    /**
+     * Checks that the qualifiers of the type arguments of the enclosing instance of a superclass
+     * constructor invocation are those of the enclosing type of the superclass, if the Java type
+     * arguments are the same. The superclass of {@code class Sub extends Outer<String>.Inner} is
+     * fixed by the extends clause, so its enclosing instance, the {@code o} of {@code o.super()} or
+     * else the innermost enclosing instance of a subclass of {@code Outer}, must be an {@code
+     * Outer<String>}: otherwise the members that {@code Sub} inherits from {@code Inner} have the
+     * wrong type arguments. The qualifiers of the enclosing instance itself are not checked.
+     *
+     * @param superCall a superclass constructor invocation
+     */
+    private void checkSuperclassEnclosingInstance(MethodInvocationTree superCall) {
+        ClassTree classTree = TreePathUtil.enclosingClass(atypeFactory.getPath(superCall));
+        if (classTree == null) {
+            return;
+        }
+        TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
+        TypeMirror javaSuperclass = classElement.getSuperclass();
+        if (javaSuperclass.getKind() != TypeKind.DECLARED
+                || !TypesUtils.hasEnclosingType(javaSuperclass)) {
+            // The superclass is not an inner class.
+            return;
+        }
+        if (ElementUtils.isAnonymous(classElement)) {
+            // The superclass of an anonymous class is a member of its enclosing instance's type.
+            return;
+        }
+        AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
+        // The first direct supertype of a class is its superclass.
+        AnnotatedDeclaredType superclass = classType.directSupertypes().get(0);
+        AnnotatedDeclaredType formal = superclass.getEnclosingType();
+        if (formal == null || superclass.isUnderlyingTypeRaw()) {
+            return;
+        }
+        AnnotatedTypeMirror actual;
+        ExpressionTree explicitEnclosing = TreeUtils.getReceiverTree(superCall);
+        if (explicitEnclosing != null) {
+            actual = atypeFactory.getAnnotatedType(explicitEnclosing);
+        } else {
+            // The implicit enclosing instance is the innermost enclosing instance, other than the
+            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1); not
+            // AnnotatedTypeFactory#getImplicitReceiverType, nor #getEnclosingSubType, which starts
+            // from the class itself.
+            AnnotatedDeclaredType enclosing = classType.getEnclosingType();
+            actual =
+                    enclosing == null
+                            ? null
+                            : AnnotatedTypes.innermostEnclosingSubtype(
+                                    enclosing, formal.getUnderlyingType(), types);
+        }
+        while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
+            actual = ((AnnotatedTypeVariable) actual).getUpperBound();
+        }
+        if (actual != null && actual.getKind() == TypeKind.INTERSECTION) {
+            // The bound that is a subtype of the enclosing type of the superclass.
+            AnnotatedTypeMirror subtypeBound = null;
+            for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) actual).getBounds()) {
+                if (types.isSubtype(
+                        types.erasure(bound.getUnderlyingType()),
+                        types.erasure(formal.getUnderlyingType()))) {
+                    subtypeBound = bound;
+                    break;
+                }
+            }
+            actual = subtypeBound;
+        }
+        if (actual == null || actual.getKind() != TypeKind.DECLARED) {
+            return;
+        }
+        AnnotatedDeclaredType actualAsFormal = AnnotatedTypes.asSuper(atypeFactory, actual, formal);
+        if (!types.isSameType(actualAsFormal.getUnderlyingType(), formal.getUnderlyingType())) {
+            // Java does not require the type arguments of the enclosing instance to be those of
+            // the enclosing type of the superclass; only check the qualifiers when they are.
+            return;
+        }
+        // Compare only the type arguments.
+        for (AnnotatedDeclaredType a = actualAsFormal, f = formal;
+                a != null && f != null;
+                a = a.getEnclosingType(), f = f.getEnclosingType()) {
+            a.replaceAnnotations(f.getAnnotations());
+        }
+        if (!typeHierarchy.isSubtype(actualAsFormal, formal)) {
+            FoundRequired pair = FoundRequired.of(actualAsFormal, formal);
+            checker.reportError(
+                    superCall, "enclosingexpr.type.incompatible", pair.found, pair.required);
+        }
     }
 
     /**

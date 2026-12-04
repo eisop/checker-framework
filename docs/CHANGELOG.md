@@ -94,6 +94,43 @@ from a `switch` statement within a switch expression no longer crashes the Check
 does a constructor reference that is a result of a switch or conditional expression argument of a
 generic method.
 
+Type argument inference no longer crashes on a method reference whose type before `::` is a raw
+type, such as `args.map(Arg::get).toArray(String[]::new)` for a `Stream<Arg>`. As in `javac`, the
+return type of the referenced method is erased, and the enclosing invocation is not an unchecked
+invocation unless that erased type needs an unchecked conversion. The type arguments of the raw
+type are their bounds, as for an invocation of the method on the raw type: with a `Stream<Arg>` for
+`interface Arg<T> { T get(); }`, the Nullness Checker types `args.map(Arg::get)` as
+`Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports `Function<Arg,
+Object> f = Arg::get`.
+
+Type argument inference no longer crashes or infers `Object` for nested `Collectors` with lambdas,
+such as `groupingBy(e -> e, groupingBy(it -> it))`, `groupingBy(a -> a.list(), mapping(a -> a.get(),
+toList()))`, or `collectingAndThen` and `partitioningBy` with `mapping`, nor for an F-bounded type
+parameter in a captured return type with a target type. As in `javac`, a type argument that is not a
+wildcard does not make its capture variable depend on the other type arguments, so the variables of
+the other type arguments are not resolved before the lambdas are.
+
+The checkers no longer crash or report false errors on the members of an inner class that extends
+its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
+in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
+from a superclass.
+
+A class that extends an inner class of a generic superclass without writing the type arguments of
+the enclosing type, as `class S extends Inner` or `class S extends Sub.Inner` for a
+`Sub extends Outer<@Nullable String>`, and an anonymous class created as `outer.new Inner() {...}`,
+now have `Inner` as a member of the type of the enclosing instance or of the qualifier, as
+`Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`. This also
+holds for classes in a static context and for such classes read from class files. A superclass
+constructor invocation, such as `o.super()` or an implicit `super()`, whose enclosing instance has
+different qualifiers on its type arguments than the enclosing type of the superclass is now an
+`enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
+instance creation, this check does not need `-AcheckEnclosingExpr`.
+
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors.
+
 An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
 overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
 warning like any other bound, and in the type of an `instanceof` test, which is now checked for
@@ -120,10 +157,14 @@ New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
 ### Closed issues
 
+eisop#2390
+eisop#2392
 eisop#2393
 eisop#2395
+eisop#2396
 eisop#2397
 eisop#2398
+eisop#2446
 eisop#2555
 eisop#2691
 eisop#2692
@@ -132,6 +173,7 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2730
+eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
