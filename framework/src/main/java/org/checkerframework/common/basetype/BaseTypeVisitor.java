@@ -2742,9 +2742,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             actual = atypeFactory.getAnnotatedType(explicitEnclosing);
         } else {
             // The implicit enclosing instance is the innermost enclosing instance, other than the
-            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1); not
-            // AnnotatedTypeFactory#getImplicitReceiverType, nor #getEnclosingSubType, which starts
-            // from the class itself.
+            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1). The
+            // search starts from the enclosing type, which excludes the class itself.
             AnnotatedDeclaredType enclosing = classType.getEnclosingType();
             actual =
                     enclosing == null
