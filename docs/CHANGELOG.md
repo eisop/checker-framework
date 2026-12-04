@@ -130,7 +130,10 @@ A field or method that a class inherits from a raw supertype, as `pick` in `clas
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
 `this::pick`, and gives `pick("")` in `Sub` the same type as `raw.pick("")` for a `Box raw`, which
-can report new errors.
+can report new errors. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic
+class `Outer`, is now raw, also if it has no type parameters itself, so `get()` of a `class Inner { V
+get() }` has the erased type through a receiver of type `Outer.Inner` and in a class that extends
+`Outer.Inner`.
 
 ### Implementation details
 
@@ -166,6 +169,7 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2736
+eisop#2748
 eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

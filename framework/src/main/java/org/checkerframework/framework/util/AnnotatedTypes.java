@@ -515,7 +515,7 @@ public class AnnotatedTypes {
         // is the raw type that corresponds to the erasure of its type in the generic declaration
         // corresponding to C.
         if (method.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
-            return receiver.isUnderlyingTypeRaw();
+            return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
         }
 
         // A member inherited from a raw supertype has the type of the member of that raw type, so
@@ -527,7 +527,7 @@ public class AnnotatedTypes {
                             receiver.getUnderlyingType(),
                             method.getEnclosingElement().asType(),
                             env);
-            return declaringType != null && TypesUtils.isRaw(declaringType);
+            return declaringType != null && TypesUtils.isRawOrMemberOfRaw(declaringType);
         }
 
         // The below is checking for a super() call where the super type is a raw type.
