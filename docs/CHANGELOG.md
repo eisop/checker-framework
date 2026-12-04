@@ -126,6 +126,10 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+Fixed a crash, or with assertions disabled a wrong inferred type, for an invocation that returns a
+type with a wildcard type argument in the body of a lambda expression that is an argument of a
+generic method, as for `stream.map(x -> Collectors.toList())`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -160,6 +164,7 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2738
+eisop#2743
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
