@@ -110,6 +110,32 @@ parameter in a captured return type with a target type. As in `javac`, a type ar
 wildcard does not make its capture variable depend on the other type arguments, so the variables of
 the other type arguments are not resolved before the lambdas are.
 
+The checkers no longer crash or report false errors on the members of an inner class that extends
+its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
+in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
+from a superclass.
+
+A class that extends an inner class of a generic superclass without writing the type arguments of
+the enclosing type, as `class S extends Inner` or `class S extends Sub.Inner` for a
+`Sub extends Outer<@Nullable String>`, and an anonymous class created as `outer.new Inner() {...}`,
+now have `Inner` as a member of the type of the enclosing instance or of the qualifier, as
+`Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`. This also
+holds for classes in a static context and for such classes read from class files. A superclass
+constructor invocation, such as `o.super()` or an implicit `super()`, whose enclosing instance has
+different qualifiers on its type arguments than the enclosing type of the superclass is now an
+`enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
+instance creation, this check does not need `-AcheckEnclosingExpr`.
+
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors.
+
+An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
+overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
+warning like any other bound, and in the type of an `instanceof` test, which is now checked for
+`instanceof.unsafe` and refines the type of the tested expression.
+
 An error message prints a type variable use with a qualifier with that qualifier, as in
 `@Nullable T`, instead of printing both types with their bounds when they differ only in the
 qualifier of the use. An error between two uses of the same type variable, such as returning a
@@ -138,14 +164,18 @@ assignment.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
+New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
 ### Closed issues
 
 eisop#2390
 eisop#2392
 eisop#2393
 eisop#2395
+eisop#2396
 eisop#2397
 eisop#2398
+eisop#2446
 eisop#2555
 eisop#2691
 eisop#2692
@@ -153,6 +183,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2730
 eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
