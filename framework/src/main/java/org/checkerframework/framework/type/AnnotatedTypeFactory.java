@@ -3512,7 +3512,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Get the enclosing type of the constructor, if one exists.
         // this.new InnerClass()
-        AnnotatedDeclaredType enclosingType = (AnnotatedDeclaredType) getReceiverType(tree);
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+        AnnotatedDeclaredType enclosingType;
+        if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
+            enclosingType = (AnnotatedDeclaredType) receiverType;
+        } else {
+            // The enclosing instance has a type variable or intersection type: use its supertype
+            // that is the class that declares the instantiated class.
+            TypeElement declaringClass =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier())));
+            enclosingType =
+                    AnnotatedTypes.asSuper(
+                            this,
+                            receiverType,
+                            (AnnotatedDeclaredType)
+                                    toAnnotatedType(declaringClass.asType(), false));
+        }
         if (enclosingType != null && enclosingType.isFrozen()) {
             // getReceiverType may return a shared frozen cache value; it is embedded in `type` and
             // mutated by addComputedTypeAnnotations below, so copy it first.
