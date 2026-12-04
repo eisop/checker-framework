@@ -694,17 +694,30 @@ public class InferenceFactory {
                     (AnnotatedDeclaredType)
                             typeFactory.getAnnotatedType(classTypeMirror.asElement());
 
-            if (((Type) preColonTreeType).getTypeArguments().isEmpty()) {
-                Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
-                for (TypeMirror typeMirror : classTypeMirror.getTypeArguments()) {
-                    if (typeMirror.getKind() != TypeKind.TYPEVAR) {
-                        throw new BugInCF("Expected type variable, found: %s", typeMirror);
+            if (((Type) preColonTreeType).getTypeArguments().isEmpty()
+                    || TreeUtils.isLikeDiamondMemberReference(memRef)) {
+                // For a member type of a raw type, such as Outer.Inner::m, the type parameters of
+                // the enclosing types need variables, too.
+                AnnotatedDeclaredType annotatedType = classType;
+                DeclaredType type = classTypeMirror;
+                while (annotatedType != null) {
+                    Iterator<AnnotatedTypeMirror> iter =
+                            annotatedType.getTypeArguments().iterator();
+                    for (TypeMirror typeMirror : type.getTypeArguments()) {
+                        if (typeMirror.getKind() != TypeKind.TYPEVAR) {
+                            throw new BugInCF("Expected type variable, found: %s", typeMirror);
+                        }
+                        TypeVariable pl = (TypeVariable) typeMirror;
+                        AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
+                        @SuppressWarnings("interning:interned.object.creation")
+                        Variable al = new @Interned Variable(atv, pl, memRef, context, map);
+                        map.put(pl, al);
                     }
-                    TypeVariable pl = (TypeVariable) typeMirror;
-                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
-                    @SuppressWarnings("interning:interned.object.creation")
-                    Variable al = new @Interned Variable(atv, pl, memRef, context, map);
-                    map.put(pl, al);
+                    annotatedType = annotatedType.getEnclosingType();
+                    if (annotatedType == null) {
+                        break;
+                    }
+                    type = (DeclaredType) type.getEnclosingType();
                 }
             }
         }
@@ -994,8 +1007,7 @@ public class InferenceFactory {
             }
         } else if (memRefKind == MemberReferenceKind.UNBOUND) {
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (enclosingType.getKind() == TypeKind.DECLARED
-                    && ((AnnotatedDeclaredType) enclosingType).isUnderlyingTypeRaw()) {
+            if (TreeUtils.isLikeDiamondMemberReference(memRef)) {
                 TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
                 enclosingType = typeFactory.getAnnotatedType(typeEle);
             }
