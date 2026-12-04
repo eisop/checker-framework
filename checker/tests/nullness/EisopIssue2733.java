@@ -45,4 +45,14 @@ public class EisopIssue2733 {
         // :: error: (return.type.incompatible)
         take(b ? () -> nonNulls() : () -> list());
     }
+
+    interface Opt<T> {}
+
+    interface Holder<T> {
+        Opt<T> get();
+    }
+
+    static <T> Holder<? extends T> wildcardTarget(Opt<T> body, boolean b) {
+        return id(b ? () -> body : () -> body);
+    }
 }
