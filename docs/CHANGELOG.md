@@ -143,8 +143,8 @@ prints a type variable use with its simple name, as in `@NonNull U` instead of
 `invariant.cast.unsafe` messages print their types the same way, with their bounds only if they
 would otherwise print the same. An error for a value that is a qualified use of a type variable,
 such as returning a `@Nullable T` as a `T`, or for `null` as a `T`, adds a note that explains that
-the unqualified use has the qualifier of its type argument and that the required type must be the
-qualified use, such as `@Nullable T`.
+the unqualified use has the qualifier of its type argument, and that the required type, or the type
+argument that it comes from, must be the qualified use, such as `@Nullable T`.
 
 With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
 its lines, and such a note is part of the human-readable message only.
@@ -155,6 +155,9 @@ about the error for an unchecked cast to a type variable (FAQ "Why do I need `@N
 bound of `T` is already `@Nullable`?").
 
 ### Implementation details
+
+`DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
+text on a line of its own, and it is not an argument of the message.
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
 smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow

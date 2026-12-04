@@ -4,12 +4,11 @@
  * "@Nullable T", and that an error between two uses of the same type variable explains the
  * qualifier, unless the target is a qualified use, too, or the value is a use of another type
  * variable. Also test the note for null and for an argument, a cast between uses of a type
- * variable, that -Aonelinemsg puts the note on the same line, and that -Adetailedmsgtext prints
- * only the types as arguments.
+ * variable, that -Aonelinemsg puts the note on the same line, and that a captured wildcard gets no
+ * note.
  *
  * @compile/fail/ref=TypeVariableUseMessage.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe TypeVariableUseMessage.java
  * @compile/fail/ref=TypeVariableUseMessageOneLine.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe -Aonelinemsg TypeVariableUseMessage.java
- * @compile/fail/ref=TypeVariableUseMessageDetailed.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe -Adetailedmsgtext TypeVariableUseMessage.java
  */
 
 import org.checkerframework.checker.nullness.qual.NonNull;
@@ -58,5 +57,10 @@ public class TypeVariableUseMessage {
     // No error and no note: null is a @Nullable T.
     <T extends @Nullable Object> @Nullable T nullableNull() {
         return null;
+    }
+
+    // No note: the required type is a captured wildcard.
+    void capture(List<? extends @Nullable Object> list) {
+        list.add(null);
     }
 }

@@ -2042,7 +2042,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param d the diagnostic message
      */
     public void report(@Nullable Object source, DiagMessage d) {
-        report(source, d.getKind(), d.getMessageKey(), d.getFixes(), d.getArgs());
+        report(source, d.getKind(), d.getMessageKey(), d.getFixes(), d.getNote(), d.getArgs());
     }
 
     /**
@@ -2064,7 +2064,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             Object... args) {
-        report(source, kind, messageKey, Collections.emptyList(), args);
+        report(source, kind, messageKey, Collections.emptyList(), null, args);
     }
 
     /**
@@ -2076,6 +2076,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param kind the type of message
      * @param messageKey the message key
      * @param fixes machine-applicable suggested fixes for this diagnostic (possibly empty)
+     * @param note a note that explains the diagnostic, appended to the message text, or null; see
+     *     {@link DiagMessage#withNote}
      * @param args arguments for interpolation in the string corresponding to the given message key
      */
     @SuppressWarnings("formatter:format.string.invalid") // arg is a format string or a property key
@@ -2084,6 +2086,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             List<SuggestedFixData> fixes,
+            @Nullable DiagMessage note,
             Object... args) {
         assert messagesProperties != null : "null messagesProperties";
 
@@ -2094,18 +2097,6 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
         for (int i = 0; i < args.length; ++i) {
             args[i] = processErrorMessageArg(args[i]);
-        }
-        // Notes are not arguments of the message format; they are appended to the message text.
-        List<DiagnosticNote> notes = new ArrayList<>(0);
-        if (args.length > 0 && args[args.length - 1] instanceof DiagnosticNote) {
-            int formatArgs = args.length;
-            while (formatArgs > 0 && args[formatArgs - 1] instanceof DiagnosticNote) {
-                --formatArgs;
-            }
-            for (int i = formatArgs; i < args.length; ++i) {
-                notes.add((DiagnosticNote) args[i]);
-            }
-            args = Arrays.copyOf(args, formatArgs);
         }
 
         if (kind == Diagnostic.Kind.NOTE) {
@@ -2134,17 +2125,16 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         String messageText;
         try {
             messageText = prefix + (fmtString == null ? "" : String.format(fmtString, args));
-            if (fmtString != null) {
-                for (DiagnosticNote note : notes) {
-                    messageText += System.lineSeparator() + note;
-                }
-            }
         } catch (Exception e) {
             throw new BugInCF(
                     String.format(
                             "Invalid format string or number of args for %s: \"%s\" args: %s",
                             messageKey, fmtString, Arrays.toString(args)),
                     e);
+        }
+        if (note != null && fmtString != null) {
+            // Not with -Anomsgtext, which prints only the message key.
+            messageText += System.lineSeparator() + formatNote(note);
         }
 
         if (kind == Diagnostic.Kind.ERROR) {
@@ -2456,6 +2446,22 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         }
     }
 
+    /**
+     * Returns the text of a note that explains a diagnostic.
+     *
+     * @param note a note; see {@link DiagMessage#withNote}
+     * @return the text of the note
+     */
+    @SuppressWarnings("formatter:format.string.invalid") // the note's key is a property key
+    private String formatNote(DiagMessage note) {
+        Object[] noteArgs = note.getArgs().clone();
+        for (int i = 0; i < noteArgs.length; ++i) {
+            noteArgs[i] = processErrorMessageArg(noteArgs[i]);
+        }
+        String noteKey = note.getMessageKey();
+        return String.format(fullMessageOf(noteKey, "(" + noteKey + ")"), noteArgs);
+    }
+
     /** Separates parts of a "detailed message", to permit easier parsing. */
     public static final String DETAILS_SEPARATOR = " $$ ";
 
@@ -2483,7 +2489,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (args != null) {
             sj.add(Integer.toString(args.length));
             for (Object arg : args) {
-                // Keep each argument on one line, so that a tool can parse the output by line.
+                // Keep each argument on one line, so that the parts before the human-readable
+                // message are on the first line of the message.
                 sj.add(Objects.toString(arg).replace(System.lineSeparator(), " / "));
             }
         } else {

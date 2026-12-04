@@ -1,5 +1,0 @@
-TypeVariableUseMessageInterning.java:13:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
-type of expression: X [ extends @UnknownInterned Object super @UnknownInterned NullType ]
-method return type: X [ extends @UnknownInterned Object super @InternedDistinct NullType ]
-Note: @UnknownInterned X has its qualifier for every type argument of X, but X has the qualifier of its type argument. If the value may have that qualifier for every type argument, the required type must be @UnknownInterned X, too.
-1 error

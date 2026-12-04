@@ -45,6 +45,14 @@ public class DiagMessage {
      */
     private final List<SuggestedFixData> fixes;
 
+    /**
+     * A note that explains this diagnostic, or null if there is none. It is appended to the message
+     * text on a line of its own; it is not one of the arguments of this diagnostic, so {@code
+     * -Adetailedmsgtext} does not print it as an argument, and {@code -Anomsgtext} does not print
+     * it. Like the fixes, it does not take part in {@link #equals} and {@link #hashCode}.
+     */
+    private final @Nullable DiagMessage note;
+
     /** Shared empty fix list. */
     private static final List<SuggestedFixData> EMPTY_FIXES = Collections.emptyList();
 
@@ -78,25 +86,30 @@ public class DiagMessage {
             this.args = Arrays.copyOf(args, args.length);
         }
         this.fixes = EMPTY_FIXES;
+        this.note = null;
     }
 
     /**
-     * Create a DiagMessage with explicit fixes. Used internally by {@link #withFixes}.
+     * Create a DiagMessage with explicit fixes and note. Used internally by {@link #withFixes} and
+     * {@link #withNote}.
      *
      * @param kind the kind of message
      * @param messageKey the message key
      * @param args the arguments that will be interpolated into the localized message
      * @param fixes the suggested fixes; this constructor takes ownership of the list
+     * @param note a note that explains the diagnostic, or null
      */
     private DiagMessage(
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             Object[] args,
-            List<SuggestedFixData> fixes) {
+            List<SuggestedFixData> fixes,
+            @Nullable DiagMessage note) {
         this.kind = kind;
         this.messageKey = messageKey;
         this.args = args;
-        this.fixes = Collections.unmodifiableList(fixes);
+        this.fixes = fixes == EMPTY_FIXES ? EMPTY_FIXES : Collections.unmodifiableList(fixes);
+        this.note = note;
     }
 
     /**
@@ -196,7 +209,35 @@ public class DiagMessage {
         List<SuggestedFixData> combined = new ArrayList<>(this.fixes.size() + moreFixes.size());
         combined.addAll(this.fixes);
         combined.addAll(moreFixes);
-        return new DiagMessage(this.kind, this.messageKey, this.args, combined);
+        return new DiagMessage(this.kind, this.messageKey, this.args, combined, this.note);
+    }
+
+    /**
+     * Returns the note that explains this diagnostic, or null if there is none.
+     *
+     * @return the note that explains this diagnostic, or null
+     * @see #withNote
+     */
+    public @Nullable DiagMessage getNote() {
+        return note;
+    }
+
+    /**
+     * Returns a copy of this {@code DiagMessage} with a note that explains it. The note is appended
+     * to the message text on a line of its own; it is not an argument of this diagnostic. Does not
+     * modify this instance.
+     *
+     * @param noteKey the message key of the note
+     * @param noteArgs the arguments that will be interpolated into the localized note
+     * @return a copy of this DiagMessage with the note
+     */
+    public DiagMessage withNote(@CompilerMessageKey String noteKey, Object... noteArgs) {
+        return new DiagMessage(
+                this.kind,
+                this.messageKey,
+                this.args,
+                this.fixes,
+                new DiagMessage(Diagnostic.Kind.NOTE, noteKey, noteArgs));
     }
 
     @Override
