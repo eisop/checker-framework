@@ -1,10 +1,14 @@
-// Each operand of a poly conditional expression is checked against the target type, so a lambda
-// operand gets the target type, also as an argument or a returned expression.
+// A lambda or method reference operand of a poly conditional expression gets the target type of
+// the conditional expression, and each operand of such a conditional expression is checked against
+// the target type, also as an argument or a returned expression.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class EisopIssue2733 {
@@ -54,5 +58,42 @@ public class EisopIssue2733 {
 
     static <T> Holder<? extends T> wildcardTarget(Opt<T> body, boolean b) {
         return id(b ? () -> body : () -> body);
+    }
+
+    static void takeFunction(Function<@Nullable String, String> f) {}
+
+    static void takeConsumer(Consumer<? super String> c) {}
+
+    @SuppressWarnings("rawtypes")
+    static void takeRaw(Supplier s) {}
+
+    EisopIssue2733(Supplier<String> s) {}
+
+    EisopIssue2733(boolean b) {
+        // :: error: (return.type.incompatible)
+        this(b ? () -> null : () -> "");
+    }
+
+    void lambdaBodies(boolean b) {
+        // :: error: (dereference.of.nullable)
+        takeFunction(b ? x -> x.toString() : x -> "a");
+        // :: error: (methodref.receiver.invalid)
+        Function<@Nullable String, Integer> f = b ? String::length : s -> 1;
+        // :: error: (return.type.incompatible)
+        BiFunction<String, @Nullable String, String> g = b ? (x, y) -> x : (x, y) -> y;
+    }
+
+    void nested(boolean b, boolean c) {
+        take(b ? (c ? () -> list() : () -> list()) : () -> list());
+    }
+
+    void nullOperand(boolean b) {
+        // :: error: (argument.type.incompatible)
+        take(b ? null : () -> list());
+    }
+
+    void otherTargets(boolean b) {
+        takeRaw(b ? () -> list() : () -> "");
+        takeConsumer(b ? x -> {} : x -> {});
     }
 }

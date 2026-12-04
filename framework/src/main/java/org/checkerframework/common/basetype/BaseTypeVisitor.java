@@ -3271,8 +3271,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (TreeUtils.isPolyExpression(tree)) {
             // From the JLS:
             // A poly reference conditional expression is compatible with a target type T if its
-            // second and third operand expressions are compatible with T.  In the Checker
-            // Framework this check happens in #commonAssignmentCheck.
+            // second and third operand expressions are compatible with T. In the Checker
+            // Framework, #commonAssignmentCheck checks each operand against T only if an operand
+            // is a lambda expression or a method reference; otherwise it checks the conditional
+            // expression as a whole.
             return super.visitConditionalExpression(tree, p);
         }
 
@@ -4174,13 +4176,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
-     * Returns true if a result expression of {@code tree}, a conditional or switch expression, is a
-     * lambda expression or a method reference, possibly nested in parentheses or in another
-     * conditional or switch expression.
+     * Returns true if {@code tree} is a lambda expression or a method reference, or a conditional
+     * or switch expression with such a result expression, possibly nested in parentheses or in
+     * another conditional or switch expression.
      *
      * @param tree an expression
-     * @return true if a result expression of {@code tree} is a lambda expression or a method
-     *     reference
+     * @return true if {@code tree} is or has a lambda expression or method reference result
      */
     private static boolean hasFunctionalResult(ExpressionTree tree) {
         tree = TreeUtils.withoutParens(tree);
@@ -4224,8 +4225,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // the types of its result expressions, is not meaningful for a lambda expression or a
         // method reference result, whose type is the target type.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
-        if (TreeUtils.isPolyExpression(withoutParens) && hasFunctionalResult(withoutParens)) {
-            if (withoutParens instanceof ConditionalExpressionTree) {
+        boolean isConditional = withoutParens instanceof ConditionalExpressionTree;
+        if ((isConditional || TreeUtils.isSwitchExpression(withoutParens))
+                && TreeUtils.isPolyExpression(withoutParens)
+                && hasFunctionalResult(withoutParens)) {
+            if (isConditional) {
                 ConditionalExpressionTree conditional = (ConditionalExpressionTree) withoutParens;
                 boolean trueResult =
                         commonAssignmentCheck(
@@ -4235,19 +4239,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 varType, conditional.getFalseExpression(), errorKey, extraArgs);
                 return trueResult && falseResult;
             }
-            if (TreeUtils.isSwitchExpression(withoutParens)) {
-                boolean[] result = {true};
-                new FunctionalSwitchExpressionScanner<Void, Void>(
-                                (ExpressionTree resultTree, Void unused) -> {
-                                    result[0] &=
-                                            commonAssignmentCheck(
-                                                    varType, resultTree, errorKey, extraArgs);
-                                    return null;
-                                },
-                                (r1, r2) -> null)
-                        .scanSwitchExpression(withoutParens, null);
-                return result[0];
-            }
+            // A switch expression.
+            boolean[] result = {true};
+            new FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree resultTree, Void unused) -> {
+                                result[0] &=
+                                        commonAssignmentCheck(
+                                                varType, resultTree, errorKey, extraArgs);
+                                return null;
+                            },
+                            (r1, r2) -> null)
+                    .scanSwitchExpression(withoutParens, null);
+            return result[0];
         }
         if (shouldSkipUses(valueExpTree)) {
             if (showchecks) {

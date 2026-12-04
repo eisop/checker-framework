@@ -62,4 +62,19 @@ public class EisopIssue2733Switch {
                     default -> () -> list();
                 });
     }
+
+    void nested(boolean b, int k) {
+        take(
+                b
+                        ? switch (k) {
+                            case 1 -> () -> list();
+                            default -> ArrayList::new;
+                        }
+                        : () -> list());
+        take(
+                switch (k) {
+                    case 1 -> b ? () -> list() : ArrayList::new;
+                    default -> () -> list();
+                });
+    }
 }

@@ -131,7 +131,11 @@ target type of the conditional expression, and a lambda expression or method ref
 a conditional or switch expression is checked against the target type. This removes false
 `argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible`
 errors, as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
-`Supplier<List<@Nullable String>>`, and checks the body of such a lambda against the target type.
+`Supplier<List<@Nullable String>>`. An error for such a conditional or switch expression is now
+reported at the result expression that is not compatible with the target type. The body of such a
+lambda expression and the receiver of such a method reference are now checked against the target
+type, which can report new errors, as for `Function<@Nullable String, Integer> f = b ?
+String::length : s -> 1;`.
 
 ### Implementation details
 

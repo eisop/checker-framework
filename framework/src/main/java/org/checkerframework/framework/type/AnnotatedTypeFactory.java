@@ -7256,7 +7256,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>The assignment context is not always correct, so we must search up the AST. It will
      * recursively search for lambdas nested in lambdas.
      *
-     * @param tree the tree of the lambda or method reference
+     * @param tree the tree of the lambda or method reference, or of a conditional expression whose
+     *     result is a lambda or method reference
      * @return the functional interface type or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
@@ -7350,6 +7351,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 // An operand of a conditional expression has the target type of the conditional
                 // expression (JLS 15.25.3).
                 return getFunctionalInterfaceType(parentTree);
+
             default:
                 TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
                 if (switchPath != null) {
