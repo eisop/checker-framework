@@ -873,6 +873,14 @@ public class VariableBounds {
         // EQUAL-bound check first: if any EQUAL bound is proper or an inference type,
         // the bound is false and we return null without doing any work.
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.EQUAL)) {
+            if (bound.isProper() && TypesUtils.isCapturedTypeVariable(bound.getJavaType())) {
+                // An invocation in the body of a lambda expression is inferred on its own, against
+                // a target type that comes from the inference of the enclosing invocation. That
+                // inference included this invocation and resolved this capture variable to a fresh
+                // type variable, which is then this bound. Unlike another proper type, it does not
+                // make the bound false.
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 // var = R implies the bound false
                 return null;
