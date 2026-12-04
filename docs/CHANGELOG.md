@@ -126,6 +126,17 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+A lambda expression or a method reference that is an operand of a conditional expression gets the
+target type of the conditional expression, and a lambda expression or method reference result of
+a conditional or switch expression is checked against the target type. This removes false
+`argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible`
+errors, as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
+`Supplier<List<@Nullable String>>`. An error for such a conditional or switch expression is now
+reported at the result expression that is not compatible with the target type. The body of such a
+lambda expression and the receiver of such a method reference are now checked against the target
+type, which can report new errors, as for `Function<@Nullable String, Integer> f = b ?
+String::length : s -> 1;`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -159,6 +170,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2733
 eisop#2738
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
