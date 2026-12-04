@@ -126,6 +126,11 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -149,6 +154,7 @@ eisop#2390
 eisop#2392
 eisop#2393
 eisop#2395
+eisop#2396
 eisop#2397
 eisop#2398
 eisop#2446
