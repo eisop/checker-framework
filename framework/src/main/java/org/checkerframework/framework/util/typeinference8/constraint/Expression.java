@@ -158,24 +158,16 @@ public class Expression extends TypeConstraint {
      * JLS 18.2.1: "If T is a proper type, the constraint reduces to true if the expression is
      * compatible in a loose invocation context with T (5.3), and false otherwise."
      *
-     * <p>A method or constructor invocation whose inference variables are already part of this
-     * inference problem is the exception: it is a branch of a conditional or switch argument whose
-     * target type was not proper when the argument constraints were created (see {@code
-     * InvocationTypeInference#createAdditionalArgConstraints}), and became proper because the input
-     * variables of the constraint of the whole argument were resolved before the constraint was
-     * reduced. Its variables are resolved by this problem, so it is reduced against {@code T} here,
-     * which is what inferring it separately with target type {@code T} does.
+     * <p>For a parenthesized, conditional, or switch expression, the result expressions are reduced
+     * against {@code T}. A method or constructor invocation that {@code
+     * InvocationTypeInference#createAdditionalArgConstraints} already made part of this problem is
+     * reduced against {@code T}: {@code T} became proper only because the input variables of the
+     * constraint of the whole argument were resolved first. Everything else reduces to true.
      *
      * @param context the context
      * @return the result of reducing a proper type
      */
     private ReductionResult reduceProperType(Java8InferenceContext context) {
-        // Assume the constraint reduces to TRUE, if it did not the code wouldn't compile with
-        // javac.
-
-        // TODO: This should return false in some cases.
-        // com.sun.tools.javac.code.Types.isConvertible(com.sun.tools.javac.code.Type,
-        // com.sun.tools.javac.code.Type)
         ReductionResult results = reduceResultExpressions();
         if (results != null) {
             return results;
@@ -184,6 +176,12 @@ public class Expression extends TypeConstraint {
                 && context.maps.containsKey(expression)) {
             return reduceMethodInvocation(context);
         }
+        // Assume the constraint reduces to TRUE, if it did not the code wouldn't compile with
+        // javac.
+
+        // TODO: This should return false in some cases.
+        // com.sun.tools.javac.code.Types.isConvertible(com.sun.tools.javac.code.Type,
+        // com.sun.tools.javac.code.Type)
         return new ConstraintSet();
     }
 
