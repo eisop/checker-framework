@@ -521,6 +521,9 @@ In a message like this:
 
 \noindent
 the square brackets enclose the upper and lower bounds that the type parameter needs to be within.
+A qualifier before the name of a type variable, as in \code{@Nullable T}, is
+on the use of the type variable, not on its bounds; see
+Section~\ref{faq-nullable-type-variable-use}.
 
 
 \subsectionAndLabel{Can a pluggable type-checker guarantee that my code is correct?}{faq-no-absolute-guarantee}
@@ -1574,6 +1577,8 @@ Here are some style guidelines:
 
 Suppose unannotated code contains a declaration of a type parameter
 \code{<T>}.  How should you annotate that declaration?
+For annotations on uses of a type variable, such as \code{@Nullable T}, see
+Section~\ref{faq-nullable-type-variable-use}.
 
 This is really a question about Java's generic types, so if you understand
 Java generics, this question is moot.  However, Java generics can be hard
@@ -1685,8 +1690,9 @@ really depends on the type argument.  In this example, it does not:
 \code{MyList<@Nullable String>} may call \code{toArray(String.class)},
 which would store \code{null} into an array whose element type is
 \code{@NonNull String}.  The error is correct, and suppressing it is
-unsound.  Declare the result as \code{@Nullable S[]} instead, or restrict the
-element type, for example to \code{MyList<T extends @NonNull Object>}.
+unsound.  Declare the array as \code{@Nullable S[]} instead, both the
+variable \code{result} and the return type, or restrict the element type,
+for example to \code{MyList<T extends @NonNull Object>}.
 
 
 \subsectionAndLabel{Why are type annotations declared with \<@Retention(RetentionPolicy.RUNTIME)>?}{faq-runtime-retention}

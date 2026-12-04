@@ -4338,7 +4338,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     qualifiers.add(anno);
                 }
             }
-            if (!qualifiers.isEmpty()) {
+            // Print the qualifiers even if they are invisible, as @UnknownInterned in the
+            // Interning Checker: the note is about them.
+            String qualifierString =
+                    atypeFactory.getAnnotationFormatter().formatAnnotationString(qualifiers, true);
+            if (!qualifierString.isEmpty()) {
                 // The simple name, as the type formatter prints it, not javac's string, which
                 // includes fully qualified type annotations.
                 String name =
@@ -4346,11 +4350,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 .asElement()
                                 .getSimpleName()
                                 .toString();
-                String qualified =
-                        atypeFactory
-                                        .getAnnotationFormatter()
-                                        .formatAnnotationString(qualifiers, false)
-                                + name;
+                String qualified = qualifierString + name;
                 Object required = varTypeString;
                 varTypeString =
                         new Object() {
@@ -4360,7 +4360,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                         "%s%nNote: %s has its qualifier for every type argument"
                                                 + " of %s, but %s has the qualifier of its type"
                                                 + " argument. If the value may have that qualifier"
-                                                + " for every type argument, declare it as %s.",
+                                                + " for every type argument, the required type"
+                                                + " must be %s, too.",
                                         required, qualified, name, name, qualified);
                             }
                         };

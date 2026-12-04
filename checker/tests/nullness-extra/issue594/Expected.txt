@@ -3,5 +3,5 @@ Issue594.java:17: error: [return.type.incompatible] incompatible types in return
                ^
   type of expression: @Nullable T extends @Nullable Object
   method return type: T extends @Nullable Object
-  Note: @Nullable T has its qualifier for every type argument of T, but T has the qualifier of its type argument. If the value may have that qualifier for every type argument, declare it as @Nullable T.
+  Note: @Nullable T has its qualifier for every type argument of T, but T has the qualifier of its type argument. If the value may have that qualifier for every type argument, the required type must be @Nullable T, too.
 1 error
