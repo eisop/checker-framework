@@ -4588,6 +4588,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             ExpressionTree tree) {
         AnnotatedDeclaredType declaredReturnType =
                 (AnnotatedDeclaredType) getClassType.getReturnType();
+        if (declaredReturnType.isUnderlyingTypeRaw()) {
+            // A member of a raw type has the erasure of its declared type, so for a member
+            // reference with a raw receiver type the return type is the raw Class, whose type
+            // argument has no annotations. Use the declared return type, Class<?>, instead.
+            declaredReturnType =
+                    (AnnotatedDeclaredType)
+                            getAnnotatedType(getClassType.getElement()).getReturnType();
+        }
         AnnotatedWildcardType classWildcardArg =
                 (AnnotatedWildcardType) declaredReturnType.getTypeArguments().get(0);
         AnnotatedTypeMirror returnType;
