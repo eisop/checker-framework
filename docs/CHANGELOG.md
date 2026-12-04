@@ -126,6 +126,9 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
+instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
+
 ### Implementation details
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
@@ -160,6 +163,7 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2738
+eisop#2749
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
