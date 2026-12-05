@@ -289,18 +289,10 @@ public class AnnotatedTypes {
             AnnotatedTypeMirror type,
             AnnotatedTypeMirror superType) {
         if (type.getKind() == TypeKind.DECLARED) {
-            AnnotatedDeclaredType dt = (AnnotatedDeclaredType) type;
-            AnnotatedDeclaredType enclosingType = dt;
-            TypeMirror superTypeMirror = types.erasure(superType.getUnderlyingType());
-            while (enclosingType != null) {
-                TypeMirror enclosingTypeMirror = types.erasure(enclosingType.getUnderlyingType());
-                if (types.isSubtype(enclosingTypeMirror, superTypeMirror)) {
-                    dt = enclosingType;
-                    break;
-                }
-                enclosingType = enclosingType.getEnclosingType();
-            }
-            if (enclosingType == null) {
+            AnnotatedDeclaredType dt =
+                    innermostEnclosingSubtype(
+                            (AnnotatedDeclaredType) type, superType.getUnderlyingType(), types);
+            if (dt == null) {
                 // TODO: work around a failure in guava that happens without this hack.
                 // throw new BugInCF("Enclosing type not found %s %s", dt, superType);
                 return superType;

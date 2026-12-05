@@ -284,10 +284,8 @@ final class SupertypeFinder {
                 // Without an explicit enclosing instance, the enclosing instance of the
                 // superclass is the innermost enclosing instance, other than the class itself, of
                 // a subclass of the superclass's enclosing class, which need not be the class's
-                // own enclosing instance (JLS 8.8.7.1). Neither
-                // AnnotatedTypeFactory#getImplicitReceiverType, which gives the enclosing class of
-                // a class instance creation, nor AnnotatedTypeFactory#getEnclosingSubType, which
-                // starts from the class itself, computes it.
+                // own enclosing instance (JLS 8.8.7.1). The search starts from the enclosing type,
+                // which excludes the class itself.
                 enclosing = type.getEnclosingType();
                 if (enclosing != null) {
                     enclosing =
