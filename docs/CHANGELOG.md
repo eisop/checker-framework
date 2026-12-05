@@ -136,7 +136,28 @@ overlooked in a bound of an intersection type, which now gets the `explicit.anno
 warning like any other bound, and in the type of an `instanceof` test, which is now checked for
 `instanceof.unsafe` and refines the type of the tested expression.
 
+An error message now prints the qualifier of a qualified type variable use, as in `@Nullable T`,
+instead of printing both types with their bounds when they differ only in that qualifier, and
+prints a type variable use with its simple name, as in `@NonNull U` instead of
+`@org.checkerframework.checker.nullness.qual.NonNull U`. The `cast.unsafe` and
+`invariant.cast.unsafe` messages print their types the same way, with their bounds only if they
+would otherwise print the same. An error for a value that is a qualified use of a type variable,
+such as returning a `@Nullable T` as a `T`, or for `null` as a `T`, adds a note that explains that
+the unqualified use has the qualifier of its type argument, and that the required type, or the type
+argument that it comes from, must be the qualified use, such as `@Nullable T`.
+
+With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
+its lines, and such a note is part of the human-readable message only.
+
+The manual explains when a type variable use needs a qualifier although the bound of the type
+variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`, and what to do
+about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
+bound of `T` is already `@Nullable`?").
+
 ### Implementation details
+
+`DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
+text on a line of its own, and it is not an argument of the message.
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
 smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow
