@@ -2459,7 +2459,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             noteArgs[i] = processErrorMessageArg(noteArgs[i]);
         }
         String noteKey = note.getMessageKey();
-        return String.format(fullMessageOf(noteKey, "(" + noteKey + ")"), noteArgs);
+        String defaultFormat = "(" + noteKey + ")";
+        String fmtString = fullMessageOf(noteKey, defaultFormat);
+        assert !fmtString.equals(defaultFormat)
+                : "No message text for note key \"" + noteKey + "\" in " + getClass().getName();
+        return String.format(fmtString, noteArgs);
     }
 
     /** Separates parts of a "detailed message", to permit easier parsing. */

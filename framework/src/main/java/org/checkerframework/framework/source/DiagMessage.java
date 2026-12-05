@@ -17,7 +17,8 @@ import javax.tools.Diagnostic;
 /**
  * A {@code DiagMessage} is a kind, a message key, and arguments. The message key will be expanded
  * according to the user locale. Any arguments will then be interpolated into the localized message.
- * A {@code DiagMessage} may also carry suggested fixes; see {@link #withFixes}.
+ * A {@code DiagMessage} may also carry suggested fixes, see {@link #withFixes}, and a note that
+ * explains it, see {@link #withNote}.
  *
  * <p>By contrast, {@code javax.tools.Diagnostic} has just a string message.
  */
@@ -228,9 +229,9 @@ public class DiagMessage {
     }
 
     /**
-     * Returns a copy of this {@code DiagMessage} with a note that explains it. The note is appended
-     * to the message text on a line of its own; it is not an argument of this diagnostic. Does not
-     * modify this instance.
+     * Returns a copy of this {@code DiagMessage} with a note that explains it, which replaces any
+     * note that this instance has. The note is appended to the message text on a line of its own;
+     * it is not an argument of this diagnostic. Does not modify this instance.
      *
      * @param noteKey the message key of the note
      * @param noteArgs the arguments that will be interpolated into the localized note
