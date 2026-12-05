@@ -3447,11 +3447,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean reported = false;
         for (AnnotationMirror top : atypeFactory.getQualifierParameterHierarchies(castType)) {
             if (!isTypeCastSafeInvariant(castType, exprType, top)) {
+                FoundRequired pair = FoundRequired.of(exprType, castType);
                 checker.reportError(
-                        typeCastTree,
-                        "invariant.cast.unsafe",
-                        exprType.toString(true),
-                        castType.toString(true));
+                        typeCastTree, "invariant.cast.unsafe", pair.found, pair.required);
             }
             reported = true; // don't issue cast unsafe warning.
         }
@@ -3461,8 +3459,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (!reported
                 && !isTypeCastSafe(castType, exprType)
                 && !isBoxingCastSafeForBoxedValue(typeCastTree, castType, exprType)) {
-            checker.reportWarning(
-                    typeCastTree, "cast.unsafe", exprType.toString(true), castType.toString(true));
+            // Print the types verbosely only if they would otherwise print the same.
+            FoundRequired pair = FoundRequired.of(exprType, castType);
+            checker.reportWarning(typeCastTree, "cast.unsafe", pair.found, pair.required);
         }
     }
 
@@ -4316,12 +4315,73 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         FoundRequired pair = FoundRequired.of(valueType, varType);
-        Object valueTypeString = pair.found;
-        Object varTypeString = pair.required;
-        checker.reportError(
-                valueTree,
-                errorKey,
-                ArraysPlume.concatenate(extraArgs, valueTypeString, varTypeString));
+        Object[] args = ArraysPlume.concatenate(extraArgs, pair.found, pair.required);
+        Object @Nullable [] noteArgs = typeVariableUseNoteArgs(varType, valueType);
+        if (noteArgs == null) {
+            checker.reportError(valueTree, errorKey, args);
+        } else {
+            checker.report(
+                    valueTree,
+                    DiagMessage.error(errorKey, args).withNote("type.variable.use.note", noteArgs));
+        }
+    }
+
+    /**
+     * Returns the arguments of the note {@code type.variable.use.note} that explains an error for a
+     * value of type {@code valueType} that is not compatible with an unqualified use of a type
+     * variable, {@code varType}, or null if there is no such explanation. The value is a use of the
+     * same type variable with a qualifier, as in a {@code @Nullable T} for a {@code T}, or {@code
+     * null}. Either has its qualifier for every type argument, whereas the unqualified use has the
+     * qualifier of its type argument.
+     *
+     * @param varType the type of the variable
+     * @param valueType the type of the value
+     * @return the arguments of the note: the value, its qualifiers, and the name of the type
+     *     variable; or null if there is no note
+     */
+    private Object @Nullable [] typeVariableUseNoteArgs(
+            AnnotatedTypeMirror varType, AnnotatedTypeMirror valueType) {
+        if (varType.getKind() != TypeKind.TYPEVAR || !varType.getAnnotations().isEmpty()) {
+            return null;
+        }
+        AnnotatedTypeVariable var = (AnnotatedTypeVariable) varType;
+        TypeVariable typeVariable = var.getUnderlyingType();
+        // A captured wildcard has no name that the user wrote, and no use that could be qualified.
+        if (TypesUtils.isCapturedTypeVariable(typeVariable)) {
+            return null;
+        }
+        boolean isNull = valueType.getKind() == TypeKind.NULL;
+        if (!isNull
+                && !(valueType.getKind() == TypeKind.TYPEVAR
+                        && TypesUtils.areSame(
+                                (TypeVariable) valueType.getUnderlyingType(), typeVariable))) {
+            return null;
+        }
+        // The qualifiers of the value that the unqualified use does not have for every type
+        // argument.
+        AnnotationMirrorSet varLower =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, var);
+        AnnotationMirrorSet qualifiers = new AnnotationMirrorSet();
+        for (AnnotationMirror anno : valueType.getAnnotations()) {
+            if (!AnnotationUtils.containsSame(varLower, anno)) {
+                qualifiers.add(anno);
+            }
+        }
+        // Print the qualifiers even if they are invisible, as @UnknownInterned in the Interning
+        // Checker: the note is about them.
+        String qualifierString =
+                atypeFactory
+                        .getAnnotationFormatter()
+                        .formatAnnotationString(qualifiers, true)
+                        .trim();
+        if (qualifierString.isEmpty()) {
+            return null;
+        }
+        // The simple name, as the type formatter prints it, not javac's string, which includes
+        // fully qualified type annotations.
+        String name = typeVariable.asElement().getSimpleName().toString();
+        String value = isNull ? "null" : qualifierString + " " + name;
+        return new Object[] {value, qualifierString, name};
     }
 
     /**

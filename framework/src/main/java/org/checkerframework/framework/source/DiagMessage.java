@@ -17,7 +17,8 @@ import javax.tools.Diagnostic;
 /**
  * A {@code DiagMessage} is a kind, a message key, and arguments. The message key will be expanded
  * according to the user locale. Any arguments will then be interpolated into the localized message.
- * A {@code DiagMessage} may also carry suggested fixes; see {@link #withFixes}.
+ * A {@code DiagMessage} may also carry suggested fixes, see {@link #withFixes}, and a note that
+ * explains it, see {@link #withNote}.
  *
  * <p>By contrast, {@code javax.tools.Diagnostic} has just a string message.
  */
@@ -44,6 +45,14 @@ public class DiagMessage {
      * are auxiliary metadata.
      */
     private final List<SuggestedFixData> fixes;
+
+    /**
+     * A note that explains this diagnostic, or null if there is none. It is appended to the message
+     * text on a line of its own; it is not one of the arguments of this diagnostic, so {@code
+     * -Adetailedmsgtext} does not print it as an argument, and {@code -Anomsgtext} does not print
+     * it. Like the fixes, it does not take part in {@link #equals} and {@link #hashCode}.
+     */
+    private final @Nullable DiagMessage note;
 
     /** Shared empty fix list. */
     private static final List<SuggestedFixData> EMPTY_FIXES = Collections.emptyList();
@@ -78,25 +87,30 @@ public class DiagMessage {
             this.args = Arrays.copyOf(args, args.length);
         }
         this.fixes = EMPTY_FIXES;
+        this.note = null;
     }
 
     /**
-     * Create a DiagMessage with explicit fixes. Used internally by {@link #withFixes}.
+     * Create a DiagMessage with explicit fixes and note. Used internally by {@link #withFixes} and
+     * {@link #withNote}.
      *
      * @param kind the kind of message
      * @param messageKey the message key
      * @param args the arguments that will be interpolated into the localized message
-     * @param fixes the suggested fixes; this constructor takes ownership of the list
+     * @param fixes the suggested fixes, an unmodifiable list
+     * @param note a note that explains the diagnostic, or null
      */
     private DiagMessage(
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             Object[] args,
-            List<SuggestedFixData> fixes) {
+            List<SuggestedFixData> fixes,
+            @Nullable DiagMessage note) {
         this.kind = kind;
         this.messageKey = messageKey;
         this.args = args;
-        this.fixes = Collections.unmodifiableList(fixes);
+        this.fixes = fixes;
+        this.note = note;
     }
 
     /**
@@ -196,7 +210,40 @@ public class DiagMessage {
         List<SuggestedFixData> combined = new ArrayList<>(this.fixes.size() + moreFixes.size());
         combined.addAll(this.fixes);
         combined.addAll(moreFixes);
-        return new DiagMessage(this.kind, this.messageKey, this.args, combined);
+        return new DiagMessage(
+                this.kind,
+                this.messageKey,
+                this.args,
+                Collections.unmodifiableList(combined),
+                this.note);
+    }
+
+    /**
+     * Returns the note that explains this diagnostic, or null if there is none.
+     *
+     * @return the note that explains this diagnostic, or null
+     * @see #withNote
+     */
+    public @Nullable DiagMessage getNote() {
+        return note;
+    }
+
+    /**
+     * Returns a copy of this {@code DiagMessage} with a note that explains it, which replaces any
+     * note that this instance has. The note is appended to the message text on a line of its own;
+     * it is not an argument of this diagnostic. Does not modify this instance.
+     *
+     * @param noteKey the message key of the note
+     * @param noteArgs the arguments that will be interpolated into the localized note
+     * @return a copy of this DiagMessage with the note
+     */
+    public DiagMessage withNote(@CompilerMessageKey String noteKey, Object... noteArgs) {
+        return new DiagMessage(
+                this.kind,
+                this.messageKey,
+                this.args,
+                this.fixes,
+                new DiagMessage(Diagnostic.Kind.NOTE, noteKey, noteArgs));
     }
 
     @Override

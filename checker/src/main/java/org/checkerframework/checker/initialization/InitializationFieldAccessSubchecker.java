@@ -5,6 +5,7 @@ import org.checkerframework.checker.nullness.NullnessChecker;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signature.qual.FullyQualifiedName;
 import org.checkerframework.common.basetype.BaseTypeChecker;
+import org.checkerframework.framework.source.DiagMessage;
 import org.checkerframework.framework.source.SupportedOptions;
 
 import java.util.List;
@@ -67,6 +68,11 @@ public class InitializationFieldAccessSubchecker extends BaseTypeChecker {
     @Override
     public void reportWarning(
             @Nullable Object source, @CompilerMessageKey String messageKey, Object... args) {
+        // do nothing
+    }
+
+    @Override
+    public void report(@Nullable Object source, DiagMessage d) {
         // do nothing
     }
 }

@@ -420,6 +420,13 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
         public String visitTypeVariable(
                 AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
             StringBuilder sb = new StringBuilder();
+            if (!type.isDeclaration()) {
+                // The qualifier of a qualified use, as in "@Nullable T". The verbose form also
+                // shows its effect on the bounds.
+                sb.append(
+                        annoFormatter.formatAnnotationString(
+                                type.getAnnotationsField(), currentPrintInvisibleSetting));
+            }
             if (TypesUtils.isCapturedTypeVariable(type.underlyingType)) {
                 // underlyingType.toString() has this form: "capture#826 of ? extends
                 // java.lang.Object".
@@ -436,7 +443,9 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 sb.append("capture#0")
                         .append(getCaptureConversionId((TypeVariable) type.underlyingType));
             } else {
-                sb.append(type.underlyingType);
+                // Not underlyingType.toString(), which includes the type annotations that javac
+                // knows, fully qualified; the annotations of this type are printed above.
+                sb.append(((TypeVariable) type.underlyingType).asElement().getSimpleName());
             }
 
             if (!visiting.contains(type)) {
