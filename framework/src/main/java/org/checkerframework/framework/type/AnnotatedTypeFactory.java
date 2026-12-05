@@ -3844,12 +3844,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is the same type as {@code typeElement}.
+     * whose class is {@code typeElement}: the one of the type of {@code this} at {@code tree},
+     * which is the class that contains {@code tree} itself, and its enclosing types.
      *
-     * @param typeElement type of the enclosing type to return
+     * @param typeElement class of the enclosing type to return
      * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is the same type as {@code
-     *     typeElement}
+     * @return the enclosing type at the location of {@code tree} whose class is {@code typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingType(TypeElement typeElement, Tree tree) {
         AnnotatedDeclaredType result =
@@ -3869,6 +3870,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @param tree location to use
      * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
      *     typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
         AnnotatedDeclaredType result =

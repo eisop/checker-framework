@@ -1,6 +1,9 @@
 // The type arguments of an outer class as seen from a member of an inner class: through the
-// enclosing type of the receiver, an implicit receiver, a qualified this, and a qualified super.
+// enclosing type of the receiver, an implicit receiver, a qualified this, and a qualified super,
+// also for an inner class that is a subclass of its own outer class, and in the receiver of an
+// overrider in such an inner class.
 
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 public class EnclosingInstanceTypeArguments {
@@ -108,6 +111,49 @@ public class EnclosingInstanceTypeArguments {
             Source.super.orElse("").hashCode();
             // :: error: (dereference.of.nullable)
             Source.super.value().hashCode();
+        }
+    }
+
+    static class SelfOuter<T extends @Nullable Object> {
+        T f;
+
+        SelfOuter(T t) {
+            this.f = t;
+        }
+
+        T get() {
+            return f;
+        }
+
+        // The innermost enclosing type that is a subtype of SelfOuter is SubInner itself, but
+        // SelfOuter.this is the enclosing instance.
+        class SubInner extends SelfOuter<String> {
+            SubInner() {
+                super("");
+            }
+
+            void m() {
+                f.hashCode();
+                get().hashCode();
+                SubInner.this.f.hashCode();
+                SubInner.super.get().hashCode();
+                // :: error: (dereference.of.nullable)
+                SelfOuter.this.f.hashCode();
+                // :: error: (dereference.of.nullable)
+                SelfOuter.this.get().hashCode();
+            }
+        }
+    }
+
+    static class ReceiverOuter<O extends @Nullable Object> {
+        void m(ReceiverOuter<@NonNull O> this) {}
+
+        class Inner extends ReceiverOuter<O> {
+            // The overridden receiver ReceiverOuter<@NonNull O> does not fix the type argument of
+            // the enclosing type of the overrider's receiver.
+            @Override
+            // :: error: (override.receiver.invalid)
+            void m(ReceiverOuter<@NonNull O>.Inner this) {}
         }
     }
 }

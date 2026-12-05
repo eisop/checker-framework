@@ -2752,9 +2752,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The bound that is a subtype of the enclosing type of the superclass.
             AnnotatedTypeMirror subtypeBound = null;
             for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) actual).getBounds()) {
-                if (types.isSubtype(
-                        types.erasure(bound.getUnderlyingType()),
-                        types.erasure(formal.getUnderlyingType()))) {
+                if (TypesUtils.isErasedSubtype(
+                        bound.getUnderlyingType(), formal.getUnderlyingType(), types)) {
                     subtypeBound = bound;
                     break;
                 }
