@@ -783,7 +783,7 @@ public class AnnotatedTypes {
         TypeMirror componentTM =
                 ((ExecutableType) types.asMemberOf(recordTM, accessor)).getReturnType();
         TypeMirror patternTM = TreeUtils.typeOf(bindingVariable);
-        if (!types.isSubtype(types.erasure(componentTM), types.erasure(patternTM))) {
+        if (!TypesUtils.isErasedSubtype(componentTM, patternTM, types)) {
             return null;
         }
         return recordComponentType(atypeFactory, bindingPatternPath, accessor);
@@ -929,8 +929,7 @@ public class AnnotatedTypes {
         AnnotatedTypeMirror matchedType = matchedType(atypeFactory, recordPatternPath);
         Types types = atypeFactory.types;
         if (matchedType == null
-                || !types.isSubtype(
-                        types.erasure(matchedType.getUnderlyingType()), types.erasure(recordTM))) {
+                || !TypesUtils.isErasedSubtype(matchedType.getUnderlyingType(), recordTM, types)) {
             return writtenType;
         }
         AnnotatedTypeMirror recordType =
