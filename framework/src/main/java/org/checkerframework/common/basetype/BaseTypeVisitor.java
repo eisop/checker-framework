@@ -2741,12 +2741,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The implicit enclosing instance is the innermost enclosing instance, other than the
             // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1). The
             // search starts from the enclosing type, which excludes the class itself.
-            AnnotatedDeclaredType enclosing = classType.getEnclosingType();
             actual =
-                    enclosing == null
-                            ? null
-                            : AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, formal.getUnderlyingType(), types);
+                    AnnotatedTypes.innermostEnclosingSubtype(
+                            classType.getEnclosingType(), formal.getUnderlyingType(), types);
         }
         while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
             actual = ((AnnotatedTypeVariable) actual).getUpperBound();
@@ -5954,7 +5951,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return false;
                 }
                 AnnotatedDeclaredType pinning =
-                        isReceiver ? seen : enclosingTypeOf(overriddenReceiver, typeElt);
+                        isReceiver
+                                ? seen
+                                : AnnotatedTypes.enclosingTypeOfClass(
+                                        overriddenReceiver.getEnclosingType(), typeElt);
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
                     if (isTypeVariableFor(arg, params.get(i))
@@ -5992,26 +5992,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 }
             }
             return true;
-        }
-
-        /**
-         * Returns the enclosing type of {@code type}, at any depth, that is for the class {@code
-         * typeElt}, or null if there is none.
-         *
-         * @param type a declared type
-         * @param typeElt a class
-         * @return an enclosing type of {@code type} for {@code typeElt}, or null
-         */
-        private @Nullable AnnotatedDeclaredType enclosingTypeOf(
-                AnnotatedDeclaredType type, TypeElement typeElt) {
-            for (AnnotatedDeclaredType enclosing = type.getEnclosingType();
-                    enclosing != null;
-                    enclosing = enclosing.getEnclosingType()) {
-                if (enclosing.getUnderlyingType().asElement().equals(typeElt)) {
-                    return enclosing;
-                }
-            }
-            return null;
         }
 
         /**

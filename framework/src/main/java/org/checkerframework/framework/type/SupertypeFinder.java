@@ -286,12 +286,11 @@ final class SupertypeFinder {
                 // a subclass of the superclass's enclosing class, which need not be the class's
                 // own enclosing instance (JLS 8.8.7.1). The search starts from the enclosing type,
                 // which excludes the class itself.
-                enclosing = type.getEnclosingType();
-                if (enclosing != null) {
-                    enclosing =
-                            AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, superclassEnclosing.getUnderlyingType(), types);
-                }
+                enclosing =
+                        AnnotatedTypes.innermostEnclosingSubtype(
+                                type.getEnclosingType(),
+                                superclassEnclosing.getUnderlyingType(),
+                                types);
                 if (enclosing == null) {
                     // No enclosing instance is a subclass, as for a class in a static context:
                     // the simple name of the superclass is the member of the innermost lexically
@@ -395,11 +394,10 @@ final class SupertypeFinder {
          */
         private @Nullable AnnotatedDeclaredType lexicallyEnclosingSubtype(
                 TypeElement element, TypeMirror enclosingClass) {
-            TypeMirror erasedEnclosingClass = types.erasure(enclosingClass);
             for (TypeElement outer = ElementUtils.strictEnclosingTypeElement(element);
                     outer != null;
                     outer = ElementUtils.strictEnclosingTypeElement(outer)) {
-                if (types.isSubtype(types.erasure(outer.asType()), erasedEnclosingClass)) {
+                if (TypesUtils.isErasedSubtype(outer.asType(), enclosingClass, types)) {
                     return atypeFactory.getAnnotatedType(outer);
                 }
             }

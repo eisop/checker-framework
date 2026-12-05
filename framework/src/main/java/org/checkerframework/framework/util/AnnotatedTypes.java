@@ -92,17 +92,35 @@ public class AnnotatedTypes {
      * {@code this}, it gives the type of the enclosing instance of an inner class of {@code
      * enclosingClass} that is created without an explicit enclosing instance (JLS 15.9.2).
      *
-     * @param type a type, typically the type of {@code this}
+     * @param type a type, typically the type of {@code this}, or null
      * @param enclosingClass the type of the class that encloses the inner class
      * @param types the type utilities
      * @return the innermost of {@code type} and its enclosing types that is a subtype of {@code
      *     enclosingClass}, or null if there is none
      */
     public static @Nullable AnnotatedDeclaredType innermostEnclosingSubtype(
-            AnnotatedDeclaredType type, TypeMirror enclosingClass, Types types) {
+            @Nullable AnnotatedDeclaredType type, TypeMirror enclosingClass, Types types) {
         AnnotatedDeclaredType result = type;
         while (result != null
                 && !TypesUtils.isErasedSubtype(result.getUnderlyingType(), enclosingClass, types)) {
+            result = result.getEnclosingType();
+        }
+        return result;
+    }
+
+    /**
+     * Returns the one of {@code type} and its enclosing types that is a type of the class {@code
+     * classElt}, or null if there is none.
+     *
+     * @param type a type, or null
+     * @param classElt a class
+     * @return the one of {@code type} and its enclosing types that is a type of {@code classElt},
+     *     or null if there is none
+     */
+    public static @Nullable AnnotatedDeclaredType enclosingTypeOfClass(
+            @Nullable AnnotatedDeclaredType type, TypeElement classElt) {
+        AnnotatedDeclaredType result = type;
+        while (result != null && !result.getUnderlyingType().asElement().equals(classElt)) {
             result = result.getEnclosingType();
         }
         return result;

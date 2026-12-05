@@ -3616,13 +3616,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         TypeMirror typeOfImplicitReceiver = elementOfImplicitReceiver.asType();
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        if (thisType == null) {
-            return null;
-        }
         // An implicit receiver is the first enclosing type that is a subtype of the type where the
         // element is declared.
-        return AnnotatedTypes.innermostEnclosingSubtype(thisType, typeOfImplicitReceiver, types);
+        return AnnotatedTypes.innermostEnclosingSubtype(
+                getSelfType(tree), typeOfImplicitReceiver, types);
     }
 
     /**
@@ -3855,11 +3852,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *     typeElement}
      */
     public AnnotatedDeclaredType getEnclosingType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!thisType.getUnderlyingType().asElement().equals(typeElement)) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.enclosingTypeOfClass(getSelfType(tree), typeElement);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a type of %s", tree, typeElement);
         }
-        return thisType;
+        return result;
     }
 
     /**
