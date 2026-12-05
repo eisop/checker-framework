@@ -4,10 +4,12 @@
  * "@Nullable T", and that an error between two uses of the same type variable explains the
  * qualifier, unless the target is a qualified use, too, or the value is a use of another type
  * variable. Also test the note for null and for an argument, a cast between uses of a type
- * variable, and that -Aonelinemsg puts the note on the same line.
+ * variable, that -Aonelinemsg puts the note on the same line, and that -AprintVerboseGenerics
+ * prints the qualifier before the bounds.
  *
  * @compile/fail/ref=TypeVariableUseMessage.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe TypeVariableUseMessage.java
  * @compile/fail/ref=TypeVariableUseMessageOneLine.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe -Aonelinemsg TypeVariableUseMessage.java
+ * @compile/fail/ref=TypeVariableUseMessageVerbose.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Alint=cast:unsafe -AprintVerboseGenerics TypeVariableUseMessage.java
  */
 
 import org.checkerframework.checker.nullness.qual.NonNull;

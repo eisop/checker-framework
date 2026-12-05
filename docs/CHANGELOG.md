@@ -145,6 +145,8 @@ would otherwise print the same. An error for a value that is a qualified use of 
 such as returning a `@Nullable T` as a `T`, or for `null` as a `T`, adds a note that explains that
 the unqualified use has the qualifier of its type argument, and that the required type, or the type
 argument that it comes from, must be the qualified use, such as `@Nullable T`.
+With `-AprintVerboseGenerics`, a qualified type variable use prints with its qualifier and its
+bounds, as in `@Nullable T [ extends @Nullable Object super @Nullable NullType ]`.
 
 With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
 its lines, and such a note is part of the human-readable message only.

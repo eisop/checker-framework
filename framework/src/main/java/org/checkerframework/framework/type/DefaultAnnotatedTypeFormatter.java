@@ -420,9 +420,9 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
         public String visitTypeVariable(
                 AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
             StringBuilder sb = new StringBuilder();
-            if (!currentPrintVerboseGenerics && !type.isDeclaration()) {
-                // The qualifier of a qualified use, as in "@Nullable T". The verbose form shows it
-                // in the bounds instead.
+            if (!type.isDeclaration()) {
+                // The qualifier of a qualified use, as in "@Nullable T". The verbose form also
+                // shows its effect on the bounds.
                 sb.append(
                         annoFormatter.formatAnnotationString(
                                 type.getAnnotationsField(), currentPrintInvisibleSetting));
