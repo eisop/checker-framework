@@ -536,11 +536,14 @@ public class AnnotatedTypes {
         // it is erased, too. For example, in `class Sub extends Box`, the method `T pick(T)` of
         // `Box<T>` has the type `Object pick(Object)`, also when the receiver is `this`.
         if (!InternalUtils.isInitName(method.getSimpleName())) {
+            TypeMirror declaringClassType = method.getEnclosingElement().asType();
+            // A class that has no type parameters and is not an inner class of a generic class,
+            // such as Object, is never raw.
+            if (!TypesUtils.isParameterizedType(declaringClassType)) {
+                return false;
+            }
             TypeMirror declaringType =
-                    TypesUtils.asSuper(
-                            receiver.getUnderlyingType(),
-                            method.getEnclosingElement().asType(),
-                            env);
+                    TypesUtils.asSuper(receiver.getUnderlyingType(), declaringClassType, env);
             return declaringType != null && TypesUtils.isRawOrMemberOfRaw(declaringType);
         }
 
