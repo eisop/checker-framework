@@ -284,16 +284,13 @@ final class SupertypeFinder {
                 // Without an explicit enclosing instance, the enclosing instance of the
                 // superclass is the innermost enclosing instance, other than the class itself, of
                 // a subclass of the superclass's enclosing class, which need not be the class's
-                // own enclosing instance (JLS 8.8.7.1). Neither
-                // AnnotatedTypeFactory#getImplicitReceiverType, which gives the enclosing class of
-                // a class instance creation, nor AnnotatedTypeFactory#getEnclosingSubType, which
-                // starts from the class itself, computes it.
-                enclosing = type.getEnclosingType();
-                if (enclosing != null) {
-                    enclosing =
-                            AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, superclassEnclosing.getUnderlyingType(), types);
-                }
+                // own enclosing instance (JLS 8.8.7.1). The search starts from the enclosing type,
+                // which excludes the class itself.
+                enclosing =
+                        AnnotatedTypes.innermostEnclosingSubtype(
+                                type.getEnclosingType(),
+                                superclassEnclosing.getUnderlyingType(),
+                                types);
                 if (enclosing == null) {
                     // No enclosing instance is a subclass, as for a class in a static context:
                     // the simple name of the superclass is the member of the innermost lexically
@@ -397,11 +394,10 @@ final class SupertypeFinder {
          */
         private @Nullable AnnotatedDeclaredType lexicallyEnclosingSubtype(
                 TypeElement element, TypeMirror enclosingClass) {
-            TypeMirror erasedEnclosingClass = types.erasure(enclosingClass);
             for (TypeElement outer = ElementUtils.strictEnclosingTypeElement(element);
                     outer != null;
                     outer = ElementUtils.strictEnclosingTypeElement(outer)) {
-                if (types.isSubtype(types.erasure(outer.asType()), erasedEnclosingClass)) {
+                if (TypesUtils.isErasedSubtype(outer.asType(), enclosingClass, types)) {
                     return atypeFactory.getAnnotatedType(outer);
                 }
             }

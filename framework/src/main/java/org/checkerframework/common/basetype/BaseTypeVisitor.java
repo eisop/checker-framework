@@ -2739,15 +2739,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             actual = atypeFactory.getAnnotatedType(explicitEnclosing);
         } else {
             // The implicit enclosing instance is the innermost enclosing instance, other than the
-            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1); not
-            // AnnotatedTypeFactory#getImplicitReceiverType, nor #getEnclosingSubType, which starts
-            // from the class itself.
-            AnnotatedDeclaredType enclosing = classType.getEnclosingType();
+            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1). The
+            // search starts from the enclosing type, which excludes the class itself.
             actual =
-                    enclosing == null
-                            ? null
-                            : AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, formal.getUnderlyingType(), types);
+                    AnnotatedTypes.innermostEnclosingSubtype(
+                            classType.getEnclosingType(), formal.getUnderlyingType(), types);
         }
         while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
             actual = ((AnnotatedTypeVariable) actual).getUpperBound();
@@ -2756,9 +2752,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The bound that is a subtype of the enclosing type of the superclass.
             AnnotatedTypeMirror subtypeBound = null;
             for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) actual).getBounds()) {
-                if (types.isSubtype(
-                        types.erasure(bound.getUnderlyingType()),
-                        types.erasure(formal.getUnderlyingType()))) {
+                if (TypesUtils.isErasedSubtype(
+                        bound.getUnderlyingType(), formal.getUnderlyingType(), types)) {
                     subtypeBound = bound;
                     break;
                 }
@@ -5955,7 +5950,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return false;
                 }
                 AnnotatedDeclaredType pinning =
-                        isReceiver ? seen : enclosingTypeOf(overriddenReceiver, typeElt);
+                        isReceiver
+                                ? seen
+                                : AnnotatedTypes.enclosingTypeOfClass(
+                                        overriddenReceiver.getEnclosingType(), typeElt);
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
                     if (isTypeVariableFor(arg, params.get(i))
@@ -5993,26 +5991,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 }
             }
             return true;
-        }
-
-        /**
-         * Returns the enclosing type of {@code type}, at any depth, that is for the class {@code
-         * typeElt}, or null if there is none.
-         *
-         * @param type a declared type
-         * @param typeElt a class
-         * @return an enclosing type of {@code type} for {@code typeElt}, or null
-         */
-        private @Nullable AnnotatedDeclaredType enclosingTypeOf(
-                AnnotatedDeclaredType type, TypeElement typeElt) {
-            for (AnnotatedDeclaredType enclosing = type.getEnclosingType();
-                    enclosing != null;
-                    enclosing = enclosing.getEnclosingType()) {
-                if (enclosing.getUnderlyingType().asElement().equals(typeElt)) {
-                    return enclosing;
-                }
-            }
-            return null;
         }
 
         /**
