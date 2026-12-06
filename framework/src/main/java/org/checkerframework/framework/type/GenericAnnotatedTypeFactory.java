@@ -3160,7 +3160,11 @@ public abstract class GenericAnnotatedTypeFactory<
 
         if (isParsingAnnotationFile() && elt != null && type.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType adt = (AnnotatedDeclaredType) type;
-            if (adt.getTypeArguments().isEmpty()) {
+            // When elt supplies the lexical scope for a supertype, the same class can be used to
+            // default several different types.
+            if (adt.getTypeArguments().isEmpty()
+                    && (!(elt instanceof TypeElement)
+                            || elt.equals(adt.getUnderlyingType().asElement()))) {
                 AnnotationMirrorSet cached = parsePhasePrimaryDefaultsCache.get(elt);
                 if (cached != null) {
                     type.addMissingAnnotations(cached);

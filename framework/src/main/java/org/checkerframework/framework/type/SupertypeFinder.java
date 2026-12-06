@@ -7,6 +7,8 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
+import com.sun.tools.javac.code.Flags;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -189,13 +191,15 @@ final class SupertypeFinder {
                 }
             }
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
+            // With -implicit:none, translating a subclass can leave an erased tree for its
+            // source-path superclass. The element retains the annotated generic supertypes, and
+            // the tree still identifies the qualifier of an inner superclass.
+            boolean translated = (((Symbol) typeElement).flags() & Flags.TYPE_TRANSLATED) != 0;
             ClassTree classTree = atypeFactory.trees.getTree(typeElement);
-            // Testing against enum and annotation. Ideally we can simply use element!
-            if (classTree != null) {
+            if (classTree != null && !translated) {
                 supertypes.addAll(supertypesFromTree(type, classTree));
             } else {
-                supertypes.addAll(supertypesFromElement(type, typeElement));
-                // Element elem = type.getElement() == null ? typeElement : type.getElement();
+                supertypes.addAll(supertypesFromElement(type, typeElement, translated));
             }
 
             if (typeElement.getKind() == ElementKind.ANNOTATION_TYPE) {
@@ -511,8 +515,16 @@ final class SupertypeFinder {
             }
         }
 
+        /**
+         * Reads the declared supertypes and their annotations from the class symbol.
+         *
+         * @param type the type whose supertypes to find
+         * @param typeElement the declaration of {@code type}
+         * @param translated whether javac has translated the declaration from source
+         * @return the direct supertypes before type argument substitution
+         */
         private List<AnnotatedDeclaredType> supertypesFromElement(
-                AnnotatedDeclaredType type, TypeElement typeElement) {
+                AnnotatedDeclaredType type, TypeElement typeElement, boolean translated) {
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
             boolean skipFirst = false;
             // Find the super types: Start with enums and superclass
@@ -531,32 +543,23 @@ final class SupertypeFinder {
                 skipFirst = true;
             }
 
+            int firstInterface = supertypes.size();
             for (TypeMirror st : typeElement.getInterfaces()) {
                 if (st.getKind() == TypeKind.ERROR) {
                     // This can happen while parsing the JDK.
                     continue;
                 }
-                if (type.isUnderlyingTypeRaw()) {
-                    st = types.erasure(st);
-                }
                 AnnotatedDeclaredType ast =
                         (AnnotatedDeclaredType) atypeFactory.toAnnotatedType(st, false);
                 supertypes.add(ast);
-                if (type.isUnderlyingTypeRaw()) {
-                    if (st.getKind() == TypeKind.DECLARED) {
-                        List<? extends TypeMirror> typeArgs =
-                                ((DeclaredType) st).getTypeArguments();
-                        List<AnnotatedTypeMirror> annotatedTypeArgs = ast.getTypeArguments();
-                        for (int i = 0; i < typeArgs.size(); i++) {
-                            atypeFactory.addComputedTypeAnnotations(
-                                    types.asElement(typeArgs.get(i)), annotatedTypeArgs.get(i));
-                        }
-                    }
-                }
             }
             ElementAnnotationApplier.annotateSupers(supertypes, typeElement);
 
             if (type.isUnderlyingTypeRaw()) {
+                // Apply type annotations before erasing the interface arguments that they refer to.
+                supertypes
+                        .subList(firstInterface, supertypes.size())
+                        .replaceAll(AnnotatedDeclaredType::getErased);
                 for (AnnotatedDeclaredType adt : supertypes) {
                     adt.setIsUnderlyingTypeRaw();
                 }
@@ -567,7 +570,10 @@ final class SupertypeFinder {
                     continue;
                 }
                 AnnotatedDeclaredType adt = supertypes.get(i);
-                atypeFactory.addComputedTypeAnnotations(adt.getUnderlyingType().asElement(), adt);
+                // A source-level extends or implements clause uses the defaults of the class that
+                // declares it.
+                atypeFactory.addComputedTypeAnnotations(
+                        translated ? typeElement : adt.getUnderlyingType().asElement(), adt);
             }
             return supertypes;
         }
