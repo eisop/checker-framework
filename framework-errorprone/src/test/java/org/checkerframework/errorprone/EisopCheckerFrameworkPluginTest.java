@@ -121,6 +121,25 @@ public class EisopCheckerFrameworkPluginTest {
     }
 
     /**
+     * A note that explains a diagnostic, added by {@code DiagMessage#withNote}, is part of the
+     * message of the Error Prone finding.
+     */
+    @Test
+    public void noteIsPartOfTheFinding() {
+        helper.addSourceLines(
+                        "Note.java",
+                        "import org.checkerframework.checker.nullness.qual.Nullable;",
+                        "class Note {",
+                        "    <T extends @Nullable Object> T ret(@Nullable T value) {",
+                        "        // BUG: Diagnostic contains: Note: @Nullable T is @Nullable for every"
+                                + " type argument of T",
+                        "        return value;",
+                        "    }",
+                        "}")
+                .doTest();
+    }
+
+    /**
      * An Error Prone finding from an unrelated check does not stop the Checker Framework from
      * checking the compilation units that follow it.
      *
