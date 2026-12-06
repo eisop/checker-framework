@@ -21,6 +21,7 @@ import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import com.sun.tools.javac.code.Symbol.PackageSymbol;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
+import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Type.ArrayType;
 import com.sun.tools.javac.code.Type.ClassType;
 import com.sun.tools.javac.tree.JCTree;
@@ -55,8 +56,10 @@ import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Types;
 
 /**
@@ -704,22 +707,6 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             throw new JavaExpressionParseExceptionUnchecked(e);
         }
 
-        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
-        // are, and pass the arguments of a variable-arity invocation that correspond to the
-        // variable-arity parameter in an array.
-        if (isVariableArityInvocation(methodElement, arguments)) {
-            List<? extends VariableElement> parameters = methodElement.getParameters();
-            int varargsIndex = parameters.size() - 1;
-            List<JavaExpression> varargs =
-                    new ArrayList<>(arguments.subList(varargsIndex, arguments.size()));
-            arguments = new ArrayList<>(arguments.subList(0, varargsIndex));
-            arguments.add(
-                    new ArrayCreation(
-                            parameters.get(varargsIndex).asType(),
-                            Collections.emptyList(),
-                            varargs));
-        }
-
         // The compiler will optimize out the redundant variable.
         boolean isStatic = ElementUtils.isStatic(methodElement);
         boolean isInstance = !isStatic;
@@ -765,6 +752,22 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             returnType = ElementUtils.getType(methodElement);
         }
 
+        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
+        // are, and pass the arguments of a variable-arity invocation that correspond to the
+        // variable-arity parameter in an array.
+        if (isVariableArityInvocation(methodElement, arguments)) {
+            int varargsIndex = methodElement.getParameters().size() - 1;
+            List<JavaExpression> varargs =
+                    new ArrayList<>(arguments.subList(varargsIndex, arguments.size()));
+            arguments = new ArrayList<>(arguments.subList(0, varargsIndex));
+            arguments.add(
+                    new ArrayCreation(
+                            varargsTypeAtInvocation(
+                                    methodElement, isInstance ? receiverType : null, varargs),
+                            Collections.emptyList(),
+                            varargs));
+        }
+
         return new MethodCall(returnType, methodElement, receiverExpr, arguments);
     }
 
@@ -792,6 +795,54 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
         TypeMirror lastParameterType = parameters.get(parameters.size() - 1).asType();
         return !types.isAssignable(
                 types.erasure(lastArgumentType), types.erasure(lastParameterType));
+    }
+
+    /**
+     * Returns the type of the variable-arity parameter of {@code method} at a variable-arity
+     * invocation, the type of the array that the CFG creates for the variable-arity arguments. The
+     * type arguments of the receiver are substituted, and if the element type of the parameter is a
+     * type parameter of {@code method}, it is the least upper bound of the types of the boxed
+     * variable-arity arguments, or {@code Object} if there is none. This approximates the type
+     * arguments that javac infers; a type that differs only means that the expression does not
+     * match the invocation.
+     *
+     * @param method a variable-arity method
+     * @param receiverType the type of the receiver of an instance method, or null
+     * @param varargs the variable-arity arguments
+     * @return the type of the variable-arity parameter at the invocation
+     */
+    private TypeMirror varargsTypeAtInvocation(
+            ExecutableElement method,
+            @Nullable TypeMirror receiverType,
+            List<JavaExpression> varargs) {
+        List<? extends VariableElement> parameters = method.getParameters();
+        TypeMirror declaredType = parameters.get(parameters.size() - 1).asType();
+        com.sun.tools.javac.code.Types javacTypes =
+                com.sun.tools.javac.code.Types.instance(InternalUtils.getJavacContext(env));
+        TypeMirror varargsType = declaredType;
+        if (receiverType != null && receiverType.getKind() == TypeKind.DECLARED) {
+            List<Type> paramTypes =
+                    javacTypes.memberType((Type) receiverType, (Symbol) method).getParameterTypes();
+            varargsType = paramTypes.get(paramTypes.size() - 1);
+        }
+        TypeMirror elementType = ((ArrayType) varargsType).getComponentType();
+        if (elementType.getKind() == TypeKind.TYPEVAR
+                && method.getTypeParameters().contains(((TypeVariable) elementType).asElement())) {
+            Types types = env.getTypeUtils();
+            TypeMirror lub = null;
+            for (JavaExpression vararg : varargs) {
+                TypeMirror argType = vararg.getType();
+                if (argType.getKind().isPrimitive()) {
+                    argType = types.boxedClass((PrimitiveType) argType).asType();
+                }
+                lub = lub == null ? argType : TypesUtils.leastUpperBound(lub, argType, env);
+            }
+            if (lub == null) {
+                lub = TypesUtils.typeFromClass(Object.class, types, env.getElementUtils());
+            }
+            varargsType = types.getArrayType(lub);
+        }
+        return varargsType;
     }
 
     /**

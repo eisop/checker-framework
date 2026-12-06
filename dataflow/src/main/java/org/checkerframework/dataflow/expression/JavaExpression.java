@@ -53,6 +53,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
 
 // The Lock Checker also supports "<self>" as a JavaExpression, but that is implemented in the Lock
@@ -408,7 +409,8 @@ public abstract class JavaExpression {
             ExecutableElement invokedMethod = TreeUtils.elementFromUse(t);
 
             // Note that the method might not be pure.
-            List<JavaExpression> parameters = argumentNodesToJavaExpressions(mn);
+            List<JavaExpression> parameters =
+                    CollectionsPlume.mapList(JavaExpression::fromArgumentNode, mn.getArguments());
             JavaExpression methodReceiver;
             if (ElementUtils.isStatic(invokedMethod)) {
                 methodReceiver = new ClassName(mn.getTarget().getReceiver().getType());
@@ -823,7 +825,9 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atMethodInvocation(MethodInvocationNode invocationNode) {
         JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
-        List<JavaExpression> argumentsJe = argumentNodesToJavaExpressions(invocationNode);
+        List<JavaExpression> argumentsJe =
+                CollectionsPlume.mapList(
+                        JavaExpression::fromArgumentNode, invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
     }
 
@@ -846,9 +850,8 @@ public abstract class JavaExpression {
     /**
      * Converts method or constructor arguments from Trees to JavaExpressions, as the CFG passes
      * them: the arguments of a variable-arity invocation that correspond to the variable-arity
-     * parameter are the initializers of an {@link ArrayCreation} (JLS 15.12.4.2). The type of the
-     * array is the declared type of the parameter, as in {@link #argumentNodesToJavaExpressions},
-     * so that the result does not depend on the inferred type arguments of the invocation.
+     * parameter are the initializers of an {@link ArrayCreation} of the parameter's type at the
+     * invocation (JLS 15.12.4.2).
      *
      * @param invocation the method or constructor invocation
      * @param method the method or constructor being invoked
@@ -862,9 +865,13 @@ public abstract class JavaExpression {
         if (!method.isVarArgs() || !TreeUtils.isVarargsCall(invocation)) {
             return CollectionsPlume.mapList(JavaExpression::fromTree, argTrees);
         }
-        List<? extends VariableElement> params = method.getParameters();
-        int varargsIndex = params.size() - 1;
-        List<JavaExpression> result = new ArrayList<>(params.size());
+        ExecutableType invocationType =
+                invocation instanceof MethodInvocationTree
+                        ? TreeUtils.typeFromUse((MethodInvocationTree) invocation)
+                        : TreeUtils.typeFromUse((NewClassTree) invocation);
+        List<? extends TypeMirror> paramTypes = invocationType.getParameterTypes();
+        int varargsIndex = paramTypes.size() - 1;
+        List<JavaExpression> result = new ArrayList<>(paramTypes.size());
         for (int i = 0; i < varargsIndex; i++) {
             result.add(fromTree(argTrees.get(i)));
         }
@@ -874,43 +881,7 @@ public abstract class JavaExpression {
         }
         result.add(
                 new ArrayCreation(
-                        ElementUtils.getType(params.get(varargsIndex)),
-                        Collections.emptyList(),
-                        varargArgs));
-        return result;
-    }
-
-    /**
-     * Converts the arguments of a method invocation node to JavaExpressions, so that the result is
-     * the same as {@link #argumentTreesToJavaExpressions} of the invocation tree: the boxing and
-     * unboxing that the CFG inserts are ignored, and the type of the array of the arguments of a
-     * variable-arity invocation is the declared type of the parameter instead of its type at the
-     * invocation.
-     *
-     * @param invocation a method invocation node
-     * @return the arguments, as JavaExpressions
-     */
-    private static List<JavaExpression> argumentNodesToJavaExpressions(
-            MethodInvocationNode invocation) {
-        List<Node> argNodes = invocation.getArguments();
-        List<JavaExpression> result =
-                CollectionsPlume.mapList(JavaExpression::fromArgumentNode, argNodes);
-        MethodInvocationTree tree = invocation.getTree();
-        ExecutableElement method = invocation.getTarget().getMethod();
-        if (tree != null
-                && method.isVarArgs()
-                && TreeUtils.isVarargsCall(tree)
-                && !result.isEmpty()
-                && result.get(result.size() - 1) instanceof ArrayCreation) {
-            ArrayCreation varargs = (ArrayCreation) result.get(result.size() - 1);
-            List<? extends VariableElement> params = method.getParameters();
-            result.set(
-                    result.size() - 1,
-                    new ArrayCreation(
-                            ElementUtils.getType(params.get(params.size() - 1)),
-                            varargs.getDimensions(),
-                            varargs.getInitializers()));
-        }
+                        paramTypes.get(varargsIndex), Collections.emptyList(), varargArgs));
         return result;
     }
 
