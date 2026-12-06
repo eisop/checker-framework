@@ -11,6 +11,7 @@ import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.Dependencies;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
+import org.checkerframework.framework.util.typeinference8.types.UseOfVariable;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds.BoundKind;
@@ -445,19 +446,25 @@ public class Resolution {
      * Enum<E>}), javac's glb is an error type that cannot be used as a bound, so that bound is
      * skipped: the bounds of the fresh type variable of the other inference variable still hold it.
      *
+     * <p>A bound that is an inference variable that is not in {@code as} is skipped, too: θ does
+     * not substitute it, so the bound of the fresh type variable would be the type parameter that
+     * the inference variable stands for. A capture variable has such a bound, because it does not
+     * depend on the variables in its bounds; they depend on it (JLS 18.4).
+     *
      * @param upperBounds the upper bounds of an inference variable
+     * @param as the variables that are resolved together with that inference variable
      * @param context the context
      * @return the greatest lower bound of {@code upperBounds}, or null if there are none
      */
     private static @Nullable AbstractType glbOfUpperBounds(
-            Set<AbstractType> upperBounds, Java8InferenceContext context) {
+            Set<AbstractType> upperBounds, Set<Variable> as, Java8InferenceContext context) {
         Set<AbstractType> notVariables = new LinkedHashSet<>();
         List<AbstractType> variables = new ArrayList<>();
         for (AbstractType bound : upperBounds) {
-            if (bound.isUseOfVariable()) {
-                variables.add(bound);
-            } else {
+            if (!bound.isUseOfVariable()) {
                 notVariables.add(bound);
+            } else if (as.contains(((UseOfVariable) bound).getVariable())) {
+                variables.add(bound);
             }
         }
         AbstractType glb = context.inferenceTypeFactory.glb(notVariables);
@@ -517,7 +524,7 @@ public class Resolution {
             }
 
             Set<AbstractType> upperBounds = ai.getBounds().upperBounds();
-            AbstractType upperBound = glbOfUpperBounds(upperBounds, context);
+            AbstractType upperBound = glbOfUpperBounds(upperBounds, as, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
                     ai.getBounds().qualifierBounds.get(BoundKind.UPPER);

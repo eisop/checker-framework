@@ -177,6 +177,11 @@ method whose inferred type argument contains a captured type variable, as for th
 `stream.map(x -> Collectors.toList()).map(c -> c)`: the result type of its function type has the
 inferred qualifiers on its type arguments, instead of the default qualifiers.
 
+Fixed false positives for an invocation that returns a type with a wildcard type argument in the
+body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
+enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
+parameter of type `Function<T, Collector<Object, ? extends R, List<Object>>>`.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
