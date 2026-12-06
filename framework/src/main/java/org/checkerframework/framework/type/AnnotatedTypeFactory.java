@@ -4169,6 +4169,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     typeArguments.typeArgumentsInferred);
         }
 
+        boolean isGetClass =
+                (tree instanceof MethodInvocationTree
+                                && TreeUtils.isMethodInvocation(
+                                        tree, objectGetClass, processingEnv))
+                        || (tree instanceof MemberReferenceTree
+                                && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv));
+
         if (typeArguments.needsDefaultedReturnType && tree instanceof MethodInvocationTree) {
             // If inference did not compute a reliable return type, then the return type will not be
             // the correct Java type. To avoid crashes elsewhere in the framework, create an ATM
@@ -4178,14 +4185,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror returnType = AnnotatedTypeMirror.createType(type, this, false);
             addDefaultAnnotations(returnType);
             methodType.setReturnType(returnType);
-        } else if (typeArguments.uncheckedConversion) {
+        } else if (typeArguments.uncheckedConversion && !isGetClass) {
+            // The return type of getClass is computed from the receiver type below. Erasing it
+            // would lose the annotations of its type argument.
             methodType.setReturnType(methodType.getReturnType().getErased());
         }
 
-        if ((tree instanceof MethodInvocationTree
-                        && TreeUtils.isMethodInvocation(tree, objectGetClass, processingEnv))
-                || (tree instanceof MemberReferenceTree
-                        && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv))) {
+        if (isGetClass) {
             adaptGetClassReturnTypeToReceiver(methodType, receiverType, tree);
         }
 
@@ -4576,15 +4582,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             ExpressionTree tree) {
         AnnotatedDeclaredType declaredReturnType =
                 (AnnotatedDeclaredType) getClassType.getReturnType();
-        if (declaredReturnType.isUnderlyingTypeRaw()) {
-            // A member of a raw type has the erasure of its declared type, so for an unbound member
-            // reference such as `Arg::getClass` with a raw type `Arg` the return type is the raw
-            // Class, whose type argument has no annotations. Use the declared return type,
-            // Class<?>, instead.
-            declaredReturnType =
-                    (AnnotatedDeclaredType)
-                            getAnnotatedType(getClassType.getElement()).getReturnType();
-        }
         AnnotatedWildcardType classWildcardArg =
                 (AnnotatedWildcardType) declaredReturnType.getTypeArguments().get(0);
         AnnotatedTypeMirror returnType;

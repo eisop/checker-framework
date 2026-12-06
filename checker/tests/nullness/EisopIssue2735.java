@@ -8,12 +8,18 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 @SuppressWarnings("rawtypes")
-public class EisopIssue2735 {
+public class EisopIssue2735<Q> {
     interface Arg<T> {}
+
+    class Inner<U> {}
 
     Function<Arg, Class> rawTarget = Arg::getClass;
 
     Function<Arg<String>, Class> parameterized = Arg::getClass;
+
+    Function<Arg, Class<? extends Arg>> extendsTarget = Arg::getClass;
+
+    Function<EisopIssue2735.Inner, Class<?>> rawInner = EisopIssue2735.Inner::getClass;
 
     String name(Arg a) {
         Function<Arg, Class<?>> f = Arg::getClass;
