@@ -1,0 +1,5 @@
+TypeVariableUseMessage.java:15:16: compiler.err.proc.messager: [return.type.incompatible] incompatible types in return.
+type of expression: @GuardedBy("this.lock") T extends @GuardedBy("this.lock") Object
+method return type: T extends @GuardedBy Object
+Note: @GuardedBy("this.lock") T is @GuardedBy("this.lock") for every type argument of T, but T has the qualifier of its type argument. If the value may be @GuardedBy("this.lock") for every type argument, the required type, or the type argument that it comes from, must be @GuardedBy("this.lock") T.
+1 error
