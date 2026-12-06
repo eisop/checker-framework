@@ -100,6 +100,7 @@ public class EisopIssue2721 {
         t.toString();
     }
 
+    // :: warning: (explicit.annotation.ignored)
     <T extends Object & @Nullable Comparable<T>> void nullableSecondBound(T t) {
         @NonNull Object o = t;
         t.toString();
