@@ -780,12 +780,21 @@ public class InferenceFactory {
         TypeElement ele = TypesUtils.getTypeElement(underlying);
         AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(ele);
         Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
+        Iterator<AbstractType> typeArgs = capturedType.getTypeArguments().iterator();
         Theta map = new Theta();
         for (TypeParameterElement pEle : ele.getTypeParameters()) {
             TypeVariable pl = (TypeVariable) pEle.asType();
             AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
+            AbstractType typeArg = typeArgs.next();
             @SuppressWarnings("interning:interned.object.creation")
-            CaptureVariable al = new @Interned CaptureVariable(atv, pl, tree, context, map);
+            CaptureVariable al =
+                    new @Interned CaptureVariable(
+                            atv,
+                            pl,
+                            tree,
+                            context,
+                            map,
+                            typeArg.getTypeKind() == TypeKind.WILDCARD ? typeArg : null);
             map.put(pl, al);
         }
         for (Variable v : map.values()) {

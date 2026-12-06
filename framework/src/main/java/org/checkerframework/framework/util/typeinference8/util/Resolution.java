@@ -8,6 +8,7 @@ import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
 import org.checkerframework.framework.util.typeinference8.types.AbstractQualifier;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
+import org.checkerframework.framework.util.typeinference8.types.CaptureVariable;
 import org.checkerframework.framework.util.typeinference8.types.Dependencies;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
@@ -524,6 +525,16 @@ public class Resolution {
             }
 
             Set<AbstractType> upperBounds = ai.getBounds().upperBounds();
+            AbstractType wildcard =
+                    ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
+            if (wildcard != null && wildcard.isUpperBoundedWildcard()) {
+                // The fresh type variable of a capture variable has the upper bound of the
+                // wildcard that it captures, as a captured type variable does (JLS 5.1.10).
+                AbstractType wildcardBound = wildcard.getWildcardUpperBound().applyInstantiations();
+                if (wildcardBound.isProper()) {
+                    upperBounds.add(wildcardBound);
+                }
+            }
             AbstractType upperBound = glbOfUpperBounds(upperBounds, as, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
