@@ -96,4 +96,34 @@ public class EisopIssue2733 {
         takeRaw(b ? () -> list() : () -> "");
         takeConsumer(b ? x -> {} : x -> {});
     }
+
+    void parenthesized(boolean b) {
+        take((() -> list()));
+        take(b ? (() -> list()) : (ArrayList::new));
+        Supplier<List<@Nullable String>> s = (b ? (() -> list()) : (ArrayList::new));
+    }
+
+    @SafeVarargs
+    static void varargs(Supplier<String>... s) {}
+
+    void mixed(boolean b, boolean c, Supplier<List<String>> nn) {
+        // An inner conditional expression without a lambda or method reference result is checked
+        // as a whole.
+        // :: error: (argument.type.incompatible)
+        take(b ? (c ? nn : nn) : () -> list());
+        // :: error: (assignment.type.incompatible)
+        Supplier<List<@Nullable String>> s = (b ? nn : () -> list());
+        // :: error: (assignment.type.incompatible)
+        Supplier<List<@Nullable String>> u = b ? (c ? nn : () -> list()) : () -> list();
+        // :: error: (return.type.incompatible)
+        varargs(b ? () -> null : () -> "");
+        // :: error: (return.type.incompatible)
+        Supplier<Supplier<String>> l = () -> b ? () -> null : () -> "";
+        Runnable[] a = {b ? () -> {} : () -> {}};
+        Supplier<List<@Nullable String>> g = id(b ? ArrayList::new : () -> list());
+    }
+
+    <T extends Runnable> void typeVariable(T t, boolean b) {
+        Runnable r = b ? t : () -> {};
+    }
 }

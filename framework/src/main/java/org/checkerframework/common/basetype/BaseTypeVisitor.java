@@ -3264,9 +3264,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // From the JLS:
             // A poly reference conditional expression is compatible with a target type T if its
             // second and third operand expressions are compatible with T. In the Checker
-            // Framework, #commonAssignmentCheck checks each operand against T only if an operand
-            // is a lambda expression or a method reference; otherwise it checks the conditional
-            // expression as a whole.
+            // Framework, #commonAssignmentCheck(Tree, ExpressionTree, String, Object[]) checks
+            // each operand of an assigned conditional expression, and
+            // #commonAssignmentCheck(AnnotatedTypeMirror, ExpressionTree, String, Object[])
+            // checks each result expression against T if one of them, possibly nested, is a
+            // lambda expression or a method reference; otherwise the conditional expression is
+            // checked as a whole.
             return super.visitConditionalExpression(tree, p);
         }
 
@@ -4233,7 +4236,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         List<ExpressionTree> results = resultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
-                && hasFunctionalResult(withoutParens)) {
+                && results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult)) {
             boolean success = true;
             for (ExpressionTree result : results) {
                 success &= commonAssignmentCheck(varType, result, errorKey, extraArgs);
@@ -4255,8 +4258,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
             return true;
         }
-        if (valueExpTree instanceof MemberReferenceTree
-                || valueExpTree instanceof LambdaExpressionTree) {
+        if (withoutParens instanceof MemberReferenceTree
+                || withoutParens instanceof LambdaExpressionTree) {
             // Member references and lambda expressions are type checked separately
             // and do not need to be checked again as arguments.
             if (showchecks) {

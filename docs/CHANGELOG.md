@@ -135,7 +135,8 @@ errors, as for `take(b ? () -> list() : ArrayList::new)` with a parameter of typ
 reported at the result expression that is not compatible with the target type. The body of such a
 lambda expression and the receiver of such a method reference are now checked against the target
 type, which can report new errors, as for `Function<@Nullable String, Integer> f = b ?
-String::length : s -> 1;`.
+String::length : s -> 1;`. A parenthesized lambda expression or method reference argument no longer
+gets a false `argument.type.incompatible` error.
 
 Type argument inference no longer ignores a generic method call in a conditional or switch
 expression that is an argument of a generic method together with a lambda, as in

@@ -77,4 +77,23 @@ public class EisopIssue2733Switch {
                     default -> () -> list();
                 });
     }
+
+    void wrongNonFunctionalResult(int k, Supplier<List<String>> nn) {
+        Supplier<List<@Nullable String>> s =
+                switch (k) {
+                    // :: error: (assignment.type.incompatible)
+                    case 1 -> nn;
+                    default -> () -> list();
+                };
+        take(
+                switch (k) {
+                    case 3 ->
+                            switch (k) {
+                                // :: error: (argument.type.incompatible)
+                                case 5 -> nn;
+                                default -> () -> list();
+                            };
+                    default -> () -> list();
+                });
+    }
 }
