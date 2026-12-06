@@ -168,6 +168,10 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+Fixed a crash, or with assertions disabled a wrong inferred type, for an invocation that returns a
+type with a wildcard type argument in the body of a lambda expression that is an argument of a
+generic method, as for `stream.map(x -> Collectors.toList())`.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -210,6 +214,7 @@ eisop#2721
 eisop#2730
 eisop#2733
 eisop#2738
+eisop#2743
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
