@@ -168,6 +168,11 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+A method reference to a member of an inner class whose enclosing type has type arguments, such as
+`Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
+`type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
+generic method. The type of the referenced method now uses the type arguments of the enclosing type.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -210,6 +215,7 @@ eisop#2721
 eisop#2730
 eisop#2733
 eisop#2738
+eisop#2765
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
