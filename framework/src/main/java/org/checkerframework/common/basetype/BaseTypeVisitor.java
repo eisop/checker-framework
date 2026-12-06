@@ -4122,15 +4122,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             ExpressionTree valueExpTree,
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
-        if (valueExpTree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree condExprTree = (ConditionalExpressionTree) valueExpTree;
-            boolean trueResult =
-                    commonAssignmentCheck(
-                            varTree, condExprTree.getTrueExpression(), errorKey, extraArgs);
-            boolean falseResult =
-                    commonAssignmentCheck(
-                            varTree, condExprTree.getFalseExpression(), errorKey, extraArgs);
-            return trueResult && falseResult;
+        // Check each result expression of a conditional or switch expression, so that an error
+        // is reported at the result expression that is not compatible with the variable.
+        List<ExpressionTree> results = TreeUtils.resultExpressions(valueExpTree);
+        if (!results.isEmpty()) {
+            boolean success = true;
+            for (ExpressionTree result : results) {
+                success &= commonAssignmentCheck(varTree, result, errorKey, extraArgs);
+            }
+            return success;
         }
 
         AnnotatedTypeMirror varType = atypeFactory.getAnnotatedTypeLhs(varTree);
