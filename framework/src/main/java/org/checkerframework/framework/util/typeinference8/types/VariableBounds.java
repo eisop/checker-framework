@@ -870,8 +870,9 @@ public class VariableBounds {
      * @return constraints generated when incorporating a capture bound
      */
     public ConstraintSet getWildcardConstraints(AbstractType Ai, AbstractType Bi) {
-        // EQUAL-bound check first: if any EQUAL bound is proper or an inference type,
-        // the bound is false and we return null without doing any work.
+        // EQUAL-bound check first: if any EQUAL bound is an inference type or a proper type other
+        // than a captured type variable, the bound is false and we return null without doing any
+        // work.
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.EQUAL)) {
             if (bound.isProper() && TypesUtils.isCapturedTypeVariable(bound.getJavaType())) {
                 // An invocation in the body of a lambda expression is inferred on its own, against

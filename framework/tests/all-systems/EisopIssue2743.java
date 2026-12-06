@@ -9,6 +9,8 @@ import java.util.function.Supplier;
 public class EisopIssue2743 {
     interface Coll<T, A, R> {}
 
+    interface Box<T> {}
+
     interface Str<T> {
         <R> Str<R> map(Function<? super T, ? extends R> f);
 
@@ -16,6 +18,18 @@ public class EisopIssue2743 {
     }
 
     static <T> Coll<T, ?, List<T>> toList() {
+        throw new Error();
+    }
+
+    static <T> Coll<T, ? extends Number, List<T>> toListExtends() {
+        throw new Error();
+    }
+
+    static <T> Coll<T, ? super Integer, List<T>> toListSuper() {
+        throw new Error();
+    }
+
+    static <T> Box<? extends T> box() {
         throw new Error();
     }
 
@@ -39,6 +53,22 @@ public class EisopIssue2743 {
 
     Object exact(Str<String> s) {
         return s.mapExact(x -> toList());
+    }
+
+    Object upperBounded(Str<String> s) {
+        return s.map(x -> toListExtends());
+    }
+
+    Object lowerBounded(Str<String> s) {
+        return s.map(x -> toListSuper());
+    }
+
+    Object typeVariableBound(Str<String> s) {
+        return s.map(x -> box());
+    }
+
+    Object lambdaInLambda(Str<String> s) {
+        return s.map(x -> s.map(y -> toList()));
     }
 
     Object nested(Str<String> ss) {
