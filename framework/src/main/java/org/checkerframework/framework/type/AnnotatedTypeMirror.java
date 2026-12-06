@@ -1172,11 +1172,14 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 // of the enclosing instance as the enclosing type, also if it is a type variable or
                 // an intersection type. Use its supertype that is the class that declares this
                 // type instead.
+                TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(typeelem);
                 TypeMirror enclAsSuper =
-                        TypesUtils.asSuper(
-                                encl,
-                                typeelem.getEnclosingElement().asType(),
-                                atypeFactory.getProcessingEnv());
+                        declaringClass == null
+                                ? null
+                                : TypesUtils.asSuper(
+                                        encl,
+                                        declaringClass.asType(),
+                                        atypeFactory.getProcessingEnv());
                 if (enclAsSuper != null) {
                     encl = enclAsSuper;
                 }
