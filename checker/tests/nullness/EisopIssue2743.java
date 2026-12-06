@@ -1,63 +1,33 @@
 // A lambda body that returns an invocation whose return type has a wildcard type argument, inferred
-// against a target that contains the capture of that return type.
+// against a target that contains the capture of that return type. The cases without a Nullness
+// error are in framework/tests/all-systems/EisopIssue2743.java.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 public class EisopIssue2743 {
     interface Coll<T, A, R> {}
 
+    interface Box<T> {
+        T get();
+    }
+
     interface Str<T> {
         <R> Str<R> map(Function<? super T, ? extends R> f);
-
-        <R> Str<R> mapExact(Function<T, R> f);
     }
 
     static <T> Coll<T, ?, List<T>> toList() {
         throw new Error();
     }
 
-    static <T, K> Coll<T, ?, Map<K, List<T>>> gb(Function<? super T, ? extends K> f) {
+    static <T> Box<? extends @Nullable T> nullableBox() {
         throw new Error();
     }
 
-    static <R> R sup(Supplier<? extends R> f) {
+    static <T> T first(Str<T> s) {
         throw new Error();
-    }
-
-    Object wildcardFunction(Str<String> s) {
-        return s.map(x -> toList());
-    }
-
-    Object block(Str<String> s) {
-        return s.map(x -> {
-            return toList();
-        });
-    }
-
-    Object exact(Str<String> s) {
-        return s.mapExact(x -> toList());
-    }
-
-    Object nested(Str<String> ss) {
-        return ss.map(x -> gb((String e) -> e));
-    }
-
-    Object supplier() {
-        return sup(() -> toList());
-    }
-
-    Str<Coll<Object, ?, List<Object>>> withTarget(Str<String> s) {
-        return s.map(x -> toList());
-    }
-
-    void variable(Str<String> s) {
-        Function<String, Coll<Object, ?, List<Object>>> f = x -> toList();
-        s.map(f);
     }
 
     void stillChecked(Str<@Nullable String> s) {
@@ -66,5 +36,11 @@ public class EisopIssue2743 {
             x.toString();
             return toList();
         });
+    }
+
+    void nullableCapture(Str<String> s) {
+        // The captured type variable keeps the qualifier of its wildcard bound.
+        // :: error: (dereference.of.nullable)
+        first(s.map(x -> nullableBox())).get().toString();
     }
 }

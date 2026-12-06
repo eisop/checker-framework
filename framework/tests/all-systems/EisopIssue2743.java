@@ -15,6 +15,10 @@ public class EisopIssue2743 {
         <R> Str<R> map(Function<? super T, ? extends R> f);
 
         <R> Str<R> mapExact(Function<T, R> f);
+
+        <R> Str<R> mapBoxSuper(Function<? super T, ? extends Box<? super R>> f);
+
+        <R> Str<R> mapCollSuper(Function<? super T, Coll<Object, ? super R, List<Object>>> f);
     }
 
     static <T> Coll<T, ?, List<T>> toList() {
@@ -81,6 +85,14 @@ public class EisopIssue2743 {
 
     Object typeVariableBound(Str<String> s) {
         return s.map(x -> box());
+    }
+
+    Object lowerBoundBox(Str<String> s) {
+        return s.mapBoxSuper(x -> box());
+    }
+
+    Object lowerBoundColl(Str<String> s) {
+        return s.mapCollSuper(x -> toList());
     }
 
     Object lambdaInLambda(Str<String> s) {

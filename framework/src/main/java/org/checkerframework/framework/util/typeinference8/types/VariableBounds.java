@@ -865,6 +865,9 @@ public class VariableBounds {
     /**
      * Returns the constraints generated when incorporating a capture bound. See JLS 18.3.2.
      *
+     * <p>Unlike JLS 18.3.2, an equal or lower bound that is a captured type variable does not make
+     * the bound false; see {@link #isCapturedTypeVariable(AbstractType)}.
+     *
      * @param Ai the captured type argument
      * @param Bi the bound of the type variable
      * @return constraints generated when incorporating a capture bound
@@ -874,12 +877,7 @@ public class VariableBounds {
         // than a captured type variable, the bound is false and we return null without doing any
         // work.
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.EQUAL)) {
-            if (bound.isProper() && TypesUtils.isCapturedTypeVariable(bound.getJavaType())) {
-                // An invocation in the body of a lambda expression is inferred on its own, against
-                // a target type that comes from the inference of the enclosing invocation. That
-                // inference included this invocation and resolved this capture variable to a fresh
-                // type variable, which is then this bound. Unlike another proper type, it does not
-                // make the bound false.
+            if (isCapturedTypeVariable(bound)) {
                 continue;
             }
             if (bound.isProper() || bound.isInferenceType()) {
@@ -900,6 +898,9 @@ public class VariableBounds {
         }
         List<AbstractType> lowerBoundsNonVar = new ArrayList<>();
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.LOWER)) {
+            if (isCapturedTypeVariable(bound)) {
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 lowerBoundsNonVar.add(bound);
             }
@@ -943,5 +944,24 @@ public class VariableBounds {
             }
         }
         return constraintSet;
+    }
+
+    /**
+     * Returns true if {@code bound} is a captured type variable, which {@link
+     * #getWildcardConstraints} does not treat as a proper type that makes the bound false.
+     *
+     * <p>An invocation in the body of a lambda expression is inferred on its own, against a target
+     * type that comes from the inference of the enclosing invocation. That inference included this
+     * invocation and resolved the capture variable of its return type to a fresh captured type
+     * variable, which is then an equal or lower bound of the capture variable. This method does not
+     * check that the captured type variable comes from this invocation: javac has checked the Java
+     * types already, and a bound with another captured type variable would make javac reject the
+     * code.
+     *
+     * @param bound a bound of this capture variable
+     * @return true if {@code bound} is a captured type variable
+     */
+    private static boolean isCapturedTypeVariable(AbstractType bound) {
+        return bound.isProper() && TypesUtils.isCapturedTypeVariable(bound.getJavaType());
     }
 }
