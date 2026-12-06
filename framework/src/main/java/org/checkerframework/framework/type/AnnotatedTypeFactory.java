@@ -3616,17 +3616,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         TypeMirror typeOfImplicitReceiver = elementOfImplicitReceiver.asType();
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        if (thisType == null) {
-            return null;
-        }
         // An implicit receiver is the first enclosing type that is a subtype of the type where the
         // element is declared.
-        while (thisType != null
-                && !isSubtype(thisType.getUnderlyingType(), typeOfImplicitReceiver)) {
-            thisType = thisType.getEnclosingType();
-        }
-        return thisType;
+        return AnnotatedTypes.innermostEnclosingSubtype(
+                getSelfType(tree), typeOfImplicitReceiver, types);
     }
 
     /**
@@ -3851,62 +3844,42 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is the same type as {@code typeElement}.
+     * whose class is {@code typeElement}: the one of the type of {@code this} at {@code tree},
+     * which is the class that contains {@code tree} itself, and its enclosing types.
      *
-     * @param typeElement type of the enclosing type to return
+     * @param typeElement class of the enclosing type to return
      * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is the same type as {@code
-     *     typeElement}
+     * @return the enclosing type at the location of {@code tree} whose class is {@code typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSameType(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.enclosingTypeOfClass(getSelfType(tree), typeElement);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a type of %s", tree, typeElement);
         }
-        return thisType;
+        return result;
     }
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is a subtype of {@code typeElement}.
+     * that is a subtype of {@code typeElement}: the innermost of the type of {@code this} at {@code
+     * tree}, which is the class that contains {@code tree} itself, and its enclosing types.
      *
      * @param typeElement super type of the enclosing type to return
      * @param tree location to use
      * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
      *     typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSubtype(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.innermostEnclosingSubtype(
+                        getSelfType(tree), typeElement.asType(), types);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a subtype of %s", tree, typeElement);
         }
-        return thisType;
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     *     type2}
-     */
-    private boolean isSubtype(TypeMirror type1, TypeMirror type2) {
-        return types.isSubtype(types.erasure(type1), types.erasure(type2));
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     *     type2}
-     */
-    private boolean isSameType(TypeMirror type1, TypeMirror type2) {
-        return types.isSameType(types.erasure(type1), types.erasure(type2));
+        return result;
     }
 
     /**
