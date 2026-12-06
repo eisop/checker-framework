@@ -178,6 +178,12 @@ method whose inferred type argument contains a captured type variable, as for th
 inferred qualifiers on its type arguments, instead of the default qualifiers. This also removes a
 false KeyFor `return.type.incompatible` error for `stream.map(x -> Collectors.toList())`.
 
+A method reference whose target type is a wildcard-parameterized functional interface, such as the
+`Function<? super T, ? extends R>` of `Stream.map`, no longer loses the qualifiers on the wildcards
+of the inferred type argument. This fixes false `methodref.return.invalid` errors, for example in
+the Fenum Checker for `args.map(Arg::getClass)` and in the Nullness Checker for `elems.map(C::m)`
+if `m` returns `List<? extends @Nullable Elem>`.
+
 Fixed false positives for an invocation that returns a type with a wildcard type argument in the
 body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
 enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
@@ -227,6 +233,7 @@ eisop#2733
 eisop#2738
 eisop#2743
 eisop#2756
+eisop#2762
 eisop#2775
 eisop#2776
 
