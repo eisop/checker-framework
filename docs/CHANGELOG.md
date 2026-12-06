@@ -190,6 +190,10 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
+New method `SourceChecker#reportsMessages`: a checker that returns false drops all of its messages.
+`InitializationFieldAccessSubchecker` uses it instead of overriding `reportError`, `reportWarning`,
+and `report`.
+
 ### Closed issues
 
 eisop#2390
@@ -210,6 +214,7 @@ eisop#2721
 eisop#2730
 eisop#2733
 eisop#2738
+eisop#2768
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
