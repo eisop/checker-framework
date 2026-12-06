@@ -505,18 +505,18 @@ public class AnnotatedTypes {
     }
 
     /**
-     * Returns true if {@code method}, accessed through {@code receiver}, is a member of a raw type
+     * Returns true if {@code member}, accessed through {@code receiver}, is a member of a raw type
      * and so has the erasure of its declared type.
      *
      * @param receiver type of the receiver
-     * @param method the element of a field, method, or constructor
+     * @param member the element of a field, method, or constructor
      * @param types type utilities
      * @param env the processing environment
-     * @return true if {@code method}, accessed through {@code receiver}, is a member of a raw type
+     * @return true if {@code member}, accessed through {@code receiver}, is a member of a raw type
      */
     private static boolean isRawCall(
             AnnotatedDeclaredType receiver,
-            Element method,
+            Element member,
             Types types,
             ProcessingEnvironment env) {
         // Section 4.8, "Raw Types".
@@ -528,15 +528,15 @@ public class AnnotatedTypes {
         // corresponding to C. The superclasses and superinterfaces of a raw type are the erasures
         // of the superclasses and superinterfaces of its generic declaration, so an inherited
         // member is erased, too.
-        if (method.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
+        if (member.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
             return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
         }
 
         // A member inherited from a raw supertype has the type of the member of that raw type, so
         // it is erased, too. For example, in `class Sub extends Box`, the method `T pick(T)` of
         // `Box<T>` has the type `Object pick(Object)`, also when the receiver is `this`.
-        if (!InternalUtils.isInitName(method.getSimpleName())) {
-            TypeMirror declaringClassType = method.getEnclosingElement().asType();
+        if (!InternalUtils.isInitName(member.getSimpleName())) {
+            TypeMirror declaringClassType = member.getEnclosingElement().asType();
             // A class that has no type parameters and is not an inner class of a generic class,
             // such as Object, is never raw.
             if (!TypesUtils.isParameterizedType(declaringClassType)) {
@@ -549,21 +549,13 @@ public class AnnotatedTypes {
 
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
-        Element constructorClass = method.getEnclosingElement();
+        Element constructorClass = member.getEnclosingElement();
         TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
         while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
                 && !TypesUtils.isObject(directSuper)) {
             directSuper = types.directSupertypes(directSuper).get(0);
         }
-        if (directSuper.getKind() == TypeKind.DECLARED) {
-            DeclaredType declaredType = (DeclaredType) directSuper;
-            TypeElement typeelem = (TypeElement) declaredType.asElement();
-            DeclaredType declty = (DeclaredType) typeelem.asType();
-            return !declty.getTypeArguments().isEmpty()
-                    && declaredType.getTypeArguments().isEmpty();
-        }
-
-        return false;
+        return TypesUtils.isRawOrMemberOfRaw(directSuper);
     }
 
     /**

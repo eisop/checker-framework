@@ -1531,6 +1531,9 @@ public final class TypesUtils {
      * @return true if {@code type} or one of its enclosing types is raw
      */
     public static boolean isRawOrMemberOfRaw(TypeMirror type) {
+        // Not javac's Type#isRaw: javac uses the type of the enclosing instance as the enclosing
+        // type of an inner class instance creation, also if that is a type variable, and then
+        // considers the created type raw.
         while (type.getKind() == TypeKind.DECLARED) {
             if (isRaw(type)) {
                 return true;

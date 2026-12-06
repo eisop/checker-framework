@@ -182,10 +182,13 @@ A field or method that a class inherits from a raw supertype, as `pick` in `clas
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
 `this::pick`. It also gives `pick("")` in `Sub`, and `raw.pick("")` for a raw receiver whose class
-inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors.
-Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is now
-raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its erased
-type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`.
+inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors. The
+erasure also drops the type parameters of a generic method and the type arguments in a member's
+type: in a `class MyList extends ArrayList`, `get(0).toString()` is now a `dereference.of.nullable`
+error. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is
+now raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its
+erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
+so does a constructor of `Inner`, also for an anonymous class.
 
 ### Implementation details
 

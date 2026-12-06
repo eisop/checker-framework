@@ -1,6 +1,8 @@
 // A member inherited from a raw supertype has the erased type of the member, as a member of a raw
 // type does (JLS 4.8), also in a method reference with super or this.
 
+import org.checkerframework.checker.nullness.qual.Nullable;
+
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -15,6 +17,10 @@ public class EisopIssue2736 {
 
         public T pick(T a) {
             return a;
+        }
+
+        public <U> U id(U u) {
+            return u;
         }
     }
 
@@ -40,8 +46,22 @@ public class EisopIssue2736 {
             // :: error: (dereference.of.nullable)
             g.toString();
             pick(null);
+            // The erasure also drops the type parameter of a generic method.
+            // :: error: (dereference.of.nullable)
+            id("a").toString();
+        }
+
+        void genericMethodReferences(Stream<String> ss) {
+            ss.map(this::id);
+            Function<String, @Nullable Object> f = this::id;
+            // :: error: (methodref.return.invalid)
+            Function<String, Object> g = this::id;
+            // :: error: (methodref.return.invalid)
+            Function<String, Object> h = super::id;
         }
     }
+
+    static class Leaf<L> extends RawSub {}
 
     static class GenericSub<T> extends Box<T> {
         GenericSub(T t) {
@@ -75,7 +95,10 @@ public class EisopIssue2736 {
         impl.get("").toString();
     }
 
-    void parameterizedReceiver(GenericSub<String> sub) {
+    void parameterizedReceiver(GenericSub<String> sub, Leaf<String> leaf) {
         sub.pick("").toString();
+        // A raw type further up in the supertypes of a parameterized receiver.
+        // :: error: (dereference.of.nullable)
+        leaf.pick("").toString();
     }
 }
