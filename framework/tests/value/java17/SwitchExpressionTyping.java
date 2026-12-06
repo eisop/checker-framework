@@ -35,7 +35,6 @@ public class SwitchExpressionTyping {
                 };
 
         @IntVal(1) int o2 =
-                // :: error: (assignment.type.incompatible)
                 switch (s) {
                     case "Hello?" -> 1;
                     case "Hello" -> 1;
@@ -43,8 +42,10 @@ public class SwitchExpressionTyping {
                     case "Later" -> 1;
                     case "What?" -> {
                         if (flag) {
+                            // :: error: (assignment.type.incompatible)
                             yield 2;
                         }
+                        // :: error: (assignment.type.incompatible)
                         yield 3;
                     }
                     default -> 1;
