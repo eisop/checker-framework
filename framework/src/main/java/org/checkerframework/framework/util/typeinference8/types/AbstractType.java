@@ -361,6 +361,10 @@ public abstract class AbstractType {
      * <p>The type arguments of a raw type are always handled by the second case. (javac does not
      * compute a non-wildcard parameterization of a raw type at all.)
      *
+     * <p>The type arguments of the enclosing types of {@code type} are handled in the same way, so
+     * that the result for {@code Outer<String>.Inner} is {@code Outer<String>.Inner} rather than
+     * {@code Outer<T>.Inner}.
+     *
      * @param type a type to ground
      * @param typeFactory type factory
      * @return the non-wildcard parameterization of {@code type}
@@ -369,11 +373,39 @@ public abstract class AbstractType {
             AnnotatedDeclaredType type, AnnotatedTypeFactory typeFactory) {
         Element e = type.getUnderlyingType().asElement();
         AnnotatedDeclaredType decl = typeFactory.getAnnotatedType((TypeElement) e);
+        Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
+        // The type arguments of the enclosing types are substituted, too: a member of an inner
+        // class can use the type parameters of the enclosing classes.
+        AnnotatedDeclaredType enclosingDecl = decl;
+        for (AnnotatedDeclaredType enclosing = type;
+                enclosing != null && enclosingDecl != null;
+                enclosing = enclosing.getEnclosingType(),
+                        enclosingDecl = enclosingDecl.getEnclosingType()) {
+            addGroundTypeArguments(enclosing, enclosingDecl, typeFactory, typeVarToTypeArg);
+        }
+        return (AnnotatedDeclaredType)
+                typeFactory.getTypeVarSubstitutor().substitute(typeVarToTypeArg, decl.asUse());
+    }
+
+    /**
+     * Adds a mapping from each type parameter of {@code decl} to the corresponding type argument of
+     * {@code type} to {@code typeVarToTypeArg}. A wildcard type argument is replaced by a type that
+     * is not a wildcard, as specified in JLS 9.9.
+     *
+     * @param type a declared type; its enclosing types are not considered
+     * @param decl the type of the declaration of the class of {@code type}
+     * @param typeFactory type factory
+     * @param typeVarToTypeArg the map to add to
+     */
+    private static void addGroundTypeArguments(
+            AnnotatedDeclaredType type,
+            AnnotatedDeclaredType decl,
+            AnnotatedTypeFactory typeFactory,
+            Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg) {
         Iterator<AnnotatedTypeMirror> bounds = decl.getTypeArguments().iterator();
         com.sun.tools.javac.util.List<Type> typeParameters =
                 ((Type) decl.getUnderlyingType()).getTypeArguments();
 
-        Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
         for (AnnotatedTypeMirror pn : type.getTypeArguments()) {
             AnnotatedTypeVariable typeVariable = (AnnotatedTypeVariable) bounds.next();
             if (pn.getKind() != TypeKind.WILDCARD) {
@@ -398,8 +430,6 @@ public abstract class AbstractType {
             }
             typeVarToTypeArg.put(typeVariable.getUnderlyingType(), typeArg);
         }
-        return (AnnotatedDeclaredType)
-                typeFactory.getTypeVarSubstitutor().substitute(typeVarToTypeArg, decl.asUse());
     }
 
     /**
