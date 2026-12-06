@@ -4577,9 +4577,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotatedDeclaredType declaredReturnType =
                 (AnnotatedDeclaredType) getClassType.getReturnType();
         if (declaredReturnType.isUnderlyingTypeRaw()) {
-            // A member of a raw type has the erasure of its declared type, so for a member
-            // reference with a raw receiver type the return type is the raw Class, whose type
-            // argument has no annotations. Use the declared return type, Class<?>, instead.
+            // A member of a raw type has the erasure of its declared type, so for an unbound member
+            // reference such as `Arg::getClass` with a raw type `Arg` the return type is the raw
+            // Class, whose type argument has no annotations. Use the declared return type,
+            // Class<?>, instead.
             declaredReturnType =
                     (AnnotatedDeclaredType)
                             getAnnotatedType(getClassType.getElement()).getReturnType();
