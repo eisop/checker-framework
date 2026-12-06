@@ -688,36 +688,19 @@ public class InferenceFactory {
             // specified such as HashSet::new or HashSet::put
             // then add variables for the type arguments to the class.
             TypeElement classEle = (TypeElement) ((Type) preColonTreeType).asElement();
-            DeclaredType classTypeMirror = (DeclaredType) classEle.asType();
+            AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(classEle);
 
-            AnnotatedDeclaredType classType =
-                    (AnnotatedDeclaredType)
-                            typeFactory.getAnnotatedType(classTypeMirror.asElement());
-
-            if (((Type) preColonTreeType).getTypeArguments().isEmpty()
-                    || TreeUtils.isLikeDiamondMemberReference(memRef)) {
-                // For a member type of a raw type, such as Outer.Inner::m, the type parameters of
-                // the enclosing types need variables, too.
-                AnnotatedDeclaredType annotatedType = classType;
-                DeclaredType type = classTypeMirror;
-                while (annotatedType != null) {
-                    Iterator<AnnotatedTypeMirror> iter =
-                            annotatedType.getTypeArguments().iterator();
-                    for (TypeMirror typeMirror : type.getTypeArguments()) {
-                        if (typeMirror.getKind() != TypeKind.TYPEVAR) {
-                            throw new BugInCF("Expected type variable, found: %s", typeMirror);
-                        }
-                        TypeVariable pl = (TypeVariable) typeMirror;
-                        AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
-                        @SuppressWarnings("interning:interned.object.creation")
-                        Variable al = new @Interned Variable(atv, pl, memRef, context, map);
-                        map.put(pl, al);
-                    }
-                    annotatedType = annotatedType.getEnclosingType();
-                    if (annotatedType == null) {
-                        break;
-                    }
-                    type = (DeclaredType) type.getEnclosingType();
+            // For a member type of a raw type, such as Outer.Inner::m, the type parameters of the
+            // enclosing types need variables, too.
+            for (AnnotatedDeclaredType type = classType;
+                    type != null;
+                    type = type.getEnclosingType()) {
+                for (AnnotatedTypeMirror typeArg : type.getTypeArguments()) {
+                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) typeArg;
+                    TypeVariable pl = atv.getUnderlyingType();
+                    @SuppressWarnings("interning:interned.object.creation")
+                    Variable al = new @Interned Variable(atv, pl, memRef, context, map);
+                    map.put(pl, al);
                 }
             }
         }

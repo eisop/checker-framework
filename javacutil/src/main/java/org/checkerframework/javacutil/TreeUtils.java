@@ -3344,16 +3344,9 @@ public final class TreeUtils {
             return false;
         }
         MemberReferenceTree memberReferenceTree = (MemberReferenceTree) tree;
-        if (TreeUtils.MemberReferenceKind.getMemberReferenceKind(memberReferenceTree).isUnbound()) {
-            TypeMirror type = typeOf(memberReferenceTree.getQualifierExpression());
-            while (type.getKind() == TypeKind.DECLARED) {
-                if (TypesUtils.isRaw(type)) {
-                    return true;
-                }
-                type = ((DeclaredType) type).getEnclosingType();
-            }
-        }
-        return false;
+        return TreeUtils.MemberReferenceKind.getMemberReferenceKind(memberReferenceTree).isUnbound()
+                && TypesUtils.isRawOrMemberOfRaw(
+                        typeOf(memberReferenceTree.getQualifierExpression()));
     }
 
     /**
