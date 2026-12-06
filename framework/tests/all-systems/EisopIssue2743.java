@@ -33,6 +33,22 @@ public class EisopIssue2743 {
         throw new Error();
     }
 
+    static <T> Box<?> anyBox() {
+        throw new Error();
+    }
+
+    static <T> List<Box<?>> boxes() {
+        throw new Error();
+    }
+
+    static <R> R id(R r) {
+        return r;
+    }
+
+    static Coll<Object, ?, List<Object>> toListOf(String s) {
+        return toList();
+    }
+
     static <T, K> Coll<T, ?, Map<K, List<T>>> gb(Function<? super T, ? extends K> f) {
         throw new Error();
     }
@@ -69,6 +85,26 @@ public class EisopIssue2743 {
 
     Object lambdaInLambda(Str<String> s) {
         return s.map(x -> s.map(y -> toList()));
+    }
+
+    Object unboundedBox(Str<String> s) {
+        return s.map(x -> anyBox());
+    }
+
+    Object wildcardTypeArgument(Str<String> s) {
+        return s.map(x -> boxes());
+    }
+
+    Object nestedInvocation(Str<String> s) {
+        return s.map(x -> id(toList()));
+    }
+
+    Object conditional(Str<String> s, boolean b) {
+        return s.map(x -> b ? toList() : toList());
+    }
+
+    Object methodReference(Str<String> s) {
+        return s.map(EisopIssue2743::toListOf);
     }
 
     Object nested(Str<String> ss) {
