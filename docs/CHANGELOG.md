@@ -181,11 +181,11 @@ a `Function<Arg, Class<?>>`.
 A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
-`this::pick`, and gives `pick("")` in `Sub` the same type as `raw.pick("")` for a `Box raw`, which
-can report new errors. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic
-class `Outer`, is now raw, also if it has no type parameters itself, so `get()` of a `class Inner { V
-get() }` has the erased type through a receiver of type `Outer.Inner` and in a class that extends
-`Outer.Inner`.
+`this::pick`. It also gives `pick("")` in `Sub`, and `raw.pick("")` for a raw receiver whose class
+inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors.
+Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is now
+raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its erased
+type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`.
 
 ### Implementation details
 

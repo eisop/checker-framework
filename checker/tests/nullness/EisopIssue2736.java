@@ -54,10 +54,28 @@ public class EisopIssue2736 {
         }
     }
 
-    void sameAsRawReceiver(RawSub sub, Box raw) {
+    interface WithDefault<T> {
+        default T get(T t) {
+            return t;
+        }
+    }
+
+    static class RawImpl implements WithDefault {}
+
+    void sameAsRawReceiver(RawSub sub, Box raw, GenericSub rawGeneric, RawImpl impl) {
         // :: error: (dereference.of.nullable)
         sub.pick("").toString();
         // :: error: (dereference.of.nullable)
         raw.pick("").toString();
+        // A raw receiver whose class inherits the member.
+        // :: error: (dereference.of.nullable)
+        rawGeneric.pick("").toString();
+        // A default method of a raw superinterface.
+        // :: error: (dereference.of.nullable)
+        impl.get("").toString();
+    }
+
+    void parameterizedReceiver(GenericSub<String> sub) {
+        sub.pick("").toString();
     }
 }

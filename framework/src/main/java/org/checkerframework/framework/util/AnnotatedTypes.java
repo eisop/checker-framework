@@ -505,13 +505,14 @@ public class AnnotatedTypes {
     }
 
     /**
-     * Is the call to {@code method} with {@code receiver} raw?
+     * Returns true if {@code method}, accessed through {@code receiver}, is a member of a raw type
+     * and so has the erasure of its declared type.
      *
-     * @param receiver type of the receiver of the call
-     * @param method the element of a method or constructor
+     * @param receiver type of the receiver
+     * @param method the element of a field, method, or constructor
      * @param types type utilities
      * @param env the processing environment
-     * @return true if the call to {@code method} with {@code receiver} raw
+     * @return true if {@code method}, accessed through {@code receiver}, is a member of a raw type
      */
     private static boolean isRawCall(
             AnnotatedDeclaredType receiver,
@@ -524,7 +525,9 @@ public class AnnotatedTypes {
         // The type of a constructor (§8.8), instance method (8.4, 9.4), or non-static field
         // (8.3) of a raw type C that is not inherited from its superclasses or superinterfaces
         // is the raw type that corresponds to the erasure of its type in the generic declaration
-        // corresponding to C.
+        // corresponding to C. The superclasses and superinterfaces of a raw type are the erasures
+        // of the superclasses and superinterfaces of its generic declaration, so an inherited
+        // member is erased, too.
         if (method.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
             return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
         }
@@ -543,20 +546,18 @@ public class AnnotatedTypes {
 
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
-        if (InternalUtils.isInitName(method.getSimpleName())) {
-            Element constructorClass = method.getEnclosingElement();
-            TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
-            while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
-                    && !TypesUtils.isObject(directSuper)) {
-                directSuper = types.directSupertypes(directSuper).get(0);
-            }
-            if (directSuper.getKind() == TypeKind.DECLARED) {
-                DeclaredType declaredType = (DeclaredType) directSuper;
-                TypeElement typeelem = (TypeElement) declaredType.asElement();
-                DeclaredType declty = (DeclaredType) typeelem.asType();
-                return !declty.getTypeArguments().isEmpty()
-                        && declaredType.getTypeArguments().isEmpty();
-            }
+        Element constructorClass = method.getEnclosingElement();
+        TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
+        while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
+                && !TypesUtils.isObject(directSuper)) {
+            directSuper = types.directSupertypes(directSuper).get(0);
+        }
+        if (directSuper.getKind() == TypeKind.DECLARED) {
+            DeclaredType declaredType = (DeclaredType) directSuper;
+            TypeElement typeelem = (TypeElement) declaredType.asElement();
+            DeclaredType declty = (DeclaredType) typeelem.asType();
+            return !declty.getTypeArguments().isEmpty()
+                    && declaredType.getTypeArguments().isEmpty();
         }
 
         return false;
