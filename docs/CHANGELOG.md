@@ -190,6 +190,9 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
+New method `TreeUtils.resultExpressions`, which returns the result expressions of a conditional or
+switch expression.
+
 ### Closed issues
 
 eisop#2390

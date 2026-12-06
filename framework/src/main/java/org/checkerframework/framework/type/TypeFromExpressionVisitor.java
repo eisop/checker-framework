@@ -8,6 +8,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.IntersectionTypeTree;
@@ -37,8 +38,6 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.SystemUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -207,22 +206,16 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
     public AnnotatedTypeMirror visitSwitchExpressionTree17(
             Tree switchExpressionTree, AnnotatedTypeFactory f) {
         TypeMirror switchTypeMirror = TreeUtils.typeOf(switchExpressionTree);
-        SwitchExpressionScanner<AnnotatedTypeMirror, Void> luber =
-                new FunctionalSwitchExpressionScanner<>(
-                        // Function applied to each result expression of the switch expression.
-                        (valueTree, unused) -> f.getAnnotatedType(valueTree),
-                        // Function used to combine the types of each result expression.
-                        (type1, type2) -> {
-                            if (type1 == null) {
-                                return type2;
-                            } else if (type2 == null) {
-                                return type1;
-                            } else {
-                                return AnnotatedTypes.leastUpperBound(
-                                        f, type1, type2, switchTypeMirror);
-                            }
-                        });
-        return luber.scanSwitchExpression(switchExpressionTree, null);
+        // A switch expression has at least one result expression.
+        List<ExpressionTree> results =
+                TreeUtils.resultExpressions((ExpressionTree) switchExpressionTree);
+        AnnotatedTypeMirror lub = f.getAnnotatedType(results.get(0));
+        for (int i = 1; i < results.size(); i++) {
+            lub =
+                    AnnotatedTypes.leastUpperBound(
+                            f, lub, f.getAnnotatedType(results.get(i)), switchTypeMirror);
+        }
+        return lub;
     }
 
     @Override
