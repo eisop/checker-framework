@@ -175,6 +175,10 @@ generic method, as for `stream.map(x -> Collectors.toList())`.
 Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
 instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
 
+With `-implicit:none`, the checkers preserve the type arguments and qualifiers of supertypes
+declared by a superclass read from the source path. This fixes a crash when a generic method infers
+its return type from an interface implemented by that superclass.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -199,6 +203,7 @@ New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
 ### Closed issues
 
+eisop#2292
 eisop#2390
 eisop#2392
 eisop#2393
