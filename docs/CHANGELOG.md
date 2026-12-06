@@ -175,6 +175,9 @@ generic method, as for `stream.map(x -> Collectors.toList())`.
 Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
 instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
 
+Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
+a `Function<Arg, Class<?>>`.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -216,6 +219,7 @@ eisop#2720
 eisop#2721
 eisop#2730
 eisop#2733
+eisop#2735
 eisop#2738
 eisop#2743
 eisop#2749

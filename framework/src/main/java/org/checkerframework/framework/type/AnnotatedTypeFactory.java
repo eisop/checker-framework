@@ -4169,6 +4169,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     typeArguments.typeArgumentsInferred);
         }
 
+        boolean isGetClass =
+                (tree instanceof MethodInvocationTree
+                                && TreeUtils.isMethodInvocation(
+                                        tree, objectGetClass, processingEnv))
+                        || (tree instanceof MemberReferenceTree
+                                && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv));
+
         if (typeArguments.needsDefaultedReturnType && tree instanceof MethodInvocationTree) {
             // If inference did not compute a reliable return type, then the return type will not be
             // the correct Java type. To avoid crashes elsewhere in the framework, create an ATM
@@ -4178,14 +4185,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror returnType = AnnotatedTypeMirror.createType(type, this, false);
             addDefaultAnnotations(returnType);
             methodType.setReturnType(returnType);
-        } else if (typeArguments.uncheckedConversion) {
+        } else if (typeArguments.uncheckedConversion && !isGetClass) {
+            // The return type of getClass is computed from the receiver type below. Erasing it
+            // would lose the annotations of its type argument.
             methodType.setReturnType(methodType.getReturnType().getErased());
         }
 
-        if ((tree instanceof MethodInvocationTree
-                        && TreeUtils.isMethodInvocation(tree, objectGetClass, processingEnv))
-                || (tree instanceof MemberReferenceTree
-                        && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv))) {
+        if (isGetClass) {
             adaptGetClassReturnTypeToReceiver(methodType, receiverType, tree);
         }
 
