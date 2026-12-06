@@ -140,6 +140,7 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
@@ -7449,6 +7450,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                 .getLowerBound()
                                 .replaceAnnotations(
                                         wildcardType.getSuperBound().getAnnotationsField());
+                    } else if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
+                        // The bound is a type argument that type argument inference instantiated
+                        // with its own captured type variables, which are not the ones that javac
+                        // created.  Keep the bound, whose type arguments have the inferred
+                        // qualifiers.
+                        newArg = wildcardType.getExtendsBound().deepCopy();
                     } else {
                         newArg = this.toAnnotatedType(correctArgType, false);
                         newArg.replaceAnnotations(
@@ -7481,6 +7488,49 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // annotations.
         addDefaultAnnotations(groundFunctionalType);
         return groundFunctionalType;
+    }
+
+    /**
+     * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
+     * type variables are the same. Type argument inference instantiates a capture variable with a
+     * fresh captured type variable, which differs from the one that javac created for the same
+     * wildcard.
+     *
+     * @param type1 a type
+     * @param type2 a type
+     * @return true if the types only differ in their captured type variables
+     */
+    private boolean isSameTypeExceptCaptures(TypeMirror type1, TypeMirror type2) {
+        if (types.isSameType(type1, type2)) {
+            return true;
+        }
+        if (TypesUtils.isCapturedTypeVariable(type1)) {
+            return TypesUtils.isCapturedTypeVariable(type2);
+        }
+        if (type1.getKind() != type2.getKind()) {
+            return false;
+        }
+        switch (type1.getKind()) {
+            case DECLARED:
+                List<? extends TypeMirror> typeArgs1 = ((DeclaredType) type1).getTypeArguments();
+                List<? extends TypeMirror> typeArgs2 = ((DeclaredType) type2).getTypeArguments();
+                if (typeArgs1.size() != typeArgs2.size()
+                        || !types.isSameType(types.erasure(type1), types.erasure(type2))) {
+                    return false;
+                }
+                for (int i = 0; i < typeArgs1.size(); i++) {
+                    if (!isSameTypeExceptCaptures(typeArgs1.get(i), typeArgs2.get(i))) {
+                        return false;
+                    }
+                }
+                return true;
+            case ARRAY:
+                return isSameTypeExceptCaptures(
+                        ((ArrayType) type1).getComponentType(),
+                        ((ArrayType) type2).getComponentType());
+            default:
+                return false;
+        }
     }
 
     /**

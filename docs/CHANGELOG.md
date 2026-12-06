@@ -172,6 +172,11 @@ Fixed a crash, or with assertions disabled a wrong inferred type, for an invocat
 type with a wildcard type argument in the body of a lambda expression that is an argument of a
 generic method, as for `stream.map(x -> Collectors.toList())`.
 
+Fixed false positives for a lambda expression or method reference that is an argument of a generic
+method whose inferred type argument contains a captured type variable, as for the second lambda in
+`stream.map(x -> Collectors.toList()).map(c -> c)`: the result type of its function type has the
+inferred qualifiers on its type arguments, instead of the default qualifiers.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -215,6 +220,7 @@ eisop#2730
 eisop#2733
 eisop#2738
 eisop#2743
+eisop#2776
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
