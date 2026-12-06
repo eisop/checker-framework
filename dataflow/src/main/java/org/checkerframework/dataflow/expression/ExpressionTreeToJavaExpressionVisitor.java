@@ -19,7 +19,6 @@ import com.sun.source.util.SimpleTreeVisitor;
 import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
-import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Symbol.PackageSymbol;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
 import com.sun.tools.javac.code.Type.ArrayType;
@@ -40,7 +39,6 @@ import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.javacparse.JavacParse;
 import org.checkerframework.javacutil.javacparse.JavacParseResult;
-import org.checkerframework.javacutil.trees.TreeBuilder;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
@@ -706,25 +704,20 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             throw new JavaExpressionParseExceptionUnchecked(e);
         }
 
-        // Box arguments if needed.
-        for (int i = 0; i < arguments.size(); i++) {
-            VariableElement parameter = methodElement.getParameters().get(i);
-            TypeMirror parameterType = parameter.asType();
-            JavaExpression argument = arguments.get(i);
-            TypeMirror argumentType = argument.getType();
-
-            if (TypesUtils.isBoxedPrimitive(parameterType)
-                    && TypesUtils.isPrimitive(argumentType)) {
-                // Boxing is necessary.
-                MethodSymbol valueOfMethod = TreeBuilder.getValueOfMethod(env, parameterType);
-                JavaExpression boxedParam =
-                        new MethodCall(
-                                parameterType,
-                                valueOfMethod,
-                                new ClassName(parameterType),
-                                Collections.singletonList(argument));
-                arguments.set(i, boxedParam);
-            }
+        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
+        // are, and pass the arguments of a variable-arity invocation that correspond to the
+        // variable-arity parameter in an array.
+        if (isVariableArityInvocation(methodElement, arguments)) {
+            List<? extends VariableElement> parameters = methodElement.getParameters();
+            int varargsIndex = parameters.size() - 1;
+            List<JavaExpression> varargs =
+                    new ArrayList<>(arguments.subList(varargsIndex, arguments.size()));
+            arguments = new ArrayList<>(arguments.subList(0, varargsIndex));
+            arguments.add(
+                    new ArrayCreation(
+                            parameters.get(varargsIndex).asType(),
+                            Collections.emptyList(),
+                            varargs));
         }
 
         // The compiler will optimize out the redundant variable.
@@ -776,6 +769,32 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
     }
 
     /**
+     * Returns true if a call of {@code method} with {@code arguments} is a variable-arity
+     * invocation, which passes the arguments that correspond to the variable-arity parameter in an
+     * array (JLS 15.12.4.2). As the CFG does, this is the case unless there are as many arguments
+     * as parameters and the last argument is assignable to the last parameter.
+     *
+     * @param method the method
+     * @param arguments the arguments of the call
+     * @return true if the call is a variable-arity invocation
+     */
+    private boolean isVariableArityInvocation(
+            ExecutableElement method, List<JavaExpression> arguments) {
+        if (!method.isVarArgs()) {
+            return false;
+        }
+        List<? extends VariableElement> parameters = method.getParameters();
+        if (arguments.size() != parameters.size()) {
+            return true;
+        }
+        Types types = env.getTypeUtils();
+        TypeMirror lastArgumentType = arguments.get(arguments.size() - 1).getType();
+        TypeMirror lastParameterType = parameters.get(parameters.size() - 1).asType();
+        return !types.isAssignable(
+                types.erasure(lastArgumentType), types.erasure(lastParameterType));
+    }
+
+    /**
      * Returns the ExecutableElement for a method, or throws an exception.
      *
      * <p>This method takes into account autoboxing.
@@ -814,6 +833,15 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             ExecutableElement element =
                     resolver.findMethod(
                             methodName, receiverType, pathToCompilationUnit, argumentTypes);
+            if (element == null) {
+                element =
+                        resolver.findMethod(
+                                methodName,
+                                receiverType,
+                                pathToCompilationUnit,
+                                argumentTypes,
+                                true);
+            }
             if (element != null) {
                 return element;
             }
