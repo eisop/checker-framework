@@ -30,4 +30,12 @@ public class EisopIssue2737 {
     Integer plain(Outer<Integer>.Plain plain) {
         return app(plain, Outer.Plain::t);
     }
+
+    Integer wildcard(Outer<? extends Integer>.Plain plain) {
+        return app(plain, Outer.Plain::t);
+    }
+
+    Object unbounded(Outer<?>.Inner<?> inner) {
+        return app(inner, Outer.Inner::t);
+    }
 }

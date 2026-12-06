@@ -691,10 +691,13 @@ public class InferenceFactory {
             AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(classEle);
 
             // For a member type of a raw type, such as Outer.Inner::m, the type parameters of the
-            // enclosing types need variables, too.
+            // enclosing types need variables, too. For a constructor reference, such as
+            // Inner::new, the enclosing instance determines the type arguments of the enclosing
+            // types, so they are not inferred.
+            boolean inferEnclosingTypes = TreeUtils.isLikeDiamondMemberReference(memRef);
             for (AnnotatedDeclaredType type = classType;
                     type != null;
-                    type = type.getEnclosingType()) {
+                    type = inferEnclosingTypes ? type.getEnclosingType() : null) {
                 for (AnnotatedTypeMirror typeArg : type.getTypeArguments()) {
                     AnnotatedTypeVariable atv = (AnnotatedTypeVariable) typeArg;
                     TypeVariable pl = atv.getUnderlyingType();
