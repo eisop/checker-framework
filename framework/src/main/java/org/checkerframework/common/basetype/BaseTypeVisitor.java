@@ -4133,14 +4133,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             ConditionalExpressionTree condExprTree = (ConditionalExpressionTree) valueExpTree;
             boolean trueResult =
                     commonAssignmentCheck(
-                            varTree,
-                            condExprTree.getTrueExpression(),
-                            "assignment.type.incompatible");
+                            varTree, condExprTree.getTrueExpression(), errorKey, extraArgs);
             boolean falseResult =
                     commonAssignmentCheck(
-                            varTree,
-                            condExprTree.getFalseExpression(),
-                            "assignment.type.incompatible");
+                            varTree, condExprTree.getFalseExpression(), errorKey, extraArgs);
             return trueResult && falseResult;
         }
 
@@ -4179,21 +4175,39 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) {
             return true;
         }
-        if (tree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
-            return hasFunctionalResult(conditional.getTrueExpression())
-                    || hasFunctionalResult(conditional.getFalseExpression());
-        }
-        if (TreeUtils.isSwitchExpression(tree)) {
-            Boolean result =
-                    new FunctionalSwitchExpressionScanner<Boolean, Void>(
-                                    (ExpressionTree resultTree, Void unused) ->
-                                            hasFunctionalResult(resultTree),
-                                    (r1, r2) -> (r1 != null && r1) || (r2 != null && r2))
-                            .scanSwitchExpression(tree, null);
-            return result != null && result;
+        for (ExpressionTree result : resultExpressions(tree)) {
+            if (hasFunctionalResult(result)) {
+                return true;
+            }
         }
         return false;
+    }
+
+    /**
+     * Returns the result expressions of {@code tree} if it is a conditional or switch expression:
+     * the second and third operands of a conditional expression, and the expressions that a switch
+     * expression yields. Returns the empty list for any other expression.
+     *
+     * @param tree an expression, without parentheses
+     * @return the result expressions of {@code tree}, or the empty list
+     */
+    private static List<ExpressionTree> resultExpressions(ExpressionTree tree) {
+        if (tree instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
+            return Arrays.asList(conditional.getTrueExpression(), conditional.getFalseExpression());
+        }
+        if (TreeUtils.isSwitchExpression(tree)) {
+            List<ExpressionTree> results = new ArrayList<>();
+            new FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree resultTree, Void unused) -> {
+                                results.add(resultTree);
+                                return null;
+                            },
+                            (r1, r2) -> null)
+                    .scanSwitchExpression(tree, null);
+            return results;
+        }
+        return Collections.emptyList();
     }
 
     /**
@@ -4216,32 +4230,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // the types of its result expressions, is not meaningful for a lambda expression or a
         // method reference result, whose type is the target type.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
-        boolean isConditional = withoutParens instanceof ConditionalExpressionTree;
-        if ((isConditional || TreeUtils.isSwitchExpression(withoutParens))
+        List<ExpressionTree> results = resultExpressions(withoutParens);
+        if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
                 && hasFunctionalResult(withoutParens)) {
-            if (isConditional) {
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) withoutParens;
-                boolean trueResult =
-                        commonAssignmentCheck(
-                                varType, conditional.getTrueExpression(), errorKey, extraArgs);
-                boolean falseResult =
-                        commonAssignmentCheck(
-                                varType, conditional.getFalseExpression(), errorKey, extraArgs);
-                return trueResult && falseResult;
+            boolean success = true;
+            for (ExpressionTree result : results) {
+                success &= commonAssignmentCheck(varType, result, errorKey, extraArgs);
             }
-            // A switch expression.
-            boolean[] result = {true};
-            new FunctionalSwitchExpressionScanner<Void, Void>(
-                            (ExpressionTree resultTree, Void unused) -> {
-                                result[0] &=
-                                        commonAssignmentCheck(
-                                                varType, resultTree, errorKey, extraArgs);
-                                return null;
-                            },
-                            (r1, r2) -> null)
-                    .scanSwitchExpression(withoutParens, null);
-            return result[0];
+            return success;
         }
         if (shouldSkipUses(valueExpTree)) {
             if (showchecks) {
