@@ -6,6 +6,7 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
 
@@ -527,7 +528,12 @@ public class InvocationTypeInference {
             ExpressionTree ei = args.get(i);
             AbstractType fi = formals.get(i);
             if (notPertinentToApplicability(ei, fi)) {
-                c.add(new Expression("Argument constraint", ei, fi));
+                Expression argConstraint = new Expression("Argument constraint", ei, fi);
+                if (!argConstraint.getInputVariables().isEmpty()
+                        && mentionsVariablesOnlyAsTypeArguments(fi)) {
+                    addStandaloneResultExpressionConstraints(ei, fi, c);
+                }
+                c.add(argConstraint);
             }
             if (ei instanceof MethodInvocationTree || ei instanceof NewClassTree) {
                 if (InferenceFactory.isPolyExpression(ei)) {
@@ -540,6 +546,80 @@ public class InvocationTypeInference {
         }
 
         return c;
+    }
+
+    /**
+     * Adds to {@code c} a constraint that {@code ei} is compatible with {@code fi} for each result
+     * expression of the parenthesized, conditional, or switch expression {@code ei} that is a
+     * standalone expression. Adds nothing if {@code ei} is any other expression.
+     *
+     * <p>JLS 18.5.2.2 only has the constraint for the whole argument, which is reduced to the
+     * constraints for its result expressions (JLS 18.2.1) after its input variables have been
+     * resolved. For the Java types, that order does not matter: the bounds from a result expression
+     * hold for the instantiations that javac chose. The qualifiers of an input variable, however,
+     * would be resolved without the bounds from the result expressions, for example to
+     * {@code @NonNull String} from another argument although a result expression is a {@code
+     * Function<@Nullable String, String>}. A constraint added here has no input variables, so it is
+     * reduced before the input variables of the constraint for the whole argument are resolved.
+     *
+     * <p>Call this method only if {@link #mentionsVariablesOnlyAsTypeArguments(AbstractType)} is
+     * true for {@code fi}: a standalone expression then only adds bounds that equate an inference
+     * variable with a type, and such a bound cannot change the Java type that the variable is
+     * resolved to. A lower bound could: a variable without one is resolved to the greatest lower
+     * bound of its upper bounds. For the same reason, no constraint is added for a result
+     * expression that is a method or constructor invocation that needs inference, whose inference
+     * variables may add any kind of bound.
+     *
+     * @param ei an argument that is not pertinent to applicability, or one of its result
+     *     expressions
+     * @param fi the type of the formal parameter that corresponds to the argument
+     * @param c the constraint set to add to
+     */
+    private void addStandaloneResultExpressionConstraints(
+            ExpressionTree ei, AbstractType fi, ConstraintSet c) {
+        if (ei instanceof ParenthesizedTree) {
+            addStandaloneResultExpressionConstraints(TreeUtils.withoutParens(ei), fi, c);
+        } else if (ei instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) ei;
+            addStandaloneResultExpressionConstraints(conditional.getTrueExpression(), fi, c);
+            addStandaloneResultExpressionConstraints(conditional.getFalseExpression(), fi, c);
+        } else if (TreeUtils.isSwitchExpression(ei)) {
+            new FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree tree, Void unused) -> {
+                                addStandaloneResultExpressionConstraints(tree, fi, c);
+                                return null;
+                            },
+                            (c1, c2) -> null)
+                    .scanSwitchExpression(ei, null);
+        } else if (!InferenceFactory.isPolyExpression(ei)) {
+            c.add(new Expression("Argument constraint", ei, fi));
+        }
+    }
+
+    /**
+     * Returns true if {@code type} is a declared type and each inference variable that it mentions
+     * is a type argument of {@code type} or of a declared type that is such a type argument, and so
+     * on. In particular, no inference variable is mentioned by a wildcard or an array type.
+     *
+     * @param type a type
+     * @return true if {@code type} mentions inference variables only as type arguments
+     */
+    private static boolean mentionsVariablesOnlyAsTypeArguments(AbstractType type) {
+        List<AbstractType> typeArguments = type.getTypeArguments();
+        if (type.isUseOfVariable() || typeArguments == null) {
+            return false;
+        }
+        for (AbstractType typeArgument : typeArguments) {
+            if (!typeArgument.isProper()
+                    && !typeArgument.isUseOfVariable()
+                    && !mentionsVariablesOnlyAsTypeArguments(typeArgument)) {
+                return false;
+            }
+        }
+        AbstractType enclosing = type.getParameterizedEnclosingType();
+        return enclosing == null
+                || enclosing.isProper()
+                || mentionsVariablesOnlyAsTypeArguments(enclosing);
     }
 
     /**
