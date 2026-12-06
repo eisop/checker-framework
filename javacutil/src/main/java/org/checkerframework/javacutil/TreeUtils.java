@@ -2968,6 +2968,34 @@ public final class TreeUtils {
     }
 
     /**
+     * Returns the result expressions of {@code tree} if it is a conditional or switch expression:
+     * the second and third operands of a conditional expression, or the expressions that a switch
+     * expression yields. Returns the empty list for any other expression, including a parenthesized
+     * conditional or switch expression. The result expressions themselves may be parenthesized.
+     *
+     * @param tree an expression
+     * @return the result expressions of {@code tree}, or the empty list
+     */
+    public static List<ExpressionTree> resultExpressions(ExpressionTree tree) {
+        if (tree instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
+            return Arrays.asList(conditional.getTrueExpression(), conditional.getFalseExpression());
+        }
+        if (isSwitchExpression(tree)) {
+            List<ExpressionTree> results = new ArrayList<>();
+            new SwitchExpressionScanner.FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree result, Void unused) -> {
+                                results.add(result);
+                                return null;
+                            },
+                            (r1, r2) -> null)
+                    .scanSwitchExpression(tree, null);
+            return results;
+        }
+        return Collections.emptyList();
+    }
+
+    /**
      * Returns true if the given tree is a yield expression.
      *
      * @param tree a tree to check
