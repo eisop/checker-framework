@@ -959,9 +959,11 @@ public class VariableBounds {
      * type that comes from the inference of the enclosing invocation. That inference included this
      * invocation and resolved the capture variable of its return type to a fresh captured type
      * variable, which is then an equal, lower, or upper bound of the capture variable. This method
-     * does not check that the captured type variable comes from this invocation: javac has checked
-     * the Java types already, and a bound with another captured type variable would make javac
-     * reject the code.
+     * does not check that the captured type variable comes from this invocation. An equal bound
+     * with another captured type variable, or such a lower bound for a wildcard that is not
+     * lower-bounded, would make javac reject the code. Skipping such an upper bound, or such a
+     * lower bound for a wildcard {@code ? super T}, drops a subtype constraint whose Java types
+     * javac has checked.
      *
      * @param bound a bound of this capture variable
      * @return true if {@code bound} is a captured type variable
