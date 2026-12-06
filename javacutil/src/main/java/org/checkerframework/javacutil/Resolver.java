@@ -921,6 +921,27 @@ public class Resolver {
      * @return the method element (if found)
      */
     // TODO: handle set calls of reflection API.
+    public @Nullable ExecutableElement findMethod(
+            String methodName,
+            TypeMirror receiverType,
+            TreePath path,
+            java.util.List<TypeMirror> argumentTypes) {
+        return findMethod(methodName, receiverType, path, argumentTypes, false);
+    }
+
+    /**
+     * Finds the method element for a given name and list of expected parameter types, as {@link
+     * #findMethod(String, TypeMirror, TreePath, java.util.List)}, optionally as a variable-arity
+     * invocation (JLS 15.12.2.4).
+     *
+     * @param methodName name of the method to find
+     * @param receiverType type of the receiver of the method
+     * @param path tree path
+     * @param argumentTypes types of arguments passed to the method call
+     * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
+     *     which also finds one that is applicable by strict or loose invocation
+     * @return the method element (if found)
+     */
     @SuppressWarnings({
         "interning:argument.type.incompatible",
         "nullness:argument.type.incompatible"
@@ -929,7 +950,8 @@ public class Resolver {
             String methodName,
             TypeMirror receiverType,
             TreePath path,
-            java.util.List<TypeMirror> argumentTypes) {
+            java.util.List<TypeMirror> argumentTypes,
+            boolean useVarargs) {
         Log.DiagnosticHandler discardDiagnosticHandler = newDiagnosticHandler();
         try {
             Env<AttrContext> env = getEnvForPath(path);
@@ -943,12 +965,18 @@ public class Resolver {
             List<Type> argtypes = argtypesBuf.toList();
             List<Type> typeargtypes = List.nil();
             boolean allowBoxing = true;
-            boolean useVarargs = false;
 
             try {
                 // For some reason we have to set our own method context, which is rather ugly.
                 // TODO: find a nicer way to do this.
                 Object methodContext = buildMethodContext();
+                if (useVarargs) {
+                    // The steps are BASIC, BOX and VARARITY; buildMethodContext sets BOX.
+                    @SuppressWarnings("rawtypes")
+                    List<?> phases = (List) RESOLVE_METHOD_RESOLUTION_STEPS.get(resolve);
+                    assert phases != null : "@AssumeAssertion(nullness): assumption";
+                    METHOD_RESOLUTION_CONTEXT_STEP.set(methodContext, phases.get(2));
+                }
                 Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
                 RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
                 Element resolveResult =

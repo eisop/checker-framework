@@ -156,6 +156,14 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
+A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
+variable-arity method with its variable-arity arguments written separately, and a contract with a
+call to a method whose argument is boxed applies to the call.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -197,6 +205,8 @@ eisop#2720
 eisop#2721
 eisop#2730
 eisop#2738
+eisop#2771
+eisop#2772
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
