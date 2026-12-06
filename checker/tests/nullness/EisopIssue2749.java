@@ -5,6 +5,7 @@
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.io.Serializable;
+import java.util.List;
 
 public class EisopIssue2749 {
     static class Outer<V extends @Nullable Object> {
@@ -15,9 +16,27 @@ public class EisopIssue2749 {
         }
 
         class Inner {
+            Inner() {}
+
+            Inner(V v) {}
+
             V get() {
                 return f;
             }
+        }
+
+        class GInner<W extends @Nullable Object> {
+            GInner(W w) {}
+
+            V get() {
+                return f;
+            }
+        }
+    }
+
+    static class Sub<S extends @Nullable Object> extends Outer<S> {
+        Sub(S f) {
+            super(f);
         }
     }
 
@@ -42,5 +61,45 @@ public class EisopIssue2749 {
         Object o = t.new Inner().get();
         // :: error: (dereference.of.nullable)
         o.toString();
+    }
+
+    <T extends Sub<@Nullable String>> void inherited(T t) {
+        Object o = t.new Inner().get();
+        // :: error: (dereference.of.nullable)
+        o.toString();
+    }
+
+    void captured(List<? extends Outer<@Nullable String>> l) {
+        Object o = l.get(0).new Inner().get();
+        // :: error: (dereference.of.nullable)
+        o.toString();
+    }
+
+    @SuppressWarnings("unchecked") // javac types the instance creation as raw `Outer.Inner`
+    <T extends Outer<String>> void constructorArgument(T t) {
+        // :: error: (argument.type.incompatible)
+        t.new Inner(null);
+    }
+
+    @SuppressWarnings("unchecked") // javac types the instance creation as raw `Outer.Inner`
+    <T extends Outer<@Nullable String>> void nullableConstructorArgument(T t) {
+        t.new Inner(null);
+    }
+
+    <T extends Outer<String>> void nullableReceiver(@Nullable T t) {
+        // :: error: (dereference.of.nullable)
+        t.new Inner();
+    }
+
+    <T extends Outer<@Nullable String>> void diamond(T t) {
+        Outer<@Nullable String>.GInner<String> g = t.new GInner<>("");
+        Object o = g.get();
+        // :: error: (dereference.of.nullable)
+        o.toString();
+    }
+
+    <T extends Outer<String>> void diamondNonNull(T t) {
+        // :: error: (assignment.type.incompatible) :: error: (type.arguments.not.inferred)
+        Outer<@Nullable String>.GInner<String> g = t.new GInner<>("");
     }
 }

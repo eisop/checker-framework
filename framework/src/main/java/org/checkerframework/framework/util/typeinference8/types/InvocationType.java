@@ -24,6 +24,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -32,6 +33,7 @@ import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
@@ -156,7 +158,11 @@ public class InvocationType {
             // the type arguments of the type of the enclosing instance.
             AnnotatedDeclaredType declaredEnclosing =
                     ((AnnotatedDeclaredType) returnType).getEnclosingType();
-            Type javaEnclosing = classTypeJava.getEnclosingType();
+            // For `t.new C<>()`, the enclosing type can be a type variable or an intersection type.
+            Type javaEnclosing =
+                    (Type)
+                            TypesUtils.enclosingTypeAsDeclaringClass(
+                                    classTypeJava.getEnclosingType(), (TypeElement) e, context.env);
             AnnotatedTypeMirror receiver = typeFactory.getReceiverType(invocation);
             if (newClassTree.getClassBody() != null
                     && newClassTree.getEnclosingExpression() == null
