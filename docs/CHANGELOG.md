@@ -168,6 +168,13 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -> x.length()`, no
+longer gets a `type.invalid.annotations.on.location` error. Its type is the parameter type of the
+function type, so its qualifier is not written at the parameter: it can come from type argument
+inference, as the Lock Checker's `@NewObject` for a `String` literal argument, or from a bound of
+the target type, as the Regex Checker's `@RegexBottom` for a `Consumer<? super String>`. A
+qualifier that is written on an explicitly typed lambda parameter is checked as before.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -210,6 +217,8 @@ eisop#2721
 eisop#2730
 eisop#2733
 eisop#2738
+eisop#2755
+eisop#2757
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
