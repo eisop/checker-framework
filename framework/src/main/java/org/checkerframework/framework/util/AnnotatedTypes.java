@@ -526,10 +526,9 @@ public class AnnotatedTypes {
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
         if (InternalUtils.isInitName(method.getSimpleName())) {
-            ExecutableElement constructor = (ExecutableElement) method;
-            TypeMirror constructorClass = types.erasure(constructor.getEnclosingElement().asType());
+            Element constructorClass = method.getEnclosingElement();
             TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
-            while (!types.isSameType(types.erasure(directSuper), constructorClass)
+            while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
                     && !TypesUtils.isObject(directSuper)) {
                 directSuper = types.directSupertypes(directSuper).get(0);
             }
