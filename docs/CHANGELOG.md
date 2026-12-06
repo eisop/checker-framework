@@ -172,6 +172,9 @@ Fixed a crash, or with assertions disabled a wrong inferred type, for an invocat
 type with a wildcard type argument in the body of a lambda expression that is an argument of a
 generic method, as for `stream.map(x -> Collectors.toList())`.
 
+Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
+instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -215,6 +218,7 @@ eisop#2730
 eisop#2733
 eisop#2738
 eisop#2743
+eisop#2749
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
