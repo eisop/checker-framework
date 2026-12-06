@@ -9,7 +9,6 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -3512,7 +3511,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Get the enclosing type of the constructor, if one exists.
         // this.new InnerClass()
-        AnnotatedDeclaredType enclosingType = (AnnotatedDeclaredType) getReceiverType(tree);
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+        AnnotatedDeclaredType enclosingType;
+        if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
+            enclosingType = (AnnotatedDeclaredType) receiverType;
+        } else {
+            // The enclosing instance has a type variable or intersection type: use its supertype
+            // that is the class that declares the instantiated class.
+            TypeElement declaringClass =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier())));
+            enclosingType =
+                    AnnotatedTypes.asSuper(
+                            this,
+                            receiverType,
+                            (AnnotatedDeclaredType)
+                                    toAnnotatedType(declaringClass.asType(), false));
+        }
         if (enclosingType != null && enclosingType.isFrozen()) {
             // getReceiverType may return a shared frozen cache value; it is embedded in `type` and
             // mutated by addComputedTypeAnnotations below, so copy it first.
@@ -3616,17 +3631,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         TypeMirror typeOfImplicitReceiver = elementOfImplicitReceiver.asType();
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        if (thisType == null) {
-            return null;
-        }
         // An implicit receiver is the first enclosing type that is a subtype of the type where the
         // element is declared.
-        while (thisType != null
-                && !isSubtype(thisType.getUnderlyingType(), typeOfImplicitReceiver)) {
-            thisType = thisType.getEnclosingType();
-        }
-        return thisType;
+        return AnnotatedTypes.innermostEnclosingSubtype(
+                getSelfType(tree), typeOfImplicitReceiver, types);
     }
 
     /**
@@ -3851,62 +3859,42 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is the same type as {@code typeElement}.
+     * whose class is {@code typeElement}: the one of the type of {@code this} at {@code tree},
+     * which is the class that contains {@code tree} itself, and its enclosing types.
      *
-     * @param typeElement type of the enclosing type to return
+     * @param typeElement class of the enclosing type to return
      * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is the same type as {@code
-     *     typeElement}
+     * @return the enclosing type at the location of {@code tree} whose class is {@code typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSameType(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.enclosingTypeOfClass(getSelfType(tree), typeElement);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a type of %s", tree, typeElement);
         }
-        return thisType;
+        return result;
     }
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is a subtype of {@code typeElement}.
+     * that is a subtype of {@code typeElement}: the innermost of the type of {@code this} at {@code
+     * tree}, which is the class that contains {@code tree} itself, and its enclosing types.
      *
      * @param typeElement super type of the enclosing type to return
      * @param tree location to use
      * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
      *     typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSubtype(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.innermostEnclosingSubtype(
+                        getSelfType(tree), typeElement.asType(), types);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a subtype of %s", tree, typeElement);
         }
-        return thisType;
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     *     type2}
-     */
-    private boolean isSubtype(TypeMirror type1, TypeMirror type2) {
-        return types.isSubtype(types.erasure(type1), types.erasure(type2));
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     *     type2}
-     */
-    private boolean isSameType(TypeMirror type1, TypeMirror type2) {
-        return types.isSameType(types.erasure(type1), types.erasure(type2));
+        return result;
     }
 
     /**
@@ -7265,7 +7253,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>The assignment context is not always correct, so we must search up the AST. It will
      * recursively search for lambdas nested in lambdas.
      *
-     * @param tree the tree of the lambda or method reference
+     * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
+     *     expression that has it as a result
      * @return the functional interface type or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
@@ -7356,29 +7345,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return methodExe.getReturnType();
 
             case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditionalExpressionTree =
-                        (ConditionalExpressionTree) parentTree;
-                AnnotatedTypeMirror trueType =
-                        getAnnotatedType(conditionalExpressionTree.getTrueExpression());
-                AnnotatedTypeMirror falseType =
-                        getAnnotatedType(conditionalExpressionTree.getFalseExpression());
+                // An operand of a conditional expression has the target type of the conditional
+                // expression (JLS 15.25.3).
+                return getFunctionalInterfaceType(parentTree);
 
-                // Known cases where we must use LUB because falseType/trueType will not be equal:
-                // a) when one of the types is a type variable that extends a functional interface
-                //    or extends a type variable that extends a functional interface
-                // b) When one of the two sides of the expression is a reference to a sub-interface.
-                //   e.g.   interface ConsumeStr {
-                //              public void consume(String s)
-                //          }
-                //          interface SubConsumer extends ConsumeStr {
-                //              default void someOtherMethod() { ... }
-                //          }
-                //   SubConsumer s = ...;
-                //   ConsumeStr stringConsumer = (someCondition) ? s : System.out::println;
-                AnnotatedTypeMirror conditionalType =
-                        AnnotatedTypes.leastUpperBound(this, trueType, falseType);
-                assertIsFunctionalInterface(conditionalType.getUnderlyingType(), parentTree, tree);
-                return conditionalType;
             default:
                 TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
                 if (switchPath != null) {

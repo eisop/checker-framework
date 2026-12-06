@@ -126,10 +126,62 @@ different qualifiers on its type arguments than the enclosing type of the superc
 `enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
+A lambda expression or a method reference that is an operand of a conditional expression gets the
+target type of the conditional expression, and a lambda expression or method reference result of
+a conditional or switch expression is checked against the target type. This removes false
+`argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible`
+errors, as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
+`Supplier<List<@Nullable String>>`. An error for such a conditional or switch expression is now
+reported at the result expression that is not compatible with the target type. The body of such a
+lambda expression and the receiver of such a method reference are now checked against the target
+type, which can report new errors, as for `Function<@Nullable String, Integer> f = b ?
+String::length : s -> 1;`. A parenthesized lambda expression or method reference argument no longer
+gets a false `argument.type.incompatible` error.
+
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors.
+
+An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
+overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
+warning like any other bound, and in the type of an `instanceof` test, which is now checked for
+`instanceof.unsafe` and refines the type of the tested expression.
+
+An error message now prints the qualifier of a qualified type variable use, as in `@Nullable T`,
+instead of printing both types with their bounds when they differ only in that qualifier, and
+prints a type variable use with its simple name, as in `@NonNull U` instead of
+`@org.checkerframework.checker.nullness.qual.NonNull U`. The `cast.unsafe` and
+`invariant.cast.unsafe` messages print their types the same way, with their bounds only if they
+would otherwise print the same. An error for a value that is a qualified use of a type variable,
+such as returning a `@Nullable T` as a `T`, or for `null` as a `T`, adds a note that explains that
+the unqualified use has the qualifier of its type argument, and that the required type, or the type
+argument that it comes from, must be the qualified use, such as `@Nullable T`.
+With `-AprintVerboseGenerics`, a qualified type variable use prints with its qualifier and its
+bounds, as in `@Nullable T [ extends @Nullable Object super @Nullable NullType ]`.
+
+With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
+its lines, and such a note is part of the human-readable message only.
+
+The manual explains when a type variable use needs a qualifier although the bound of the type
+variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`, and what to do
+about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
+bound of `T` is already `@Nullable`?").
+
+Fixed a crash, or with assertions disabled a wrong inferred type, for an invocation that returns a
+type with a wildcard type argument in the body of a lambda expression that is an argument of a
+generic method, as for `stream.map(x -> Collectors.toList())`.
+
+Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
+instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
+
 Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
 a `Function<Arg, Class<?>>`.
 
 ### Implementation details
+
+`DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
+text on a line of its own, and it is not an argument of the message.
 
 The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
 smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow
@@ -146,12 +198,15 @@ assignment.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
+New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
 ### Closed issues
 
 eisop#2390
 eisop#2392
 eisop#2393
 eisop#2395
+eisop#2396
 eisop#2397
 eisop#2398
 eisop#2446
@@ -162,8 +217,12 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2730
+eisop#2733
 eisop#2735
 eisop#2738
+eisop#2743
+eisop#2749
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
