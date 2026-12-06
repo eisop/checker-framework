@@ -178,6 +178,12 @@ instance has a type variable type, as `t.new Inner()` for `<T extends Outer> voi
 Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
 a `Function<Arg, Class<?>>`.
 
+Fixed a crash of type argument inference, or a false `type.arguments.not.inferred` or
+`methodref.return.invalid` error, for an unbound method reference to a member of an inner class of a
+generic class, written with the raw name, as `Outer.Inner::m`. The type arguments of the enclosing
+types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
+has its erased type also if the inner class has no type parameters of its own.
+
 A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
@@ -233,6 +239,7 @@ eisop#2730
 eisop#2733
 eisop#2735
 eisop#2736
+eisop#2737
 eisop#2738
 eisop#2743
 eisop#2748
