@@ -178,6 +178,18 @@ instance has a type variable type, as `t.new Inner()` for `<T extends Outer> voi
 Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
 a `Function<Arg, Class<?>>`.
 
+A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
+for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
+This fixes a crash of type argument inference for a method reference such as `super::pick` or
+`this::pick`. It also gives `pick("")` in `Sub`, and `raw.pick("")` for a raw receiver whose class
+inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors. The
+erasure also drops the type parameters of a generic method and the type arguments in a member's
+type: in a `class MyList extends ArrayList`, `get(0).toString()` is now a `dereference.of.nullable`
+error. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is
+now raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its
+erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
+so does a constructor of `Inner`, also for an anonymous class.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -220,9 +232,12 @@ eisop#2721
 eisop#2730
 eisop#2733
 eisop#2735
+eisop#2736
 eisop#2738
 eisop#2743
+eisop#2748
 eisop#2749
+eisop#2751
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

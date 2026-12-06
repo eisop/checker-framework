@@ -1523,6 +1523,27 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns true if {@code type} or one of its enclosing types is raw. A member type of a raw
+     * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
+     * if it has no type parameters itself.
+     *
+     * @param type the type to check
+     * @return true if {@code type} or one of its enclosing types is raw
+     */
+    public static boolean isRawOrMemberOfRaw(TypeMirror type) {
+        // Not javac's Type#isRaw: javac uses the type of the enclosing instance as the enclosing
+        // type of an inner class instance creation, also if that is a type variable, and then
+        // considers the created type raw.
+        while (type.getKind() == TypeKind.DECLARED) {
+            if (isRaw(type)) {
+                return true;
+            }
+            type = ((DeclaredType) type).getEnclosingType();
+        }
+        return false;
+    }
+
+    /**
      * Returns true if {@code type} is raw.
      *
      * @param type the type to check
