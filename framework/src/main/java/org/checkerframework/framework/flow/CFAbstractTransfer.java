@@ -1,6 +1,5 @@
 package org.checkerframework.framework.flow;
 
-import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -1326,7 +1325,7 @@ public abstract class CFAbstractTransfer<
 
         // The "reference type" is the type after "instanceof".
         Tree refTypeTree = node.getTree().getType();
-        if (refTypeTree instanceof AnnotatedTypeTree) {
+        if (TreeUtils.getOutermostAnnotatedTypeTree(refTypeTree) != null) {
             AnnotatedTypeMirror refType = analysis.atypeFactory.getAnnotatedType(refTypeTree);
             if (analysis.atypeFactory.getTypeHierarchy().isSubtype(refType, exprType)
                     && !refType.getAnnotations().equals(exprType.getAnnotations())

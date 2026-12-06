@@ -1,0 +1,4 @@
+InvariantCastMessage.java:18:16: compiler.err.proc.messager: [invariant.cast.unsafe] cannot cast from "@Untainted Buffer" to "@Tainted Buffer"
+InvariantCastMessage.java:22:16: compiler.err.proc.messager: [invariant.cast.unsafe] cannot cast from "@Untainted T extends @Untainted Buffer" to "@Tainted T extends @Tainted Buffer"
+InvariantCastMessage.java:26:16: compiler.err.proc.messager: [invariant.cast.unsafe] cannot cast from "T extends @Untainted Buffer" to "@Tainted Buffer"
+3 errors

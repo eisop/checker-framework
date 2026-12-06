@@ -1164,6 +1164,35 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns the enclosing type of a type whose element is {@code memberClass}, as a declared type
+     * if possible. For an inner class instance creation such as {@code t.new Inner()}, javac uses
+     * the type of the enclosing instance as the enclosing type of {@code Inner}, also if it is a
+     * type variable or an intersection type. For such an enclosing type, this method returns its
+     * supertype that is the class that declares {@code memberClass}. Otherwise, it returns {@code
+     * enclosingType}.
+     *
+     * @param enclosingType the enclosing type of a type whose element is {@code memberClass}
+     * @param memberClass the element of the type whose enclosing type is {@code enclosingType}
+     * @param env the processing environment
+     * @return {@code enclosingType} as the class that declares {@code memberClass} if {@code
+     *     enclosingType} is a type variable or an intersection type; otherwise, {@code
+     *     enclosingType}
+     */
+    public static TypeMirror enclosingTypeAsDeclaringClass(
+            TypeMirror enclosingType, TypeElement memberClass, ProcessingEnvironment env) {
+        if (enclosingType.getKind() != TypeKind.TYPEVAR
+                && enclosingType.getKind() != TypeKind.INTERSECTION) {
+            return enclosingType;
+        }
+        TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(memberClass);
+        if (declaringClass == null) {
+            return enclosingType;
+        }
+        TypeMirror asDeclaringClass = asSuper(enclosingType, declaringClass.asType(), env);
+        return asDeclaringClass == null ? enclosingType : asDeclaringClass;
+    }
+
+    /**
      * Returns the superclass of the given class. Returns null if there is not one.
      *
      * @param type a type

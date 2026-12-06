@@ -89,21 +89,40 @@ public class AnnotatedTypes {
 
     /**
      * Returns the innermost of {@code type} and its enclosing types whose erasure is a subtype of
-     * the erasure of {@code enclosingClass}, or null if there is none. Applied to the type of
-     * {@code this}, it gives the type of the enclosing instance of an inner class of {@code
-     * enclosingClass} that is created without an explicit enclosing instance (JLS 15.9.2).
+     * the erasure of {@code supertype}, or null if there is none or {@code type} is null. For
+     * example, applied to the type of {@code this} and the class that encloses an inner class, it
+     * gives the type of the enclosing instance of the inner class when it is created without an
+     * explicit enclosing instance (JLS 15.9.2).
      *
-     * @param type a type, typically the type of {@code this}
-     * @param enclosingClass the type of the class that encloses the inner class
+     * @param type a type, typically the type of {@code this}, or null
+     * @param supertype a class or interface type
      * @param types the type utilities
      * @return the innermost of {@code type} and its enclosing types that is a subtype of {@code
-     *     enclosingClass}, or null if there is none
+     *     supertype}, or null if there is none
      */
     public static @Nullable AnnotatedDeclaredType innermostEnclosingSubtype(
-            AnnotatedDeclaredType type, TypeMirror enclosingClass, Types types) {
+            @Nullable AnnotatedDeclaredType type, TypeMirror supertype, Types types) {
         AnnotatedDeclaredType result = type;
         while (result != null
-                && !TypesUtils.isErasedSubtype(result.getUnderlyingType(), enclosingClass, types)) {
+                && !TypesUtils.isErasedSubtype(result.getUnderlyingType(), supertype, types)) {
+            result = result.getEnclosingType();
+        }
+        return result;
+    }
+
+    /**
+     * Returns {@code type} or its enclosing type, at any depth, whose class is {@code classElt}, or
+     * null if there is none or {@code type} is null.
+     *
+     * @param type a type, or null
+     * @param classElt a class
+     * @return {@code type} or its enclosing type whose class is {@code classElt}, or null if there
+     *     is none
+     */
+    public static @Nullable AnnotatedDeclaredType enclosingTypeOfClass(
+            @Nullable AnnotatedDeclaredType type, TypeElement classElt) {
+        AnnotatedDeclaredType result = type;
+        while (result != null && !result.getUnderlyingType().asElement().equals(classElt)) {
             result = result.getEnclosingType();
         }
         return result;
@@ -271,18 +290,19 @@ public class AnnotatedTypes {
      * superType}, then this method returns the result of calling {@code asSuper(atypeFactory, type,
      * superType)}.
      *
-     * <p>If the underlying type of an enclosing of {@code type} is a subtype of the underlying type
-     * of {@code superType}, then this method returns the result of calling {@code
-     * asSuper(atypeFactory, type.getEnclosingType(), superType)}.
+     * <p>Otherwise, if the underlying type of an enclosing type of {@code type} is a subtype of the
+     * underlying type of {@code superType}, then this method returns the result of calling {@code
+     * asSuper} on the innermost such enclosing type and {@code superType}.
      *
-     * <p>Otherwise, throws {@link BugInCF}.
+     * <p>Otherwise, returns {@code superType} itself.
      *
      * @param types types utils
      * @param atypeFactory the type factory
      * @param type a type
      * @param superType a supertype of {@code type} or a supertype of an enclosing type of {@code
      *     type}
-     * @return {@code type} or an enclosing type of {@code type} as {@code superType}
+     * @return {@code type} or an enclosing type of {@code type} as {@code superType}, or {@code
+     *     superType} if there is none
      */
     private static AnnotatedTypeMirror asOuterSuper(
             Types types,
@@ -290,23 +310,14 @@ public class AnnotatedTypes {
             AnnotatedTypeMirror type,
             AnnotatedTypeMirror superType) {
         if (type.getKind() == TypeKind.DECLARED) {
-            AnnotatedDeclaredType dt = (AnnotatedDeclaredType) type;
-            AnnotatedDeclaredType enclosingType = dt;
-            TypeMirror superTypeMirror = types.erasure(superType.getUnderlyingType());
-            while (enclosingType != null) {
-                TypeMirror enclosingTypeMirror = types.erasure(enclosingType.getUnderlyingType());
-                if (types.isSubtype(enclosingTypeMirror, superTypeMirror)) {
-                    dt = enclosingType;
-                    break;
-                }
-                enclosingType = enclosingType.getEnclosingType();
-            }
-            if (enclosingType == null) {
+            AnnotatedDeclaredType dt =
+                    innermostEnclosingSubtype(
+                            (AnnotatedDeclaredType) type, superType.getUnderlyingType(), types);
+            if (dt == null) {
                 // TODO: work around a failure in guava that happens without this hack.
-                // throw new BugInCF("Enclosing type not found %s %s", dt, superType);
+                // throw new BugInCF(
+                //         "Enclosing type not found: type: %s supertype: %s", type, superType);
                 return superType;
-                //  throw new BugInCF(
-                //          "Enclosing type not found: type: %s supertype: %s", dt, superType);
             }
             return asSuper(atypeFactory, dt, superType);
         }
@@ -533,10 +544,9 @@ public class AnnotatedTypes {
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
         if (InternalUtils.isInitName(method.getSimpleName())) {
-            ExecutableElement constructor = (ExecutableElement) method;
-            TypeMirror constructorClass = types.erasure(constructor.getEnclosingElement().asType());
+            Element constructorClass = method.getEnclosingElement();
             TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
-            while (!types.isSameType(types.erasure(directSuper), constructorClass)
+            while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
                     && !TypesUtils.isObject(directSuper)) {
                 directSuper = types.directSupertypes(directSuper).get(0);
             }
@@ -790,7 +800,7 @@ public class AnnotatedTypes {
         TypeMirror componentTM =
                 ((ExecutableType) types.asMemberOf(recordTM, accessor)).getReturnType();
         TypeMirror patternTM = TreeUtils.typeOf(bindingVariable);
-        if (!types.isSubtype(types.erasure(componentTM), types.erasure(patternTM))) {
+        if (!TypesUtils.isErasedSubtype(componentTM, patternTM, types)) {
             return null;
         }
         return recordComponentType(atypeFactory, bindingPatternPath, accessor);
@@ -936,8 +946,7 @@ public class AnnotatedTypes {
         AnnotatedTypeMirror matchedType = matchedType(atypeFactory, recordPatternPath);
         Types types = atypeFactory.types;
         if (matchedType == null
-                || !types.isSubtype(
-                        types.erasure(matchedType.getUnderlyingType()), types.erasure(recordTM))) {
+                || !TypesUtils.isErasedSubtype(matchedType.getUnderlyingType(), recordTM, types)) {
             return writtenType;
         }
         AnnotatedTypeMirror recordType =
