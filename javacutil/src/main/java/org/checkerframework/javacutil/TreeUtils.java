@@ -1047,6 +1047,23 @@ public final class TreeUtils {
     }
 
     /**
+     * Returns the tree that holds the annotations written on the outermost type of the given type
+     * tree, or null if there are none. javac puts the annotations of a parameterized type on the
+     * type that it applies to the type arguments: the tree of {@code @A C<T>} is a {@code
+     * ParameterizedTypeTree} whose type is the {@code AnnotatedTypeTree} of {@code @A C}.
+     *
+     * @param typeTree a type tree
+     * @return the tree that holds the annotations on the outermost type of {@code typeTree}, or
+     *     null
+     */
+    public static @Nullable AnnotatedTypeTree getOutermostAnnotatedTypeTree(Tree typeTree) {
+        if (typeTree instanceof ParameterizedTypeTree) {
+            typeTree = ((ParameterizedTypeTree) typeTree).getType();
+        }
+        return typeTree instanceof AnnotatedTypeTree ? (AnnotatedTypeTree) typeTree : null;
+    }
+
+    /**
      * Returns the type arguments to the given new class tree.
      *
      * @param tree a new class tree

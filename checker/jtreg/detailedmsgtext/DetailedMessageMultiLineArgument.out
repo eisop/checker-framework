@@ -1,0 +1,12 @@
+DetailedMessageMultiLineArgument.java:21:21: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable String $$ @NonNull Object $$ ( 782, 793 ) $$ incompatible types in return.
+type of expression: @Nullable String
+method return type: @NonNull Object
+DetailedMessageMultiLineArgument.java:21:21: compiler.err.proc.messager: (type.arguments.not.inferred) $$ 2 $$ DetailedMessageMultiLineArgument.first $$ @Nullable String <: @NonNull Object / @Nullable String = use of T from first(list) / From complementary bound.: @Nullable String <= use of T from first(list) / @NonNull List<@Nullable String> <: inference type: java.util.List<T> / @NonNull List<@Nullable String> -> inference type: java.util.List<T> / list -> inference type: java.util.List<T> / From: Argument constraint $$ ( 782, 793 ) $$ Could not infer type arguments for DetailedMessageMultiLineArgument.first
+unsatisfiable constraint: @Nullable String <: @NonNull Object
+@Nullable String = use of T from first(list)
+From complementary bound.: @Nullable String <= use of T from first(list)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+list -> inference type: java.util.List<T>
+From: Argument constraint
+2 errors
