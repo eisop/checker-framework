@@ -866,7 +866,8 @@ public class VariableBounds {
      * Returns the constraints generated when incorporating a capture bound. See JLS 18.3.2.
      *
      * <p>Unlike JLS 18.3.2, an equal or lower bound that is a captured type variable does not make
-     * the bound false; see {@link #isCapturedTypeVariable(AbstractType)}.
+     * the bound false, and an upper bound that is a captured type variable implies no constraint;
+     * see {@link #isCapturedTypeVariable(AbstractType)}.
      *
      * @param Ai the captured type argument
      * @param Bi the bound of the type variable
@@ -892,6 +893,9 @@ public class VariableBounds {
         // Only concerned with bounds against proper types or inference types.
         List<AbstractType> upperBoundsNonVar = new ArrayList<>();
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.UPPER)) {
+            if (isCapturedTypeVariable(bound)) {
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 upperBoundsNonVar.add(bound);
             }
@@ -948,15 +952,16 @@ public class VariableBounds {
 
     /**
      * Returns true if {@code bound} is a captured type variable, which {@link
-     * #getWildcardConstraints} does not treat as a proper type that makes the bound false.
+     * #getWildcardConstraints} does not treat as a proper type that makes the bound false or
+     * implies a constraint.
      *
      * <p>An invocation in the body of a lambda expression is inferred on its own, against a target
      * type that comes from the inference of the enclosing invocation. That inference included this
      * invocation and resolved the capture variable of its return type to a fresh captured type
-     * variable, which is then an equal or lower bound of the capture variable. This method does not
-     * check that the captured type variable comes from this invocation: javac has checked the Java
-     * types already, and a bound with another captured type variable would make javac reject the
-     * code.
+     * variable, which is then an equal, lower, or upper bound of the capture variable. This method
+     * does not check that the captured type variable comes from this invocation: javac has checked
+     * the Java types already, and a bound with another captured type variable would make javac
+     * reject the code.
      *
      * @param bound a bound of this capture variable
      * @return true if {@code bound} is a captured type variable
