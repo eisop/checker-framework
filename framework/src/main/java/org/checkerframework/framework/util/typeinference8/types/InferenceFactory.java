@@ -684,9 +684,9 @@ public class InferenceFactory {
         TypeMirror preColonTreeType = TreeUtils.typeOf(memRef.getQualifierExpression());
         if (TreeUtils.isDiamondMemberReference(memRef)
                 || TreeUtils.isLikeDiamondMemberReference(memRef)) {
-            // If memRef is a constructor or method of a generic class whose type argument isn't
-            // specified such as HashSet::new or HashSet::put
-            // then add variables for the type arguments to the class.
+            // If memRef is a constructor or method of a generic class whose type arguments are
+            // not specified, such as HashSet::new or HashSet::put, then add variables for the type
+            // arguments of the class.
             TypeElement classEle = (TypeElement) ((Type) preColonTreeType).asElement();
             AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(classEle);
 
@@ -982,24 +982,18 @@ public class InferenceFactory {
         final MemberReferenceKind memRefKind = MemberReferenceKind.getMemberReferenceKind(memRef);
         AnnotatedTypeMirror enclosingType;
 
-        if (memRef.getMode() == ReferenceMode.NEW) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (TreeUtils.isDiamondMemberReference(memRef)) {
-                // The member reference is HashMap::new so the type arguments for HashMap must be
-                // inferred.
-                // So use the type declared type.
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.UNBOUND) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (TreeUtils.isLikeDiamondMemberReference(memRef)) {
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.STATIC) {
+        if (memRef.getMode() == ReferenceMode.NEW
+                || memRefKind == MemberReferenceKind.UNBOUND
+                || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (TreeUtils.isDiamondMemberReference(memRef)
+                    || TreeUtils.isLikeDiamondMemberReference(memRef)) {
+                // For a raw type, as in HashMap::new or Outer.Inner::m, the type arguments are
+                // inferred, so use the declared type.
+                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
+                enclosingType = typeFactory.getAnnotatedType(typeEle);
+            }
         } else { // memRefKind == MemberReferenceKind.BOUND
             // The tree before :: is an expression.
             enclosingType = typeFactory.getAnnotatedType(preColonTree);
