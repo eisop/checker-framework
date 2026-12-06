@@ -7452,9 +7452,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                         wildcardType.getSuperBound().getAnnotationsField());
                     } else if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
                         // The bound is a type argument that type argument inference instantiated
-                        // with its own captured type variables, which are not the ones that javac
-                        // created.  Keep the bound, whose type arguments have the inferred
-                        // qualifiers.
+                        // with its own captured type variables, where javac's type has other
+                        // captured type variables or wildcards.  Keep the bound, whose type
+                        // arguments have the inferred qualifiers.
                         newArg = wildcardType.getExtendsBound().deepCopy();
                     } else {
                         newArg = this.toAnnotatedType(correctArgType, false);
@@ -7492,20 +7492,22 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
-     * type variables are the same. Type argument inference instantiates a capture variable with a
-     * fresh captured type variable, which differs from the one that javac created for the same
-     * wildcard.
+     * type variables or wildcards are the same. Type argument inference instantiates a capture
+     * variable with a fresh captured type variable, which differs from the one that javac created
+     * for the same wildcard, and the Java type of a method reference has the wildcards of the
+     * return type of its compile-time declaration where inference has captured type variables.
+     * javac has already checked the Java types, so this method does not compare their bounds.
      *
      * @param type1 a type
      * @param type2 a type
-     * @return true if the types only differ in their captured type variables
+     * @return true if the types only differ in their captured type variables and wildcards
      */
     private boolean isSameTypeExceptCaptures(TypeMirror type1, TypeMirror type2) {
         if (types.isSameType(type1, type2)) {
             return true;
         }
-        if (TypesUtils.isCapturedTypeVariable(type1)) {
-            return TypesUtils.isCapturedTypeVariable(type2);
+        if (isCaptureOrWildcard(type1)) {
+            return isCaptureOrWildcard(type2);
         }
         if (type1.getKind() != type2.getKind()) {
             return false;
@@ -7531,6 +7533,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             default:
                 return false;
         }
+    }
+
+    /**
+     * Returns true if {@code type} is a captured type variable or a wildcard.
+     *
+     * @param type a type
+     * @return true if {@code type} is a captured type variable or a wildcard
+     */
+    private static boolean isCaptureOrWildcard(TypeMirror type) {
+        return type.getKind() == TypeKind.WILDCARD || TypesUtils.isCapturedTypeVariable(type);
     }
 
     /**
