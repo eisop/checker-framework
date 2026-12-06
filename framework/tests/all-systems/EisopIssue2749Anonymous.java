@@ -11,6 +11,12 @@ public class EisopIssue2749Anonymous {
         class Inner {}
     }
 
+    static class GOuter<V> {
+        class GInner<W> {
+            GInner(W w) {}
+        }
+    }
+
     <T extends Outer> Object typeVariable(T t) {
         return t.new Inner() {};
     }
@@ -21,5 +27,17 @@ public class EisopIssue2749Anonymous {
 
     <U extends Outer, T extends U> Object nested(T t) {
         return t.new Inner() {};
+    }
+
+    <T extends GOuter<String>> Object diamond(T t) {
+        return t.new GInner<>("") {};
+    }
+
+    <T extends GOuter<String> & Serializable> Object diamondIntersection(T t) {
+        return t.new GInner<>("") {};
+    }
+
+    <T extends GOuter<String>> GOuter<String>.GInner<String> diamondTarget(T t) {
+        return t.new GInner<>("") {};
     }
 }
