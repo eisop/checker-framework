@@ -251,6 +251,9 @@ public abstract class AbstractType {
      * @param typeFactory the type factory
      * @return {@code type}, or a copy of it with captured enclosing types
      */
+    // The identity comparison detects that applyCaptureConversion returned its argument, because
+    // there was nothing to capture.
+    @SuppressWarnings("interning:not.interned")
     private static AnnotatedDeclaredType captureEnclosingTypes(
             AnnotatedDeclaredType type,
             DeclaredType capturedJava,
