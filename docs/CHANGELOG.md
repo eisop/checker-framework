@@ -156,6 +156,10 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
 ### Implementation details
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
@@ -197,6 +201,7 @@ eisop#2720
 eisop#2721
 eisop#2730
 eisop#2738
+eisop#2771
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
