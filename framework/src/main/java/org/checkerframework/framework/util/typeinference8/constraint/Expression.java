@@ -136,7 +136,7 @@ public class Expression extends TypeConstraint {
         if (expression instanceof ConditionalExpressionTree
                 || TreeUtils.isSwitchExpression(expression)) {
             ConstraintSet set = new ConstraintSet();
-            for (ExpressionTree result : TreeUtils.resultExpressions(expression)) {
+            for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
                 set.add(new Expression(this, result, T));
             }
             return set;

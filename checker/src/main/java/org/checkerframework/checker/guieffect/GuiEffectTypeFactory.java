@@ -374,7 +374,7 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
         } else if (tree instanceof ConditionalExpressionTree
                 || TreeUtils.isSwitchExpression(tree)) {
             // A conditional or switch expression is @UI if one of its result expressions is.
-            for (ExpressionTree result : TreeUtils.resultExpressions((ExpressionTree) tree)) {
+            for (ExpressionTree result : TreeUtils.getResultExpressions((ExpressionTree) tree)) {
                 if (this.getAnnotatedType(result).hasAnnotation(UI.class)) {
                     typeMirror.replaceAnnotation(AnnotationBuilder.fromClass(elements, UI.class));
                     break;

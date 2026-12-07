@@ -209,7 +209,7 @@ public abstract class TypeConstraint implements Constraint {
                 // The input variables of the result expressions of a conditional or switch
                 // expression; none for any other expression.
                 Set<Variable> inputs = Collections.emptySet();
-                for (ExpressionTree result : TreeUtils.resultExpressions(tree)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
                     inputs = addAllLazily(inputs, getInputVariablesForExpression(result, T));
                 }
                 return inputs;

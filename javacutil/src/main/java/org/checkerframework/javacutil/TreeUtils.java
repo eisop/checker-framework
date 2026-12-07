@@ -2973,10 +2973,13 @@ public final class TreeUtils {
      * expression yields. Returns the empty list for any other expression, including a parenthesized
      * conditional or switch expression. The result expressions themselves may be parenthesized.
      *
+     * <p>For the expressions that the body of a lambda expression returns, use {@link
+     * #getReturnedExpressions}.
+     *
      * @param tree an expression
      * @return the result expressions of {@code tree}, or the empty list
      */
-    public static List<ExpressionTree> resultExpressions(ExpressionTree tree) {
+    public static List<ExpressionTree> getResultExpressions(ExpressionTree tree) {
         if (tree instanceof ConditionalExpressionTree) {
             ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
             return Arrays.asList(conditional.getTrueExpression(), conditional.getFalseExpression());
@@ -3236,6 +3239,9 @@ public final class TreeUtils {
 
     /**
      * Returns all expressions that might be the result of {@code lambda}.
+     *
+     * <p>For the result expressions of a conditional or switch expression, use {@link
+     * #getResultExpressions}.
      *
      * @param lambda a lambda with or without a body
      * @return a list of expressions that are returned by {@code lambda}

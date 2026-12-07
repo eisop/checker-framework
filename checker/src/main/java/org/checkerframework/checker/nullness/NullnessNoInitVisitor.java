@@ -1171,7 +1171,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
      */
     private void reportPossiblyNull(ExpressionTree tree, @CompilerMessageKey String errMsg) {
         boolean reported = false;
-        for (ExpressionTree result : TreeUtils.resultExpressions(tree)) {
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
             reported |= reportPossiblyNullResult(result, errMsg);
         }
         if (!reported) {

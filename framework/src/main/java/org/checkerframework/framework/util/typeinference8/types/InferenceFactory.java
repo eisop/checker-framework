@@ -381,7 +381,7 @@ public class InferenceFactory {
         if (argumentTree == path.getLeaf()) {
             return true;
         }
-        for (ExpressionTree result : TreeUtils.resultExpressions(argumentTree)) {
+        for (ExpressionTree result : TreeUtils.getResultExpressions(argumentTree)) {
             if (isArgument(path, result)) {
                 return true;
             }

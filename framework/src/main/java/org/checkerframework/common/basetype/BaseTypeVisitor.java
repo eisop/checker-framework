@@ -3325,7 +3325,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (valid) {
             AnnotatedTypeMirror switchType = atypeFactory.getAnnotatedType(switchExpressionTree);
             for (ExpressionTree valueTree :
-                    TreeUtils.resultExpressions((ExpressionTree) switchExpressionTree)) {
+                    TreeUtils.getResultExpressions((ExpressionTree) switchExpressionTree)) {
                 commonAssignmentCheck(switchType, valueTree, "switch.expression.type.incompatible");
             }
         }
@@ -4124,7 +4124,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             Object... extraArgs) {
         // Check each result expression of a conditional or switch expression, so that an error
         // is reported at the result expression that is not compatible with the variable.
-        List<ExpressionTree> results = TreeUtils.resultExpressions(valueExpTree);
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(valueExpTree);
         if (!results.isEmpty()) {
             boolean success = true;
             for (ExpressionTree result : results) {
@@ -4168,7 +4168,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) {
             return true;
         }
-        for (ExpressionTree result : TreeUtils.resultExpressions(tree)) {
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
             if (hasFunctionalResult(result)) {
                 return true;
             }
@@ -4196,7 +4196,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // the types of its result expressions, is not meaningful for a lambda expression or a
         // method reference result, whose type is the target type.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
-        List<ExpressionTree> results = TreeUtils.resultExpressions(withoutParens);
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
                 && results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult)) {

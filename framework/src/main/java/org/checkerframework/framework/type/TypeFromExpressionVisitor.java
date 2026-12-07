@@ -208,7 +208,7 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
         TypeMirror switchTypeMirror = TreeUtils.typeOf(switchExpressionTree);
         // A switch expression has at least one result expression.
         List<ExpressionTree> results =
-                TreeUtils.resultExpressions((ExpressionTree) switchExpressionTree);
+                TreeUtils.getResultExpressions((ExpressionTree) switchExpressionTree);
         AnnotatedTypeMirror lub = f.getAnnotatedType(results.get(0));
         for (int i = 1; i < results.size(); i++) {
             lub =

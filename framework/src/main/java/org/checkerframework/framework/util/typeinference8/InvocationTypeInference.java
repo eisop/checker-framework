@@ -598,7 +598,7 @@ public class InvocationTypeInference {
             default:
                 // The result expressions of a conditional or switch expression; no constraints
                 // for any other expression.
-                for (ExpressionTree result : TreeUtils.resultExpressions(ei)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(ei)) {
                     c.addAll(createAdditionalArgConstraints(result, fi, map));
                 }
         }
@@ -653,7 +653,7 @@ public class InvocationTypeInference {
             default:
                 // The result expressions of a conditional or switch expression; no constraints
                 // for any other expression.
-                for (ExpressionTree result : TreeUtils.resultExpressions(expression)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
                     c.addAll(createAdditionalArgConstraintsNoLambda(result, lambdaInputs));
                 }
         }
@@ -704,7 +704,7 @@ public class InvocationTypeInference {
             default:
                 // A conditional or switch expression with a result expression that is not
                 // pertinent to applicability.
-                for (ExpressionTree result : TreeUtils.resultExpressions(expressionTree)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(expressionTree)) {
                     if (notPertinentToApplicability(result, formalParameterType)) {
                         return true;
                     }

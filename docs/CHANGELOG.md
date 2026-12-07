@@ -241,8 +241,8 @@ Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses
 the strings of the types, so that two different type variables with the same name compare equal;
 use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
 
-New method `TreeUtils.resultExpressions`, which returns the result expressions of a conditional or
-switch expression.
+New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
+conditional or switch expression.
 
 ### Closed issues
 

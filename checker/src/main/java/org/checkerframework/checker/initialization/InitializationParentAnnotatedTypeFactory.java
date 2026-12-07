@@ -1065,7 +1065,7 @@ public abstract class InitializationParentAnnotatedTypeFactory
                 return areArgumentsInitialized((NewClassTree) arg);
             }
             if (arg instanceof ConditionalExpressionTree || TreeUtils.isSwitchExpression(arg)) {
-                for (ExpressionTree result : TreeUtils.resultExpressions(arg)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(arg)) {
                     if (!isArgumentInitialized(result)) {
                         return false;
                     }
