@@ -50,7 +50,11 @@ Do not scope a review to `git diff HEAD~1` when asked about a branch. Use
 ## Prove the test fails without the fix
 
 A test added alongside a fix is not evidence until it has been seen to fail.
-Revert only the source change, keep the test, and run it. This is cheap and it
+Revert only the source change, keep the test, and run it. If later commits
+changed the same code and the revert conflicts, disable only the core of the
+fix instead, for example with an early return. When the failure is a crash,
+put each case in its own file: a crash stops the checking of the rest of the
+file, which hides whether the later cases fail. This is cheap and it
 has repeatedly found tests that could never fail:
 
 - A nullness test asserted "the written `@DefaultQualifier` wins" using
