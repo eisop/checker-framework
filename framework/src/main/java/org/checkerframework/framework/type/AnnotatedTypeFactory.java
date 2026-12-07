@@ -147,6 +147,7 @@ import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -7459,7 +7460,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     }
 
                     final AnnotatedTypeMirror newArg;
-                    if (types.isSameType(wildcardUbType, correctArgType)) {
+                    if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
+                        // Type argument inference instantiates a capture variable with its own
+                        // captured type variable, which is not the one that javac created.  Keep
+                        // the bound, which has the inferred qualifiers.
                         newArg = wildcardType.getExtendsBound().deepCopy();
                     } else if (correctArgType.getKind() == TypeKind.TYPEVAR) {
                         newArg = this.toAnnotatedType(correctArgType, false);
@@ -7472,12 +7476,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                 .getLowerBound()
                                 .replaceAnnotations(
                                         wildcardType.getSuperBound().getAnnotationsField());
-                    } else if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
-                        // The bound is a type argument that type argument inference instantiated
-                        // with its own captured type variables, which are not the ones that javac
-                        // created.  Keep the bound, whose type arguments have the inferred
-                        // qualifiers.
-                        newArg = wildcardType.getExtendsBound().deepCopy();
                     } else {
                         newArg = this.toAnnotatedType(correctArgType, false);
                         newArg.replaceAnnotations(
@@ -7518,11 +7516,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * fresh captured type variable, which differs from the one that javac created for the same
      * wildcard.
      *
-     * @param type1 a type
-     * @param type2 a type
+     * @param type1 a type, or null for a missing wildcard bound
+     * @param type2 a type, or null for a missing wildcard bound
      * @return true if the types only differ in their captured type variables
      */
-    private boolean isSameTypeExceptCaptures(TypeMirror type1, TypeMirror type2) {
+    private boolean isSameTypeExceptCaptures(
+            @Nullable TypeMirror type1, @Nullable TypeMirror type2) {
+        if (type1 == null || type2 == null) {
+            return type1 == null && type2 == null;
+        }
         if (types.isSameType(type1, type2)) {
             return true;
         }
@@ -7534,8 +7536,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         switch (type1.getKind()) {
             case DECLARED:
-                List<? extends TypeMirror> typeArgs1 = ((DeclaredType) type1).getTypeArguments();
-                List<? extends TypeMirror> typeArgs2 = ((DeclaredType) type2).getTypeArguments();
+                DeclaredType declared1 = (DeclaredType) type1;
+                DeclaredType declared2 = (DeclaredType) type2;
+                List<? extends TypeMirror> typeArgs1 = declared1.getTypeArguments();
+                List<? extends TypeMirror> typeArgs2 = declared2.getTypeArguments();
                 if (typeArgs1.size() != typeArgs2.size()
                         || !types.isSameType(types.erasure(type1), types.erasure(type2))) {
                     return false;
@@ -7545,11 +7549,21 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                         return false;
                     }
                 }
-                return true;
+                TypeMirror enclosing1 = declared1.getEnclosingType();
+                TypeMirror enclosing2 = declared2.getEnclosingType();
+                return enclosing1.getKind() != TypeKind.DECLARED
+                        || isSameTypeExceptCaptures(enclosing1, enclosing2);
             case ARRAY:
                 return isSameTypeExceptCaptures(
                         ((ArrayType) type1).getComponentType(),
                         ((ArrayType) type2).getComponentType());
+            case WILDCARD:
+                WildcardType wildcard1 = (WildcardType) type1;
+                WildcardType wildcard2 = (WildcardType) type2;
+                return isSameTypeExceptCaptures(
+                                wildcard1.getExtendsBound(), wildcard2.getExtendsBound())
+                        && isSameTypeExceptCaptures(
+                                wildcard1.getSuperBound(), wildcard2.getSuperBound());
             default:
                 return false;
         }
