@@ -441,6 +441,10 @@ public abstract class JavaExpression {
     public static JavaExpression fromTree(ExpressionTree tree) {
         JavaExpression result;
         switch (tree.getKind()) {
+            case PARENTHESIZED:
+                // The CFG has no node for parentheses.
+                return fromTree(TreeUtils.withoutParens(tree));
+
             case ARRAY_ACCESS:
                 ArrayAccessTree a = (ArrayAccessTree) tree;
                 JavaExpression arrayAccessExpression = fromTree(a.getExpression());

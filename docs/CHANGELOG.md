@@ -204,6 +204,10 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+A refinement of a call to a pure method, such as by an `instanceof` with an annotated type, now
+applies to the same call also if an argument is parenthesized in one of them, as `m((a))` and
+`m(a)`.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
