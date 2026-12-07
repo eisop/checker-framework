@@ -1,6 +1,5 @@
 package org.checkerframework.checker.guieffect;
 
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -371,8 +370,7 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
         } else if (tree instanceof ParenthesizedTree) {
             ParenthesizedTree parenthesizedTree = (ParenthesizedTree) tree;
             return this.getAnnotatedType(parenthesizedTree.getExpression());
-        } else if (tree instanceof ConditionalExpressionTree
-                || TreeUtils.isSwitchExpression(tree)) {
+        } else if (tree instanceof ExpressionTree) {
             // A conditional or switch expression is @UI if one of its result expressions is.
             for (ExpressionTree result : TreeUtils.getResultExpressions((ExpressionTree) tree)) {
                 if (this.getAnnotatedType(result).hasAnnotation(UI.class)) {
