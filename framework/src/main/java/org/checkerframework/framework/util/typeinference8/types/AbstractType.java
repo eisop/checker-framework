@@ -28,6 +28,7 @@ import java.util.Set;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.ArrayType;
@@ -421,7 +422,9 @@ public abstract class AbstractType {
      *
      * <p>The type arguments of the enclosing types of {@code type} are handled in the same way, so
      * that the result for {@code Outer<String>.Inner} is {@code Outer<String>.Inner} rather than
-     * {@code Outer<T>.Inner}.
+     * {@code Outer<T>.Inner}. For a member class inherited from a superclass, as {@code
+     * Sub<String>.Inner}, the enclosing type is first viewed as that superclass. The enclosing
+     * types of an anonymous class are not used.
      *
      * @param type a type to ground
      * @param typeFactory type factory
@@ -448,6 +451,12 @@ public abstract class AbstractType {
                 enclosing = AnnotatedTypes.castedAsSuper(typeFactory, enclosing, enclosingDecl);
             }
             addGroundTypeArguments(enclosing, enclosingDecl, typeFactory, typeVarToTypeArg);
+            if (((TypeElement) enclosingDecl.getUnderlyingType().asElement()).getNestingKind()
+                    == NestingKind.ANONYMOUS) {
+                // The enclosing type of an anonymous class is the type of the outer instance of its
+                // superclass, as for o.new Inner() {}, not of the class that lexically encloses it.
+                break;
+            }
         }
         return (AnnotatedDeclaredType)
                 typeFactory.getTypeVarSubstitutor().substitute(typeVarToTypeArg, decl.asUse());

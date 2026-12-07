@@ -30,6 +30,26 @@ public class EisopIssue2765 {
     // Inherits the member classes of Outer, with other type parameters.
     class Sub<A, B extends @Nullable Object> extends Outer<B> {}
 
+    // The enclosing type of an anonymous class is the type of the outer instance of its
+    // superclass, not of the class that lexically encloses it.
+    static class Lexical<C extends @Nullable Object> {
+        class Plain {}
+
+        void anonymous(Lexical<String> ls, EisopIssue2765.Outer<String> nn) {
+            Object lexical =
+                    sup(
+                            ls.new Plain() {
+                                        C lex() {
+                                            throw new Error();
+                                        }
+                                    }
+                                    ::lex);
+            // :: error: (dereference.of.nullable)
+            lexical.toString();
+            sup(nn.new Plain() {}::t).toString();
+        }
+    }
+
     static <A, R> R app(A a, Function<A, R> f) {
         throw new Error();
     }

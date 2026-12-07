@@ -70,4 +70,8 @@ public class EisopIssue2765 {
     Integer inherited(Sub<String, Integer> sub) {
         return app(sub.new Plain(), Sub<String, Integer>.Plain::t);
     }
+
+    Integer anonymous(Outer<Integer> outer) {
+        return sup(outer.new Plain() {}::t);
+    }
 }
