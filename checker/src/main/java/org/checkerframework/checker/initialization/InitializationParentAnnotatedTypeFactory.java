@@ -49,7 +49,6 @@ import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -1065,19 +1064,13 @@ public abstract class InitializationParentAnnotatedTypeFactory
             if (arg instanceof NewClassTree) {
                 return areArgumentsInitialized((NewClassTree) arg);
             }
-            if (arg instanceof ConditionalExpressionTree) {
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) arg;
-                return isArgumentInitialized(conditional.getTrueExpression())
-                        && isArgumentInitialized(conditional.getFalseExpression());
-            }
-            if (TreeUtils.isSwitchExpression(arg)) {
-                Boolean result =
-                        new FunctionalSwitchExpressionScanner<Boolean, Void>(
-                                        (ExpressionTree resultExpression, Void unused) ->
-                                                isArgumentInitialized(resultExpression),
-                                        (r1, r2) -> (r1 == null || r1) && (r2 == null || r2))
-                                .scanSwitchExpression(arg, null);
-                return result == null || result;
+            if (arg instanceof ConditionalExpressionTree || TreeUtils.isSwitchExpression(arg)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(arg)) {
+                    if (!isArgumentInitialized(result)) {
+                        return false;
+                    }
+                }
+                return true;
             }
             if (!TreeUtils.isStandaloneExpression(arg)) {
                 return true;

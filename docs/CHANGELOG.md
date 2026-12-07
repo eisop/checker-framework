@@ -138,10 +138,28 @@ type, which can report new errors, as for `Function<@Nullable String, Integer> f
 String::length : s -> 1;`. A parenthesized lambda expression or method reference argument no longer
 gets a false `argument.type.incompatible` error.
 
+A switch expression is treated like a conditional expression in three more places:
+
+- When a switch expression is assigned, every checker checks each result expression against the
+  variable. An error is reported at each incompatible result expression, so an assignment can
+  report several errors. The assignment of an incompatible result such as a
+  `List<@NonNull String>` to a `List<@Nullable String>` variable is no longer missed, the Aliasing
+  Checker reports each `@Unique` result expression as leaked, and the Nullness Checker reports the
+  assignment of a `null` result to a `@MonotonicNonNull` field as `assignment.type.incompatible` at
+  the result.
+- The Nullness Checker reports the unboxing of, the switch on, or the iteration over a possibly-null
+  switch expression at each possibly-null result expression.
+- The GUI Effect Checker treats a switch expression as `@UI` if one of its result expressions is
+  `@UI`.
+
+The Index Checker reports a `@HasSubsequence` error for the assignment of a conditional or switch
+expression once, not once more for each result expression.
+
 Type argument inference no longer ignores a generic method call in a conditional or switch
 expression that is an argument of a generic method together with a lambda, as in
 `just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
-to false errors.
+to false errors, or crashed the checkers in `AsSuperVisitor` for a call that returns its argument,
+as in `id(b ? id(s) : () -> "a")`.
 
 An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
 overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
@@ -172,11 +190,28 @@ Fixed a crash, or with assertions disabled a wrong inferred type, for an invocat
 type with a wildcard type argument in the body of a lambda expression that is an argument of a
 generic method, as for `stream.map(x -> Collectors.toList())`.
 
+Fixed false positives for a lambda expression or method reference that is an argument of a generic
+method whose inferred type argument contains a captured type variable, as for the second lambda in
+`stream.map(x -> Collectors.toList()).map(c -> c)`: the result type of its function type has the
+inferred qualifiers on its type arguments, instead of the default qualifiers. This also removes a
+false KeyFor `return.type.incompatible` error for `stream.map(x -> Collectors.toList())`.
+
+Fixed false positives for an invocation that returns a type with a wildcard type argument in the
+body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
+enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
+parameter of type `Function<T, Collector<Object, ? extends R, List<Object>>>`.
+
 Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
 instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
 
 Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
 a `Function<Arg, Class<?>>`.
+
+Fixed a crash of type argument inference, or a false `type.arguments.not.inferred` or
+`methodref.return.invalid` error, for an unbound method reference to a member of an inner class of a
+generic class, written with the raw name, as `Outer.Inner::m`. The type arguments of the enclosing
+types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
+has its erased type also if the inner class has no type parameters of its own.
 
 A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
@@ -190,12 +225,23 @@ now raw, also if it has no type parameters itself. So the method `V get()` of `I
 erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
 so does a constructor of `Inner`, also for an anonymous class.
 
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
+A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
+variable-arity method with its variable-arity arguments written separately, and a contract with a
+call to a method whose argument is boxed applies to the call.
+
 A method reference to a member of an inner class whose enclosing type has type arguments, such as
 `Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
 `type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
 generic method. The type of the referenced method now uses the type arguments of the enclosing type.
 
 ### Implementation details
+
+`Resolver#findMethod` has an overload that can also find a method that is applicable by
+variable-arity invocation.
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
 text on a line of its own, and it is not an argument of the message.
@@ -216,6 +262,17 @@ assignment.
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
+the strings of the types, so that two different type variables with the same name compare equal;
+use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
+
+New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
+conditional or switch expression.
+
+New method `SourceChecker#shouldReportMessages`: a checker that returns false drops the messages
+that it reports through `reportError`, `reportWarning`, or `report`.
+`InitializationFieldAccessSubchecker` uses it instead of overriding these three methods.
 
 ### Closed issues
 
@@ -238,12 +295,20 @@ eisop#2730
 eisop#2733
 eisop#2735
 eisop#2736
+eisop#2737
 eisop#2738
 eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2756
+eisop#2758
 eisop#2765
+eisop#2768
+eisop#2771
+eisop#2772
+eisop#2775
+eisop#2776
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
