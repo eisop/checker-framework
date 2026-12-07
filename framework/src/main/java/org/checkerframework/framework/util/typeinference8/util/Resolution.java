@@ -447,11 +447,11 @@ public class Resolution {
      * Enum<E>}), javac's glb is an error type that cannot be used as a bound, so that bound is
      * skipped: the bounds of the fresh type variable of the other inference variable still hold it.
      *
-     * <p>A bound that is an inference variable that is not in {@code as} is skipped, too: θ does
-     * not substitute it, so the bound of the fresh type variable would be the type parameter that
-     * the inference variable stands for. Only a capture variable has such a bound, because it does
-     * not depend on the variables in its bounds; they depend on it (JLS 18.4). Any other variable
-     * is resolved after or together with the variables in its bounds.
+     * <p>A bound that is or mentions an inference variable that is not in {@code as} is skipped,
+     * too: θ does not substitute it, so the bound of the fresh type variable would contain the type
+     * parameter that the inference variable stands for. Only a capture variable has such a bound,
+     * because it does not depend on the variables in its bounds; they depend on it (JLS 18.4). Any
+     * other variable is resolved after or together with the variables in its bounds.
      *
      * @param upperBounds the upper bounds of an inference variable
      * @param as the variables that are resolved together with that inference variable
@@ -464,7 +464,9 @@ public class Resolution {
         List<AbstractType> variables = new ArrayList<>();
         for (AbstractType bound : upperBounds) {
             if (!bound.isUseOfVariable()) {
-                notVariables.add(bound);
+                if (as.containsAll(bound.getInferenceVariables())) {
+                    notVariables.add(bound);
+                }
             } else if (as.contains(((UseOfVariable) bound).getVariable())) {
                 variables.add(bound);
             }
@@ -532,7 +534,7 @@ public class Resolution {
                 // The fresh type variable of a capture variable has the upper bound of the
                 // wildcard that it captures, as a captured type variable does (JLS 5.1.10).
                 AbstractType wildcardBound = wildcard.getWildcardUpperBound().applyInstantiations();
-                if (wildcardBound.isProper()) {
+                if (as.containsAll(wildcardBound.getInferenceVariables())) {
                     upperBounds.add(wildcardBound);
                 }
             }
