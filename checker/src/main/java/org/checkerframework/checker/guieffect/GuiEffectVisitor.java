@@ -486,6 +486,27 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
+     * Returns true if the type of {@code tree} may be inferred to be UI-affecting: if it is an
+     * anonymous inner class or a lambda expression, or a conditional or switch expression with such
+     * a result expression.
+     *
+     * @param tree an expression
+     * @return true if the type of {@code tree} may be inferred to be UI-affecting
+     */
+    private static boolean mayBeInferredUI(ExpressionTree tree) {
+        tree = TreeUtils.withoutParens(tree);
+        if (tree instanceof NewClassTree || tree instanceof LambdaExpressionTree) {
+            return true;
+        }
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
+            if (mayBeInferredUI(result)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * This method is called to traverse the path back up from any anonymous inner class or lambda
      * which has been inferred to be UI affecting and re-run {@code commonAssignmentCheck()} as
      * needed on places where the class declaration or lambda expression are being assigned to a
@@ -524,8 +545,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 List<? extends VariableElement> methodParams = method.getParameters();
                 List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
                 for (int i = 0; i < args.size(); ++i) {
-                    if (args.get(i) instanceof NewClassTree
-                            || args.get(i) instanceof LambdaExpressionTree) {
+                    if (mayBeInferredUI(args.get(i))) {
                         commonAssignmentCheck(
                                 paramTypes.get(i),
                                 atypeFactory.getAnnotatedType(args.get(i)),
@@ -538,8 +558,8 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case RETURN:
                 ReturnTree returnTree = (ReturnTree) tree;
-                if (returnTree.getExpression() instanceof NewClassTree
-                        || returnTree.getExpression() instanceof LambdaExpressionTree) {
+                if (returnTree.getExpression() != null
+                        && mayBeInferredUI(returnTree.getExpression())) {
                     Tree enclosing = TreePathUtil.enclosingMethodOrLambda(path);
                     AnnotatedTypeMirror ret = null;
                     if (enclosing instanceof MethodTree) {

@@ -221,6 +221,10 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
+be `@UI` also if it is a result expression of a conditional or switch expression, or
+parenthesized, that is returned or passed as an argument.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
