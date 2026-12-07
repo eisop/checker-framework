@@ -28,6 +28,9 @@ public class EisopIssue2765 {
         }
     }
 
+    // Inherits the member classes of Outer, with other type parameters.
+    class Sub<A, B extends Number> extends Outer<B> {}
+
     static <A, R> R app(A a, Function<A, R> f) {
         throw new Error();
     }
@@ -62,5 +65,9 @@ public class EisopIssue2765 {
 
     Number innerWildcard(Outer<Integer>.Inner<?> inner) {
         return app(inner, Outer<Integer>.Inner<?>::t);
+    }
+
+    Integer inherited(Sub<String, Integer> sub) {
+        return app(sub.new Plain(), Sub<String, Integer>.Plain::t);
     }
 }

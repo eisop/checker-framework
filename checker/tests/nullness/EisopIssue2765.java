@@ -27,6 +27,9 @@ public class EisopIssue2765 {
         }
     }
 
+    // Inherits the member classes of Outer, with other type parameters.
+    class Sub<A, B extends @Nullable Object> extends Outer<B> {}
+
     static <A, R> R app(A a, Function<A, R> f) {
         throw new Error();
     }
@@ -69,6 +72,12 @@ public class EisopIssue2765 {
         // :: error: (dereference.of.nullable)
         app(nble, Outer<? extends @Nullable String>.Plain::t).toString();
         app(nn, Outer<? extends String>.Plain::t).toString();
+    }
+
+    void inherited(Sub<Integer, @Nullable String> nble, Sub<Integer, String> nn) {
+        // :: error: (dereference.of.nullable)
+        app(nble.new Plain(), Sub<Integer, @Nullable String>.Plain::t).toString();
+        app(nn.new Plain(), Sub<Integer, String>.Plain::t).toString();
     }
 
     void assignment() {

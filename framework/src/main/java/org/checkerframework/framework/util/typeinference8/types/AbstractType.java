@@ -439,6 +439,14 @@ public abstract class AbstractType {
                 enclosing != null && enclosingDecl != null;
                 enclosing = enclosing.getEnclosingType(),
                         enclosingDecl = enclosingDecl.getEnclosingType()) {
+            if (!enclosing
+                    .getUnderlyingType()
+                    .asElement()
+                    .equals(enclosingDecl.getUnderlyingType().asElement())) {
+                // An inherited member class, as in Sub<String>.Inner for an Inner declared in a
+                // superclass of Sub: use the type arguments of that superclass.
+                enclosing = AnnotatedTypes.castedAsSuper(typeFactory, enclosing, enclosingDecl);
+            }
             addGroundTypeArguments(enclosing, enclosingDecl, typeFactory, typeVarToTypeArg);
         }
         return (AnnotatedDeclaredType)
