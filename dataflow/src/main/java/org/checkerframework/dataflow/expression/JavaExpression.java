@@ -906,7 +906,7 @@ public abstract class JavaExpression {
                     // Boxing.
                     return fromArgumentNode(args.get(0));
                 }
-                if (args.isEmpty() && method.getSimpleName().toString().endsWith("Value")) {
+                if (args.isEmpty() && TypesUtils.isPrimitive(method.getReturnType())) {
                     // Unboxing.
                     return fromArgumentNode(invocation.getTarget().getReceiver());
                 }

@@ -206,6 +206,9 @@ call to a method whose argument is boxed applies to the call.
 
 ### Implementation details
 
+`Resolver#findMethod` has an overload that can also find a method that is applicable by
+variable-arity invocation.
+
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
 text on a line of its own, and it is not an argument of the message.
 

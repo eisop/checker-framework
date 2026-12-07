@@ -920,7 +920,6 @@ public class Resolver {
      * @param argumentTypes types of arguments passed to the method call
      * @return the method element (if found)
      */
-    // TODO: handle set calls of reflection API.
     public @Nullable ExecutableElement findMethod(
             String methodName,
             TypeMirror receiverType,
@@ -942,6 +941,7 @@ public class Resolver {
      *     which also finds one that is applicable by strict or loose invocation
      * @return the method element (if found)
      */
+    // TODO: handle set calls of reflection API.
     @SuppressWarnings({
         "interning:argument.type.incompatible",
         "nullness:argument.type.incompatible"
