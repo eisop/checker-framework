@@ -349,12 +349,11 @@ public class Expression extends TypeConstraint {
      * @return true if the type of the compile-time declaration of {@code memRef} is erased
      */
     private static boolean isMemberOfRawTypeToSearch(MemberReferenceTree memRef) {
-        if (!MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()
-                || !TypesUtils.isRaw(TreeUtils.typeOf(memRef.getQualifierExpression()))) {
+        if (!TreeUtils.isLikeDiamondMemberReference(memRef)) {
             return false;
         }
         Symbol member = (Symbol) TreeUtils.elementFromUse(memRef);
-        return !member.isStatic() && member.owner.type.allparams().nonEmpty();
+        return !member.isStatic() && member.owner.type.isParameterized();
     }
 
     /**

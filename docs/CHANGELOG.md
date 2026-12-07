@@ -176,7 +176,46 @@ variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`,
 about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
 bound of `T` is already `@Nullable`?").
 
+Fixed a crash, or with assertions disabled a wrong inferred type, for an invocation that returns a
+type with a wildcard type argument in the body of a lambda expression that is an argument of a
+generic method, as for `stream.map(x -> Collectors.toList())`.
+
+Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
+instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
+
+Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
+a `Function<Arg, Class<?>>`.
+
+Fixed a crash of type argument inference, or a false `type.arguments.not.inferred` or
+`methodref.return.invalid` error, for an unbound method reference to a member of an inner class of a
+generic class, written with the raw name, as `Outer.Inner::m`. The type arguments of the enclosing
+types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
+has its erased type also if the inner class has no type parameters of its own.
+
+A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
+for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
+This fixes a crash of type argument inference for a method reference such as `super::pick` or
+`this::pick`. It also gives `pick("")` in `Sub`, and `raw.pick("")` for a raw receiver whose class
+inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors. The
+erasure also drops the type parameters of a generic method and the type arguments in a member's
+type: in a `class MyList extends ArrayList`, `get(0).toString()` is now a `dereference.of.nullable`
+error. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is
+now raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its
+erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
+so does a constructor of `Inner`, also for an anonymous class.
+
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
+A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
+variable-arity method with its variable-arity arguments written separately, and a contract with a
+call to a method whose argument is boxed applies to the call.
+
 ### Implementation details
+
+`Resolver#findMethod` has an overload that can also find a method that is applicable by
+variable-arity invocation.
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
 text on a line of its own, and it is not an argument of the message.
@@ -197,6 +236,10 @@ assignment.
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
+the strings of the types, so that two different type variables with the same name compare equal;
+use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
 
 New method `TreeUtils.resultExpressions`, which returns the result expressions of a conditional or
 switch expression.
@@ -220,7 +263,16 @@ eisop#2720
 eisop#2721
 eisop#2730
 eisop#2733
+eisop#2735
+eisop#2736
+eisop#2737
 eisop#2738
+eisop#2743
+eisop#2748
+eisop#2749
+eisop#2751
+eisop#2771
+eisop#2772
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

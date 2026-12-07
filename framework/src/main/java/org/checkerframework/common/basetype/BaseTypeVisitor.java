@@ -5428,7 +5428,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ParameterizedExecutableType preInference =
                 atypeFactory.methodFromUseWithoutTypeArgInference(
                         memberReferenceTree, compileTimeDeclaration, enclosingType);
-        if (TreeUtils.needsTypeArgInference(memberReferenceTree)) {
+        // A generic method of a raw type has the erasure of its type, which has no type variables
+        // to infer.
+        boolean isErasedGenericMethod =
+                !compileTimeDeclaration.getTypeParameters().isEmpty()
+                        && preInference.executableType.getTypeVariables().isEmpty();
+        if (TreeUtils.needsTypeArgInference(memberReferenceTree) && !isErasedGenericMethod) {
             if (!checkTypeArgumentInference(memberReferenceTree, preInference.executableType)) {
                 return true;
             }
