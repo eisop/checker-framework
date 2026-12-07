@@ -265,9 +265,9 @@ use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments
 New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
 conditional or switch expression.
 
-New method `SourceChecker#reportsMessages`: a checker that returns false drops the messages that it
-reports through `reportError`, `reportWarning`, or `report`. `InitializationFieldAccessSubchecker`
-uses it instead of overriding these three methods.
+New method `SourceChecker#shouldReportMessages`: a checker that returns false drops the messages
+that it reports through `reportError`, `reportWarning`, or `report`.
+`InitializationFieldAccessSubchecker` uses it instead of overriding these three methods.
 
 ### Closed issues
 

@@ -60,7 +60,7 @@ public class InitializationFieldAccessSubchecker extends BaseTypeChecker {
      * @return false
      */
     @Override
-    protected boolean reportsMessages() {
+    protected boolean shouldReportMessages() {
         return false;
     }
 }
