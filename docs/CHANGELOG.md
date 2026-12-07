@@ -233,6 +233,11 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+A method reference to a member of an inner class whose enclosing type has type arguments, such as
+`Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
+`type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
+generic method. The type of the referenced method now uses the type arguments of the enclosing type.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -298,6 +303,7 @@ eisop#2749
 eisop#2751
 eisop#2756
 eisop#2758
+eisop#2765
 eisop#2768
 eisop#2771
 eisop#2772
