@@ -25,6 +25,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.SynchronizedTree;
@@ -1200,7 +1201,8 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
     /**
      * Returns the error key for the unboxing of a possibly-null {@code tree}: {@code
      * condition.nullable} if {@code tree} is a condition, {@code switching.nullable} if it is a
-     * switch selector, and {@code unboxing.of.nullable} otherwise.
+     * switch selector, and {@code unboxing.of.nullable} otherwise. A result expression of a switch
+     * expression gets the key of the switch expression.
      *
      * @param tree an expression that is unboxed
      * @return the error key for the unboxing of {@code tree}
@@ -1209,6 +1211,18 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
         TreePath path = atypeFactory.getPath(tree);
         if (path == null || path.getParentPath() == null) {
             return UNBOXING_OF_NULLABLE;
+        }
+        // A result expression of a switch expression is unboxed where the switch expression is,
+        // so use the key for the switch expression.
+        TreePath resultPath = path;
+        while (resultPath.getParentPath().getLeaf() instanceof ParenthesizedTree) {
+            resultPath = resultPath.getParentPath();
+        }
+        TreePath switchPath =
+                TreePathUtil.pathToSwitchExpressionOfResult(
+                        resultPath.getLeaf(), resultPath.getParentPath());
+        if (switchPath != null) {
+            return unboxingMessageKey((ExpressionTree) switchPath.getLeaf());
         }
         Pair<Tree, Tree> enclosingPair = TreePathUtil.enclosingNonParen(path);
         Tree parent = enclosingPair.first;

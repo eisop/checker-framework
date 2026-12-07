@@ -204,6 +204,10 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+The Nullness Checker reports a possibly-null `Boolean` result expression of a switch expression
+that is a condition as `condition.nullable`, as for a conditional expression, instead of
+`unboxing.of.nullable`.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
