@@ -156,9 +156,10 @@ Read that skill before proposing any perf change. The short version:
    to avoid re-proposing optimizations that have already been applied
    or that have been tried and rejected.
 4. Produce a minimal patch with a JFR-backed commit message.
-5. Run `./gradlew alltests` before submitting — perf patches frequently
-   break subtle semantics (the `AnnotationMirrorSet#addAll` two-path
-   bug is the canonical example).
+5. Run the focused tests locally and let CI run `alltests` -- perf patches
+   frequently break subtle semantics (the `AnnotationMirrorSet#addAll`
+   two-path bug is the canonical example), so treat a CI failure as a real
+   regression.
 
 ## Things to be careful about
 

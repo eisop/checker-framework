@@ -405,6 +405,13 @@ git checkout - && git branch -D verify
 
 ## Test requirements
 
+Before a push, run the basic checks locally: `spotlessApply`, a compile, and
+the focused tests for the changed code, including a check that a new test fails
+without the fix. Leave `alltests`, `typecheck`, the other JDKs, Javadoc lint,
+and the rest of the `misc` gate to CI: it runs them anyway, and running them
+locally first doubles the wait. Run one of them locally only when the
+maintainer asks, or to reproduce a CI failure.
+
 - `./gradlew assemble` — must succeed.
 - The relevant focused test(s) — e.g., `:checker:NullnessTest`.
 - **A file under `framework/tests/all-systems/` is checked by every checker**
@@ -424,9 +431,9 @@ git checkout - && git branch -D verify
 
   Keep helpers in such a file trivial: throw instead of indexing an array, and
   prefer implementing `Function` over `Supplier` (as `Issue3598` does).
-- `./gradlew alltests` — strongly preferred for any framework or
-  javacutil change. Subtle visitor and dataflow semantics often fail
-  only in obscure checkers. If it fails *only* on `:checker:jtregTests` /
+- `./gradlew alltests` runs in CI; a framework or javacutil change often fails
+  only in an obscure checker there, so read a CI failure in such a job as a
+  real regression. When you run it locally and it fails *only* on `:checker:jtregTests` /
   `:checker:jtregJdk11Tests` with `No java executable at java`, that is an
   environment issue, **not a regression**: `JAVA_HOME` is unset. Set it
   (`JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))`) and
@@ -447,8 +454,8 @@ git checkout - && git branch -D verify
   the `misc` CI bullet below) — or CI's
   `shell-style-check`/`python-style-check` will fail.
 
-If `alltests` is impractical (e.g., no local JDK matrix), say so
-explicitly in the PR description rather than implying it passed.
+Say in the PR description which checks you ran locally, rather than implying
+that more passed.
 
 ## A green run on one JDK says nothing about the others
 
@@ -525,10 +532,11 @@ truncated report is a sample, not the population.
 
 ## CI checks that `assemble` and `alltests` do NOT run
 
-**Run the whole `misc` gate before proposing a push, not the part you
-suspect.** Checking one item off the list below and stopping is how a
-green local build still turns CI red. The checks are independent, so a
-clean result from one says nothing about the others:
+**When you run the `misc` gate locally** -- to reproduce a `misc` failure from
+CI, or when the maintainer asks -- **run all of it, not the part you
+suspect.** Checking one item off the list below and stopping is how a green
+local build still turns CI red. The checks are independent, so a clean result
+from one says nothing about the others:
 
 ```
 # the import rule -- the only check here that hard-exits
@@ -576,8 +584,8 @@ green but still fail CI:
   import** (the code reaches it only through a return type, so no `import`
   is needed) resolves fine for the compiler but doclint reports
   `reference not found`. Fix: use the **fully-qualified** name in the
-  `{@link}`. Run `./gradlew javadocDoclintAll` locally before pushing any
-  javadoc-touching change to a private member.
+  `{@link}`. CI runs this task; run it locally only to reproduce such a
+  failure.
 - **`ci-lint-diff`** only flags warnings on lines the PR **changed**.
   Pre-existing warnings on untouched lines in the same file are fine — do
   not chase them, and do not let them make you think your change is at
@@ -595,6 +603,18 @@ green but still fail CI:
   `spotlessApply` and `spotlessCheck` untouched). Collapse a `//` comment to a
   single line yourself and let spotless re-wrap it; never hand-wrap `//`
   comments.
+- **The `typecheck` jobs run checkers, among them the Interning Checker, on the
+  framework's own code.** A new `==` or `!=` on a `Tree`, `TypeMirror`,
+  `Element`, or `AnnotatedTypeMirror` fails there with
+  `interning:not.interned`. Decide what the comparison should mean before
+  silencing it. Two types are the same type by `Types#isSameType` (or, for
+  annotated types, by `equals` or a structural comparison), not by `==`; there
+  the warning found a bug. When identity is what you mean, such as the same AST
+  node, look at how the surrounding code does it: a parameter that is only
+  compared by identity can be annotated `@FindDistinct`; otherwise use
+  `@SuppressWarnings("interning:not.interned")` on the smallest declaration,
+  with a comment that says why identity is right, as the existing ones do
+  (`// comparing AST nodes`).
 - **`shell-style-check` / `python-style-check` cover shell and Python, which
   Spotless does NOT.** `shell-style-check` runs **three** tools on every
   bash/`*.sh` script — `shfmt -i 2 -ci -bn -sr` (format), `shellcheck -x`
@@ -642,8 +662,7 @@ rather than waiting for CI:
   of its members, not just the one you care about.
 - Match the surrounding wording convention (e.g. existing `getTestDirs`
   Javadoc reads "the directories containing test code"); do not invent a
-  new phrasing. Run `./gradlew requireJavadoc` locally to confirm before
-  committing.
+  new phrasing.
 
 ## Verify what you committed, not what's in the working tree
 
