@@ -158,7 +158,8 @@ expression once, not once more for each result expression.
 Type argument inference no longer ignores a generic method call in a conditional or switch
 expression that is an argument of a generic method together with a lambda, as in
 `just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
-to false errors.
+to false errors, or crashed the checkers in `AsSuperVisitor` for a call that returns its argument,
+as in `id(b ? id(s) : () -> "a")`.
 
 An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
 overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
@@ -292,6 +293,7 @@ eisop#2748
 eisop#2749
 eisop#2751
 eisop#2756
+eisop#2758
 eisop#2771
 eisop#2772
 eisop#2775
