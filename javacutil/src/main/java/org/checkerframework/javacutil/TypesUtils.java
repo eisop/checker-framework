@@ -291,7 +291,12 @@ public final class TypesUtils {
      * @param t1 the first type to test
      * @param t2 the second type to test
      * @return whether the arguments are the same declared type, including type arguments
+     * @deprecated This method is unused and will be removed. Comparing strings treats two different
+     *     type variables with the same name as the same, so {@code List<T>} for two different
+     *     {@code T}s compares equal. Use {@link javax.lang.model.util.Types#isSameType}, or {@link
+     *     #areSameRawDeclaredType} if type arguments do not matter.
      */
+    @Deprecated // 2026-12-06
     public static boolean areSameDeclaredTypes(Type.ClassType t1, Type.ClassType t2) {
         // Do a cheaper test first
         if (t1.tsym.name != t2.tsym.name) {
@@ -307,11 +312,10 @@ public final class TypesUtils {
     /**
      * Returns true iff the two arguments have the same raw declared type, ignoring type arguments.
      *
-     * <p>This is an optimized form of {@link #areSameDeclaredTypes} for callers that have already
-     * established that type arguments are absent or irrelevant (for example, annotation element
-     * values of type {@code Class<?>}, which cannot carry type parameters in Java). It compares
-     * types by {@code tsym} identity — a single pointer comparison — rather than building and
-     * comparing strings.
+     * <p>This is for callers that have already established that type arguments are absent or
+     * irrelevant (for example, annotation element values of type {@code Class<?>}, which cannot
+     * carry type parameters in Java). It compares types by {@code tsym} identity — a single pointer
+     * comparison — rather than building and comparing strings.
      *
      * <p>Do not use this method when type arguments matter: {@code List<String>} and {@code
      * List<Integer>} have the same {@code tsym} and this method returns {@code true} for them.

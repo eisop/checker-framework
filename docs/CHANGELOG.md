@@ -218,6 +218,10 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
+Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
+the strings of the types, so that two different type variables with the same name compare equal;
+use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
+
 ### Closed issues
 
 eisop#2390
