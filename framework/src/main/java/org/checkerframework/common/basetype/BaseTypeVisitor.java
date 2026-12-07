@@ -4949,6 +4949,24 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Returns true if to skip the subtype check of the receiver of the method that a method
+     * reference refers to, as {@link #skipReceiverSubtypeCheck} does for a method invocation. For
+     * an unbound method reference, {@code receiverArg} is the type of the first parameter of the
+     * function type; otherwise it is the type of the receiver expression.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true if to skip the subtype check of the receiver
+     */
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        return false;
+    }
+
+    /**
      * Returns true if invoking {@code method} on a receiver of type {@code receiverType} would be
      * reported as a {@code method.invocation.invalid} error. It answers the question that {@link
      * #checkMethodInvocability} answers, without reporting anything, which is what lets a synthetic
@@ -5848,7 +5866,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (methodRefKind == MemberReferenceKind.UNBOUND) {
                 AnnotatedTypeMirror overriderReceiver = overrider.getReceiverType();
                 AnnotatedTypeMirror overriddenReceiver = overridden.getParameterTypes().get(0);
-                boolean success = typeHierarchy.isSubtype(overriddenReceiver, overriderReceiver);
+                boolean success =
+                        skipMethodReferenceReceiverSubtypeCheck(
+                                        memberTree, overriderReceiver, overriddenReceiver)
+                                || typeHierarchy.isSubtype(overriddenReceiver, overriderReceiver);
                 if (!success) {
                     checker.reportError(
                             overriderTree,
@@ -5912,7 +5933,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return true;
             }
 
-            boolean success = typeHierarchy.isSubtype(receiverArg, receiverDecl);
+            boolean success =
+                    skipMethodReferenceReceiverSubtypeCheck(memberTree, receiverDecl, receiverArg)
+                            || typeHierarchy.isSubtype(receiverArg, receiverDecl);
             if (!success) {
                 checker.reportError(
                         overriderTree,

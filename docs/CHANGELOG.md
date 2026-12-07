@@ -204,7 +204,14 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+The Lock Checker accepts a method reference to a method with a `@GuardSatisfied` receiver, such as
+`Object::getClass` or `String::hashCode`, if the receiver is guarded by no lock, as it accepts the
+corresponding method invocation.
+
 ### Implementation details
+
+`BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
+`skipReceiverSubtypeCheck` for the receiver of a method reference.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
@@ -262,6 +269,7 @@ eisop#2749
 eisop#2751
 eisop#2771
 eisop#2772
+eisop#2789
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
