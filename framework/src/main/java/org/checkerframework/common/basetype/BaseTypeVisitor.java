@@ -5443,11 +5443,25 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ExpressionTree preColonTree = memberReferenceTree.getQualifierExpression();
         MemberReferenceKind memRefKind =
                 MemberReferenceKind.getMemberReferenceKind(memberReferenceTree);
+        // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
+        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memberReferenceTree);
+
         AnnotatedTypeMirror enclosingType;
+        // True if the type before :: is raw and its type arguments come from the function type.
+        boolean qualifierTypeArgsFromFunctionType = false;
         if (TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
-            TypeElement typeElt = TypesUtils.getTypeElement(TreeUtils.typeOf(preColonTree));
-            // A use of the class, not its declaration.
-            enclosingType = atypeFactory.getAnnotatedType(typeElt).asUse();
+            enclosingType =
+                    compileTimeDeclaration.getTypeParameters().isEmpty()
+                                    && functionalInterface.getKind() == TypeKind.DECLARED
+                            ? getTypeToSearchForRawQualifier(preColonTree, functionType)
+                            : null;
+            if (enclosingType != null) {
+                qualifierTypeArgsFromFunctionType = true;
+            } else {
+                TypeElement typeElt = TypesUtils.getTypeElement(TreeUtils.typeOf(preColonTree));
+                // A use of the class, not its declaration.
+                enclosingType = atypeFactory.getAnnotatedType(typeElt).asUse();
+            }
         } else if (memberReferenceTree.getMode() == ReferenceMode.NEW
                 || memRefKind == MemberReferenceKind.UNBOUND
                 || memRefKind == MemberReferenceKind.STATIC) {
@@ -5459,9 +5473,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         // ========= Overriding Executable =========
-        // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
-        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memberReferenceTree);
-
         ParameterizedExecutableType preInference =
                 atypeFactory.methodFromUseWithoutTypeArgInference(
                         memberReferenceTree, compileTimeDeclaration, enclosingType);
@@ -5470,7 +5481,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean isErasedGenericMethod =
                 !compileTimeDeclaration.getTypeParameters().isEmpty()
                         && preInference.executableType.getTypeVariables().isEmpty();
-        if (TreeUtils.needsTypeArgInference(memberReferenceTree) && !isErasedGenericMethod) {
+        // If the type arguments of the type before :: come from the function type, then the
+        // compile-time declaration is not generic, and there is nothing to infer.
+        boolean inferTypeArgs =
+                TreeUtils.needsTypeArgInference(memberReferenceTree)
+                        && !qualifierTypeArgsFromFunctionType;
+        if (inferTypeArgs && !isErasedGenericMethod) {
             if (!checkTypeArgumentInference(memberReferenceTree, preInference.executableType)) {
                 return true;
             }
@@ -5479,9 +5495,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
         AnnotatedExecutableType invocationType =
-                atypeFactory.methodFromUse(
-                                memberReferenceTree, compileTimeDeclaration, enclosingType)
-                        .executableType;
+                inferTypeArgs
+                        ? atypeFactory.methodFromUse(
+                                        memberReferenceTree, compileTimeDeclaration, enclosingType)
+                                .executableType
+                        : preInference.executableType;
 
         if (functionalInterface.getKind() == TypeKind.DECLARED) {
             // The result of an array constructor reference is the array type, not the type that
@@ -5545,6 +5563,40 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // raw type. In that case, only return false if raw types should not be ignored.
             return !atypeFactory.ignoreRawTypeArguments;
         }
+    }
+
+    /**
+     * Returns the type to search for the compile-time declaration of an unbound method reference
+     * whose qualifier, the type before {@code ::}, is a raw type or a member type of a raw type.
+     * JLS 15.13.1: if a parameterization of the raw type is a supertype of the first parameter type
+     * of the function type, then the type to search is the capture of that parameterization.
+     *
+     * @param qualifierTree the type tree before {@code ::}, whose type is raw
+     * @param functionType the function type of the target type of the method reference
+     * @return the parameterization of the type of {@code qualifierTree} that is a supertype of the
+     *     first parameter type of {@code functionType}, or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror getTypeToSearchForRawQualifier(
+            ExpressionTree qualifierTree, AnnotatedExecutableType functionType) {
+        AnnotatedTypeMirror qualifierType =
+                atypeFactory.getAnnotatedTypeFromTypeTree(qualifierTree);
+        AnnotatedTypeMirror firstParameter = functionType.getParameterTypes().get(0);
+        if (qualifierType.getKind() != TypeKind.DECLARED
+                || !types.isSubtype(
+                        types.erasure(firstParameter.getUnderlyingType()),
+                        types.erasure(qualifierType.getUnderlyingType()))) {
+            return null;
+        }
+        AnnotatedTypeMirror parameterization =
+                AnnotatedTypes.asSuper(atypeFactory, firstParameter, qualifierType);
+        if (parameterization.getKind() != TypeKind.DECLARED
+                || TypesUtils.isRawOrMemberOfRaw(parameterization.getUnderlyingType())) {
+            return null;
+        }
+        // The qualifiers of the type to search are those of the type before ::, as for a
+        // parameterized type there.
+        parameterization.replaceAnnotations(qualifierType.getAnnotations());
+        return atypeFactory.applyCaptureConversion(parameterization);
     }
 
     /**

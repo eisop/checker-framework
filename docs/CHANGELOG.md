@@ -184,6 +184,13 @@ generic class, written with the raw name, as `Outer.Inner::m`. The type argument
 types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
 has its erased type also if the inner class has no type parameters of its own.
 
+A method reference whose type before `::` is a raw type or a member type of a raw type, as
+`Box::get` or `Outer.Inner::m`, and that is not compatible with its target type now reports the
+same error as the parameterized form `Box<@Nullable String>::get`, such as
+`methodref.return.invalid`, instead of `type.arguments.not.inferred`. The type arguments of the raw
+type are those of the first parameter of the function type (JLS 15.13.1). This holds if the method
+has no type parameters of its own.
+
 A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
@@ -262,6 +269,7 @@ eisop#2749
 eisop#2751
 eisop#2771
 eisop#2772
+eisop#2791
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
