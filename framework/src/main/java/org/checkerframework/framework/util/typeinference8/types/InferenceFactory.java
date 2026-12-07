@@ -1,7 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -42,8 +41,6 @@ import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
@@ -383,17 +380,11 @@ public class InferenceFactory {
         argumentTree = TreeUtils.withoutParens(argumentTree);
         if (argumentTree == path.getLeaf()) {
             return true;
-        } else if (argumentTree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditionalExpressionTree =
-                    (ConditionalExpressionTree) argumentTree;
-            return isArgument(path, conditionalExpressionTree.getTrueExpression())
-                    || isArgument(path, conditionalExpressionTree.getFalseExpression());
-        } else if (TreeUtils.isSwitchExpression(argumentTree)) {
-            SwitchExpressionScanner<Boolean, Void> scanner =
-                    new FunctionalSwitchExpressionScanner<>(
-                            (tree, unused) -> isArgument(path, tree),
-                            (r1, r2) -> (r1 != null && r1) || (r2 != null && r2));
-            return scanner.scanSwitchExpression(argumentTree, null);
+        }
+        for (ExpressionTree result : TreeUtils.getResultExpressions(argumentTree)) {
+            if (isArgument(path, result)) {
+                return true;
+            }
         }
         return false;
     }

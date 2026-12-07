@@ -138,6 +138,23 @@ type, which can report new errors, as for `Function<@Nullable String, Integer> f
 String::length : s -> 1;`. A parenthesized lambda expression or method reference argument no longer
 gets a false `argument.type.incompatible` error.
 
+A switch expression is treated like a conditional expression in three more places:
+
+- When a switch expression is assigned, every checker checks each result expression against the
+  variable. An error is reported at each incompatible result expression, so an assignment can
+  report several errors. The assignment of an incompatible result such as a
+  `List<@NonNull String>` to a `List<@Nullable String>` variable is no longer missed, the Aliasing
+  Checker reports each `@Unique` result expression as leaked, and the Nullness Checker reports the
+  assignment of a `null` result to a `@MonotonicNonNull` field as `assignment.type.incompatible` at
+  the result.
+- The Nullness Checker reports the unboxing of, the switch on, or the iteration over a possibly-null
+  switch expression at each possibly-null result expression.
+- The GUI Effect Checker treats a switch expression as `@UI` if one of its result expressions is
+  `@UI`.
+
+The Index Checker reports a `@HasSubsequence` error for the assignment of a conditional or switch
+expression once, not once more for each result expression.
+
 Type argument inference no longer ignores a generic method call in a conditional or switch
 expression that is an argument of a generic method together with a lambda, as in
 `just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
@@ -232,6 +249,9 @@ New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;
 use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
+
+New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
+conditional or switch expression.
 
 ### Closed issues
 
