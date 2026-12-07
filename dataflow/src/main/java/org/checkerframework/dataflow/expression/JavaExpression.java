@@ -371,20 +371,22 @@ public abstract class JavaExpression {
             result = fromArrayAccess(a);
         } else if (receiverNode instanceof StringConversionNode) {
             // ignore string conversion
-            return fromNode(((StringConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutBoxing(((StringConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof WideningConversionNode) {
             // ignore widening
-            return fromNode(((WideningConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutBoxing(((WideningConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof NarrowingConversionNode) {
             // ignore narrowing
-            return fromNode(((NarrowingConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutBoxing(((NarrowingConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof UnaryOperationNode) {
             UnaryOperationNode uopn = (UnaryOperationNode) receiverNode;
-            return new UnaryOperation(uopn, fromNode(uopn.getOperand()));
+            return new UnaryOperation(uopn, fromNodeWithoutBoxing(uopn.getOperand()));
         } else if (receiverNode instanceof BinaryOperationNode) {
             BinaryOperationNode bopn = (BinaryOperationNode) receiverNode;
             return new BinaryOperation(
-                    bopn, fromNode(bopn.getLeftOperand()), fromNode(bopn.getRightOperand()));
+                    bopn,
+                    fromNodeWithoutBoxing(bopn.getLeftOperand()),
+                    fromNodeWithoutBoxing(bopn.getRightOperand()));
         } else if (receiverNode instanceof ClassNameNode) {
             ClassNameNode cn = (ClassNameNode) receiverNode;
             result = new ClassName(cn.getType());
@@ -397,7 +399,7 @@ public abstract class JavaExpression {
                     CollectionsPlume.mapList(JavaExpression::fromNode, an.getDimensions());
             List<JavaExpression> initializers =
                     CollectionsPlume.mapList(
-                            JavaExpression::fromArgumentNode, an.getInitializers());
+                            JavaExpression::fromNodeWithoutBoxing, an.getInitializers());
             result = new ArrayCreation(an.getType(), dimensions, initializers);
         } else if (receiverNode instanceof MethodInvocationNode) {
             MethodInvocationNode mn = (MethodInvocationNode) receiverNode;
@@ -410,7 +412,8 @@ public abstract class JavaExpression {
 
             // Note that the method might not be pure.
             List<JavaExpression> parameters =
-                    CollectionsPlume.mapList(JavaExpression::fromArgumentNode, mn.getArguments());
+                    CollectionsPlume.mapList(
+                            JavaExpression::fromNodeWithoutBoxing, mn.getArguments());
             JavaExpression methodReceiver;
             if (ElementUtils.isStatic(invokedMethod)) {
                 methodReceiver = new ClassName(mn.getTarget().getReceiver().getType());
@@ -827,7 +830,7 @@ public abstract class JavaExpression {
         JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
         List<JavaExpression> argumentsJe =
                 CollectionsPlume.mapList(
-                        JavaExpression::fromArgumentNode, invocationNode.getArguments());
+                        JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
     }
 
@@ -862,6 +865,9 @@ public abstract class JavaExpression {
             ExpressionTree invocation,
             ExecutableElement method,
             List<? extends ExpressionTree> argTrees) {
+        // TreeUtils.isVarargsCall is also true for a call of a signature polymorphic method, whose
+        // symbol at the call is not variable-arity and whose arguments the CFG does not put into
+        // an array.
         if (!method.isVarArgs() || !TreeUtils.isVarargsCall(invocation)) {
             return CollectionsPlume.mapList(JavaExpression::fromTree, argTrees);
         }
@@ -886,14 +892,14 @@ public abstract class JavaExpression {
     }
 
     /**
-     * Converts a method or constructor argument, or an array initializer, to a JavaExpression,
-     * ignoring the boxing and unboxing that the CFG inserts, so that the result is the same as
-     * {@link #fromTree} of the argument.
+     * Converts a method or constructor argument, an array initializer, or an operand of an
+     * operation or conversion to a JavaExpression, ignoring the boxing and unboxing that the CFG
+     * inserts, so that the result is the same as {@link #fromTree} of the corresponding tree.
      *
-     * @param node an argument or array initializer
+     * @param node an argument, array initializer, or operand
      * @return the internal representation of {@code node}, without boxing and unboxing
      */
-    private static JavaExpression fromArgumentNode(Node node) {
+    private static JavaExpression fromNodeWithoutBoxing(Node node) {
         if (node instanceof MethodInvocationNode && !node.getInSource()) {
             MethodInvocationNode invocation = (MethodInvocationNode) node;
             ExecutableElement method = invocation.getTarget().getMethod();
@@ -904,11 +910,11 @@ public abstract class JavaExpression {
                         && method.getSimpleName().contentEquals("valueOf")
                         && TypesUtils.isPrimitive(args.get(0).getType())) {
                     // Boxing.
-                    return fromArgumentNode(args.get(0));
+                    return fromNodeWithoutBoxing(args.get(0));
                 }
                 if (args.isEmpty() && TypesUtils.isPrimitive(method.getReturnType())) {
                     // Unboxing.
-                    return fromArgumentNode(invocation.getTarget().getReceiver());
+                    return fromNodeWithoutBoxing(invocation.getTarget().getReceiver());
                 }
             }
         }

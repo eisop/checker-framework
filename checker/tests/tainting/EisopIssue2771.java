@@ -1,5 +1,6 @@
 // A refinement by instanceof of a call to a pure method whose arguments the CFG converts: varargs
-// in an implicit array, and a boxed argument.
+// in an implicit array, a boxed argument, an unboxed argument that is also widened, and unboxed
+// operands of an operation in an argument.
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.checkerframework.dataflow.qual.Pure;
@@ -23,6 +24,16 @@ public class EisopIssue2771 {
 
     @Pure
     String unboxed(int i) {
+        return "";
+    }
+
+    @Pure
+    String wide(long l) {
+        return "";
+    }
+
+    @Pure
+    String longVarargs(long... ls) {
         return "";
     }
 
@@ -64,6 +75,36 @@ public class EisopIssue2771 {
         // :: warning: (instanceof.unsafe)
         if (unboxed(a) instanceof @Untainted String) {
             sink(unboxed(a));
+        }
+    }
+
+    void useUnboxedWidened(Integer a, Integer b, int i) {
+        // :: warning: (instanceof.unsafe)
+        if (wide(a) instanceof @Untainted String) {
+            sink(wide(a));
+            // :: error: (argument.type.incompatible)
+            sink(wide(b));
+        }
+        // :: warning: (instanceof.unsafe)
+        if (longVarargs(a, i) instanceof @Untainted String) {
+            sink(longVarargs(a, i));
+        }
+    }
+
+    void useUnboxedOperands(Integer a, Integer b, int i) {
+        // :: warning: (instanceof.unsafe)
+        if (unboxed(a + 1) instanceof @Untainted String) {
+            sink(unboxed(a + 1));
+            // :: error: (argument.type.incompatible)
+            sink(unboxed(b + 1));
+        }
+        // :: warning: (instanceof.unsafe)
+        if (unboxed(-a) instanceof @Untainted String) {
+            sink(unboxed(-a));
+        }
+        // :: warning: (instanceof.unsafe)
+        if (unboxed(i + b) instanceof @Untainted String) {
+            sink(unboxed(i + b));
         }
     }
 }

@@ -1,5 +1,7 @@
 // Pre- and postconditions with a call to a variable-arity method, with no, one and several
-// variable-arity arguments and with a generic variable-arity parameter, and with a boxed argument.
+// variable-arity arguments, with a generic variable-arity parameter, with or without a bound, whose
+// inferred type argument is an intersection type, and of a static method, and with a boxed argument
+// and an unboxed and widened argument.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -23,6 +25,22 @@ public class EisopIssue2772 {
         return null;
     }
 
+    @Pure
+    @SafeVarargs
+    final <U extends Number> @Nullable Object num(U... us) {
+        return null;
+    }
+
+    @Pure
+    static @Nullable String sget(String... ks) {
+        return null;
+    }
+
+    @Pure
+    @Nullable String wide(long l) {
+        return null;
+    }
+
     @EnsuresNonNull("get(#1, #2)")
     void ensure(String a, String b) {
         throw new Error();
@@ -40,6 +58,26 @@ public class EisopIssue2772 {
 
     @EnsuresNonNull("gen(#1)")
     void ensureGen(String a) {
+        throw new Error();
+    }
+
+    @EnsuresNonNull("gen(#1, #2)")
+    void ensureGenIntersection(String a, Integer b) {
+        throw new Error();
+    }
+
+    @EnsuresNonNull("num()")
+    void ensureNum() {
+        throw new Error();
+    }
+
+    @EnsuresNonNull("sget(#1, #2)")
+    void ensureStatic(String a, String b) {
+        throw new Error();
+    }
+
+    @EnsuresNonNull("wide(#1)")
+    void ensureWide(Integer i) {
         throw new Error();
     }
 
@@ -61,5 +99,18 @@ public class EisopIssue2772 {
         gen(a).hashCode();
         // :: error: (contracts.precondition.not.satisfied)
         requires(a);
+    }
+
+    void use2(String a, String b, Integer i) {
+        ensureGenIntersection(a, i);
+        gen(a, i).hashCode();
+        ensureNum();
+        num().hashCode();
+        ensureStatic(a, b);
+        sget(a, b).length();
+        // :: error: (dereference.of.nullable)
+        sget(b, a).length();
+        ensureWide(i);
+        wide(i).hashCode();
     }
 }

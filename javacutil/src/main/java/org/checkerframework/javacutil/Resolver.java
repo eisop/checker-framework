@@ -153,6 +153,18 @@ public class Resolver {
     private static final Field RESOLVE_METHOD_RESOLUTION_STEPS;
 
     /**
+     * The index of the step BOX, which allows strict and loose invocation, in {@code
+     * Resolve#methodResolutionSteps}, whose steps are BASIC, BOX, and VARARITY.
+     */
+    private static final int BOX_STEP_INDEX = 1;
+
+    /**
+     * The index of the step VARARITY, which also allows variable-arity invocation, in {@code
+     * Resolve#methodResolutionSteps}.
+     */
+    private static final int VARARITY_STEP_INDEX = 2;
+
+    /**
      * Method for new Log.DiscardDiagnosticHandler. Before JDK 25, DiscardDiagnosticHandler was a
      * static inner class of Log and an instance of log was passed as the first argument. Starting
      * with JDK 25, DiscardDiagnosticHandler is an inner class of log.
@@ -969,14 +981,8 @@ public class Resolver {
             try {
                 // For some reason we have to set our own method context, which is rather ugly.
                 // TODO: find a nicer way to do this.
-                Object methodContext = buildMethodContext();
-                if (useVarargs) {
-                    // The steps are BASIC, BOX and VARARITY; buildMethodContext sets BOX.
-                    @SuppressWarnings("rawtypes")
-                    List<?> phases = (List) RESOLVE_METHOD_RESOLUTION_STEPS.get(resolve);
-                    assert phases != null : "@AssumeAssertion(nullness): assumption";
-                    METHOD_RESOLUTION_CONTEXT_STEP.set(methodContext, phases.get(2));
-                }
+                Object methodContext =
+                        buildMethodContext(useVarargs ? VARARITY_STEP_INDEX : BOX_STEP_INDEX);
                 Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
                 RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
                 Element resolveResult =
@@ -1032,8 +1038,23 @@ public class Resolver {
      * @throws InvocationTargetException if there is trouble constructing the instance
      */
     // TODO: handle set calls of reflection API.
-    @SuppressWarnings("interning:argument.type.incompatible")
     protected Object buildMethodContext()
+            throws InstantiationException, IllegalAccessException, InvocationTargetException {
+        return buildMethodContext(BOX_STEP_INDEX);
+    }
+
+    /**
+     * Build an instance of {@code Resolve$MethodResolutionContext} for a resolution step.
+     *
+     * @param stepIndex the index of the step in {@code Resolve#methodResolutionSteps}: {@link
+     *     #BOX_STEP_INDEX} or {@link #VARARITY_STEP_INDEX}
+     * @return a MethodResolutionContext
+     * @throws InstantiationException if there is trouble constructing the instance
+     * @throws IllegalAccessException if there is trouble constructing the instance
+     * @throws InvocationTargetException if there is trouble constructing the instance
+     */
+    @SuppressWarnings("interning:argument.type.incompatible")
+    private Object buildMethodContext(int stepIndex)
             throws InstantiationException, IllegalAccessException, InvocationTargetException {
         // Class is not accessible, instantiate reflectively.
         Object methodContext = METHOD_RESOLUTION_CONTEXT_CTOR.newInstance(resolve);
@@ -1042,7 +1063,7 @@ public class Resolver {
         @SuppressWarnings("rawtypes")
         List<?> phases = (List) RESOLVE_METHOD_RESOLUTION_STEPS.get(resolve);
         assert phases != null : "@AssumeAssertion(nullness): assumption";
-        METHOD_RESOLUTION_CONTEXT_STEP.set(methodContext, phases.get(1));
+        METHOD_RESOLUTION_CONTEXT_STEP.set(methodContext, phases.get(stepIndex));
         return methodContext;
     }
 

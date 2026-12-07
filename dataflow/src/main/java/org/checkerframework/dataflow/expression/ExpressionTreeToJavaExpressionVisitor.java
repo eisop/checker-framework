@@ -21,10 +21,12 @@ import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import com.sun.tools.javac.code.Symbol.PackageSymbol;
 import com.sun.tools.javac.code.Symbol.VarSymbol;
+import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Type.ArrayType;
 import com.sun.tools.javac.code.Type.ClassType;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.util.Context;
 
 import org.checkerframework.checker.formatter.qual.ConversionCategory;
 import org.checkerframework.checker.formatter.qual.Format;
@@ -774,8 +776,9 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
     /**
      * Returns true if a call of {@code method} with {@code arguments} is a variable-arity
      * invocation, which passes the arguments that correspond to the variable-arity parameter in an
-     * array (JLS 15.12.4.2). As the CFG does, this is the case unless there are as many arguments
-     * as parameters and the last argument is assignable to the last parameter.
+     * array (JLS 15.12.4.2). This is the case unless there are as many arguments as parameters and
+     * the erasure of the last argument's type is assignable to the erasure of the last parameter's
+     * type. The CFG makes the same test with the unerased type of the parameter at the invocation.
      *
      * @param method the method
      * @param arguments the arguments of the call
@@ -800,11 +803,12 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
     /**
      * Returns the type of the variable-arity parameter of {@code method} at a variable-arity
      * invocation, the type of the array that the CFG creates for the variable-arity arguments. The
-     * type arguments of the receiver are substituted, and if the element type of the parameter is a
-     * type parameter of {@code method}, it is the least upper bound of the types of the boxed
-     * variable-arity arguments, or {@code Object} if there is none. This approximates the type
-     * arguments that javac infers; a type that differs only means that the expression does not
-     * match the invocation.
+     * type arguments of the receiver, or of the bound of a receiver of a type variable type, are
+     * substituted, and if the element type of the parameter is a type parameter of {@code method},
+     * it is the least upper bound of the types of the boxed variable-arity arguments, or the
+     * erasure of the type parameter if there is none. This approximates the type arguments that
+     * javac infers; a type that differs only means that the expression does not match the
+     * invocation.
      *
      * @param method a variable-arity method
      * @param receiverType the type of the receiver of an instance method, or null
@@ -817,10 +821,13 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             List<JavaExpression> varargs) {
         List<? extends VariableElement> parameters = method.getParameters();
         TypeMirror declaredType = parameters.get(parameters.size() - 1).asType();
+        Context context = InternalUtils.getJavacContext(env);
         com.sun.tools.javac.code.Types javacTypes =
-                com.sun.tools.javac.code.Types.instance(InternalUtils.getJavacContext(env));
+                com.sun.tools.javac.code.Types.instance(context);
         TypeMirror varargsType = declaredType;
-        if (receiverType != null && receiverType.getKind() == TypeKind.DECLARED) {
+        if (receiverType != null
+                && (receiverType.getKind() == TypeKind.DECLARED
+                        || receiverType.getKind() == TypeKind.TYPEVAR)) {
             List<Type> paramTypes =
                     javacTypes.memberType((Type) receiverType, (Symbol) method).getParameterTypes();
             varargsType = paramTypes.get(paramTypes.size() - 1);
@@ -838,9 +845,10 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                 lub = lub == null ? argType : TypesUtils.leastUpperBound(lub, argType, env);
             }
             if (lub == null) {
-                lub = TypesUtils.typeFromClass(Object.class, types, env.getElementUtils());
+                lub = types.erasure(elementType);
             }
-            varargsType = types.getArrayType(lub);
+            // Types#getArrayType rejects an intersection type, which a least upper bound can be.
+            varargsType = new Type.ArrayType((Type) lub, Symtab.instance(context).arrayClass);
         }
         return varargsType;
     }
