@@ -189,6 +189,17 @@ Fixed a crash, or with assertions disabled a wrong inferred type, for an invocat
 type with a wildcard type argument in the body of a lambda expression that is an argument of a
 generic method, as for `stream.map(x -> Collectors.toList())`.
 
+Fixed false positives for a lambda expression or method reference that is an argument of a generic
+method whose inferred type argument contains a captured type variable, as for the second lambda in
+`stream.map(x -> Collectors.toList()).map(c -> c)`: the result type of its function type has the
+inferred qualifiers on its type arguments, instead of the default qualifiers. This also removes a
+false KeyFor `return.type.incompatible` error for `stream.map(x -> Collectors.toList())`.
+
+Fixed false positives for an invocation that returns a type with a wildcard type argument in the
+body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
+enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
+parameter of type `Function<T, Collector<Object, ? extends R, List<Object>>>`.
+
 Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
 instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
 
@@ -280,8 +291,11 @@ eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2756
 eisop#2771
 eisop#2772
+eisop#2775
+eisop#2776
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
