@@ -9,7 +9,6 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -3512,7 +3511,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Get the enclosing type of the constructor, if one exists.
         // this.new InnerClass()
-        AnnotatedDeclaredType enclosingType = (AnnotatedDeclaredType) getReceiverType(tree);
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+        AnnotatedDeclaredType enclosingType;
+        if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
+            enclosingType = (AnnotatedDeclaredType) receiverType;
+        } else {
+            // The enclosing instance has a type variable or intersection type: use its supertype
+            // that is the class that declares the instantiated class.
+            TypeElement declaringClass =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier())));
+            enclosingType =
+                    AnnotatedTypes.asSuper(
+                            this,
+                            receiverType,
+                            (AnnotatedDeclaredType)
+                                    toAnnotatedType(declaringClass.asType(), false));
+        }
         if (enclosingType != null && enclosingType.isFrozen()) {
             // getReceiverType may return a shared frozen cache value; it is embedded in `type` and
             // mutated by addComputedTypeAnnotations below, so copy it first.
@@ -4154,6 +4169,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     typeArguments.typeArgumentsInferred);
         }
 
+        boolean isGetClass =
+                (tree instanceof MethodInvocationTree
+                                && TreeUtils.isMethodInvocation(
+                                        tree, objectGetClass, processingEnv))
+                        || (tree instanceof MemberReferenceTree
+                                && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv));
+
         if (typeArguments.needsDefaultedReturnType && tree instanceof MethodInvocationTree) {
             // If inference did not compute a reliable return type, then the return type will not be
             // the correct Java type. To avoid crashes elsewhere in the framework, create an ATM
@@ -4163,14 +4185,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror returnType = AnnotatedTypeMirror.createType(type, this, false);
             addDefaultAnnotations(returnType);
             methodType.setReturnType(returnType);
-        } else if (typeArguments.uncheckedConversion) {
+        } else if (typeArguments.uncheckedConversion && !isGetClass) {
+            // The return type of getClass is computed from the receiver type below. Erasing it
+            // would lose the annotations of its type argument.
             methodType.setReturnType(methodType.getReturnType().getErased());
         }
 
-        if ((tree instanceof MethodInvocationTree
-                        && TreeUtils.isMethodInvocation(tree, objectGetClass, processingEnv))
-                || (tree instanceof MemberReferenceTree
-                        && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv))) {
+        if (isGetClass) {
             adaptGetClassReturnTypeToReceiver(methodType, receiverType, tree);
         }
 
@@ -7230,7 +7251,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>The assignment context is not always correct, so we must search up the AST. It will
      * recursively search for lambdas nested in lambdas.
      *
-     * @param tree the tree of the lambda or method reference
+     * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
+     *     expression that has it as a result
      * @return the functional interface type or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
@@ -7321,29 +7343,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return methodExe.getReturnType();
 
             case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditionalExpressionTree =
-                        (ConditionalExpressionTree) parentTree;
-                AnnotatedTypeMirror trueType =
-                        getAnnotatedType(conditionalExpressionTree.getTrueExpression());
-                AnnotatedTypeMirror falseType =
-                        getAnnotatedType(conditionalExpressionTree.getFalseExpression());
+                // An operand of a conditional expression has the target type of the conditional
+                // expression (JLS 15.25.3).
+                return getFunctionalInterfaceType(parentTree);
 
-                // Known cases where we must use LUB because falseType/trueType will not be equal:
-                // a) when one of the types is a type variable that extends a functional interface
-                //    or extends a type variable that extends a functional interface
-                // b) When one of the two sides of the expression is a reference to a sub-interface.
-                //   e.g.   interface ConsumeStr {
-                //              public void consume(String s)
-                //          }
-                //          interface SubConsumer extends ConsumeStr {
-                //              default void someOtherMethod() { ... }
-                //          }
-                //   SubConsumer s = ...;
-                //   ConsumeStr stringConsumer = (someCondition) ? s : System.out::println;
-                AnnotatedTypeMirror conditionalType =
-                        AnnotatedTypes.leastUpperBound(this, trueType, falseType);
-                assertIsFunctionalInterface(conditionalType.getUnderlyingType(), parentTree, tree);
-                return conditionalType;
             default:
                 TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
                 if (switchPath != null) {
