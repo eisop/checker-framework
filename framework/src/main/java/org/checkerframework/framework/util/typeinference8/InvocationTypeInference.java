@@ -1,6 +1,5 @@
 package org.checkerframework.framework.util.typeinference8;
 
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -34,8 +33,6 @@ import org.checkerframework.framework.util.typeinference8.util.Resolution;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
@@ -336,8 +333,10 @@ public class InvocationTypeInference {
             // conversion (§5.1.10) applied to G<...>; otherwise, the type to search is the same
             // as the type of the first search. Type arguments, if any, are given by the method
             // reference expression.
+            // For a member type of a raw type, such as Outer.Inner, the type arguments of the
+            // enclosing types are inferred, too, so the enclosing types are captured as well.
             AbstractType receiver = args.remove(0);
-            args.add(0, receiver.capture(context));
+            args.add(0, receiver.captureWithEnclosingTypes(context));
         }
 
         for (int i = 0; i < formals.size(); i++) {
@@ -596,23 +595,12 @@ public class InvocationTypeInference {
             case PARENTHESIZED:
                 c.addAll(createAdditionalArgConstraints(TreeUtils.withoutParens(ei), fi, map));
                 break;
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) ei;
-                c.addAll(createAdditionalArgConstraints(conditional.getTrueExpression(), fi, map));
-                c.addAll(createAdditionalArgConstraints(conditional.getFalseExpression(), fi, map));
-                break;
             default:
-                if (TreeUtils.isSwitchExpression(ei)) {
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree tree, Void unused) -> {
-                                        c.addAll(createAdditionalArgConstraints(tree, fi, map));
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(ei, null);
+                // The result expressions of a conditional or switch expression; no constraints
+                // for any other expression.
+                for (ExpressionTree result : TreeUtils.getResultExpressions(ei)) {
+                    c.addAll(createAdditionalArgConstraints(result, fi, map));
                 }
-                // no constraints
         }
 
         return c;
@@ -662,29 +650,12 @@ public class InvocationTypeInference {
                         createAdditionalArgConstraintsNoLambda(
                                 TreeUtils.withoutParens(expression), lambdaInputs));
                 break;
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-                c.addAll(
-                        createAdditionalArgConstraintsNoLambda(
-                                conditional.getTrueExpression(), lambdaInputs));
-                c.addAll(
-                        createAdditionalArgConstraintsNoLambda(
-                                conditional.getFalseExpression(), lambdaInputs));
-                break;
             default:
-                if (TreeUtils.isSwitchExpression(expression)) {
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree tree, Void unused) -> {
-                                        c.addAll(
-                                                createAdditionalArgConstraintsNoLambda(
-                                                        tree, lambdaInputs));
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(expression, null);
+                // The result expressions of a conditional or switch expression; no constraints
+                // for any other expression.
+                for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
+                    c.addAll(createAdditionalArgConstraintsNoLambda(result, lambdaInputs));
                 }
-                // no constraints
         }
 
         return c;
@@ -730,22 +701,13 @@ public class InvocationTypeInference {
                 // applicability.
                 return notPertinentToApplicability(
                         TreeUtils.withoutParens(expressionTree), formalParameterType);
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expressionTree;
-                // A conditional expression whose second or third operand is not pertinent to
-                // applicability.
-                return notPertinentToApplicability(
-                                conditional.getTrueExpression(), formalParameterType)
-                        || notPertinentToApplicability(
-                                conditional.getFalseExpression(), formalParameterType);
             default:
-                if (TreeUtils.isSwitchExpression(expressionTree)) {
-                    SwitchExpressionScanner<Boolean, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree tree, Void unused) ->
-                                            notPertinentToApplicability(tree, formalParameterType),
-                                    (r1, r2) -> (r1 != null && r1) || (r2 != null && r2));
-                    return scanner.scanSwitchExpression(expressionTree, null);
+                // A conditional or switch expression with a result expression that is not
+                // pertinent to applicability.
+                for (ExpressionTree result : TreeUtils.getResultExpressions(expressionTree)) {
+                    if (notPertinentToApplicability(result, formalParameterType)) {
+                        return true;
+                    }
                 }
                 return false;
         }

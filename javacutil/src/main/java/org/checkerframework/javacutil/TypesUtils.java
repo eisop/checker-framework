@@ -291,7 +291,12 @@ public final class TypesUtils {
      * @param t1 the first type to test
      * @param t2 the second type to test
      * @return whether the arguments are the same declared type, including type arguments
+     * @deprecated This method is unused and will be removed. Comparing strings treats two different
+     *     type variables with the same name as the same, so {@code List<T>} for two different
+     *     {@code T}s compares equal. Use {@link javax.lang.model.util.Types#isSameType}, or {@link
+     *     #areSameRawDeclaredType} if type arguments do not matter.
      */
+    @Deprecated // 2026-12-06
     public static boolean areSameDeclaredTypes(Type.ClassType t1, Type.ClassType t2) {
         // Do a cheaper test first
         if (t1.tsym.name != t2.tsym.name) {
@@ -307,11 +312,10 @@ public final class TypesUtils {
     /**
      * Returns true iff the two arguments have the same raw declared type, ignoring type arguments.
      *
-     * <p>This is an optimized form of {@link #areSameDeclaredTypes} for callers that have already
-     * established that type arguments are absent or irrelevant (for example, annotation element
-     * values of type {@code Class<?>}, which cannot carry type parameters in Java). It compares
-     * types by {@code tsym} identity — a single pointer comparison — rather than building and
-     * comparing strings.
+     * <p>This is for callers that have already established that type arguments are absent or
+     * irrelevant (for example, annotation element values of type {@code Class<?>}, which cannot
+     * carry type parameters in Java). It compares types by {@code tsym} identity — a single pointer
+     * comparison — rather than building and comparing strings.
      *
      * <p>Do not use this method when type arguments matter: {@code List<String>} and {@code
      * List<Integer>} have the same {@code tsym} and this method returns {@code true} for them.
@@ -1164,6 +1168,35 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns the enclosing type of a type whose element is {@code memberClass}, as a declared type
+     * if possible. For an inner class instance creation such as {@code t.new Inner()}, javac uses
+     * the type of the enclosing instance as the enclosing type of {@code Inner}, also if it is a
+     * type variable or an intersection type. For such an enclosing type, this method returns its
+     * supertype that is the class that declares {@code memberClass}. Otherwise, it returns {@code
+     * enclosingType}.
+     *
+     * @param enclosingType the enclosing type of a type whose element is {@code memberClass}
+     * @param memberClass the element of the type whose enclosing type is {@code enclosingType}
+     * @param env the processing environment
+     * @return {@code enclosingType} as the class that declares {@code memberClass} if {@code
+     *     enclosingType} is a type variable or an intersection type; otherwise, {@code
+     *     enclosingType}
+     */
+    public static TypeMirror enclosingTypeAsDeclaringClass(
+            TypeMirror enclosingType, TypeElement memberClass, ProcessingEnvironment env) {
+        if (enclosingType.getKind() != TypeKind.TYPEVAR
+                && enclosingType.getKind() != TypeKind.INTERSECTION) {
+            return enclosingType;
+        }
+        TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(memberClass);
+        if (declaringClass == null) {
+            return enclosingType;
+        }
+        TypeMirror asDeclaringClass = asSuper(enclosingType, declaringClass.asType(), env);
+        return asDeclaringClass == null ? enclosingType : asDeclaringClass;
+    }
+
+    /**
      * Returns the superclass of the given class. Returns null if there is not one.
      *
      * @param type a type
@@ -1491,6 +1524,27 @@ public final class TypesUtils {
     public static ExecutableType findFunctionType(
             TypeMirror functionalInterfaceType, ProcessingEnvironment env) {
         return (ExecutableType) findFunction(functionalInterfaceType, env).asType();
+    }
+
+    /**
+     * Returns true if {@code type} or one of its enclosing types is raw. A member type of a raw
+     * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
+     * if it has no type parameters itself.
+     *
+     * @param type the type to check
+     * @return true if {@code type} or one of its enclosing types is raw
+     */
+    public static boolean isRawOrMemberOfRaw(TypeMirror type) {
+        // Not javac's Type#isRaw: javac uses the type of the enclosing instance as the enclosing
+        // type of an inner class instance creation, also if that is a type variable, and then
+        // considers the created type raw.
+        while (type.getKind() == TypeKind.DECLARED) {
+            if (isRaw(type)) {
+                return true;
+            }
+            type = ((DeclaredType) type).getEnclosingType();
+        }
+        return false;
     }
 
     /**

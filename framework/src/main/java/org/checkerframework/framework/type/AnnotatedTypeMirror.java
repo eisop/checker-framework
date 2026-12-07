@@ -1166,7 +1166,11 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             isUnderlyingTypeRaw =
                     !declty.getTypeArguments().isEmpty() && type.getTypeArguments().isEmpty();
 
-            TypeMirror encl = type.getEnclosingType();
+            // For an inner class instance creation such as `t.new Inner()`, the enclosing type can
+            // be a type variable or an intersection type.
+            TypeMirror encl =
+                    TypesUtils.enclosingTypeAsDeclaringClass(
+                            type.getEnclosingType(), typeelem, atypeFactory.getProcessingEnv());
             if (encl.getKind() == TypeKind.DECLARED) {
                 this.enclosingType =
                         (AnnotatedDeclaredType) createType(encl, atypeFactory, declaration);

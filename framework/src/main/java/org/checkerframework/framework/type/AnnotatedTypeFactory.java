@@ -140,12 +140,14 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -3511,7 +3513,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Get the enclosing type of the constructor, if one exists.
         // this.new InnerClass()
-        AnnotatedDeclaredType enclosingType = (AnnotatedDeclaredType) getReceiverType(tree);
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+        AnnotatedDeclaredType enclosingType;
+        if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
+            enclosingType = (AnnotatedDeclaredType) receiverType;
+        } else {
+            // The enclosing instance has a type variable or intersection type: use its supertype
+            // that is the class that declares the instantiated class.
+            TypeElement declaringClass =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier())));
+            enclosingType =
+                    AnnotatedTypes.asSuper(
+                            this,
+                            receiverType,
+                            (AnnotatedDeclaredType)
+                                    toAnnotatedType(declaringClass.asType(), false));
+        }
         if (enclosingType != null && enclosingType.isFrozen()) {
             // getReceiverType may return a shared frozen cache value; it is embedded in `type` and
             // mutated by addComputedTypeAnnotations below, so copy it first.
@@ -4153,6 +4171,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     typeArguments.typeArgumentsInferred);
         }
 
+        boolean isGetClass =
+                (tree instanceof MethodInvocationTree
+                                && TreeUtils.isMethodInvocation(
+                                        tree, objectGetClass, processingEnv))
+                        || (tree instanceof MemberReferenceTree
+                                && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv));
+
         if (typeArguments.needsDefaultedReturnType && tree instanceof MethodInvocationTree) {
             // If inference did not compute a reliable return type, then the return type will not be
             // the correct Java type. To avoid crashes elsewhere in the framework, create an ATM
@@ -4162,14 +4187,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror returnType = AnnotatedTypeMirror.createType(type, this, false);
             addDefaultAnnotations(returnType);
             methodType.setReturnType(returnType);
-        } else if (typeArguments.uncheckedConversion) {
+        } else if (typeArguments.uncheckedConversion && !isGetClass) {
+            // The return type of getClass is computed from the receiver type below. Erasing it
+            // would lose the annotations of its type argument.
             methodType.setReturnType(methodType.getReturnType().getErased());
         }
 
-        if ((tree instanceof MethodInvocationTree
-                        && TreeUtils.isMethodInvocation(tree, objectGetClass, processingEnv))
-                || (tree instanceof MemberReferenceTree
-                        && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv))) {
+        if (isGetClass) {
             adaptGetClassReturnTypeToReceiver(methodType, receiverType, tree);
         }
 
@@ -7436,7 +7460,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     }
 
                     final AnnotatedTypeMirror newArg;
-                    if (types.isSameType(wildcardUbType, correctArgType)) {
+                    if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
+                        // Type argument inference instantiates a capture variable with its own
+                        // captured type variable, which is not the one that javac created.  Keep
+                        // the bound, which has the inferred qualifiers.
                         newArg = wildcardType.getExtendsBound().deepCopy();
                     } else if (correctArgType.getKind() == TypeKind.TYPEVAR) {
                         newArg = this.toAnnotatedType(correctArgType, false);
@@ -7481,6 +7508,65 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // annotations.
         addDefaultAnnotations(groundFunctionalType);
         return groundFunctionalType;
+    }
+
+    /**
+     * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
+     * type variables are the same. Type argument inference instantiates a capture variable with a
+     * fresh captured type variable, which differs from the one that javac created for the same
+     * wildcard.
+     *
+     * @param type1 a type, or null for a missing wildcard bound
+     * @param type2 a type, or null for a missing wildcard bound
+     * @return true if the types only differ in their captured type variables
+     */
+    private boolean isSameTypeExceptCaptures(
+            @Nullable TypeMirror type1, @Nullable TypeMirror type2) {
+        if (type1 == null || type2 == null) {
+            return type1 == null && type2 == null;
+        }
+        if (types.isSameType(type1, type2)) {
+            return true;
+        }
+        if (TypesUtils.isCapturedTypeVariable(type1)) {
+            return TypesUtils.isCapturedTypeVariable(type2);
+        }
+        if (type1.getKind() != type2.getKind()) {
+            return false;
+        }
+        switch (type1.getKind()) {
+            case DECLARED:
+                DeclaredType declared1 = (DeclaredType) type1;
+                DeclaredType declared2 = (DeclaredType) type2;
+                List<? extends TypeMirror> typeArgs1 = declared1.getTypeArguments();
+                List<? extends TypeMirror> typeArgs2 = declared2.getTypeArguments();
+                if (typeArgs1.size() != typeArgs2.size()
+                        || !types.isSameType(types.erasure(type1), types.erasure(type2))) {
+                    return false;
+                }
+                for (int i = 0; i < typeArgs1.size(); i++) {
+                    if (!isSameTypeExceptCaptures(typeArgs1.get(i), typeArgs2.get(i))) {
+                        return false;
+                    }
+                }
+                TypeMirror enclosing1 = declared1.getEnclosingType();
+                TypeMirror enclosing2 = declared2.getEnclosingType();
+                return enclosing1.getKind() != TypeKind.DECLARED
+                        || isSameTypeExceptCaptures(enclosing1, enclosing2);
+            case ARRAY:
+                return isSameTypeExceptCaptures(
+                        ((ArrayType) type1).getComponentType(),
+                        ((ArrayType) type2).getComponentType());
+            case WILDCARD:
+                WildcardType wildcard1 = (WildcardType) type1;
+                WildcardType wildcard2 = (WildcardType) type2;
+                return isSameTypeExceptCaptures(
+                                wildcard1.getExtendsBound(), wildcard2.getExtendsBound())
+                        && isSameTypeExceptCaptures(
+                                wildcard1.getSuperBound(), wildcard2.getSuperBound());
+            default:
+                return false;
+        }
     }
 
     /**
