@@ -93,6 +93,12 @@ For the mechanics of jtreg itself — version gating, `@ignore`, and why a
 green run may not have run your test — see
 [`.claude/skills/cf-jtreg/SKILL.md`](.claude/skills/cf-jtreg/SKILL.md).
 
+**All-systems tests.** A file in `framework/tests/all-systems/` is checked by
+every checker whose JUnit class lists `"all-systems"`, and must produce no
+diagnostic under any of them. Run all of those classes, not just Nullness,
+before pushing one; the command is in the cf-patch-style skill's "Test
+requirements".
+
 ## Commit and PR conventions
 
 The full procedure is in [`.claude/skills/cf-patch-style/SKILL.md`](.claude/skills/cf-patch-style/SKILL.md)
@@ -128,6 +134,8 @@ don't run are only covered there. The short version:
   it changed. `make style-check` does not cover the Java files under
   `checker/tests/`. Re-run a test whose `// :: error:` comments may have
   moved when spotless reformatted it.
+- **Closing keywords:** one `Fixes #N.` line per issue. "Fixes #1 and #2"
+  closes only #1.
 - **Pushing and CI:** push once per finished task, not after every commit,
   and look at CI 10 minutes after the push; see the cf-patch-style skill.
 - **Branch naming for perf/correctness audits:**
@@ -191,6 +199,14 @@ Read that skill before proposing any perf change. The short version:
   for an actual consumer; if the only implementation is the default you just
   wrote, inline it instead. (This is the design-decision analogue of "verify
   before claiming": don't assume a use case, demonstrate one.)
+- **Name new members like their neighbors.** Before adding a method, field,
+  or option, look at how the analogous members of the same class are named
+  and follow that pattern: the boolean hooks of `SourceChecker` and
+  `AnnotatedTypeFactory` are `shouldSkipDefs`, `shouldStoreInBytecode`, ...,
+  so a new one is `shouldReportMessages`, not `reportsMessages`; a helper
+  next to `TreeUtils.getReturnedExpressions` is `getResultExpressions`. If more
+  than one name is plausible, ask the maintainer before pushing: a rename after
+  the push costs another full CI run.
 - **`git format-patch` output is preferred** for non-trivial work, with
   each patch standalone and committable.
 

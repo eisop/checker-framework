@@ -75,6 +75,28 @@ suite actually ran, not just that it was green: jtreg prints
 `did not match keywords` and `did not meet platform requirements` counts, and
 each `.jtr` file records the `@requires` it evaluated.
 
+## A change that relaxes a check: look for false negatives
+
+A fix for a false positive usually works by skipping something: a bound, a
+constraint, a subtype check, a qualifier comparison. Its tests show that the
+false positive is gone; nothing shows what else the skipped part was catching.
+Before calling such a change done, try deliberately to build a program, one
+that javac accepts, where the change makes the checker miss an error, and
+compare each candidate with master. Also look for crashes and new false
+positives from the state the skip leaves behind, such as a type that still
+mentions an unresolved type variable.
+
+On #2778, which skipped a captured upper bound in type argument inference and
+compared captured type variables leniently, such a search found a crash and a
+new false positive that the PR's own tests did not show. It also found two
+programs that throw a `NullPointerException` at run time without an error from
+the checker, on master too; those were filed as issues.
+
+Report a missed error that master also misses as pre-existing, not as a
+regression, and do not count an error that master reports only because of the
+bug being fixed: check whether master also rejects the correct variant of the
+program.
+
 ## A hypothesis is not a finding
 
 The maintainer quotes this back approvingly; hold the line yourself. If you

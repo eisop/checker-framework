@@ -52,6 +52,13 @@ really fired (a missed wakeup is possible; if it is late, look anyway).
 - A job that hits its time limit and is cancelled with no failed step is
   usually a hang or a runner problem. Re-run it once
   (`gh run rerun <run> --failed`) before investigating.
+- A macOS job cancelled with the annotation "The job was not acquired by Runner
+  of type hosted even after multiple attempts" never ran: GitHub had no macOS
+  runner. It is not a failure of the change, and the cancellation repeats
+  while capacity is short. `gh run rerun <run> --failed` is refused ("cannot be
+  rerun") until every other job of the run has finished; rerun it then, and if
+  it is cancelled again, tell the maintainer instead of retrying in a loop,
+  since an auto-merge waits on it.
 - To wait for CI, use a scheduled wakeup or a `Monitor` until-loop; the
   harness rejects a long `sleep` followed by a command.
 - A merged PR cannot be reopened. If one is merged or reverted by mistake,
@@ -66,6 +73,11 @@ whether the bug also happens without your change. An issue built from a
 reviewer's remark or from memory costs a round trip when the repro does not
 fail. For a performance issue, give a table of measured times for several
 input sizes, and mark the cause as a hypothesis unless a profile shows it.
+
+Verify every claim in the issue text the same way, not only the main
+reproducer. A sentence such as "the same program without the capture is
+rejected" is a second experiment: run it before filing, and quote its output.
+A claim that you could not check goes in as a hypothesis.
 
 ## Check what is already pushed before amending or rebasing — and avoid force-pushes
 
@@ -147,6 +159,44 @@ git diff --stat "<branch>" "$mc"        # empty  =>  content is in master
 ```
 
 Empty means the branch's content is in master and `git branch -D` is safe.
+
+## Merging master into a PR branch
+
+- **Check every file for conflict markers before committing the merge.** A
+  merge can stop with several conflicted files, and a shortened output shows
+  only some of them. After resolving and staging, run `git diff --cached --check`:
+  it reports each `leftover conflict marker` and exits non-zero. A `git add -A`
+  after resolving one file once committed conflict markers in
+  `docs/CHANGELOG.md`.
+- **The closed-issues list of `docs/CHANGELOG.md`** conflicts whenever master
+  and the branch both added numbers at the same place. Resolve it as the sorted
+  union of both sides, one `eisop#NNNN` per line in ascending order.
+- **A follow-up PR whose base PR was squash-merged** still contains the base
+  PR's unsquashed commits. Merge `origin/master` into it: the net diff against
+  master then shrinks to the follow-up's own change. Rewrite its description,
+  which typically says "builds on #N, merge that first", and check that GitHub
+  moved the PR's base to `master`.
+
+## Pull request description: one closing keyword per issue
+
+GitHub links an issue to a PR only for a closing keyword directly in front of
+its number. "Fixes #2771 and #2772" closes #2771 only; #2772 stays open after
+the merge. Write one line per issue:
+
+```text
+Fixes #2771.
+Fixes #2772.
+```
+
+After creating or editing the description, check that GitHub linked every
+issue. Right after an edit, `gh pr view --json closingIssuesReferences` once
+returned an empty list while this query already listed the issues:
+
+```sh
+gh api graphql -f query='{repository(owner:"eisop",name:"checker-framework"){pullRequest(number:NNNN){closingIssuesReferences(first:10){nodes{number}}}}}'
+```
+
+After the merge, check that each of those issues is closed.
 
 ## One logical change per commit
 
@@ -358,6 +408,22 @@ git checkout - && git branch -D verify
 
 - `./gradlew assemble` — must succeed.
 - The relevant focused test(s) — e.g., `:checker:NullnessTest`.
+- **A file under `framework/tests/all-systems/` is checked by every checker**
+  whose JUnit class lists `"all-systems"`, more than 30 of them, and must produce
+  no diagnostic under any of them. Running only Nullness and Tainting is not
+  enough: test helpers that passed both failed CI under the Index Checker
+  (`ts[0]` on a variable-arity array, which may be empty) and the Lock Checker
+  (`override.receiver.invalid` for an override of `Supplier#get`). Run them all
+  in one invocation:
+
+  ```sh
+  ct=(); for f in $(grep -l '"all-systems"' checker/src/test/java/org/checkerframework/checker/test/junit/*.java); do ct+=(--tests "*.$(basename "$f" .java)"); done
+  ft=(); for f in $(grep -l '"all-systems"' framework/src/test/java/org/checkerframework/framework/test/junit/*.java); do ft+=(--tests "*.$(basename "$f" .java)"); done
+  ./gradlew :checker:test "${ct[@]}" :framework:test "${ft[@]}"
+  ```
+
+  Keep helpers in such a file trivial: throw instead of indexing an array, and
+  prefer implementing `Function` over `Supplier` (as `Issue3598` does).
 - `./gradlew alltests` — strongly preferred for any framework or
   javacutil change. Subtle visitor and dataflow semantics often fail
   only in obscure checkers. If it fails *only* on `:checker:jtregTests` /
