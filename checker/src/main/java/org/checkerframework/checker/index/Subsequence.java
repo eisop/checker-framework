@@ -77,6 +77,7 @@ public class Subsequence {
      * @param path the path to the tree that is being visited
      * @return true if {@code valueTree} is a result expression of the assigned value
      */
+    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     public static boolean isResultOfAssignedValue(ExpressionTree valueTree, TreePath path) {
         Tree leaf = path.getLeaf();
         ExpressionTree value;
