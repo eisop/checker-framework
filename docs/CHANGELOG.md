@@ -204,6 +204,12 @@ A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, ca
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
 
+A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
+as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
+type with a raw bound, as `u.new Inner().get()` for `<U extends Outer>`. A qualified superclass
+constructor invocation `o.super(...)` of a member type of a raw type uses the erased constructor
+type, as `o.new Inner(...)` does.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -262,6 +268,7 @@ eisop#2749
 eisop#2751
 eisop#2771
 eisop#2772
+eisop#2790
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

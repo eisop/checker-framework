@@ -479,6 +479,16 @@ public class AnnotatedTypes {
                         ((AnnotatedIntersectionType) receiverType).getBounds()) {
                     if (TypesUtils.isErasedSubtype(
                             bound.getUnderlyingType(), enclosingElementType, types)) {
+                        // A member of an intersection type with a raw bound is erased, as a
+                        // member of the raw type is.
+                        if (bound.getKind() == TypeKind.DECLARED
+                                && isRawCall(
+                                        (AnnotatedDeclaredType) bound,
+                                        member,
+                                        types,
+                                        atypeFactory.getProcessingEnv())) {
+                            return memberType.getErased();
+                        }
                         result =
                                 substituteTypeVariables(
                                         types,
@@ -550,6 +560,13 @@ public class AnnotatedTypes {
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
         Element constructorClass = member.getEnclosingElement();
+        if (!TypesUtils.isErasedSubtype(
+                receiver.getUnderlyingType(), constructorClass.asType(), types)) {
+            // A qualified superclass constructor invocation, as `o.super()`, whose receiver is the
+            // enclosing instance `o` of the superclass, a member type of the type of `o`. That
+            // member type is raw if the type of `o` is raw or a member of a raw type.
+            return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
+        }
         TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
         while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
                 && !TypesUtils.isObject(directSuper)) {
