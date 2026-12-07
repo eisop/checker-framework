@@ -761,16 +761,18 @@ public class InferenceFactory {
      *
      * @param tree invocation tree that created the capture bound
      * @param capturedType type that should be captured
+     * @param capturedTypeArgs the type arguments of {@code capturedType}
      * @return a mapping of the type variables of {@code capturedType} to capture inference
      *     variables
      */
-    public Theta createThetaForCapture(ExpressionTree tree, AbstractType capturedType) {
+    public Theta createThetaForCapture(
+            ExpressionTree tree, AbstractType capturedType, List<AbstractType> capturedTypeArgs) {
         // Don't save this theta, because there is also a noncapture theta for this tree.
         DeclaredType underlying = (DeclaredType) capturedType.getJavaType();
         TypeElement ele = TypesUtils.getTypeElement(underlying);
         AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(ele);
         Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
-        Iterator<AbstractType> typeArgs = capturedType.getTypeArguments().iterator();
+        Iterator<AbstractType> typeArgs = capturedTypeArgs.iterator();
         Theta map = new Theta();
         for (TypeParameterElement pEle : ele.getTypeParameters()) {
             TypeVariable pl = (TypeVariable) pEle.asType();

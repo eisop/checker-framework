@@ -449,8 +449,9 @@ public class Resolution {
      *
      * <p>A bound that is an inference variable that is not in {@code as} is skipped, too: θ does
      * not substitute it, so the bound of the fresh type variable would be the type parameter that
-     * the inference variable stands for. A capture variable has such a bound, because it does not
-     * depend on the variables in its bounds; they depend on it (JLS 18.4).
+     * the inference variable stands for. Only a capture variable has such a bound, because it does
+     * not depend on the variables in its bounds; they depend on it (JLS 18.4). Any other variable
+     * is resolved after or together with the variables in its bounds.
      *
      * @param upperBounds the upper bounds of an inference variable
      * @param as the variables that are resolved together with that inference variable
