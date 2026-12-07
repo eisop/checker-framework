@@ -54,11 +54,10 @@ really fired (a missed wakeup is possible; if it is late, look anyway).
   (`gh run rerun <run> --failed`) before investigating.
 - A macOS job cancelled with the annotation "The job was not acquired by Runner
   of type hosted even after multiple attempts" never ran: GitHub had no macOS
-  runner. It is not a failure of the change, and the cancellation repeats
-  while capacity is short. `gh run rerun <run> --failed` is refused ("cannot be
-  rerun") until every other job of the run has finished; rerun it then, and if
-  it is cancelled again, tell the maintainer instead of retrying in a loop,
-  since an auto-merge waits on it.
+  runner. It is not a failure of the change. `gh run rerun <run> --failed` is
+  refused ("cannot be rerun") until every other job of the run has finished;
+  rerun it then. If it is cancelled again, tell the maintainer instead of
+  retrying in a loop: auto-merge stays blocked until the job passes.
 - To wait for CI, use a scheduled wakeup or a `Monitor` until-loop; the
   harness rejects a long `sleep` followed by a command.
 - A merged PR cannot be reopened. If one is merged or reverted by mistake,
@@ -164,18 +163,18 @@ Empty means the branch's content is in master and `git branch -D` is safe.
 
 - **Check every file for conflict markers before committing the merge.** A
   merge can stop with several conflicted files, and a shortened output shows
-  only some of them. After resolving and staging, run `git diff --cached --check`:
-  it reports each `leftover conflict marker` and exits non-zero. A `git add -A`
-  after resolving one file once committed conflict markers in
-  `docs/CHANGELOG.md`.
-- **The closed-issues list of `docs/CHANGELOG.md`** conflicts whenever master
-  and the branch both added numbers at the same place. Resolve it as the sorted
-  union of both sides, one `eisop#NNNN` per line in ascending order.
+  only some of them. List them with `git diff --name-only --diff-filter=U`
+  before resolving. After resolving and staging, run
+  `git diff --cached --check | grep 'conflict marker'`, which prints nothing
+  when all are resolved. `git add -A` stages unresolved files too; this once
+  committed markers in `docs/CHANGELOG.md`.
+- **A conflict in the closed-issues list of `docs/CHANGELOG.md`:** keep both
+  sides in ascending order; see "Changelog" below.
 - **A follow-up PR whose base PR was squash-merged** still contains the base
   PR's unsquashed commits. Merge `origin/master` into it: the net diff against
   master then shrinks to the follow-up's own change. Rewrite its description,
-  which typically says "builds on #N, merge that first", and check that GitHub
-  moved the PR's base to `master`.
+  which usually says "builds on #N, merge that first", and check the PR's base;
+  if it still names the old branch, `gh pr edit <N> --base master`.
 
 ## Pull request description: one closing keyword per issue
 
@@ -189,11 +188,11 @@ Fixes #2772.
 ```
 
 After creating or editing the description, check that GitHub linked every
-issue. Right after an edit, `gh pr view --json closingIssuesReferences` once
-returned an empty list while this query already listed the issues:
+issue: `gh pr view <N> --json closingIssuesReferences -q '.closingIssuesReferences[].number'`.
+If the list is empty right after an edit, ask GraphQL, which can update sooner:
 
 ```sh
-gh api graphql -f query='{repository(owner:"eisop",name:"checker-framework"){pullRequest(number:NNNN){closingIssuesReferences(first:10){nodes{number}}}}}'
+gh api graphql -f query='{repository(owner:"eisop",name:"checker-framework"){pullRequest(number:<N>){closingIssuesReferences(first:10){nodes{number}}}}}'
 ```
 
 After the merge, check that each of those issues is closed.
@@ -414,9 +413,10 @@ git checkout - && git branch -D verify
   enough: test helpers that passed both failed CI under the Index Checker
   (`ts[0]` on a variable-arity array, which may be empty) and the Lock Checker
   (`override.receiver.invalid` for an override of `Supplier#get`). Run them all
-  in one invocation:
+  in one invocation. Do this when you add or change a file in `all-systems/`,
+  not for every change:
 
-  ```sh
+  ```bash
   ct=(); for f in $(grep -l '"all-systems"' checker/src/test/java/org/checkerframework/checker/test/junit/*.java); do ct+=(--tests "*.$(basename "$f" .java)"); done
   ft=(); for f in $(grep -l '"all-systems"' framework/src/test/java/org/checkerframework/framework/test/junit/*.java); do ft+=(--tests "*.$(basename "$f" .java)"); done
   ./gradlew :checker:test "${ct[@]}" :framework:test "${ft[@]}"

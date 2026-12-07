@@ -80,22 +80,20 @@ each `.jtr` file records the `@requires` it evaluated.
 A fix for a false positive usually works by skipping something: a bound, a
 constraint, a subtype check, a qualifier comparison. Its tests show that the
 false positive is gone; nothing shows what else the skipped part was catching.
-Before calling such a change done, try deliberately to build a program, one
-that javac accepts, where the change makes the checker miss an error, and
-compare each candidate with master. Also look for crashes and new false
+Before calling such a change done, try to write a program that javac accepts
+and on which the change makes the checker miss an error; run each candidate on
+master too. Also look for crashes and new false
 positives from the state the skip leaves behind, such as a type that still
 mentions an unresolved type variable.
 
-On #2778, which skipped a captured upper bound in type argument inference and
-compared captured type variables leniently, such a search found a crash and a
-new false positive that the PR's own tests did not show. It also found two
-programs that throw a `NullPointerException` at run time without an error from
-the checker, on master too; those were filed as issues.
+On #2778 (skipping a captured upper bound in type argument inference) such a
+search found a crash and a new false positive that the PR's own tests did not
+show.
 
-Report a missed error that master also misses as pre-existing, not as a
-regression, and do not count an error that master reports only because of the
-bug being fixed: check whether master also rejects the correct variant of the
-program.
+Report an error that master also misses as pre-existing, not as a regression.
+When master reports an error that the branch does not, check the corrected
+variant of the program on master: if master rejects that too, its error was the
+false positive being fixed, not a caught bug.
 
 ## A hypothesis is not a finding
 

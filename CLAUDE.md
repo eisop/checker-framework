@@ -96,7 +96,7 @@ green run may not have run your test — see
 **All-systems tests.** A file in `framework/tests/all-systems/` is checked by
 every checker whose JUnit class lists `"all-systems"`, and must produce no
 diagnostic under any of them. Run all of those classes, not just Nullness,
-before pushing one; the command is in the cf-patch-style skill's "Test
+before pushing a change to one; the command is in the cf-patch-style skill's "Test
 requirements".
 
 ## Commit and PR conventions
@@ -200,13 +200,12 @@ Read that skill before proposing any perf change. The short version:
   wrote, inline it instead. (This is the design-decision analogue of "verify
   before claiming": don't assume a use case, demonstrate one.)
 - **Name new members like their neighbors.** Before adding a method, field,
-  or option, look at how the analogous members of the same class are named
-  and follow that pattern: the boolean hooks of `SourceChecker` and
+  or option, check how the analogous members of the same class are named and
+  follow that pattern: the boolean hooks of `SourceChecker` and
   `AnnotatedTypeFactory` are `shouldSkipDefs`, `shouldStoreInBytecode`, ...,
-  so a new one is `shouldReportMessages`, not `reportsMessages`; a helper
-  next to `TreeUtils.getReturnedExpressions` is `getResultExpressions`. If more
-  than one name is plausible, ask the maintainer before pushing: a rename after
-  the push costs another full CI run.
+  so a new one is `shouldX`, not `reportsX`. If more than one name is
+  plausible, ask the maintainer before pushing: a rename after the push costs
+  another full CI run.
 - **`git format-patch` output is preferred** for non-trivial work, with
   each patch standalone and committable.
 
