@@ -19,10 +19,10 @@ class EisopIssue2758 {
 
     @SafeVarargs
     static <T> T first(T... ts) {
-        return ts[0];
+        throw new Error();
     }
 
-    static class Const<T> implements Supplier<T> {
+    static class Const<T> implements Function<Object, T> {
         final T t;
 
         Const(T t) {
@@ -30,7 +30,7 @@ class EisopIssue2758 {
         }
 
         @Override
-        public T get() {
+        public T apply(Object o) {
             return t;
         }
     }
@@ -91,8 +91,8 @@ class EisopIssue2758 {
         return id(b ? sup("x") : () -> "a");
     }
 
-    Supplier<String> diamond(boolean b) {
-        return id(b ? new Const<>("x") : () -> "a");
+    Function<Object, String> diamond(boolean b) {
+        return id(b ? new Const<>("x") : o -> "a");
     }
 
     Supplier<String> varargs(boolean b, Supplier<String> s) {
