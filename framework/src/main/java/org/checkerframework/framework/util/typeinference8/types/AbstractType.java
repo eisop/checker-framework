@@ -220,6 +220,64 @@ public abstract class AbstractType {
     }
 
     /**
+     * Returns a new type that is the capture of this type and of its enclosing types, as javac's
+     * {@code Types#capture} computes it. For example, the capture of {@code Outer<? extends
+     * String>.Inner} is {@code Outer<CAP#1>.Inner}. {@link #capture} captures only the type
+     * arguments of this type itself.
+     *
+     * @param context the context object
+     * @return a new type that is the capture of this type and of its enclosing types
+     */
+    public AbstractType captureWithEnclosingTypes(Java8InferenceContext context) {
+        if (getJavaType().getKind() != TypeKind.DECLARED
+                || getAnnotatedType().getKind() != TypeKind.DECLARED) {
+            return capture(context);
+        }
+        DeclaredType capturedJava = (DeclaredType) context.types.capture((Type) getJavaType());
+        AnnotatedDeclaredType captured =
+                (AnnotatedDeclaredType)
+                        context.typeFactory.applyCaptureConversion(
+                                getAnnotatedType(), capturedJava);
+        captured = captureEnclosingTypes(captured, capturedJava, context.typeFactory);
+        return create(captured, capturedJava, ignoreAnnotations);
+    }
+
+    /**
+     * Returns {@code type} with each of its enclosing types replaced by the capture of that
+     * enclosing type in {@code capturedJava}.
+     *
+     * @param type an annotated declared type
+     * @param capturedJava the capture of the underlying type of {@code type}
+     * @param typeFactory the type factory
+     * @return {@code type}, or a copy of it with captured enclosing types
+     */
+    // The identity comparison detects that applyCaptureConversion returned its argument, because
+    // there was nothing to capture.
+    @SuppressWarnings("interning:not.interned")
+    private static AnnotatedDeclaredType captureEnclosingTypes(
+            AnnotatedDeclaredType type,
+            DeclaredType capturedJava,
+            AnnotatedTypeFactory typeFactory) {
+        AnnotatedDeclaredType enclosing = type.getEnclosingType();
+        TypeMirror capturedEnclosingJava = capturedJava.getEnclosingType();
+        if (enclosing == null || capturedEnclosingJava.getKind() != TypeKind.DECLARED) {
+            return type;
+        }
+        AnnotatedDeclaredType capturedEnclosing =
+                (AnnotatedDeclaredType)
+                        typeFactory.applyCaptureConversion(enclosing, capturedEnclosingJava);
+        capturedEnclosing =
+                captureEnclosingTypes(
+                        capturedEnclosing, (DeclaredType) capturedEnclosingJava, typeFactory);
+        if (capturedEnclosing == enclosing) {
+            return type;
+        }
+        AnnotatedDeclaredType result = type.shallowCopy();
+        result.setEnclosingType(capturedEnclosing);
+        return result;
+    }
+
+    /**
      * If {@code superType} is a super type of this type, then this method returns the super type of
      * this type that is the same class as {@code superType}. Otherwise, it returns null
      *

@@ -1,6 +1,5 @@
 package org.checkerframework.checker.guieffect;
 
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -371,18 +370,13 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
         } else if (tree instanceof ParenthesizedTree) {
             ParenthesizedTree parenthesizedTree = (ParenthesizedTree) tree;
             return this.getAnnotatedType(parenthesizedTree.getExpression());
-        } else if (tree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree cet = (ConditionalExpressionTree) tree;
-            boolean isTrueOperandUI =
-                    (cet.getTrueExpression() != null
-                            && this.getAnnotatedType(cet.getTrueExpression())
-                                    .hasAnnotation(UI.class));
-            boolean isFalseOperandUI =
-                    (cet.getFalseExpression() != null
-                            && this.getAnnotatedType(cet.getFalseExpression())
-                                    .hasAnnotation(UI.class));
-            if (isTrueOperandUI || isFalseOperandUI) {
-                typeMirror.replaceAnnotation(AnnotationBuilder.fromClass(elements, UI.class));
+        } else if (tree instanceof ExpressionTree) {
+            // A conditional or switch expression is @UI if one of its result expressions is.
+            for (ExpressionTree result : TreeUtils.getResultExpressions((ExpressionTree) tree)) {
+                if (this.getAnnotatedType(result).hasAnnotation(UI.class)) {
+                    typeMirror.replaceAnnotation(AnnotationBuilder.fromClass(elements, UI.class));
+                    break;
+                }
             }
         }
         // TODO: Do we need to support other expression here?

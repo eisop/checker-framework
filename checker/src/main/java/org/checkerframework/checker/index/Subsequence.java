@@ -1,9 +1,12 @@
 package org.checkerframework.checker.index;
 
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.index.qual.HasSubsequence;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -60,6 +63,32 @@ public class Subsequence {
         Element element = TreeUtils.elementFromTree(varTree);
         AnnotationMirror hasSub = factory.getDeclAnnotation(element, HasSubsequence.class);
         return createSubsequence(hasSub, factory);
+    }
+
+    /**
+     * Returns true if {@code valueTree} is a result expression of the value of the assignment or
+     * variable declaration at the leaf of {@code path}, rather than the value itself. {@code
+     * BaseTypeVisitor#commonAssignmentCheck(Tree, ExpressionTree, String, Object[])} checks each
+     * result expression of an assigned conditional or switch expression with another call, but the
+     * {@link HasSubsequence} checks depend only on the variable, so they are made once, for the
+     * whole value.
+     *
+     * @param valueTree the value of a (pseudo-)assignment, or one of its result expressions
+     * @param path the path to the tree that is being visited
+     * @return true if {@code valueTree} is a result expression of the assigned value
+     */
+    @SuppressWarnings("interning:not.interned") // comparing AST nodes
+    public static boolean isResultOfAssignedValue(ExpressionTree valueTree, TreePath path) {
+        Tree leaf = path.getLeaf();
+        ExpressionTree value;
+        if (leaf instanceof AssignmentTree) {
+            value = ((AssignmentTree) leaf).getExpression();
+        } else if (leaf instanceof VariableTree) {
+            value = ((VariableTree) leaf).getInitializer();
+        } else {
+            return false;
+        }
+        return value != null && value != valueTree;
     }
 
     /**
