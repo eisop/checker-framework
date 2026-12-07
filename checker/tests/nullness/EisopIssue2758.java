@@ -10,6 +10,15 @@ public class EisopIssue2758 {
         return t;
     }
 
+    static <T extends @Nullable Object> Supplier<T> sup(T t) {
+        return () -> t;
+    }
+
+    Supplier<String> nullArgument(boolean b) {
+        // :: error: (type.arguments.not.inferred)
+        return id(b ? sup(null) : () -> "a");
+    }
+
     Supplier<String> nonNull(boolean b, Supplier<String> s) {
         return id(b ? id(s) : () -> "a");
     }
