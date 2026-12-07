@@ -196,7 +196,18 @@ now raw, also if it has no type parameters itself. So the method `V get()` of `I
 erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
 so does a constructor of `Inner`, also for an anonymous class.
 
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
+A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
+variable-arity method with its variable-arity arguments written separately, and a contract with a
+call to a method whose argument is boxed applies to the call.
+
 ### Implementation details
+
+`Resolver#findMethod` has an overload that can also find a method that is applicable by
+variable-arity invocation.
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
 text on a line of its own, and it is not an argument of the message.
@@ -249,6 +260,8 @@ eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2771
+eisop#2772
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
