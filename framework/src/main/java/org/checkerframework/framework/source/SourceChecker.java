@@ -2013,8 +2013,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     /**
      * Returns true if this checker reports its messages. A checker whose messages another checker
-     * reports, too, returns false, and then drops every message, whether it is reported through
-     * {@link #reportError}, {@link #reportWarning}, or {@link #report(Object, DiagMessage)}.
+     * reports, too, returns false, and then drops every message that it reports through {@link
+     * #reportError}, {@link #reportWarning}, or {@link #report(Object, DiagMessage)}. Messages
+     * printed through {@link #message} are not affected.
      *
      * @return true if this checker reports its messages
      */
