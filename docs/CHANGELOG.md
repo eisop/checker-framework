@@ -278,10 +278,11 @@ The Lock Checker accepts the receiver of a method reference to a method with a `
 receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
 and the method does not require a lock to be held, as with `@Holding`.
 
-A refinement of a call to a pure method, such as by an `instanceof` with an annotated type, now
-applies to the same call also if an argument is parenthesized in one of them, as `m((a))` and
-`m(a)`. A precondition that refers to a parameter, as `@RequiresNonNull("#1.f")`, is now also
-satisfied for a parenthesized argument.
+Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
+expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
+applying to it. For example, `(a)[i]` is a safe array access for an `@IndexFor("a") int i`,
+`needs((lock))` satisfies a `@Holding("#1")` precondition, and a refinement of `m((a))` by an
+`instanceof` with an annotated type applies to `m(a)`.
 
 ### Implementation details
 

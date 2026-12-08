@@ -433,7 +433,9 @@ public abstract class JavaExpression {
      * Converts a javac {@link ExpressionTree} to a CF JavaExpression. The result might contain
      * {@link Unknown}.
      *
-     * <p>We ignore operations such as widening and narrowing when computing the JavaExpression.
+     * <p>We ignore operations such as widening and narrowing when computing the JavaExpression. A
+     * parenthesized expression has the JavaExpression of the expression inside the parentheses, as
+     * the CFG has no node for parentheses.
      *
      * @param tree a javac tree
      * @return a JavaExpression for the given javac tree
