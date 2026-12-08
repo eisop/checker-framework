@@ -196,6 +196,12 @@ method whose inferred type argument contains a captured type variable, as for th
 inferred qualifiers on its type arguments, instead of the default qualifiers. This also removes a
 false KeyFor `return.type.incompatible` error for `stream.map(x -> Collectors.toList())`.
 
+A method reference whose target type is a wildcard-parameterized functional interface, such as the
+`Function<? super T, ? extends R>` of `Stream.map`, no longer loses the qualifiers on the wildcards
+of the inferred type argument. This fixes false `methodref.return.invalid` errors, for example in
+the Fenum Checker for `args.map(Arg::getClass)` and in the Nullness Checker for `elems.map(C::m)`
+if `m` returns `List<? extends @Nullable Elem>`.
+
 Fixed false positives for an invocation that returns a type with a wildcard type argument in the
 body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
 enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
@@ -232,6 +238,26 @@ method has a variable-arity parameter or an argument is boxed or unboxed.
 A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
 variable-arity method with its variable-arity arguments written separately, and a contract with a
 call to a method whose argument is boxed applies to the call.
+
+A method reference to a member of an inner class whose enclosing type has type arguments, such as
+`Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
+`type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
+generic method. The type of the referenced method now uses the type arguments of the enclosing type.
+
+A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -> x.length()`, no
+longer gets a `type.invalid.annotations.on.location` error. A qualifier written on an explicitly
+typed lambda parameter is still checked.
+
+Type argument inference takes a result expression of a conditional or switch expression argument
+that is a standalone expression, such as a variable, into account when another result expression is
+an implicitly typed lambda or an inexact method reference, as in `app(b ? f : x -> "b", "a")` for a
+`Function<@Nullable String, String> f` and a parameter of type `Function<T, R>`. The type argument
+was inferred from the other arguments alone, as `@NonNull String`, which led to a false
+`argument.type.incompatible` error. The same holds for the result expressions of an explicitly typed
+lambda argument, as in `sup(() -> b ? f : x -> "b", "a")`. A result expression that needs type
+argument inference itself, as `id(f)`, a parameter type whose wildcard type argument mentions the
+type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
+type that is a type variable are not handled yet.
 
 ### Implementation details
 
@@ -296,8 +322,12 @@ eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2755
 eisop#2756
+eisop#2757
 eisop#2758
+eisop#2762
+eisop#2765
 eisop#2768
 eisop#2771
 eisop#2772

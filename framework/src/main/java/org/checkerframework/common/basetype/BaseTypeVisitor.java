@@ -2094,7 +2094,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // so only validate if commonAssignmentCheck wasn't called.
             validateTypeOf(tree);
         }
-        typeValidator.validateVariableTargetLocation(variableType, tree);
+        // The type of a parameter of an implicitly typed lambda is the parameter type of the
+        // function type, which the programmer did not write at this location. Its qualifiers come
+        // from the target type or from type argument inference, so the location restrictions for
+        // a parameter do not apply to it.
+        if (!TreeUtils.isImplicitlyTypedLambda(getCurrentPath().getParentPath().getLeaf())) {
+            typeValidator.validateVariableTargetLocation(variableType, tree);
+        }
         warnRedundantAnnotations(tree, variableType);
         Void result = super.visitVariable(tree, p);
 
