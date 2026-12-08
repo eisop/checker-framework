@@ -366,6 +366,22 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         return arePrimaryAnnosEqual(type1, type2);
     }
 
+    // The lower bounds of two captured type variables, one of a wildcard with a super bound and one
+    // of a wildcard without, are a declared type and the null type. Type argument inference can
+    // require two such captured type variables to be equal, although javac would not. Compare the
+    // primary annotations, as for a primitive type and its boxed type.
+    @Override
+    public Boolean visitDeclared_Null(
+            AnnotatedDeclaredType type1, AnnotatedNullType type2, Void unused) {
+        return arePrimaryAnnosEqual(type1, type2);
+    }
+
+    @Override
+    public Boolean visitNull_Declared(
+            AnnotatedNullType type1, AnnotatedDeclaredType type2, Void unused) {
+        return arePrimaryAnnosEqual(type1, type2);
+    }
+
     /**
      * Two type variables are equal if:
      *

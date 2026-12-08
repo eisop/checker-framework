@@ -259,6 +259,11 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+Fixed a crash of the Must Call and Resource Leak Checkers for an argument whose type is the capture
+of a `? super` wildcard when the inferred type argument is the capture of a `? extends` wildcard, as
+`pick(C::extendsElem, su)` for `<R> R pick(Supplier<? extends R> s, R r)`, a
+`List<? super Elem> su`, and a method `extendsElem` that returns `List<? extends Elem>`.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -333,6 +338,7 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2806
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
