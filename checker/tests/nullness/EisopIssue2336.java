@@ -61,7 +61,7 @@ class EisopIssue2336 {
     // The inner call is inferred with the real type of the lambda parameter `l`, so the type
     // argument of the element type of the result is the one of `Box`.
     List<List<@NonNull String>> issue2337Nullable(List<List<Box<@Nullable String>>> in) {
-        // :: error: (type.arguments.not.inferred)
+        // :: error: (methodref.return.invalid)
         return each(in, l -> each(l, Box::get));
     }
 
