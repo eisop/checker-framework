@@ -259,7 +259,14 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+The Lock Checker accepts the receiver of a method reference to a method with a `@GuardSatisfied`
+receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
+and the method does not require a lock to be held, as with `@Holding`.
+
 ### Implementation details
+
+`BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
+`skipReceiverSubtypeCheck` for the receiver of a method reference.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
@@ -333,6 +340,7 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2789
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
