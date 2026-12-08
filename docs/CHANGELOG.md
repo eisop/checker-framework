@@ -248,6 +248,17 @@ A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -
 longer gets a `type.invalid.annotations.on.location` error. A qualifier written on an explicitly
 typed lambda parameter is still checked.
 
+Type argument inference takes a result expression of a conditional or switch expression argument
+that is a standalone expression, such as a variable, into account when another result expression is
+an implicitly typed lambda or an inexact method reference, as in `app(b ? f : x -> "b", "a")` for a
+`Function<@Nullable String, String> f` and a parameter of type `Function<T, R>`. The type argument
+was inferred from the other arguments alone, as `@NonNull String`, which led to a false
+`argument.type.incompatible` error. The same holds for the result expressions of an explicitly typed
+lambda argument, as in `sup(() -> b ? f : x -> "b", "a")`. A result expression that needs type
+argument inference itself, as `id(f)`, a parameter type whose wildcard type argument mentions the
+type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
+type that is a type variable are not handled yet.
+
 The Lock Checker accepts a method reference to a method with a `@GuardSatisfied` receiver, such as
 `Object::getClass` or `String::hashCode`, if the receiver is guarded by no lock, as it accepts the
 corresponding method invocation.
