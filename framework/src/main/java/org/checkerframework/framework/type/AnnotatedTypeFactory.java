@@ -140,12 +140,14 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -3550,13 +3552,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @see #getConstructorReceiverType(NewClassTree)
      */
     public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
-        AnnotatedTypeMirror receiverType = getReceiverType(tree);
-        if (receiverType == null
-                && (TreeUtils.isSuperConstructorCall(tree)
-                        || TreeUtils.isThisConstructorCall(tree))) {
-            // super() and this() calls don't have a receiver, but they should be view-point adapted
-            // as if "this" is the receiver.
+        AnnotatedTypeMirror receiverType;
+        if (TreeUtils.isSuperConstructorCall(tree) || TreeUtils.isThisConstructorCall(tree)) {
+            // super() and this() calls are viewpoint-adapted as if "this" is the receiver, also a
+            // qualified superclass constructor invocation `o.super()`: its constructor is that of
+            // the superclass of the type of "this", and `o` is only its enclosing instance.
             receiverType = getSelfType(tree);
+        } else {
+            receiverType = getReceiverType(tree);
         }
         if (receiverType != null && receiverType.getKind() == TypeKind.DECLARED) {
             receiverType = applyCaptureConversion(receiverType);
@@ -7458,7 +7461,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     }
 
                     final AnnotatedTypeMirror newArg;
-                    if (types.isSameType(wildcardUbType, correctArgType)) {
+                    if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
+                        // Type argument inference instantiates a capture variable with its own
+                        // captured type variable, where javac's type has another captured type
+                        // variable or a wildcard.  Keep the bound, which has the inferred
+                        // qualifiers.
                         newArg = wildcardType.getExtendsBound().deepCopy();
                     } else if (correctArgType.getKind() == TypeKind.TYPEVAR) {
                         newArg = this.toAnnotatedType(correctArgType, false);
@@ -7503,6 +7510,72 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // annotations.
         addDefaultAnnotations(groundFunctionalType);
         return groundFunctionalType;
+    }
+
+    /**
+     * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
+     * type variables are the same, and a captured type variable in {@code type1} is the same as a
+     * wildcard in {@code type2} if its wildcard is. Type argument inference instantiates a capture
+     * variable with a fresh captured type variable, which differs from the one that javac created
+     * for the same wildcard, and the Java type of a method reference has the wildcards of the
+     * return type of its compile-time declaration where inference has captured type variables.
+     *
+     * @param type1 a type from type argument inference, or null for a missing wildcard bound
+     * @param type2 a type from javac, or null for a missing wildcard bound
+     * @return true if the types differ only in captured type variables, or in a captured type
+     *     variable in {@code type1} where {@code type2} has the same wildcard
+     */
+    private boolean isSameTypeExceptCaptures(
+            @Nullable TypeMirror type1, @Nullable TypeMirror type2) {
+        if (type1 == null || type2 == null) {
+            return type1 == null && type2 == null;
+        }
+        if (types.isSameType(type1, type2)) {
+            return true;
+        }
+        if (TypesUtils.isCapturedTypeVariable(type1)) {
+            if (type2.getKind() == TypeKind.WILDCARD) {
+                return isSameTypeExceptCaptures(
+                        TypesUtils.getCapturedWildcard((TypeVariable) type1), type2);
+            }
+            return TypesUtils.isCapturedTypeVariable(type2);
+        }
+        if (type1.getKind() != type2.getKind()) {
+            return false;
+        }
+        switch (type1.getKind()) {
+            case DECLARED:
+                DeclaredType declared1 = (DeclaredType) type1;
+                DeclaredType declared2 = (DeclaredType) type2;
+                List<? extends TypeMirror> typeArgs1 = declared1.getTypeArguments();
+                List<? extends TypeMirror> typeArgs2 = declared2.getTypeArguments();
+                if (typeArgs1.size() != typeArgs2.size()
+                        || !types.isSameType(types.erasure(type1), types.erasure(type2))) {
+                    return false;
+                }
+                for (int i = 0; i < typeArgs1.size(); i++) {
+                    if (!isSameTypeExceptCaptures(typeArgs1.get(i), typeArgs2.get(i))) {
+                        return false;
+                    }
+                }
+                TypeMirror enclosing1 = declared1.getEnclosingType();
+                TypeMirror enclosing2 = declared2.getEnclosingType();
+                return enclosing1.getKind() != TypeKind.DECLARED
+                        || isSameTypeExceptCaptures(enclosing1, enclosing2);
+            case ARRAY:
+                return isSameTypeExceptCaptures(
+                        ((ArrayType) type1).getComponentType(),
+                        ((ArrayType) type2).getComponentType());
+            case WILDCARD:
+                WildcardType wildcard1 = (WildcardType) type1;
+                WildcardType wildcard2 = (WildcardType) type2;
+                return isSameTypeExceptCaptures(
+                                wildcard1.getExtendsBound(), wildcard2.getExtendsBound())
+                        && isSameTypeExceptCaptures(
+                                wildcard1.getSuperBound(), wildcard2.getSuperBound());
+            default:
+                return false;
+        }
     }
 
     /**
