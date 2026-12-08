@@ -37,4 +37,45 @@ public class SwitchExpressionResultUnboxingKey {
         }) {}
     }
 
+    void otherForms(int k, boolean c, @Nullable Boolean b, Boolean t) {
+        if (switch (k) {
+            case 1:
+                // :: error: (condition.nullable)
+                yield b;
+            default:
+                yield t;
+        }) {}
+        int x =
+                (switch (k) {
+                            // :: error: (condition.nullable)
+                            case 1 -> b;
+                            default -> t;
+                        })
+                        ? 1
+                        : 2;
+        if (switch (k) {
+            // :: error: (condition.nullable)
+            case 1 -> c ? b : t;
+            default -> t;
+        }) {}
+    }
+
+    void selector(int k, @Nullable Integer i, Integer j) {
+        switch (switch (k) {
+            // :: error: (switching.nullable)
+            case 1 -> i;
+            default -> j;
+        }) {
+            default -> {}
+        }
+    }
+
+    void notACondition(int k, @Nullable Integer i, Integer j) {
+        int z =
+                switch (k) {
+                    // :: error: (unboxing.of.nullable)
+                    case 1 -> i;
+                    default -> j;
+                };
+    }
 }
