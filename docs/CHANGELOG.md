@@ -240,9 +240,11 @@ so does a constructor of `Inner`, also for an anonymous class.
 
 A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
 as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
-type with a raw bound, as `u.new Inner().get()` for `<U extends Outer>`. A qualified superclass
-constructor invocation `o.super(...)` of a member type of a raw type uses the erased constructor
-type, as `o.new Inner(...)` does.
+type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for `<U extends
+Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)` is now that
+of the superclass, independent of the type of `o`: it is erased if the superclass is a member of a
+raw type, and an `o` with other type arguments than the enclosing type of the superclass is
+reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
 
 A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
 receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the

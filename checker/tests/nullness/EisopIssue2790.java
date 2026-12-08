@@ -83,6 +83,42 @@ public class EisopIssue2790 {
         u.new Inner().get().hashCode();
     }
 
+    static class SubRaw extends Outer {
+        SubRaw() {
+            super(null);
+        }
+    }
+
+    <U extends SubRaw> void subclassOfRawEnclosing(U u, List<@Nullable String> l) {
+        // :: error: (dereference.of.nullable)
+        u.new Inner().get().hashCode();
+        u.new Inner(l);
+        u.new Inner(l) {};
+        // :: error: (dereference.of.nullable)
+        u.new Inner() {}.get().hashCode();
+    }
+
+    // The constructor of a qualified superclass constructor invocation is that of the superclass,
+    // whatever the type of the enclosing instance.
+    class M1 extends Outer.Inner {
+        M1(Outer<String> o, List<@Nullable String> l) {
+            o.super(l);
+        }
+    }
+
+    class M2 extends Outer<String>.Inner {
+        M2(Outer o, List<@Nullable String> l) {
+            // :: error: (argument.type.incompatible)
+            o.super(l);
+        }
+    }
+
+    class M3 extends Outer.Inner {
+        M3(SubRaw o, List<@Nullable String> l) {
+            o.super(l);
+        }
+    }
+
     <U extends Outer & Runnable> void intersectionEnclosing(U u) {
         // :: error: (dereference.of.nullable)
         u.new Inner().get().hashCode();
