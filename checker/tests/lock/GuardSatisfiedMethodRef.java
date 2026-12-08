@@ -103,4 +103,15 @@ public class GuardSatisfiedMethodRef {
         // :: error: (methodref.receiver.invalid)
         Function<GuardSatisfiedMethodRef, Integer> b = GuardSatisfiedMethodRef::held;
     }
+
+    @net.jcip.annotations.GuardedBy("lock") int heldJcip(@GuardSatisfied GuardSatisfiedMethodRef this) {
+        return 0;
+    }
+
+    void holdingJcip() {
+        // :: error: (methodref.receiver.bound.invalid)
+        Supplier<Integer> a = this::heldJcip;
+        // :: error: (methodref.receiver.invalid)
+        Function<GuardSatisfiedMethodRef, Integer> b = GuardSatisfiedMethodRef::heldJcip;
+    }
 }
