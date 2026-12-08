@@ -17,6 +17,10 @@ public class EisopIssue2791 {
         T id(T x) {
             return x;
         }
+
+        <U extends @Nullable Object> T first(U u) {
+            throw new Error();
+        }
     }
 
     static class SubBox extends Box<@Nullable String> {}
@@ -84,6 +88,15 @@ public class EisopIssue2791 {
         // :: error: (methodref.return.invalid)
         EisopIssue2791.<Box<@Nullable String>, String>app(nullableBox, Box::get);
     }
+
+    // For a generic method, type argument inference also covers the return type, so an
+    // incompatible return type makes inference fail, with a raw or a parameterized qualifier.
+    // :: error: (type.arguments.not.inferred)
+    BiFunction<Box<@Nullable String>, Integer, String> generic = Box::first;
+    // :: error: (type.arguments.not.inferred)
+    BiFunction<Box<@Nullable String>, Integer, String> genericPar = Box<@Nullable String>::first;
+    BiFunction<Box<@Nullable String>, Integer, @Nullable String> genericOk = Box::first;
+    BiFunction<Box<String>, Integer, String> genericNonNull = Box::first;
 
     // The type to search is the raw type, whose members have their erased types.
     Function<Box, @Nullable Object> rawTarget = Box::get;
