@@ -1,11 +1,11 @@
 package org.checkerframework.framework.util.typeinference8;
 
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
-import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
 
@@ -528,8 +528,9 @@ public class InvocationTypeInference {
             AbstractType fi = formals.get(i);
             if (notPertinentToApplicability(ei, fi)) {
                 Expression argConstraint = new Expression("Argument constraint", ei, fi);
-                if (!argConstraint.getInputVariables().isEmpty()
-                        && mentionsVariablesOnlyAsTypeArguments(fi)) {
+                if (hasResultExpressions(ei)
+                        && mentionsVariablesOnlyAsTypeArguments(fi)
+                        && !argConstraint.getInputVariables().isEmpty()) {
                     addStandaloneResultExpressionConstraints(ei, fi, c);
                 }
                 c.add(argConstraint);
@@ -576,23 +577,27 @@ public class InvocationTypeInference {
      */
     private void addStandaloneResultExpressionConstraints(
             ExpressionTree ei, AbstractType fi, ConstraintSet c) {
-        if (ei instanceof ParenthesizedTree) {
-            addStandaloneResultExpressionConstraints(TreeUtils.withoutParens(ei), fi, c);
-        } else if (ei instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditional = (ConditionalExpressionTree) ei;
-            addStandaloneResultExpressionConstraints(conditional.getTrueExpression(), fi, c);
-            addStandaloneResultExpressionConstraints(conditional.getFalseExpression(), fi, c);
-        } else if (TreeUtils.isSwitchExpression(ei)) {
-            new FunctionalSwitchExpressionScanner<Void, Void>(
-                            (ExpressionTree tree, Void unused) -> {
-                                addStandaloneResultExpressionConstraints(tree, fi, c);
-                                return null;
-                            },
-                            (c1, c2) -> null)
-                    .scanSwitchExpression(ei, null);
+        ei = TreeUtils.withoutParens(ei);
+        List<ExpressionTree> resultExpressions = TreeUtils.getResultExpressions(ei);
+        if (!resultExpressions.isEmpty()) {
+            for (ExpressionTree resultExpression : resultExpressions) {
+                addStandaloneResultExpressionConstraints(resultExpression, fi, c);
+            }
         } else if (!InferenceFactory.isPolyExpression(ei)) {
             c.add(new Expression("Argument constraint", ei, fi));
         }
+    }
+
+    /**
+     * Returns true if {@code ei}, without parentheses, is a conditional or switch expression.
+     *
+     * @param ei an expression
+     * @return true if {@code ei}, without parentheses, is a conditional or switch expression
+     */
+    private static boolean hasResultExpressions(ExpressionTree ei) {
+        ExpressionTree withoutParens = TreeUtils.withoutParens(ei);
+        return withoutParens instanceof ConditionalExpressionTree
+                || TreeUtils.isSwitchExpression(withoutParens);
     }
 
     /**
