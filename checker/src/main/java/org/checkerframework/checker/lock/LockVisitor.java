@@ -326,8 +326,10 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
     /**
      * Skips the receiver subtype check of a method reference to a method with a
      * {@code @GuardSatisfied} receiver, such as {@code Object::getClass}, if the receiver it is
-     * invoked with is {@code @GuardedBy({})}. The function can be invoked at any time, when it is
-     * not known which locks are held, so a receiver that is guarded by a lock is still rejected.
+     * invoked with is {@code @GuardedBy({})} and the method has no preconditions, such as
+     * {@code @Holding}. The function can be invoked at any time, when it is not known which locks
+     * are held, so a receiver that is guarded by a lock is still rejected, and so is a method that
+     * requires a lock to be held.
      *
      * @param tree the method reference
      * @param receiverDecl the type of the receiver of the referenced method
@@ -346,7 +348,11 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         }
         AnnotationMirror argGb =
                 receiverArg.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
-        return AnnotationUtils.areSame(argGb, atypeFactory.GUARDEDBY);
+        if (!AnnotationUtils.areSame(argGb, atypeFactory.GUARDEDBY)) {
+            return false;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        return atypeFactory.getContractsFromMethod().getPreconditions(method).isEmpty();
     }
 
     @Override

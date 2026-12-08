@@ -259,9 +259,9 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
-The Lock Checker accepts a method reference to a method with a `@GuardSatisfied` receiver, such as
-`Object::getClass` or `String::hashCode`, if the receiver is guarded by no lock, as it accepts the
-corresponding method invocation.
+The Lock Checker accepts the receiver of a method reference to a method with a `@GuardSatisfied`
+receiver, such as `Object::getClass` or `String::hashCode`, if the receiver is guarded by no lock
+and the method does not require a lock to be held, as with `@Holding`.
 
 ### Implementation details
 
