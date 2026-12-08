@@ -7513,17 +7513,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
-     * type variables are the same and a captured type variable is the same as any wildcard. Type
-     * argument inference instantiates a capture variable with a fresh captured type variable, which
-     * differs from the one that javac created for the same wildcard, and the Java type of a method
-     * reference has the wildcards of the return type of its compile-time declaration where
-     * inference has captured type variables. javac has already checked the Java types, so this
-     * method does not compare the bounds of a captured type variable. Two wildcards are the same if
-     * their bounds are.
+     * type variables are the same, and a captured type variable in {@code type1} is the same as a
+     * wildcard in {@code type2} if its wildcard is. Type argument inference instantiates a capture
+     * variable with a fresh captured type variable, which differs from the one that javac created
+     * for the same wildcard, and the Java type of a method reference has the wildcards of the
+     * return type of its compile-time declaration where inference has captured type variables.
      *
-     * @param type1 a type, or null for a missing wildcard bound
-     * @param type2 a type, or null for a missing wildcard bound
-     * @return true if the types only differ in their captured type variables and wildcards
+     * @param type1 a type from type argument inference, or null for a missing wildcard bound
+     * @param type2 a type from javac, or null for a missing wildcard bound
+     * @return true if the types differ only in captured type variables, or in a captured type
+     *     variable in {@code type1} where {@code type2} has the same wildcard
      */
     private boolean isSameTypeExceptCaptures(
             @Nullable TypeMirror type1, @Nullable TypeMirror type2) {
@@ -7533,8 +7532,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (types.isSameType(type1, type2)) {
             return true;
         }
-        if (TypesUtils.isCapturedTypeVariable(type1) || TypesUtils.isCapturedTypeVariable(type2)) {
-            return isCaptureOrWildcard(type1) && isCaptureOrWildcard(type2);
+        if (TypesUtils.isCapturedTypeVariable(type1)) {
+            if (type2.getKind() == TypeKind.WILDCARD) {
+                return isSameTypeExceptCaptures(
+                        TypesUtils.getCapturedWildcard((TypeVariable) type1), type2);
+            }
+            return TypesUtils.isCapturedTypeVariable(type2);
         }
         if (type1.getKind() != type2.getKind()) {
             return false;
@@ -7572,16 +7575,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             default:
                 return false;
         }
-    }
-
-    /**
-     * Returns true if {@code type} is a captured type variable or a wildcard.
-     *
-     * @param type a type
-     * @return true if {@code type} is a captured type variable or a wildcard
-     */
-    private static boolean isCaptureOrWildcard(TypeMirror type) {
-        return type.getKind() == TypeKind.WILDCARD || TypesUtils.isCapturedTypeVariable(type);
     }
 
     /**

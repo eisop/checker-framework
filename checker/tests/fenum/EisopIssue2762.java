@@ -1,6 +1,6 @@
 // A method reference to getClass returns Class<? extends @FenumTop Arg>.  The function type of a
-// method reference or lambda whose target type is a wildcard-parameterized functional interface
-// keeps the qualifiers of the wildcards in the inferred type argument.
+// method reference whose target type is a wildcard-parameterized functional interface keeps the
+// qualifiers of the wildcards in the inferred type argument.  The lambdas are for comparison.
 
 import org.checkerframework.checker.fenum.qual.FenumTop;
 
