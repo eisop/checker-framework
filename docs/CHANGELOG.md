@@ -259,6 +259,11 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+A captured type variable whose upper bound is another type variable, such as the capture of
+`? extends @Nullable B`, is no longer treated as the same type as an unrelated captured type
+variable. This fixes a missed `methodref.return.invalid` error for a method reference that returns
+a `Box<? extends @Nullable B>` where a `Box<? extends B>` is expected.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
