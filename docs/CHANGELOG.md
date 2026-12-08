@@ -284,6 +284,12 @@ applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFo
 `needs((lock))` satisfies a `@Holding("#1")` precondition, and a refinement of `m((a))` by an
 `instanceof` with an annotated type applies to `m(a)`.
 
+The Nullness Checker reports a possibly-null `Boolean` result expression of a switch expression,
+or operand of a conditional expression whose other operand is a `boolean`, that is a condition as
+`condition.nullable` instead of `unboxing.of.nullable`, as it already did for `c ? b : t` with two
+`Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
+must be changed to `nullness:condition.nullable`.
+
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
