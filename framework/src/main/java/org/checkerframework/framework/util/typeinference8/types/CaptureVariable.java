@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.typeinference8.types;
 import com.sun.source.tree.ExpressionTree;
 
 import org.checkerframework.checker.interning.qual.Interned;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
@@ -14,6 +15,12 @@ import javax.lang.model.type.TypeVariable;
 @Interned public class CaptureVariable extends Variable {
 
     /**
+     * The wildcard that this variable captures, or null if the captured type argument is not a
+     * wildcard.
+     */
+    private final @Nullable AbstractType capturedWildcard;
+
+    /**
      * Creates a captured variable.
      *
      * @param type the annotated type variable that is captured
@@ -21,14 +28,28 @@ import javax.lang.model.type.TypeVariable;
      * @param invocation invocation expression for the variable
      * @param context the context
      * @param map a mapping from type variable to inference variable
+     * @param capturedWildcard the wildcard that this variable captures, or null if the captured
+     *     type argument is not a wildcard
      */
     CaptureVariable(
             AnnotatedTypeVariable type,
             TypeVariable typeVariableJava,
             ExpressionTree invocation,
             Java8InferenceContext context,
-            Theta map) {
+            Theta map,
+            @Nullable AbstractType capturedWildcard) {
         super(type, typeVariableJava, invocation, context, map, context.getNextCaptureVariableId());
+        this.capturedWildcard = capturedWildcard;
+    }
+
+    /**
+     * Returns the wildcard that this variable captures, or null if the captured type argument is
+     * not a wildcard.
+     *
+     * @return the wildcard that this variable captures, or null
+     */
+    public @Nullable AbstractType getCapturedWildcard() {
+        return capturedWildcard;
     }
 
     @Override

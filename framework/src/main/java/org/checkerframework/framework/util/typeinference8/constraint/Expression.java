@@ -24,7 +24,6 @@ import org.checkerframework.framework.util.typeinference8.util.Java8InferenceCon
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
@@ -134,21 +133,12 @@ public class Expression extends TypeConstraint {
         if (expression instanceof ParenthesizedTree) {
             return new Expression(this, TreeUtils.withoutParens(expression), T);
         }
-        if (expression instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-            return new ConstraintSet(
-                    new Expression(this, conditional.getTrueExpression(), T),
-                    new Expression(this, conditional.getFalseExpression(), T));
-        }
-        if (TreeUtils.isSwitchExpression(expression)) {
+        if (expression instanceof ConditionalExpressionTree
+                || TreeUtils.isSwitchExpression(expression)) {
             ConstraintSet set = new ConstraintSet();
-            new FunctionalSwitchExpressionScanner<Void, Void>(
-                            (ExpressionTree valueTree, Void unused) -> {
-                                set.add(new Expression(this, valueTree, T));
-                                return null;
-                            },
-                            (c1, c2) -> null)
-                    .scanSwitchExpression(expression, null);
+            for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
+                set.add(new Expression(this, result, T));
+            }
             return set;
         }
         return null;
