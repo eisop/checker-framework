@@ -219,6 +219,13 @@ generic class, written with the raw name, as `Outer.Inner::m`. The type argument
 types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
 has its erased type also if the inner class has no type parameters of its own.
 
+A method reference whose type before `::` is a raw type or a member type of a raw type, as
+`Box::get` or `Outer.Inner::m`, and that is not compatible with its target type now reports the
+same error as the parameterized form `Box<@Nullable String>::get`, such as
+`methodref.return.invalid`, instead of `type.arguments.not.inferred`. The type arguments of the raw
+type are those of the first parameter of the function type (JLS 15.13.1). This holds if the method
+has no type parameters of its own.
+
 A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
 for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
 This fixes a crash of type argument inference for a method reference such as `super::pick` or
@@ -230,6 +237,14 @@ error. Likewise, a member type of a raw type, such as `Outer.Inner` for a generi
 now raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its
 erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
 so does a constructor of `Inner`, also for an anonymous class.
+
+A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
+as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
+type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for `<U extends
+Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)` is now that
+of the superclass, independent of the type of `o`: it is erased if the superclass is a member of a
+raw type, and an `o` with other type arguments than the enclosing type of the superclass is
+reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
 
 A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
 receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
@@ -259,7 +274,26 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+The Lock Checker accepts the receiver of a method reference to a method with a `@GuardSatisfied`
+receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
+and the method does not require a lock to be held, as with `@Holding`.
+
+Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
+expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
+applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
+`needs((lock))` satisfies a `@Holding("#1")` precondition, and a refinement of `m((a))` by an
+`instanceof` with an annotated type applies to `m(a)`.
+
+The Nullness Checker reports a possibly-null `Boolean` result expression of a switch expression,
+or operand of a conditional expression whose other operand is a `boolean`, that is a condition as
+`condition.nullable` instead of `unboxing.of.nullable`, as it already did for `c ? b : t` with two
+`Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
+must be changed to `nullness:condition.nullable`.
+
 ### Implementation details
+
+`BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
+`skipReceiverSubtypeCheck` for the receiver of a method reference.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
@@ -333,6 +367,9 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2789
+eisop#2790
+eisop#2791
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

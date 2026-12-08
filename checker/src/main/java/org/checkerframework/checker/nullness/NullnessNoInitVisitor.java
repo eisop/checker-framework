@@ -25,6 +25,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.SynchronizedTree;
@@ -63,7 +64,6 @@ import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
-import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtilsAfterJava11;
@@ -1199,21 +1199,46 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
     /**
      * Returns the error key for the unboxing of a possibly-null {@code tree}: {@code
      * condition.nullable} if {@code tree} is a condition, {@code switching.nullable} if it is a
-     * switch selector, and {@code unboxing.of.nullable} otherwise.
+     * switch selector, and {@code unboxing.of.nullable} otherwise. A result expression of a switch
+     * expression and the second or third operand of a conditional expression get the key of the
+     * switch or conditional expression, possibly parenthesized.
      *
      * @param tree an expression that is unboxed
      * @return the error key for the unboxing of {@code tree}
      */
     private @CompilerMessageKey String unboxingMessageKey(ExpressionTree tree) {
         TreePath path = atypeFactory.getPath(tree);
-        if (path == null || path.getParentPath() == null) {
+        if (path == null) {
             return UNBOXING_OF_NULLABLE;
         }
-        Pair<Tree, Tree> enclosingPair = TreePathUtil.enclosingNonParen(path);
-        Tree parent = enclosingPair.first;
-        // child is tree or a parenthesized version of it.
+        // javac unboxes a result expression of a switch expression, or an operand of a conditional
+        // expression whose other operand is primitive, where the switch or conditional
+        // expression is used, so climb to that expression.
+        TreePath parentPath;
+        while ((parentPath = path.getParentPath()) != null) {
+            Tree parentTree = parentPath.getLeaf();
+            @SuppressWarnings("interning:not.interned") // comparing AST nodes
+            boolean isConditionalOperand =
+                    parentTree instanceof ConditionalExpressionTree
+                            && ((ConditionalExpressionTree) parentTree).getCondition()
+                                    != path.getLeaf();
+            if (parentTree instanceof ParenthesizedTree || isConditionalOperand) {
+                path = parentPath;
+                continue;
+            }
+            TreePath switchPath =
+                    TreePathUtil.pathToSwitchExpressionOfResult(path.getLeaf(), parentPath);
+            if (switchPath == null) {
+                break;
+            }
+            path = switchPath;
+        }
+        if (parentPath == null) {
+            return UNBOXING_OF_NULLABLE;
+        }
+        Tree parent = parentPath.getLeaf();
         @SuppressWarnings("interning:assignment.type.incompatible") // comparing AST nodes
-        @InternedDistinct Tree child = enclosingPair.second;
+        @InternedDistinct Tree child = path.getLeaf();
         Tree condition = null;
         Tree selector = null;
         if (parent instanceof IfTree) {
