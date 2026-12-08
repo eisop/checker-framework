@@ -54,7 +54,9 @@ really fired (a missed wakeup is possible; if it is late, look anyway).
   (`gh run rerun <run> --failed`) before investigating.
 - A macOS job cancelled with the annotation "The job was not acquired by Runner
   of type hosted even after multiple attempts" never ran: GitHub had no macOS
-  runner. It is not a failure of the change. `gh run rerun <run> --failed` is
+  runner. `gh pr checks` lists it as `fail`; tell it from a real failure by
+  `gh api repos/eisop/checker-framework/actions/jobs/<job id> -q '{runner_name,steps:(.steps|length)}'`,
+  which shows an empty runner name and zero steps. It is not a failure of the change. `gh run rerun <run> --failed` is
   refused ("cannot be rerun") until every other job of the run has finished;
   rerun it then. If it is cancelled again, tell the maintainer instead of
   retrying in a loop: auto-merge stays blocked until the job passes.
@@ -491,6 +493,13 @@ tried:
 
 Both were invisible to `./gradlew test` on JDK 21.
 
+The same holds for test inputs that need an unchecked conversion. A Nullness
+test called `o.super(...)` with a raw `o` for a superclass `Outer<String>.Inner`;
+javac 21 and 26 accept that with an unchecked warning, and the early-access
+javac 28 rejects it. A javac error in one file fails the whole test directory,
+reported as hundreds of missing diagnostics. Keep test inputs free of such
+conversions unless the test is about them.
+
 **Run the other JDKs when the change touches anything version-sensitive** —
 `javacutil`, anything reading `com.sun.*` or `javax.lang.model`, the language
 features a test source uses, or a `@requires`/skip marker:
@@ -593,7 +602,9 @@ The `misc` CI job (`checker/bin-devel/test-misc.sh`) runs lint that a
 normal build skips. Two of its checks catch things that compile and test
 green but still fail CI:
 
-- **`./gradlew javadocDoclintAll`** runs `-Xdoclint:all` at the **PRIVATE**
+- **`./gradlew javadocDoclintAll`** is a task of the root project only;
+  `:checker:javadocDoclintAll` does not exist and fails at once, which can be
+  mistaken for a clean run. It runs `-Xdoclint:all` at the **PRIVATE**
   member level — stricter than `:framework:javadoc` (PUBLIC), so it
   validates javadoc on private methods/fields. The recurring footgun: a
   `{@link Foo#bar}` to a class in a **sibling package that the code does not
@@ -639,6 +650,12 @@ green but still fail CI:
   `*.py`. A patch that adds or edits such a file passes `assemble`/`alltests`
   but fails this CI job if any of those flag it (real example: new `.sh`/`.py`
   skill scripts).
+- **`markdown-style-check` runs `pymarkdownlnt` on every `*.md`**, including
+  `docs/CHANGELOG.md`. It reads text inside backticks too: a code span with a
+  parenthesized array followed by an index, a parenthesized `a` directly
+  followed by `[i]`, failed a changelog entry with MD011 "Reversed link syntax". Check a changed
+  Markdown file with
+  `uvx pymarkdownlnt --config .plume-scripts/.pymarkdown scan <f.md>`.
 - **shfmt is NOT enough — run shellcheck too.** `shfmt`/`make shell-style-fix`
   only *reformat*; they do not catch `shellcheck` lint such as **SC2034**
   (unused variable — e.g. a `for rep in 1 2` counter the body never reads; fix
@@ -658,7 +675,7 @@ green but still fail CI:
   downloads it to `./.checkbashisms` — a build artifact that is gitignored, not
   committed.
 
-## Javadoc on every method you touch (and its neighbors)
+## Javadoc on every member you touch (and its neighbors)
 
 `require-javadoc` + `ci-lint-diff` flag any **changed** line lacking
 documentation, so adding or moving a line next to an undocumented
@@ -673,7 +690,9 @@ rather than waiting for CI:
   which `require-javadoc` checks just like production code.
 - **Also document anything directly adjacent** to your change — the
   declaration immediately above or below an inserted line can land in the
-  diff hunk and get flagged even though you did not mean to touch it.
+  diff hunk and get flagged even though you did not mean to touch it. A new
+  documented field in `GuiEffectVisitor` failed `misc` because the two
+  undocumented fields above it and the constructor below it were in its hunk.
 - A brand-new file has *every* line counted as changed, so document all
   of its members, not just the one you care about.
 - Match the surrounding wording convention (e.g. existing `getTestDirs`
