@@ -58,12 +58,21 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     protected final boolean debugSpew;
 
     // effStack and currentMethods should always be the same size.
+
+    /** The effects of the enclosing method declarations, innermost first. */
     protected final ArrayDeque<Effect> effStack;
+
+    /** The enclosing method declarations, innermost first. */
     protected final ArrayDeque<MethodTree> currentMethods;
 
     /** The expressions that {@link #scanUp} has rechecked; see {@link #firstRecheck}. */
     private final Set<Tree> rechecked = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    /**
+     * Creates a GuiEffectVisitor.
+     *
+     * @param checker the checker that uses this visitor
+     */
     public GuiEffectVisitor(BaseTypeChecker checker) {
         super(checker);
         debugSpew = checker.getLintOption("debugSpew", false);
@@ -95,6 +104,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         // TODO: Undo this hack!
     }
 
+    /** An override checker that permits a safe override of a method of a safe instantiation. */
     protected class GuiEffectOverrideChecker extends OverrideChecker {
         /**
          * Extend the receiver part of the method override check. We extend the standard check, to
