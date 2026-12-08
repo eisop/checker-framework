@@ -290,6 +290,13 @@ or operand of a conditional expression whose other operand is a `boolean`, that 
 `Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
 must be changed to `nullness:condition.nullable`.
 
+The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
+be `@UI` also if it is a result expression of a conditional or switch expression, or
+parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
+constructor or that is the body of an expression lambda, and reports each such value once. It no
+longer crashes when one is passed as a variable-arity argument or created in an instance
+initializer block.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of

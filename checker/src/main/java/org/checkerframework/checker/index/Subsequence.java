@@ -10,6 +10,7 @@ import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.index.qual.HasSubsequence;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.common.basetype.BaseTypeVisitor;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
@@ -67,7 +68,7 @@ public class Subsequence {
 
     /**
      * Returns true if {@code valueTree} is a result expression of the value of the assignment or
-     * variable declaration at the leaf of {@code path}, rather than the value itself. {@code
+     * variable declaration at the leaf of {@code path}, rather than the value itself. {@link
      * BaseTypeVisitor#commonAssignmentCheck(Tree, ExpressionTree, String, Object[])} checks each
      * result expression of an assigned conditional or switch expression with another call, but the
      * {@link HasSubsequence} checks depend only on the variable, so they are made once, for the
