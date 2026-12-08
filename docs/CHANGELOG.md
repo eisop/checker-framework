@@ -280,7 +280,7 @@ and the method does not require a lock to be held, as with `@Holding`.
 
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
-applying to it. For example, `(a)[i]` is a safe array access for an `@IndexFor("a") int i`,
+applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
 `needs((lock))` satisfies a `@Holding("#1")` precondition, and a refinement of `m((a))` by an
 `instanceof` with an annotated type applies to `m(a)`.
 
