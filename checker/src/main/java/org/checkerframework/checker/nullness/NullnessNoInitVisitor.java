@@ -1163,37 +1163,36 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
 
     /**
      * Reports {@code errMsg} for the possibly-null {@code tree}. If {@code tree} is a conditional
-     * expression, reports it at each operand that may be null instead, so that the error points at
-     * the null value.
+     * or switch expression, reports it at each result expression that may be null instead, so that
+     * the error points at the null value.
      *
      * @param tree a possibly-null expression
      * @param errMsg the error key
      */
     private void reportPossiblyNull(ExpressionTree tree, @CompilerMessageKey String errMsg) {
-        if (tree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
-            boolean reported = reportPossiblyNullOperand(conditional.getTrueExpression(), errMsg);
-            reported |= reportPossiblyNullOperand(conditional.getFalseExpression(), errMsg);
-            if (reported) {
-                return;
-            }
+        boolean reported = false;
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
+            reported |= reportPossiblyNullResult(result, errMsg);
         }
-        checker.reportError(tree, errMsg, tree);
+        if (!reported) {
+            checker.reportError(tree, errMsg, tree);
+        }
     }
 
     /**
-     * Reports {@code errMsg} for an operand of a conditional expression if the operand may be null.
+     * Reports {@code errMsg} for a result expression of a conditional or switch expression if the
+     * result expression may be null.
      *
-     * @param operand an operand of a conditional expression
+     * @param result a result expression of a conditional or switch expression
      * @param errMsg the error key
      * @return true if an error was reported
      */
-    private boolean reportPossiblyNullOperand(
-            ExpressionTree operand, @CompilerMessageKey String errMsg) {
-        if (atypeFactory.getAnnotatedType(operand).hasEffectiveAnnotation(NONNULL)) {
+    private boolean reportPossiblyNullResult(
+            ExpressionTree result, @CompilerMessageKey String errMsg) {
+        if (atypeFactory.getAnnotatedType(result).hasEffectiveAnnotation(NONNULL)) {
             return false;
         }
-        reportPossiblyNull(TreeUtils.withoutParens(operand), errMsg);
+        reportPossiblyNull(TreeUtils.withoutParens(result), errMsg);
         return true;
     }
 

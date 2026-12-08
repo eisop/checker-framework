@@ -38,7 +38,10 @@ public class LessThanVisitor extends BaseTypeVisitor<LessThanAnnotatedTypeFactor
         // check that when an assignment to a variable declared as @HasSubsequence(a, from, to)
         // occurs, from <= to.
 
-        Subsequence subSeq = Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
+        Subsequence subSeq =
+                Subsequence.isResultOfAssignedValue(valueTree, getCurrentPath())
+                        ? null
+                        : Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
         if (subSeq != null) {
             AnnotationMirror anm;
             try {
