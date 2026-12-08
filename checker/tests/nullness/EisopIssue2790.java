@@ -5,6 +5,7 @@
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
+import java.util.function.Function;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
 public class EisopIssue2790 {
@@ -80,5 +81,33 @@ public class EisopIssue2790 {
 
     <U extends Outer<String>> void typeVariableEnclosingParameterized(U u) {
         u.new Inner().get().hashCode();
+    }
+
+    <U extends Outer & Runnable> void intersectionEnclosing(U u) {
+        // :: error: (dereference.of.nullable)
+        u.new Inner().get().hashCode();
+    }
+
+    <U extends Outer<String> & Runnable> void intersectionEnclosingParameterized(U u) {
+        u.new Inner().get().hashCode();
+    }
+
+    <V extends Outer, U extends V> void typeVariableBoundEnclosing(U u) {
+        // :: error: (dereference.of.nullable)
+        u.new Inner().get().hashCode();
+    }
+
+    void wildcardEnclosing(List<? extends Outer> l, List<? extends Outer<String>> lp) {
+        // :: error: (dereference.of.nullable)
+        l.get(0).new Inner().get().hashCode();
+        lp.get(0).new Inner().get().hashCode();
+    }
+
+    // A type variable is not raw itself, so a method reference with a type variable before :: is
+    // not checked like one with a raw type there.
+    <U extends Outer.Inner> void typeVariableMethodRef() {
+        Function<U, @Nullable Object> f = U::get;
+        // :: error: (methodref.return.invalid)
+        Function<U, Object> g = U::get;
     }
 }

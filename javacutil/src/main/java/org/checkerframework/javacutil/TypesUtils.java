@@ -1530,7 +1530,8 @@ public final class TypesUtils {
      * Returns true if {@code type} or one of its enclosing types is raw. A member type of a raw
      * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
      * if it has no type parameters itself. An enclosing type that is a type variable is raw if its
-     * upper bound is.
+     * upper bound, or the class bound of an intersection upper bound, is. A type variable is not
+     * raw itself, so this returns false if {@code type} is a type variable.
      *
      * @param type the type to check
      * @return true if {@code type} or one of its enclosing types is raw
@@ -1540,18 +1541,21 @@ public final class TypesUtils {
         // type of an inner class instance creation, also if that is a type variable, and then
         // considers the created type raw. Here, the created type is raw only if the upper bound
         // of the type variable is.
-        while (true) {
-            if (type.getKind() == TypeKind.TYPEVAR) {
+        while (type.getKind() == TypeKind.DECLARED) {
+            if (isRaw(type)) {
+                return true;
+            }
+            type = ((DeclaredType) type).getEnclosingType();
+            while (type.getKind() == TypeKind.TYPEVAR) {
                 type = ((TypeVariable) type).getUpperBound();
-            } else if (type.getKind() == TypeKind.DECLARED) {
-                if (isRaw(type)) {
-                    return true;
-                }
-                type = ((DeclaredType) type).getEnclosingType();
-            } else {
-                return false;
+            }
+            if (type.getKind() == TypeKind.INTERSECTION) {
+                // An inner class is a member of a class, and the class bound of an intersection
+                // comes first.
+                type = ((IntersectionType) type).getBounds().get(0);
             }
         }
+        return false;
     }
 
     /**
