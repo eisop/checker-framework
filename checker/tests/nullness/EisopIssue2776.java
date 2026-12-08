@@ -4,6 +4,7 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
 import java.util.function.Function;
 
 public class EisopIssue2776 {
@@ -23,6 +24,24 @@ public class EisopIssue2776 {
 
     static Coll<String, ?> nonNullColl() {
         throw new Error();
+    }
+
+    static List<? extends @Nullable Number> nullableNumbers() {
+        throw new Error();
+    }
+
+    static List<? extends Number> nonNullNumbers() {
+        throw new Error();
+    }
+
+    void capturedResult(Str<List<? extends @Nullable Number>> s) {
+        s.map(x -> x.get(0));
+        s.map(x -> nullableNumbers().get(0));
+        // :: error: (dereference.of.nullable)
+        s.map(x -> x.get(0)).get().intValue();
+        // :: error: (dereference.of.nullable)
+        s.map(x -> nullableNumbers().get(0)).get().intValue();
+        s.map(x -> nonNullNumbers().get(0)).get().intValue();
     }
 
     void nullableTypeArgument(Str<String> s) {

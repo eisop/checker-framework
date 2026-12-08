@@ -7,6 +7,12 @@ import java.util.function.Function;
 public class EisopIssue2776 {
     interface Coll<T, A, R> {}
 
+    interface Pair<A, B> {}
+
+    class Outer<X> {
+        class Inner {}
+    }
+
     interface Str<T> {
         <R> Str<R> map(Function<? super T, ? extends R> f);
     }
@@ -24,6 +30,18 @@ public class EisopIssue2776 {
     }
 
     static <T> Coll<T, ?, List<T>>[] toArray() {
+        throw new Error();
+    }
+
+    static <U> List<Pair<U, ?>> wrapWildcard(U u) {
+        throw new Error();
+    }
+
+    static <U> List<Pair<U, ? super Integer>> wrapSuper(U u) {
+        throw new Error();
+    }
+
+    <U> Outer<U>.Inner inner(U u) {
         throw new Error();
     }
 
@@ -48,6 +66,18 @@ public class EisopIssue2776 {
 
     Object chainArray(Str<String> s) {
         return s.map(x -> toArray()).map(c -> c);
+    }
+
+    Object chainNextToWildcard(Str<String> s) {
+        return s.map(x -> wrapWildcard(toList())).map(c -> c);
+    }
+
+    Object chainNextToSuperWildcard(Str<String> s) {
+        return s.map(x -> wrapSuper(toList())).map(c -> c);
+    }
+
+    Object chainEnclosingType(Str<String> s) {
+        return s.map(x -> inner(toList())).map(c -> c);
     }
 
     Object genericMethodReference(Str<String> s) {

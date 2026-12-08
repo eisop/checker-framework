@@ -3,9 +3,14 @@
 
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 public class EisopIssue2777 {
     interface Coll<T, A, R> {}
+
+    interface Box<T> {
+        T get();
+    }
 
     interface Str<T> {
         <R> Str<R> mapColl(Function<? super T, Coll<Object, ? extends R, List<Object>>> f);
@@ -39,5 +44,26 @@ public class EisopIssue2777 {
 
     Object lowerBounded(Str<String> s) {
         return s.mapColl(x -> toListSuper());
+    }
+
+    static <U> Box<? extends U> boxOfAny() {
+        throw new Error();
+    }
+
+    static Box<? extends Number> numbers() {
+        throw new Error();
+    }
+
+    static <T> Function<Supplier<Box<? extends T>>, T> apply(Box<T> b) {
+        throw new Error();
+    }
+
+    // The capture of the argument of apply is an upper bound of the type argument of boxOfAny.
+    int captureUpperBound() {
+        return apply(numbers()).apply(() -> boxOfAny()).intValue();
+    }
+
+    int captureUpperBoundMethodReference() {
+        return apply(numbers()).apply(EisopIssue2777::boxOfAny).intValue();
     }
 }

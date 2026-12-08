@@ -1,7 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -42,8 +41,6 @@ import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
@@ -383,17 +380,11 @@ public class InferenceFactory {
         argumentTree = TreeUtils.withoutParens(argumentTree);
         if (argumentTree == path.getLeaf()) {
             return true;
-        } else if (argumentTree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditionalExpressionTree =
-                    (ConditionalExpressionTree) argumentTree;
-            return isArgument(path, conditionalExpressionTree.getTrueExpression())
-                    || isArgument(path, conditionalExpressionTree.getFalseExpression());
-        } else if (TreeUtils.isSwitchExpression(argumentTree)) {
-            SwitchExpressionScanner<Boolean, Void> scanner =
-                    new FunctionalSwitchExpressionScanner<>(
-                            (tree, unused) -> isArgument(path, tree),
-                            (r1, r2) -> (r1 != null && r1) || (r2 != null && r2));
-            return scanner.scanSwitchExpression(argumentTree, null);
+        }
+        for (ExpressionTree result : TreeUtils.getResultExpressions(argumentTree)) {
+            if (isArgument(path, result)) {
+                return true;
+            }
         }
         return false;
     }
@@ -684,24 +675,23 @@ public class InferenceFactory {
         TypeMirror preColonTreeType = TreeUtils.typeOf(memRef.getQualifierExpression());
         if (TreeUtils.isDiamondMemberReference(memRef)
                 || TreeUtils.isLikeDiamondMemberReference(memRef)) {
-            // If memRef is a constructor or method of a generic class whose type argument isn't
-            // specified such as HashSet::new or HashSet::put
-            // then add variables for the type arguments to the class.
+            // If memRef is a constructor or method of a generic class whose type arguments are
+            // not specified, such as HashSet::new or HashSet::put, then add variables for the type
+            // arguments of the class.
             TypeElement classEle = (TypeElement) ((Type) preColonTreeType).asElement();
-            DeclaredType classTypeMirror = (DeclaredType) classEle.asType();
+            AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(classEle);
 
-            AnnotatedDeclaredType classType =
-                    (AnnotatedDeclaredType)
-                            typeFactory.getAnnotatedType(classTypeMirror.asElement());
-
-            if (((Type) preColonTreeType).getTypeArguments().isEmpty()) {
-                Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
-                for (TypeMirror typeMirror : classTypeMirror.getTypeArguments()) {
-                    if (typeMirror.getKind() != TypeKind.TYPEVAR) {
-                        throw new BugInCF("Expected type variable, found: %s", typeMirror);
-                    }
-                    TypeVariable pl = (TypeVariable) typeMirror;
-                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
+            // For a member type of a raw type, such as Outer.Inner::m, the type parameters of the
+            // enclosing types need variables, too. For a constructor reference, such as
+            // Inner::new, the enclosing instance determines the type arguments of the enclosing
+            // types, so they are not inferred.
+            boolean inferEnclosingTypes = TreeUtils.isLikeDiamondMemberReference(memRef);
+            for (AnnotatedDeclaredType type = classType;
+                    type != null;
+                    type = inferEnclosingTypes ? type.getEnclosingType() : null) {
+                for (AnnotatedTypeMirror typeArg : type.getTypeArguments()) {
+                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) typeArg;
+                    TypeVariable pl = atv.getUnderlyingType();
                     @SuppressWarnings("interning:interned.object.creation")
                     Variable al = new @Interned Variable(atv, pl, memRef, context, map);
                     map.put(pl, al);
@@ -771,16 +761,18 @@ public class InferenceFactory {
      *
      * @param tree invocation tree that created the capture bound
      * @param capturedType type that should be captured
+     * @param capturedTypeArgs the type arguments of {@code capturedType}
      * @return a mapping of the type variables of {@code capturedType} to capture inference
      *     variables
      */
-    public Theta createThetaForCapture(ExpressionTree tree, AbstractType capturedType) {
+    public Theta createThetaForCapture(
+            ExpressionTree tree, AbstractType capturedType, List<AbstractType> capturedTypeArgs) {
         // Don't save this theta, because there is also a noncapture theta for this tree.
         DeclaredType underlying = (DeclaredType) capturedType.getJavaType();
         TypeElement ele = TypesUtils.getTypeElement(underlying);
         AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(ele);
         Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
-        Iterator<AbstractType> typeArgs = capturedType.getTypeArguments().iterator();
+        Iterator<AbstractType> typeArgs = capturedTypeArgs.iterator();
         Theta map = new Theta();
         for (TypeParameterElement pEle : ele.getTypeParameters()) {
             TypeVariable pl = (TypeVariable) pEle.asType();
@@ -992,25 +984,18 @@ public class InferenceFactory {
         final MemberReferenceKind memRefKind = MemberReferenceKind.getMemberReferenceKind(memRef);
         AnnotatedTypeMirror enclosingType;
 
-        if (memRef.getMode() == ReferenceMode.NEW) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (TreeUtils.isDiamondMemberReference(memRef)) {
-                // The member reference is HashMap::new so the type arguments for HashMap must be
-                // inferred.
-                // So use the type declared type.
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.UNBOUND) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (enclosingType.getKind() == TypeKind.DECLARED
-                    && ((AnnotatedDeclaredType) enclosingType).isUnderlyingTypeRaw()) {
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.STATIC) {
+        if (memRef.getMode() == ReferenceMode.NEW
+                || memRefKind == MemberReferenceKind.UNBOUND
+                || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (TreeUtils.isDiamondMemberReference(memRef)
+                    || TreeUtils.isLikeDiamondMemberReference(memRef)) {
+                // For a raw type, as in HashMap::new or Outer.Inner::m, the type arguments are
+                // inferred, so use the declared type.
+                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
+                enclosingType = typeFactory.getAnnotatedType(typeEle);
+            }
         } else { // memRefKind == MemberReferenceKind.BOUND
             // The tree before :: is an expression.
             enclosingType = typeFactory.getAnnotatedType(preColonTree);
