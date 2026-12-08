@@ -596,10 +596,10 @@ Before submitting, always:
 1. `./gradlew assemble` — must succeed.
 2. `./gradlew :framework:test :javacutil:test :dataflow:test` — fast.
 3. The relevant checker test, e.g. `./gradlew :checker:NullnessTest`.
-4. Ideally `./gradlew alltests` — the canonical regression catch. (See
-   `cf-patch-style`'s "Test requirements" for the `JAVA_HOME`/jtreg red
-   herring — `No java executable at java` there is an environment issue,
-   not a regression.)
+4. `./gradlew alltests`, the canonical regression catch, runs in CI; see
+   `cf-patch-style`'s "Test requirements" for what to run locally. (When you
+   do run it locally, `No java executable at java` from jtreg is an
+   environment issue, not a regression; see the same section.)
 5. Re-capture JFR on the **full** workload (`./gradlew --no-daemon
    checknullness`, all subprojects — confirm `phase` shows no scope warning)
    and confirm the targeted metric moved. Report the **whole-worker sample
