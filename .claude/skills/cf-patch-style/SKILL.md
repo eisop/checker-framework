@@ -78,6 +78,12 @@ reproducer. A sentence such as "the same program without the capture is
 rejected" is a second experiment: run it before filing, and quote its output.
 A claim that you could not check goes in as a hypothesis.
 
+The same applies to every example in a CHANGELOG entry or a PR description:
+an example of what a change fixes must fail on master and pass on the branch.
+A CHANGELOG entry once named `String::hashCode` as a newly accepted method
+reference, but master already accepted it; and an issue cited a
+`stream.map(Object::toString)` false positive that did not reproduce.
+
 ## Check what is already pushed before amending or rebasing — and avoid force-pushes
 
 Before `git commit --amend`, `git rebase`, or any history rewrite, **check
