@@ -627,11 +627,11 @@ public class InvocationTypeInference {
 
     /**
      * Returns true if the reduction of a compatibility constraint for a standalone expression and
-     * {@code type} only yields bounds that equate an inference variable with a type: {@code type}
-     * is a declared type, and no type argument of {@code type} or of its enclosing types that
-     * mentions an inference variable is a wildcard. A non-wildcard type argument is compared for
-     * equality (JLS 18.2.3), and equality of types reduces to equality of their components, also of
-     * nested wildcards and arrays (JLS 18.2.4).
+     * {@code type} only yields bounds that equate an inference variable with a type, for the Java
+     * types: {@code type} is a declared type, and no type argument of {@code type} or of its
+     * enclosing types that mentions an inference variable is a wildcard. A non-wildcard type
+     * argument is compared for equality (JLS 18.2.3), and equality of types reduces to equality of
+     * their components, also of nested wildcards and arrays (JLS 18.2.4).
      *
      * @param type a type that is not proper
      * @return true if a standalone expression that is compatible with {@code type} only yields

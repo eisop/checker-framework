@@ -1,7 +1,7 @@
 // A standalone result expression of a conditional expression argument, or of the body of an
 // explicitly typed lambda argument, determines the type arguments together with the other
-// arguments,
-// even if another result expression is an implicitly typed lambda or an inexact method reference.
+// arguments, even if another result expression is an implicitly typed lambda or an inexact method
+// reference.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -42,6 +42,24 @@ public class EisopIssue2780 {
     @SafeVarargs
     static <T extends @Nullable Object, R> R varargs(T t, Function<T, R>... fs) {
         return fs[0].apply(t);
+    }
+
+    static <T extends @Nullable Object, R, F extends Function<T, R>> R bounded(F f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object, R> R wildcardSup(
+            Supplier<? extends Function<T, R>> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object> T enclosing(Function<T, Outer<T>.Inner> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object> T enclosingWildcard(
+            Function<T, Outer<? extends T>.Inner> f, T t) {
+        throw new Error();
     }
 
     static <T extends @Nullable Object> T test(Predicate<? extends T> p, T t) {
@@ -174,5 +192,29 @@ public class EisopIssue2780 {
 
     String standaloneNextToInvocation(boolean b, boolean c, Function<@Nullable String, String> s) {
         return app(b ? s : c ? id(s) : x -> "b", "a");
+    }
+
+    void enclosingTypeOfReturnType(boolean b, Outer<@Nullable String>.Inner in) {
+        enclosing(b ? y -> in : (@Nullable String x) -> in, "a");
+    }
+
+    void enclosingWildcardOfReturnType(boolean b, Outer<@Nullable String>.Inner in) {
+        // False positive: like wildcardTypeArgument, for the enclosing type of the return type.
+        // :: error: (return.type.incompatible)
+        enclosingWildcard(b ? y -> in : (@Nullable String x) -> in, "a");
+    }
+
+    String typeVariableParameter(boolean b, Function<@Nullable String, String> s) {
+        // False positive: the parameter type F is a type variable, which a standalone expression
+        // gives a lower bound.
+        // :: error: (argument.type.incompatible)
+        return bounded(b ? s : x -> "b", "a");
+    }
+
+    String wildcardSupplier(boolean b, Function<@Nullable String, String> s) {
+        // False positive: the function type of a wildcard-parameterized target type is only known
+        // when the lambda is reduced.
+        // :: error: (return.type.incompatible)
+        return wildcardSup(() -> b ? s : x -> "b", "a");
     }
 }

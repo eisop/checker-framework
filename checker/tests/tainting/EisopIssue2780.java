@@ -1,7 +1,6 @@
 // A standalone result expression of a conditional expression argument, or of the body of an
 // explicitly typed lambda argument, determines the type arguments together with the other
-// arguments,
-// even if another result expression is an implicitly typed lambda.
+// arguments, even if another result expression is an implicitly typed lambda.
 
 import org.checkerframework.checker.tainting.qual.Tainted;
 import org.checkerframework.checker.tainting.qual.Untainted;

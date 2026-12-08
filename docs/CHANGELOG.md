@@ -255,8 +255,9 @@ an implicitly typed lambda or an inexact method reference, as in `app(b ? f : x 
 was inferred from the other arguments alone, as `@NonNull String`, which led to a false
 `argument.type.incompatible` error. The same holds for the result expressions of an explicitly typed
 lambda argument, as in `sup(() -> b ? f : x -> "b", "a")`. A result expression that needs type
-argument inference itself, as `id(f)`, and a parameter type whose wildcard type argument mentions
-the type variable, as `Predicate<? extends T>`, are not handled yet.
+argument inference itself, as `id(f)`, a parameter type whose wildcard type argument mentions the
+type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
+type that is a type variable are not handled yet.
 
 ### Implementation details
 
