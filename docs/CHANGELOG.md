@@ -280,7 +280,8 @@ and the method does not require a lock to be held, as with `@Holding`.
 
 A refinement of a call to a pure method, such as by an `instanceof` with an annotated type, now
 applies to the same call also if an argument is parenthesized in one of them, as `m((a))` and
-`m(a)`.
+`m(a)`. A precondition that refers to a parameter, as `@RequiresNonNull("#1.f")`, is now also
+satisfied for a parenthesized argument.
 
 ### Implementation details
 
