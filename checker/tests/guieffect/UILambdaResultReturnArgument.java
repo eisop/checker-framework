@@ -1,6 +1,7 @@
 // A lambda that is inferred to be @UI is rechecked where it is assigned, passed, or returned, also
 // if its own body is a new expression or a conditional expression, and if it is the body of an
-// expression lambda. Each argument that is inferred to be @UI is reported once.
+// expression lambda. Each argument that is inferred to be @UI is reported once, also if it has
+// several result expressions that are inferred to be @UI.
 
 import org.checkerframework.checker.guieffect.qual.PolyUIEffect;
 import org.checkerframework.checker.guieffect.qual.PolyUIType;
@@ -65,5 +66,26 @@ public class UILambdaResultReturnArgument {
     void twoArguments(Element e) {
         // :: error: (argument.type.incompatible) :: error: (argument.type.incompatible)
         take2(() -> e.dangerous(), () -> e.dangerous());
+    }
+
+    void twoResults(boolean c, Element e) {
+        // :: error: (argument.type.incompatible)
+        take2(c ? () -> e.dangerous() : () -> e.dangerous(), () -> {});
+        // :: error: (assignment.type.incompatible)
+        PolyIface p = c ? () -> e.dangerous() : () -> e.dangerous();
+    }
+
+    void initializerBlock(Element e) {
+        Object o =
+                new Object() {
+                    {
+                        new PolyIface() {
+                            @Override
+                            public void doStuff() {
+                                e.dangerous();
+                            }
+                        };
+                    }
+                };
     }
 }

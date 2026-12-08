@@ -34,8 +34,11 @@ import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
@@ -58,6 +61,9 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     // effStack and currentMethods should always be the same size.
     protected final ArrayDeque<Effect> effStack;
     protected final ArrayDeque<MethodTree> currentMethods;
+
+    /** The expressions that {@link #scanUp} has rechecked; see {@link #firstRecheck}. */
+    private final Set<Tree> rechecked = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public GuiEffectVisitor(BaseTypeChecker checker) {
         super(checker);
@@ -508,6 +514,18 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
+     * Returns true the first time it is called for {@code valueTree}. A conditional or switch
+     * expression can have several result expressions that are inferred to be UI-affecting, and each
+     * of them would recheck it; the first recheck already sees the expression as UI-affecting.
+     *
+     * @param valueTree an assigned, passed, or returned expression that is about to be rechecked
+     * @return true if {@code valueTree} has not been rechecked before
+     */
+    private boolean firstRecheck(Tree valueTree) {
+        return rechecked.add(valueTree);
+    }
+
+    /**
      * Rechecks the argument {@code child} of {@code invocation}, if its type may be inferred to be
      * UI-affecting, against the corresponding parameter of {@code invokedMethod}. Does nothing if
      * {@code child} is not an argument of {@code invocation}, such as its receiver.
@@ -536,7 +554,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         // there is one per argument, also for a variable-arity invocation.
         List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
         for (int i = 0; i < args.size(); ++i) {
-            if (args.get(i) == child && mayBeInferredUI(args.get(i))) {
+            if (args.get(i) == child && mayBeInferredUI(args.get(i)) && firstRecheck(args.get(i))) {
                 commonAssignmentCheck(
                         paramTypes.get(i),
                         atypeFactory.getAnnotatedType(args.get(i)),
@@ -568,6 +586,9 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         switch (tree.getKind()) {
             case ASSIGNMENT:
                 AssignmentTree assignmentTree = (AssignmentTree) tree;
+                if (!firstRecheck(assignmentTree.getExpression())) {
+                    break;
+                }
                 commonAssignmentCheck(
                         atypeFactory.getAnnotatedType(assignmentTree.getVariable()),
                         atypeFactory.getAnnotatedType(assignmentTree.getExpression()),
@@ -576,6 +597,9 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case VARIABLE:
                 VariableTree variableTree = (VariableTree) tree;
+                if (!firstRecheck(variableTree.getInitializer())) {
+                    break;
+                }
                 commonAssignmentCheck(
                         atypeFactory.getAnnotatedType(variableTree),
                         atypeFactory.getAnnotatedType(variableTree.getInitializer()),
@@ -608,7 +632,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                     ExpressionTree body = (ExpressionTree) lambdaTree.getBody();
                     AnnotatedTypeMirror ret =
                             atypeFactory.getFunctionTypeFromTree(lambdaTree).getReturnType();
-                    if (ret.getKind() != TypeKind.VOID) {
+                    if (ret.getKind() != TypeKind.VOID && firstRecheck(body)) {
                         commonAssignmentCheck(
                                 ret,
                                 atypeFactory.getAnnotatedType(body),
@@ -638,7 +662,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                                         .getReturnType();
                     }
 
-                    if (ret != null) {
+                    if (ret != null && firstRecheck(returnTree.getExpression())) {
                         commonAssignmentCheck(
                                 ret,
                                 atypeFactory.getAnnotatedType(returnTree.getExpression()),
@@ -652,9 +676,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 // without either being assigned to a field or returned.
                 return;
             case CLASS:
-                // Can't ever happen, because we stop scanning at either method or field initializer
-                // boundaries
-                assert false;
+                // An initializer block of a class: nothing is assigned, passed, or returned.
                 return;
             default:
                 scanUp(path.getParentPath(), tree);

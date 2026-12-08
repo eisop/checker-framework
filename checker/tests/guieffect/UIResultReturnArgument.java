@@ -1,7 +1,7 @@
-// An anonymous inner class that is inferred to be @UI, as a result expression of a conditional
-// expression that is returned or passed as an argument, makes the conditional expression @UI.
-// The argument of a constructor or of a variable-arity method, and the body of an expression
-// lambda, are rechecked as well.
+// An anonymous inner class that is inferred to be @UI, possibly parenthesized or as a result
+// expression of a conditional expression, is rechecked where it is returned or passed as an
+// argument, also to a constructor or a variable-arity method, and where it is the body of an
+// expression lambda.
 
 import org.checkerframework.checker.guieffect.qual.PolyUIEffect;
 import org.checkerframework.checker.guieffect.qual.PolyUIType;
