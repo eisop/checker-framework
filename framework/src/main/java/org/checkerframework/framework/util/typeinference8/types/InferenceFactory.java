@@ -1012,6 +1012,10 @@ public class InferenceFactory {
         if (enclosingType.getKind() == TypeKind.DECLARED) {
             enclosingType =
                     AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
+            // The receiver keeps the primary qualifiers of the non-wildcard parameterization, as
+            // the receiver check of a method reference ignores those of ReferenceType.
+            referenceType = referenceType.shallowCopy();
+            referenceType.replaceAnnotations(enclosingType.getAnnotations());
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}

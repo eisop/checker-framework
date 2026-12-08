@@ -304,7 +304,8 @@ member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())`
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
 parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
-non-wildcard parameterization.
+non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
+`app(listOfInteger, Collection<?>::iterator)` or `Comparator.comparing(Map.Entry<String, ?>::getKey)`.
 
 ### Implementation details
 
