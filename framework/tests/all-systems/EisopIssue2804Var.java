@@ -1,7 +1,7 @@
 // @below-java11-jdk-skip-test
 
-// A lambda parameter declared with var, whose type Sub<Integer, String>.Inner has the enclosing
-// type Super<String>.
+// A lambda parameter declared with var has the type Sub<Integer, String>.Inner, while the type
+// tree that javac writes for it names the superclass that declares Inner: Super<String>.Inner.
 
 import java.util.function.Function;
 

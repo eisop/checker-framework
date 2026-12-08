@@ -1,5 +1,5 @@
-// The implicitly typed lambda parameter x has the type Sub<Integer, String>.Inner, whose enclosing
-// type is the superclass Super<String> of Sub.
+// The implicitly typed lambda parameter x has the type Sub<Integer, String>.Inner, while the type
+// tree that javac writes for it names the superclass that declares Inner: Super<String>.Inner.
 
 import java.util.function.Function;
 
@@ -26,7 +26,7 @@ public class EisopIssue2804 {
         app(i, (Sub<Integer, String>.Inner x) -> x.t());
     }
 
-    void var(Sub<Integer, String>.Inner i) {
+    void assignToSuper(Sub<Integer, String>.Inner i) {
         Super<String>.Inner s = i;
     }
 }
