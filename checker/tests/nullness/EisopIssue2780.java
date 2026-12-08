@@ -167,4 +167,12 @@ public class EisopIssue2780 {
         // :: error: (argument.type.incompatible)
         test(b ? p : x -> true, "a");
     }
+
+    String enclosingLambdaParameter(boolean b, Function<@Nullable String, String> s) {
+        return app(f -> app(b ? f : x -> "b", "a"), s);
+    }
+
+    String standaloneNextToInvocation(boolean b, boolean c, Function<@Nullable String, String> s) {
+        return app(b ? s : c ? id(s) : x -> "b", "a");
+    }
 }
