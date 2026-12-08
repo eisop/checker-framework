@@ -74,7 +74,10 @@ public class LowerBoundVisitor extends BaseTypeVisitor<LowerBoundAnnotatedTypeFa
 
         boolean result = true;
 
-        Subsequence subSeq = Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
+        Subsequence subSeq =
+                Subsequence.isResultOfAssignedValue(valueTree, getCurrentPath())
+                        ? null
+                        : Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
         if (subSeq != null) {
             AnnotationMirror anm;
             try {

@@ -28,6 +28,7 @@ import java.util.Set;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.ArrayType;
@@ -419,6 +420,12 @@ public abstract class AbstractType {
      * <p>The type arguments of a raw type are always handled by the second case. (javac does not
      * compute a non-wildcard parameterization of a raw type at all.)
      *
+     * <p>The type arguments of the enclosing types of {@code type} are handled in the same way, so
+     * that the result for {@code Outer<String>.Inner} is {@code Outer<String>.Inner} rather than
+     * {@code Outer<T>.Inner}. For a member class inherited from a superclass, as {@code
+     * Sub<String>.Inner}, the enclosing type is first viewed as that superclass. The enclosing
+     * types of an anonymous class are not used.
+     *
      * @param type a type to ground
      * @param typeFactory type factory
      * @return the non-wildcard parameterization of {@code type}
@@ -427,11 +434,53 @@ public abstract class AbstractType {
             AnnotatedDeclaredType type, AnnotatedTypeFactory typeFactory) {
         Element e = type.getUnderlyingType().asElement();
         AnnotatedDeclaredType decl = typeFactory.getAnnotatedType((TypeElement) e);
+        Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
+        // The type arguments of the enclosing types are substituted, too: a member of an inner
+        // class can use the type parameters of the enclosing classes.
+        AnnotatedDeclaredType enclosingDecl = decl;
+        for (AnnotatedDeclaredType enclosing = type;
+                enclosing != null && enclosingDecl != null;
+                enclosing = enclosing.getEnclosingType(),
+                        enclosingDecl = enclosingDecl.getEnclosingType()) {
+            if (!enclosing
+                    .getUnderlyingType()
+                    .asElement()
+                    .equals(enclosingDecl.getUnderlyingType().asElement())) {
+                // An inherited member class, as in Sub<String>.Inner for an Inner declared in a
+                // superclass of Sub: use the type arguments of that superclass.
+                enclosing = AnnotatedTypes.castedAsSuper(typeFactory, enclosing, enclosingDecl);
+            }
+            addGroundTypeArguments(enclosing, enclosingDecl, typeFactory, typeVarToTypeArg);
+            if (((TypeElement) enclosingDecl.getUnderlyingType().asElement()).getNestingKind()
+                    == NestingKind.ANONYMOUS) {
+                // The enclosing type of an anonymous class is the type of the outer instance of its
+                // superclass, as for o.new Inner() {}, not of the class that lexically encloses it.
+                break;
+            }
+        }
+        return (AnnotatedDeclaredType)
+                typeFactory.getTypeVarSubstitutor().substitute(typeVarToTypeArg, decl.asUse());
+    }
+
+    /**
+     * Adds a mapping from each type parameter of {@code decl} to the corresponding type argument of
+     * {@code type} to {@code typeVarToTypeArg}. A wildcard type argument is replaced by a type that
+     * is not a wildcard, as specified in JLS 9.9.
+     *
+     * @param type a declared type; its enclosing types are not considered
+     * @param decl the type of the declaration of the class of {@code type}
+     * @param typeFactory type factory
+     * @param typeVarToTypeArg the map to add to
+     */
+    private static void addGroundTypeArguments(
+            AnnotatedDeclaredType type,
+            AnnotatedDeclaredType decl,
+            AnnotatedTypeFactory typeFactory,
+            Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg) {
         Iterator<AnnotatedTypeMirror> bounds = decl.getTypeArguments().iterator();
         com.sun.tools.javac.util.List<Type> typeParameters =
                 ((Type) decl.getUnderlyingType()).getTypeArguments();
 
-        Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
         for (AnnotatedTypeMirror pn : type.getTypeArguments()) {
             AnnotatedTypeVariable typeVariable = (AnnotatedTypeVariable) bounds.next();
             if (pn.getKind() != TypeKind.WILDCARD) {
@@ -456,8 +505,6 @@ public abstract class AbstractType {
             }
             typeVarToTypeArg.put(typeVariable.getUnderlyingType(), typeArg);
         }
-        return (AnnotatedDeclaredType)
-                typeFactory.getTypeVarSubstitutor().substitute(typeVarToTypeArg, decl.asUse());
     }
 
     /**
