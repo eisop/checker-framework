@@ -286,7 +286,9 @@ applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFo
 
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
-parenthesized, that is returned or passed as an argument.
+parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
+constructor or that is the body of an expression lambda, and no longer crashes when one is passed
+as a variable-arity argument.
 
 ### Implementation details
 

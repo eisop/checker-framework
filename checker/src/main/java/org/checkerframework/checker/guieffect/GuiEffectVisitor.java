@@ -23,7 +23,6 @@ import org.checkerframework.checker.guieffect.qual.UIEffect;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.common.basetype.BaseTypeVisitor;
-import org.checkerframework.framework.type.AnnotatedTypeFactory.ParameterizedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
@@ -43,6 +42,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 
 /** Require that only UI code invokes code with the UI effect. */
 public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
@@ -507,6 +507,43 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
+     * Rechecks each argument of {@code invocation} whose type may be inferred to be UI-affecting
+     * against the corresponding parameter of {@code invokedMethod}.
+     *
+     * @param invocation a method or constructor invocation
+     * @param args the arguments of {@code invocation}
+     * @param invokedMethod the type of the invoked method or constructor, as returned by {@code
+     *     methodFromUse} or {@code constructorFromUse}
+     */
+    private void recheckArguments(
+            ExpressionTree invocation,
+            List<? extends ExpressionTree> args,
+            AnnotatedExecutableType invokedMethod) {
+        ExecutableElement method = invokedMethod.getElement();
+        CharSequence methodName = ElementUtils.getSimpleDescription(method);
+        List<? extends VariableElement> methodParams = method.getParameters();
+        if (invocation instanceof NewClassTree
+                && TreeUtils.hasEnclosingInstanceParameter(method, (NewClassTree) invocation)) {
+            // The first parameter is the enclosing instance, which is not among the arguments.
+            methodParams = methodParams.subList(1, methodParams.size());
+        }
+        // methodFromUse and constructorFromUse adapt the parameter types to the arguments, so
+        // there is one per argument, also for a variable-arity invocation.
+        List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
+        for (int i = 0; i < args.size(); ++i) {
+            if (mayBeInferredUI(args.get(i))) {
+                commonAssignmentCheck(
+                        paramTypes.get(i),
+                        atypeFactory.getAnnotatedType(args.get(i)),
+                        args.get(i),
+                        "argument.type.incompatible",
+                        methodParams.get(Math.min(i, methodParams.size() - 1)),
+                        methodName);
+            }
+        }
+    }
+
+    /**
      * This method is called to traverse the path back up from any anonymous inner class or lambda
      * which has been inferred to be UI affecting and re-run {@code commonAssignmentCheck()} as
      * needed on places where the class declaration or lambda expression are being assigned to a
@@ -537,24 +574,37 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case METHOD_INVOCATION:
                 MethodInvocationTree invocationTree = (MethodInvocationTree) tree;
-                List<? extends ExpressionTree> args = invocationTree.getArguments();
-                ParameterizedExecutableType mType = atypeFactory.methodFromUse(invocationTree);
-                AnnotatedExecutableType invokedMethod = mType.executableType;
-                ExecutableElement method = invokedMethod.getElement();
-                CharSequence methodName = ElementUtils.getSimpleDescription(method);
-                List<? extends VariableElement> methodParams = method.getParameters();
-                List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
-                for (int i = 0; i < args.size(); ++i) {
-                    if (mayBeInferredUI(args.get(i))) {
+                recheckArguments(
+                        invocationTree,
+                        invocationTree.getArguments(),
+                        atypeFactory.methodFromUse(invocationTree).executableType);
+                break;
+            case NEW_CLASS:
+                NewClassTree newClassTree = (NewClassTree) tree;
+                recheckArguments(
+                        newClassTree,
+                        newClassTree.getArguments(),
+                        atypeFactory.constructorFromUse(newClassTree).executableType);
+                break;
+            case LAMBDA_EXPRESSION:
+                LambdaExpressionTree lambdaTree = (LambdaExpressionTree) tree;
+                if (lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
+                        && mayBeInferredUI((ExpressionTree) lambdaTree.getBody())) {
+                    // The body of an expression lambda is returned, as by a return statement,
+                    // unless the function type returns void.
+                    ExpressionTree body = (ExpressionTree) lambdaTree.getBody();
+                    AnnotatedTypeMirror ret =
+                            atypeFactory.getFunctionTypeFromTree(lambdaTree).getReturnType();
+                    if (ret.getKind() != TypeKind.VOID) {
                         commonAssignmentCheck(
-                                paramTypes.get(i),
-                                atypeFactory.getAnnotatedType(args.get(i)),
-                                args.get(i),
-                                "argument.type.incompatible",
-                                methodParams.get(i),
-                                methodName);
+                                ret,
+                                atypeFactory.getAnnotatedType(body),
+                                body,
+                                "return.type.incompatible");
                     }
+                    break;
                 }
+                scanUp(path.getParentPath());
                 break;
             case RETURN:
                 ReturnTree returnTree = (ReturnTree) tree;
