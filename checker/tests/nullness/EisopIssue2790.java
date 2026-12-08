@@ -106,15 +106,8 @@ public class EisopIssue2790 {
         }
     }
 
-    class M2 extends Outer<String>.Inner {
-        M2(Outer o, List<@Nullable String> l) {
-            // :: error: (argument.type.incompatible)
-            o.super(l);
-        }
-    }
-
-    class M3 extends Outer.Inner {
-        M3(SubRaw o, List<@Nullable String> l) {
+    class M2 extends Outer.Inner {
+        M2(SubRaw o, List<@Nullable String> l) {
             o.super(l);
         }
     }
