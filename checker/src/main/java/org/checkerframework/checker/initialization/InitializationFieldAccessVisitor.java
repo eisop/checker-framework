@@ -7,6 +7,7 @@ import com.sun.source.util.TreePathScanner;
 
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.common.basetype.BaseTypeVisitor;
+import org.checkerframework.dataflow.cfg.ControlFlowGraph;
 
 /** The visitor for the {@link InitializationFieldAccessSubchecker}. */
 public class InitializationFieldAccessVisitor
@@ -49,6 +50,16 @@ public class InitializationFieldAccessVisitor
             scanner.scan(new TreePath(classPath, member), null);
         }
     }
+
+    /**
+     * Does nothing: this checker does not type-check the method invocations that the CFG
+     * synthesized for conversions, for the same reason that {@link #processClassTree} does not
+     * type-check the members of a class.
+     *
+     * @param cfg the CFG whose synthetic method invocations are not checked
+     */
+    @Override
+    public void checkSyntheticMethodInvocations(ControlFlowGraph cfg) {}
 
     /**
      * Calls {@link BaseTypeVisitor#visitClass} of the enclosing visitor on the outermost classes in
