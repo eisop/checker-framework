@@ -238,6 +238,10 @@ A method reference to a member of an inner class whose enclosing type has type a
 `type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
 generic method. The type of the referenced method now uses the type arguments of the enclosing type.
 
+A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -> x.length()`, no
+longer gets a `type.invalid.annotations.on.location` error. A qualifier written on an explicitly
+typed lambda parameter is still checked.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -301,7 +305,9 @@ eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2755
 eisop#2756
+eisop#2757
 eisop#2758
 eisop#2765
 eisop#2768
