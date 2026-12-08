@@ -297,6 +297,10 @@ constructor or that is the body of an expression lambda, and reports each such v
 longer crashes when one is passed as a variable-arity argument or created in an instance
 initializer block.
 
+Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
+member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
+`Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
@@ -377,6 +381,7 @@ eisop#2776
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2804
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

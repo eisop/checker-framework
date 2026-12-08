@@ -1560,8 +1560,8 @@ public abstract class JointJavacJavaParserVisitor extends SimpleTreeVisitor<Void
                 arrayType.getType().accept(this, node.getType());
             } else {
                 // Types for lambda parameters without explicit types don't have JavaParser nodes,
-                // don't process them.
-                if (!node.getType().isUnknownType()) {
+                // and javac expands the keyword "var" to the inferred type; don't process them.
+                if (!node.getType().isUnknownType() && !node.getType().isVarType()) {
                     javacTree.getType().accept(this, node.getType());
                 }
             }
