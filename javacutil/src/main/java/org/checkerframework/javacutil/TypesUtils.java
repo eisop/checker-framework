@@ -1529,7 +1529,10 @@ public final class TypesUtils {
     /**
      * Returns true if {@code type} or one of its enclosing types is raw. A member type of a raw
      * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
-     * if it has no type parameters itself.
+     * if it has no type parameters itself. An enclosing type that is a type variable is raw if its
+     * upper bound, or the class bound of an intersection upper bound, or a superclass of that bound
+     * up to the class that declares the member type, is raw. A type variable is not raw itself, so
+     * this returns false if {@code type} is a type variable.
      *
      * @param type the type to check
      * @return true if {@code type} or one of its enclosing types is raw
@@ -1537,12 +1540,33 @@ public final class TypesUtils {
     public static boolean isRawOrMemberOfRaw(TypeMirror type) {
         // Not javac's Type#isRaw: javac uses the type of the enclosing instance as the enclosing
         // type of an inner class instance creation, also if that is a type variable, and then
-        // considers the created type raw.
+        // considers the created type raw. Here, the created type is raw only if the upper bound
+        // of the type variable is.
         while (type.getKind() == TypeKind.DECLARED) {
             if (isRaw(type)) {
                 return true;
             }
+            Element declaringClass = ((DeclaredType) type).asElement().getEnclosingElement();
             type = ((DeclaredType) type).getEnclosingType();
+            if (type.getKind() == TypeKind.TYPEVAR) {
+                while (type.getKind() == TypeKind.TYPEVAR) {
+                    type = ((TypeVariable) type).getUpperBound();
+                }
+                if (type.getKind() == TypeKind.INTERSECTION) {
+                    // An inner class is a member of a class, and the class bound of an
+                    // intersection comes first.
+                    type = ((IntersectionType) type).getBounds().get(0);
+                }
+                // The bound can be a subclass of the class that declares the member type, as
+                // `SubRaw` in `class SubRaw extends Outer`, so climb to that class.
+                while (type.getKind() == TypeKind.DECLARED
+                        && !((DeclaredType) type).asElement().equals(declaringClass)) {
+                    if (isRaw(type)) {
+                        return true;
+                    }
+                    type = ((TypeElement) ((DeclaredType) type).asElement()).getSuperclass();
+                }
+            }
         }
         return false;
     }

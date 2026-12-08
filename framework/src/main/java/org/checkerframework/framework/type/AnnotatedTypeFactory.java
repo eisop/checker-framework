@@ -3552,13 +3552,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @see #getConstructorReceiverType(NewClassTree)
      */
     public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
-        AnnotatedTypeMirror receiverType = getReceiverType(tree);
-        if (receiverType == null
-                && (TreeUtils.isSuperConstructorCall(tree)
-                        || TreeUtils.isThisConstructorCall(tree))) {
-            // super() and this() calls don't have a receiver, but they should be view-point adapted
-            // as if "this" is the receiver.
+        AnnotatedTypeMirror receiverType;
+        if (TreeUtils.isSuperConstructorCall(tree) || TreeUtils.isThisConstructorCall(tree)) {
+            // super() and this() calls are viewpoint-adapted as if "this" is the receiver, also a
+            // qualified superclass constructor invocation `o.super()`: its constructor is that of
+            // the superclass of the type of "this", and `o` is only its enclosing instance.
             receiverType = getSelfType(tree);
+        } else {
+            receiverType = getReceiverType(tree);
         }
         if (receiverType != null && receiverType.getKind() == TypeKind.DECLARED) {
             receiverType = applyCaptureConversion(receiverType);
