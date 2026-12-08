@@ -1,6 +1,6 @@
-// The type tree that javac writes for the implicitly typed lambda parameter x names
-// Super<...>.Inner
-// without annotations; the type arguments of Super are validated with those of x's type.
+// javac writes the type tree of the implicitly typed lambda parameter x as Super<...>.Inner,
+// without annotations. The type arguments of Super are validated as those of x's type viewed as
+// Super, so a valid one is not reported.
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
