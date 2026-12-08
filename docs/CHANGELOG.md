@@ -259,6 +259,11 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
+parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
+parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
+non-wildcard parameterization.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -333,6 +338,7 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2805
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
