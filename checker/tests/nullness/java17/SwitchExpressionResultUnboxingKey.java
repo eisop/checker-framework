@@ -60,6 +60,55 @@ public class SwitchExpressionResultUnboxingKey {
         }) {}
     }
 
+    void loopsAndAssert(int k, @Nullable Boolean b, Boolean t) {
+        do {} while (switch (k) {
+            // :: error: (condition.nullable)
+            case 1 -> b;
+            default -> t;
+        });
+        for (;
+                switch (k) {
+                    // :: error: (condition.nullable)
+                    case 1 -> b;
+                    default -> t;
+                }; ) {}
+        assert switch (k) {
+            // :: error: (condition.nullable)
+            case 1 -> b;
+            default -> t;
+        };
+    }
+
+    void nestedYield(int k, boolean c, @Nullable Boolean b, Boolean t) {
+        if (switch (k) {
+            case 1 -> {
+                if (c) {
+                    // :: error: (condition.nullable)
+                    yield b;
+                }
+                yield t;
+            }
+            default -> t;
+        }) {}
+    }
+
+    // An operand of a conditional expression whose other operand is primitive is unboxed itself.
+    void mixedConditional(boolean c, int k, @Nullable Boolean b, @Nullable Integer i) {
+        // :: error: (condition.nullable)
+        if (c ? b : true) {}
+        // :: error: (condition.nullable)
+        if (c ? (b) : true) {}
+        if (c
+                ? switch (k) {
+                    // :: error: (condition.nullable)
+                    case 1 -> b;
+                    default -> true;
+                }
+                : true) {}
+        // :: error: (unboxing.of.nullable)
+        int x = c ? i : 0;
+    }
+
     void selector(int k, @Nullable Integer i, Integer j) {
         switch (switch (k) {
             // :: error: (switching.nullable)
