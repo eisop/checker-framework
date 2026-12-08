@@ -297,9 +297,9 @@ constructor or that is the body of an expression lambda, and reports each such v
 longer crashes when one is passed as a variable-arity argument or created in an instance
 initializer block.
 
-Fixed a crash for an implicitly typed lambda parameter whose type is a member class inherited from a
-generic superclass, as `x` in `app(i, x -> x.t())` for a `Sub<Integer, String>.Inner i`, where
-`Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
+member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
+`Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
 
 ### Implementation details
 
