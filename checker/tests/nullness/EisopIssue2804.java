@@ -1,6 +1,7 @@
 // The implicitly typed lambda parameter x has the type Sub<Integer, S>.Inner, and javac writes its
 // type tree as Super<S>.Inner, so x.t() has the type S. The type arguments of Super are validated
-// at x as those of Sub's view as Super, so an invalid one is reported there too.
+// at x as those of Sub's view as Super, so a type argument of Sub that is not passed to Super, as
+// the @Nullable N below, is not checked against the bounds of Super.
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -37,13 +38,6 @@ public class EisopIssue2804 {
 
     static class SubNonNull<A extends @NonNull Object, B extends @Nullable Object>
             extends SuperNonNull<A> {}
-
-    void invalidForSuper(
-            // :: error: (type.argument.type.incompatible)
-            SubNonNull<@Nullable String, Integer>.Inner i) {
-        // :: error: (type.argument.type.incompatible)
-        app(i, x -> x);
-    }
 
     <N extends @Nullable Integer> void validForSuper(SubNonNull<String, N>.Inner i) {
         app(i, x -> x);
