@@ -249,7 +249,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 assert !(path.getLeaf() instanceof CompilationUnitTree);
                 path = path.getParentPath();
             }
-            scanUp(path);
+            scanUp(path.getParentPath(), tree);
         }
         return v;
     }
@@ -480,7 +480,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 assert !(path.getLeaf() instanceof CompilationUnitTree);
                 path = path.getParentPath();
             }
-            scanUp(getCurrentPath().getParentPath());
+            scanUp(path.getParentPath(), tree);
         }
         return v;
     }
@@ -495,7 +495,8 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      */
     private static boolean mayBeInferredUI(ExpressionTree tree) {
         tree = TreeUtils.withoutParens(tree);
-        if (tree instanceof NewClassTree || tree instanceof LambdaExpressionTree) {
+        if ((tree instanceof NewClassTree && ((NewClassTree) tree).getClassBody() != null)
+                || tree instanceof LambdaExpressionTree) {
             return true;
         }
         for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
@@ -507,18 +508,22 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
-     * Rechecks each argument of {@code invocation} whose type may be inferred to be UI-affecting
-     * against the corresponding parameter of {@code invokedMethod}.
+     * Rechecks the argument {@code child} of {@code invocation}, if its type may be inferred to be
+     * UI-affecting, against the corresponding parameter of {@code invokedMethod}. Does nothing if
+     * {@code child} is not an argument of {@code invocation}, such as its receiver.
      *
      * @param invocation a method or constructor invocation
      * @param args the arguments of {@code invocation}
      * @param invokedMethod the type of the invoked method or constructor, as returned by {@code
      *     methodFromUse} or {@code constructorFromUse}
+     * @param child the child of {@code invocation} that contains a UI-affecting class or lambda
      */
+    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     private void recheckArguments(
             ExpressionTree invocation,
             List<? extends ExpressionTree> args,
-            AnnotatedExecutableType invokedMethod) {
+            AnnotatedExecutableType invokedMethod,
+            Tree child) {
         ExecutableElement method = invokedMethod.getElement();
         CharSequence methodName = ElementUtils.getSimpleDescription(method);
         List<? extends VariableElement> methodParams = method.getParameters();
@@ -531,7 +536,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         // there is one per argument, also for a variable-arity invocation.
         List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
         for (int i = 0; i < args.size(); ++i) {
-            if (mayBeInferredUI(args.get(i))) {
+            if (args.get(i) == child && mayBeInferredUI(args.get(i))) {
                 commonAssignmentCheck(
                         paramTypes.get(i),
                         atypeFactory.getAnnotatedType(args.get(i)),
@@ -549,11 +554,16 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      * needed on places where the class declaration or lambda expression are being assigned to a
      * variable, passed as a parameter or returned from a method. This is necessary because the
      * normal visitor traversal only checks assignments on the way down the AST, before inference
-     * has had a chance to run.
+     * has had a chance to run. A value is also passed as the argument of a constructor, and
+     * returned as the body of an expression lambda; it may be the UI-affecting class or lambda
+     * itself, parenthesized, or a result expression of a conditional or switch expression.
      *
-     * @param path the path to traverse up from a UI-affecting class
+     * @param path the path to traverse up from a UI-affecting class or lambda, starting at its
+     *     parent
+     * @param child the child of the leaf of {@code path} through which the path was reached
      */
-    private void scanUp(TreePath path) {
+    @SuppressWarnings("interning:not.interned") // comparing AST nodes
+    private void scanUp(TreePath path, Tree child) {
         Tree tree = path.getLeaf();
         switch (tree.getKind()) {
             case ASSIGNMENT:
@@ -577,18 +587,21 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 recheckArguments(
                         invocationTree,
                         invocationTree.getArguments(),
-                        atypeFactory.methodFromUse(invocationTree).executableType);
+                        atypeFactory.methodFromUse(invocationTree).executableType,
+                        child);
                 break;
             case NEW_CLASS:
                 NewClassTree newClassTree = (NewClassTree) tree;
                 recheckArguments(
                         newClassTree,
                         newClassTree.getArguments(),
-                        atypeFactory.constructorFromUse(newClassTree).executableType);
+                        atypeFactory.constructorFromUse(newClassTree).executableType,
+                        child);
                 break;
             case LAMBDA_EXPRESSION:
                 LambdaExpressionTree lambdaTree = (LambdaExpressionTree) tree;
-                if (lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
+                if (lambdaTree.getBody() == child
+                        && lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
                         && mayBeInferredUI((ExpressionTree) lambdaTree.getBody())) {
                     // The body of an expression lambda is returned, as by a return statement,
                     // unless the function type returns void.
@@ -604,7 +617,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                     }
                     break;
                 }
-                scanUp(path.getParentPath());
+                scanUp(path.getParentPath(), tree);
                 break;
             case RETURN:
                 ReturnTree returnTree = (ReturnTree) tree;
@@ -644,7 +657,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 assert false;
                 return;
             default:
-                scanUp(path.getParentPath());
+                scanUp(path.getParentPath(), tree);
         }
     }
 
