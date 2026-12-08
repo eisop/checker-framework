@@ -2012,6 +2012,18 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
+     * Returns true if this checker should report its messages. A checker whose messages another
+     * checker reports, too, returns false, and then drops every message that it reports through
+     * {@link #reportError}, {@link #reportWarning}, or {@link #report(Object, DiagMessage)}.
+     * Messages printed through {@link #message} are not affected.
+     *
+     * @return true if this checker should report its messages
+     */
+    protected boolean shouldReportMessages() {
+        return true;
+    }
+
+    /**
      * Returns the number of errors that this checker has reported so far in this compilation,
      * through {@link #reportError} or {@link #report(Object, DiagMessage)}. Suppressed errors are
      * not counted. An error that {@code -Awarns} reports as a warning is counted.
@@ -2090,6 +2102,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             Object... args) {
         assert messagesProperties != null : "null messagesProperties";
 
+        if (!shouldReportMessages()) {
+            return;
+        }
         if (shouldSuppressWarnings(source, messageKey)) {
             return;
         }

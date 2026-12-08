@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8;
 
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeKind;
 
 /**
  * Performs invocation type inference as described in <a
@@ -526,7 +528,12 @@ public class InvocationTypeInference {
             ExpressionTree ei = args.get(i);
             AbstractType fi = formals.get(i);
             if (notPertinentToApplicability(ei, fi)) {
-                c.add(new Expression("Argument constraint", ei, fi));
+                Expression argConstraint = new Expression("Argument constraint", ei, fi);
+                if (mayHaveStandaloneResultExpressions(ei)
+                        && !argConstraint.getInputVariables().isEmpty()) {
+                    addStandaloneResultExpressionConstraints(ei, fi, c);
+                }
+                c.add(argConstraint);
             }
             if (ei instanceof MethodInvocationTree || ei instanceof NewClassTree) {
                 if (InferenceFactory.isPolyExpression(ei)) {
@@ -539,6 +546,114 @@ public class InvocationTypeInference {
         }
 
         return c;
+    }
+
+    /**
+     * Adds to {@code c} a constraint that a standalone expression is compatible with its target,
+     * for {@code ei} itself if it is a standalone expression, and otherwise for each result
+     * expression of {@code ei}, recursively: the operands of a conditional expression, the
+     * expressions that a switch expression yields, and the expressions that an explicitly typed
+     * lambda expression returns, whose target is the return type of the function type of {@code
+     * fi}.
+     *
+     * <p>JLS 18.5.2.2 only has the constraint for the whole argument, which is reduced to the
+     * constraints for its result expressions (JLS 18.2.1) after its input variables have been
+     * resolved. For the Java types, that order does not matter: the bounds from a result expression
+     * hold for the instantiations that javac chose. The qualifiers of an input variable, however,
+     * would be resolved without the bounds from the result expressions, for example to
+     * {@code @NonNull String} from another argument although a result expression is a {@code
+     * Function<@Nullable String, String>}. A constraint added here has no input variables, so it is
+     * reduced before the input variables of the constraint for the whole argument are resolved.
+     *
+     * <p>A constraint is only added if {@link #yieldsOnlyEqualityBounds(AbstractType)} is true for
+     * the target: a standalone expression then only adds bounds that equate an inference variable
+     * with a type, and such a bound cannot change the Java type that the variable is resolved to. A
+     * lower bound could: a variable without one is resolved to the greatest lower bound of its
+     * upper bounds. For the same reason, no constraint is added for a result expression that is a
+     * method or constructor invocation that needs inference, whose inference variables may add any
+     * kind of bound, or for the expressions that an implicitly typed lambda expression returns,
+     * whose types may depend on the types of its parameters.
+     *
+     * @param ei an argument that is not pertinent to applicability, or one of its result
+     *     expressions
+     * @param fi the target type of {@code ei}
+     * @param c the constraint set to add to
+     */
+    private void addStandaloneResultExpressionConstraints(
+            ExpressionTree ei, AbstractType fi, ConstraintSet c) {
+        ei = TreeUtils.withoutParens(ei);
+        List<ExpressionTree> resultExpressions = TreeUtils.getResultExpressions(ei);
+        if (!resultExpressions.isEmpty()) {
+            for (ExpressionTree resultExpression : resultExpressions) {
+                addStandaloneResultExpressionConstraints(resultExpression, fi, c);
+            }
+        } else if (ei instanceof LambdaExpressionTree) {
+            LambdaExpressionTree lambda = (LambdaExpressionTree) ei;
+            // The function type of a wildcard-parameterized target is the one of its ground target
+            // type (JLS 15.27.3), which is only known when the lambda is reduced.
+            if (TreeUtils.isImplicitlyTypedLambda(lambda) || fi.isWildcardParameterizedType()) {
+                return;
+            }
+            AbstractType returnType = fi.getFunctionTypeReturnType();
+            if (returnType != null) {
+                for (ExpressionTree returned : TreeUtils.getReturnedExpressions(lambda)) {
+                    addStandaloneResultExpressionConstraints(returned, returnType, c);
+                }
+            }
+        } else if (!InferenceFactory.isPolyExpression(ei)
+                && !fi.isProper()
+                && yieldsOnlyEqualityBounds(fi)) {
+            c.add(new Expression("Standalone result expression of an argument", ei, fi));
+        }
+    }
+
+    /**
+     * Returns true if {@code ei}, without parentheses, is a conditional or switch expression or an
+     * explicitly typed lambda expression. Only such an argument that is not pertinent to
+     * applicability can have a result expression that is a standalone expression. This is a cheap
+     * check that avoids computing the input variables of every other argument.
+     *
+     * @param ei an expression
+     * @return true if {@code ei}, without parentheses, is a conditional or switch expression or an
+     *     explicitly typed lambda expression
+     */
+    private static boolean mayHaveStandaloneResultExpressions(ExpressionTree ei) {
+        ExpressionTree withoutParens = TreeUtils.withoutParens(ei);
+        return withoutParens instanceof ConditionalExpressionTree
+                || TreeUtils.isSwitchExpression(withoutParens)
+                || (withoutParens instanceof LambdaExpressionTree
+                        && !TreeUtils.isImplicitlyTypedLambda(withoutParens));
+    }
+
+    /**
+     * Returns true if the reduction of a compatibility constraint for a standalone expression and
+     * {@code type} only yields bounds that equate an inference variable with a type, for the Java
+     * types: {@code type} is a declared type, and no type argument of {@code type} or of its
+     * enclosing types that mentions an inference variable is a wildcard. A non-wildcard type
+     * argument is compared for equality (JLS 18.2.3), and equality of types reduces to equality of
+     * their components, also of nested wildcards and arrays (JLS 18.2.4).
+     *
+     * @param type a type that is not proper
+     * @return true if a standalone expression that is compatible with {@code type} only yields
+     *     bounds that equate an inference variable with a type
+     */
+    private static boolean yieldsOnlyEqualityBounds(AbstractType type) {
+        if (type.isUseOfVariable()) {
+            return false;
+        }
+        for (AbstractType t = type; t != null; t = t.getParameterizedEnclosingType()) {
+            List<AbstractType> typeArguments = t.getTypeArguments();
+            if (typeArguments == null) {
+                return false;
+            }
+            for (AbstractType typeArgument : typeArguments) {
+                if (!typeArgument.isProper()
+                        && typeArgument.getJavaType().getKind() == TypeKind.WILDCARD) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
