@@ -1,2 +1,2 @@
-ImplicitLambdaParameterLocation.java:44:36: compiler.err.proc.messager: [type.invalid.annotations.on.location] annotation @org.checkerframework.checker.lock.qual.NewObject used on prohibited locations PARAMETER
+ImplicitLambdaParameterLocation.java:45:36: compiler.err.proc.messager: [type.invalid.annotations.on.location] annotation @org.checkerframework.checker.lock.qual.NewObject used on prohibited locations PARAMETER
 1 error

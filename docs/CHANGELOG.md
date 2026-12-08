@@ -239,11 +239,8 @@ A method reference to a member of an inner class whose enclosing type has type a
 generic method. The type of the referenced method now uses the type arguments of the enclosing type.
 
 A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -> x.length()`, no
-longer gets a `type.invalid.annotations.on.location` error. Its type is the parameter type of the
-function type, so its qualifier is not written at the parameter: it can come from type argument
-inference, as the Lock Checker's `@NewObject` for a `String` literal argument, or from a bound of
-the target type, as the Regex Checker's `@RegexBottom` for a `Consumer<? super String>`. A
-qualifier that is written on an explicitly typed lambda parameter is checked as before.
+longer gets a `type.invalid.annotations.on.location` error. A qualifier written on an explicitly
+typed lambda parameter is still checked.
 
 ### Implementation details
 

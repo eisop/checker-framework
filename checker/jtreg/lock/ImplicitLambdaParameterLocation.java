@@ -10,6 +10,7 @@
 
 import org.checkerframework.checker.lock.qual.NewObject;
 
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -42,5 +43,13 @@ public class ImplicitLambdaParameterLocation {
     void explicitAnnotation() {
         // The only error.
         takeNew((@NewObject String s) -> {});
+    }
+
+    void multipleParameters() {
+        BiConsumer<@NewObject String, String> c = (x, y) -> {};
+    }
+
+    void assignmentContext() {
+        Consumer<@NewObject String> c = s -> {};
     }
 }
