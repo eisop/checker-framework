@@ -259,6 +259,10 @@ argument inference itself, as `id(f)`, a parameter type whose wildcard type argu
 type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
 type that is a type variable are not handled yet.
 
+Fixed a crash for an implicitly typed lambda parameter whose type is a member class inherited from a
+generic superclass, as `x` in `app(i, x -> x.t())` for a `Sub<Integer, String>.Inner i`, where
+`Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+
 ### Implementation details
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
@@ -333,6 +337,7 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2804
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

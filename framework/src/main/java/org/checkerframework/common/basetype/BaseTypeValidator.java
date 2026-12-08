@@ -729,12 +729,23 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
             ExpressionTree enclosingTree = ((MemberSelectTree) nameTree).getExpression();
             if (enclosingTree instanceof ParameterizedTypeTree) {
                 ParameterizedTypeTree enclosingParamTree = (ParameterizedTypeTree) enclosingTree;
-                AnnotatedDeclaredType enclosingType =
-                        unqualifiedNewClass
-                                ? (AnnotatedDeclaredType)
-                                        atypeFactory.getAnnotatedTypeFromTypeTree(
-                                                enclosingParamTree)
-                                : enclosing;
+                AnnotatedDeclaredType enclosingType = enclosing;
+                // The enclosing type of a member class that is inherited from a superclass, as
+                // Super<String>.Inner for the type Sub<Integer, String>.Inner that javac writes
+                // for an implicitly typed lambda parameter, is that superclass, not the class that
+                // the tree names. Then validate the type that the tree names.
+                if (unqualifiedNewClass
+                        || (enclosing != null
+                                && !enclosing
+                                        .getUnderlyingType()
+                                        .asElement()
+                                        .equals(
+                                                TypesUtils.getTypeElement(
+                                                        TreeUtils.typeOf(enclosingParamTree))))) {
+                    enclosingType =
+                            (AnnotatedDeclaredType)
+                                    atypeFactory.getAnnotatedTypeFromTypeTree(enclosingParamTree);
+                }
                 if (enclosingType != null) {
                     visitParameterizedType(enclosingType, enclosingParamTree);
                 }
