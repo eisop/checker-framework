@@ -2,7 +2,6 @@ package org.checkerframework.checker.guieffect;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -243,19 +242,13 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     @Override
-    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     public Void visitLambdaExpression(LambdaExpressionTree tree, Void p) {
         Void v = super.visitLambdaExpression(tree, p);
         // If this is a lambda inferred to be @UI, scan up the path and re-check any assignments
         // involving it.
         if (atypeFactory.isDirectlyMarkedUIThroughInference(tree)) {
-            // Backtrack path to the lambda expression itself
-            TreePath path = getCurrentPath();
-            while (path.getLeaf() != tree) {
-                assert !(path.getLeaf() instanceof CompilationUnitTree);
-                path = path.getParentPath();
-            }
-            scanUp(path.getParentPath(), tree);
+            // The current path is the path to the lambda expression.
+            scanUp(getCurrentPath().getParentPath(), tree);
         }
         return v;
     }
@@ -474,19 +467,13 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     @Override
-    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     public Void visitNewClass(NewClassTree tree, Void p) {
         Void v = super.visitNewClass(tree, p);
         // If this is an anonymous inner class inferred to be @UI, scan up the path and re-check any
         // assignments involving it.
         if (atypeFactory.isDirectlyMarkedUIThroughInference(tree)) {
-            // Backtrack path to the new class expression itself
-            TreePath path = getCurrentPath();
-            while (path.getLeaf() != tree) {
-                assert !(path.getLeaf() instanceof CompilationUnitTree);
-                path = path.getParentPath();
-            }
-            scanUp(path.getParentPath(), tree);
+            // The current path is the path to the new class expression.
+            scanUp(getCurrentPath().getParentPath(), tree);
         }
         return v;
     }
@@ -536,7 +523,6 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      *     methodFromUse} or {@code constructorFromUse}
      * @param child the child of {@code invocation} that contains a UI-affecting class or lambda
      */
-    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     private void recheckArguments(
             ExpressionTree invocation,
             List<? extends ExpressionTree> args,
@@ -554,7 +540,9 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         // there is one per argument, also for a variable-arity invocation.
         List<AnnotatedTypeMirror> paramTypes = invokedMethod.getParameterTypes();
         for (int i = 0; i < args.size(); ++i) {
-            if (args.get(i) == child && mayBeInferredUI(args.get(i)) && firstRecheck(args.get(i))) {
+            @SuppressWarnings("interning:not.interned") // comparing AST nodes
+            boolean isChild = args.get(i) == child;
+            if (isChild && mayBeInferredUI(args.get(i)) && firstRecheck(args.get(i))) {
                 commonAssignmentCheck(
                         paramTypes.get(i),
                         atypeFactory.getAnnotatedType(args.get(i)),
@@ -580,7 +568,6 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      *     parent
      * @param child the child of the leaf of {@code path} through which the path was reached
      */
-    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     private void scanUp(TreePath path, Tree child) {
         Tree tree = path.getLeaf();
         switch (tree.getKind()) {
@@ -624,7 +611,9 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case LAMBDA_EXPRESSION:
                 LambdaExpressionTree lambdaTree = (LambdaExpressionTree) tree;
-                if (lambdaTree.getBody() == child
+                @SuppressWarnings("interning:not.interned") // comparing AST nodes
+                boolean isBody = lambdaTree.getBody() == child;
+                if (isBody
                         && lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
                         && mayBeInferredUI((ExpressionTree) lambdaTree.getBody())) {
                     // The body of an expression lambda is returned, as by a return statement,
