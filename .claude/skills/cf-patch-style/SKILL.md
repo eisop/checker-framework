@@ -246,6 +246,16 @@ the comment that cited an older measurement favoring reallocation.
 Do not include marketing adjectives ("blazingly", "dramatically",
 "massively"). Numbers are more persuasive than prose.
 
+## Quote annotations in commit messages, PR titles and issues
+
+GitHub turns a bare `@Name` into a link to the profile of the user called
+`Name`, and may notify that user. A commit subject "Test a JCIP @GuardedBy
+method" links to the `GuardedBy` profile. Write every annotation in
+backticks, in the subject, the body, a PR title or description, an issue and
+a comment: "Test a JCIP `@GuardedBy` method". The same applies to other
+`@`-words, such as `@param` or `@types/node`. A pushed commit cannot be
+reworded without a force-push, so check the message before committing.
+
 ## Commit trailers
 
 - Keep the `Co-Authored-By:` trailer.
