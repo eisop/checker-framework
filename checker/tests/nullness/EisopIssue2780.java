@@ -1,14 +1,59 @@
-// A standalone result expression of a conditional expression argument determines the type
-// arguments together with the other arguments, even if another result expression is an implicitly
-// typed lambda or an inexact method reference.
+// A standalone result expression of a conditional expression argument, or of the body of an
+// explicitly typed lambda argument, determines the type arguments together with the other
+// arguments,
+// even if another result expression is an implicitly typed lambda or an inexact method reference.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public class EisopIssue2780 {
     static <T extends @Nullable Object, R> R app(Function<T, R> f, T t) {
         return f.apply(t);
+    }
+
+    static <T extends @Nullable Object, R> R sup(Supplier<Function<T, R>> f, T t) {
+        return f.get().apply(t);
+    }
+
+    static <T extends @Nullable Object, R> R array(Function<T[], R> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object, R> R list(Function<List<T>, R> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object, R> R extendsList(Function<List<? extends T>, R> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object, R> R inner(Function<Outer<T>.Inner, R> f, T t) {
+        throw new Error();
+    }
+
+    static <T extends @Nullable Object, R> R two(Function<T, R> f, Function<T, R> g, T t) {
+        return f.apply(t);
+    }
+
+    @SafeVarargs
+    static <T extends @Nullable Object, R> R varargs(T t, Function<T, R>... fs) {
+        return fs[0].apply(t);
+    }
+
+    static <T extends @Nullable Object> T test(Predicate<? extends T> p, T t) {
+        return t;
+    }
+
+    static class Outer<T extends @Nullable Object> {
+        class Inner {}
+    }
+
+    static class Box<T extends @Nullable Object, R> {
+        Box(Function<T, R> f, T t) {}
     }
 
     static <U extends @Nullable Object> U id(U u) {
@@ -65,5 +110,61 @@ public class EisopIssue2780 {
         // :: error: (return.type.incompatible)
         // :: error: (type.arguments.not.inferred)
         return app(b ? s : x -> "b", "a");
+    }
+
+    String lambdaReturnsConditional(boolean b, Function<@Nullable String, String> s) {
+        return sup(() -> b ? s : x -> "b", "a");
+    }
+
+    String lambdaReturnsInBlock(boolean b, Function<@Nullable String, String> s) {
+        return sup(
+                () -> {
+                    if (b) {
+                        return s;
+                    }
+                    return x -> "b";
+                },
+                "a");
+    }
+
+    String lambdaParameterOfLambdaResult(boolean b, Function<@Nullable String, String> s) {
+        // :: error: (dereference.of.nullable)
+        return sup(() -> b ? s : x -> x.toString(), "a");
+    }
+
+    String arrayTypeArgument(boolean b, Function<@Nullable String[], String> s) {
+        return array(b ? s : x -> "b", "a");
+    }
+
+    String listTypeArgument(boolean b, Function<List<@Nullable String>, String> s) {
+        return list(b ? s : x -> "b", "a");
+    }
+
+    String nestedWildcard(boolean b, Function<List<? extends @Nullable String>, String> s) {
+        return extendsList(b ? s : x -> "b", "a");
+    }
+
+    String enclosingTypeArgument(boolean b, Function<Outer<@Nullable String>.Inner, String> s) {
+        return inner(b ? s : x -> "b", "a");
+    }
+
+    String twoConditionals(boolean b, Function<@Nullable String, String> s) {
+        return two(b ? s : x -> "b", b ? x -> "c" : s, "a");
+    }
+
+    String varargsConditional(boolean b, Function<@Nullable String, String> s) {
+        return varargs("a", b ? s : x -> "b");
+    }
+
+    void diamond(boolean b, Function<@Nullable String, String> s) {
+        new Box<>(b ? s : x -> "b", "a");
+    }
+
+    void wildcardTypeArgument(boolean b, Predicate<@Nullable String> p) {
+        // False positive: p only gives T a lower bound, which would change the Java type of T:
+        // javac infers Object, not String.  So p does not determine T, which is inferred from "a"
+        // alone.
+        // :: error: (argument.type.incompatible)
+        test(b ? p : x -> true, "a");
     }
 }

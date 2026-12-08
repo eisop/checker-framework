@@ -253,7 +253,10 @@ that is a standalone expression, such as a variable, into account when another r
 an implicitly typed lambda or an inexact method reference, as in `app(b ? f : x -> "b", "a")` for a
 `Function<@Nullable String, String> f` and a parameter of type `Function<T, R>`. The type argument
 was inferred from the other arguments alone, as `@NonNull String`, which led to a false
-`argument.type.incompatible` error.
+`argument.type.incompatible` error. The same holds for the result expressions of an explicitly typed
+lambda argument, as in `sup(() -> b ? f : x -> "b", "a")`. A result expression that needs type
+argument inference itself, as `id(f)`, and a parameter type whose wildcard type argument mentions
+the type variable, as `Predicate<? extends T>`, are not handled yet.
 
 ### Implementation details
 
