@@ -479,6 +479,16 @@ public class AnnotatedTypes {
                         ((AnnotatedIntersectionType) receiverType).getBounds()) {
                     if (TypesUtils.isErasedSubtype(
                             bound.getUnderlyingType(), enclosingElementType, types)) {
+                        // A member of an intersection type with a raw bound is erased, as a
+                        // member of the raw type is.
+                        if (bound.getKind() == TypeKind.DECLARED
+                                && isRawCall(
+                                        (AnnotatedDeclaredType) bound,
+                                        member,
+                                        types,
+                                        atypeFactory.getProcessingEnv())) {
+                            return memberType.getErased();
+                        }
                         result =
                                 substituteTypeVariables(
                                         types,
