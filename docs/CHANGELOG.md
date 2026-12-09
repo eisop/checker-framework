@@ -307,6 +307,18 @@ parameter of the function type is now a subtype of the type as written, `FB<?>`,
 non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
 `app(listOfInteger, Collection<?>::iterator)` or `Comparator.comparing(Map.Entry<String, ?>::getKey)`.
 
+Type argument inference no longer crashes with "StructuralEqualityComparer: unexpected
+combination", or reports false errors, when it infers the least upper bound of two parameterized
+types such as `List<? extends Elem>` and `List<? super Elem>` and the type variable is annotated in
+one of the parameter types, as in `<R> R pick(Supplier<? extends R> s, @Nullable R r)`. The Must
+Call and Resource Leak Checkers crashed this way even without an annotation, as for
+`pick(C::extendsElem, su)` with `<R> R pick(Supplier<? extends R> s, R r)` and a
+`List<? super Elem> su`, as they treat a non-owning parameter as `@MustCallUnknown`. An argument
+whose type arguments do not match those of another argument for such a parameter, as
+`List<@Tainted String>` and `List<@Untainted String>`, is now reported as
+`type.arguments.not.inferred` instead of `argument.type.incompatible`, as for an unannotated type
+variable.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
@@ -389,6 +401,7 @@ eisop#2790
 eisop#2791
 eisop#2804
 eisop#2805
+eisop#2806
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

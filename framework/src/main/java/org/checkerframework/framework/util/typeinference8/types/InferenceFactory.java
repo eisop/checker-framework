@@ -1169,20 +1169,13 @@ public class InferenceFactory {
                 ignoreAnnotations = properType.ignoreAnnotations;
             } else {
                 lubTM = lub(context.env, lubTM, tm);
-                if (properType.ignoreAnnotations == ignoreAnnotations) {
-                    lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
-                } else if (properType.ignoreAnnotations) {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    lubATM,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
-                } else {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    atm,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
+                AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
+                lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
+                if (properType.ignoreAnnotations != ignoreAnnotations) {
+                    // Only the primary annotations of one type are ignored: take those of the
+                    // other type.
+                    lubATM.replaceAnnotations(annotated.getAnnotations());
+                    ignoreAnnotations = false;
                 }
             }
         }
