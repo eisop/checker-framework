@@ -38,8 +38,11 @@ public class CaseNode extends Node {
      */
     protected final List<Node> caseExprs;
 
-    /** The guard (the expression in the {@code when} clause) for this case. */
-    protected final @Nullable Node guard;
+    /**
+     * The guard (the expression in the {@code when} clause) for this case. It is evaluated after
+     * this node, only if the case labels match, and it is not an operand of this node.
+     */
+    protected @Nullable Node guard;
 
     /**
      * Create a new CaseNode.
@@ -91,6 +94,16 @@ public class CaseNode extends Node {
      */
     public @Nullable Node getGuard() {
         return guard;
+    }
+
+    /**
+     * Sets the node for the guard (the expression in the {@code when} clause). The CFG builder
+     * builds the guard after this node, as it is evaluated only if the case labels match.
+     *
+     * @param guard the node for the guard
+     */
+    public void setGuard(@Nullable Node guard) {
+        this.guard = guard;
     }
 
     @Override

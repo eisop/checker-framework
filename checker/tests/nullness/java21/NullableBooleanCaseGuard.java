@@ -186,12 +186,36 @@ public class NullableBooleanCaseGuard {
         }
     }
 
-    // An earlier guard that completed normally unboxed the value.
+    // A guard is evaluated only if the labels of its case match, so an earlier guard that unboxed
+    // the value need not have been evaluated.
     void laterGuard(Object o, @Nullable Boolean b) {
         switch (o) {
             // :: error: (condition.nullable)
             case Integer i when b -> {}
+            // :: error: (condition.nullable)
             case String s when b -> {}
+            default -> {}
+        }
+    }
+
+    // The same holds for a dereference in a guard.
+    void laterDereference(Object o, @Nullable String n) {
+        switch (o) {
+            // :: error: (dereference.of.nullable)
+            case Integer i when n.isEmpty() -> n.length();
+            // :: error: (dereference.of.nullable)
+            case String s -> n.length();
+            default -> {}
+        }
+    }
+
+    // The facts that a guard establishes hold in the body of its case.
+    void guardRefinesBody(Object o, @Nullable String n, @Nullable Boolean b) {
+        switch (o) {
+            case Integer i when n != null -> n.length();
+            case String s when n != null && s.isEmpty() -> n.length();
+            // :: error: (condition.nullable)
+            case Long l when b -> b.booleanValue();
             default -> {}
         }
     }

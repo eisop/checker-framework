@@ -2870,16 +2870,23 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     exprs.add(scan(exprTree, null));
                 }
 
-                ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
-                // A guard of type Boolean is unboxed (JLS 14.11.1), as is the condition of an if
-                // statement.
-                Node guard = (guardTree == null) ? null : unbox(scan(guardTree, null));
-
                 CaseNode test =
                         new CaseNode(
-                                caseTree, selectorExprAssignment, exprs, guard, env.getTypeUtils());
+                                caseTree, selectorExprAssignment, exprs, null, env.getTypeUtils());
                 extendWithNode(test);
-                extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
+                if (guardTree == null) {
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                } else {
+                    // The guard is evaluated only if the labels match (JLS 14.11.1), so the facts
+                    // that it establishes hold in the body, but not in the next case.
+                    Label guardLabel = new Label();
+                    extendWithExtendedNode(new ConditionalJump(guardLabel, nextCaseLabel));
+                    addLabelForNextNode(guardLabel);
+                    // A guard of type Boolean is unboxed, as is the condition of an if statement.
+                    test.setGuard(unbox(scan(guardTree, null)));
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                }
             }
 
             // Handle the case body
