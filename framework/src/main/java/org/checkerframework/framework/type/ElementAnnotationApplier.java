@@ -368,7 +368,7 @@ public final class ElementAnnotationApplier {
             if (recordTree instanceof ClassTree) {
                 for (Tree member : ((ClassTree) recordTree).getMembers()) {
                     if (member instanceof VariableTree
-                            && ((VariableTree) member).getName().equals(method.getSimpleName())) {
+                            && ((VariableTree) member).getName() == method.getSimpleName()) {
                         return ((VariableTree) member).getType();
                     }
                 }
