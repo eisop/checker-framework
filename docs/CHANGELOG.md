@@ -301,6 +301,12 @@ Fixed a crash for an implicitly typed lambda parameter, or one declared with `va
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
 
+Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
+parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
+parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
+non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
+`app(listOfInteger, Collection<?>::iterator)` or `Comparator.comparing(Map.Entry<String, ?>::getKey)`.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
@@ -382,6 +388,7 @@ eisop#2789
 eisop#2790
 eisop#2791
 eisop#2804
+eisop#2805
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
