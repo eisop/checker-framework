@@ -1,6 +1,6 @@
 // The types below name the member class Inner through a class that inherits it. javac gives them
-// the type Super<String>.Inner, whose enclosing type is the class that declares Inner and which, as
-// Super is a static class, has no enclosing type itself.
+// the type of the class that declares Inner, as Super<String>.Inner, which, as Super is a static
+// class, has no enclosing type itself; Top<A>.Base<T>.Inner is declared in an inner class instead.
 
 import java.util.List;
 import java.util.function.Consumer;

@@ -308,6 +308,8 @@ to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing typ
 now a parameterization of the class that declares the member class, `Super<String>`. The type
 arguments that are written in the type are checked against the bounds of the classes that the type
 names, now also in a method return type.
+Annotations on the type arguments of such a type are not yet read correctly in a field, a parameter,
+or a method return type, see eisop#2821.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first

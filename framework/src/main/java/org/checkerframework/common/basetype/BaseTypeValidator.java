@@ -649,8 +649,8 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *
      * <p>For most tree shapes, each enclosing type checked is read off {@code type}'s own
      * enclosing-type chain ({@link AnnotatedDeclaredType#getEnclosingType()}), matching the
-     * qualifier chain in the tree level for level. There are two exceptions, for which every
-     * enclosing type checked is instead derived directly from its own written tree via {@link
+     * qualifier chain in the tree level for level. There are two exceptions, for which an enclosing
+     * type checked is instead derived directly from its own written tree via {@link
      * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}:
      *
      * <ul>
@@ -658,12 +658,12 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *       {@code type}'s enclosing type is the *receiver* used to viewpoint-adapt the constructor
      *       invocation (see {@link AnnotatedTypeFactory#getConstructorReceiverType}), which need
      *       not be, and need not carry the annotations of, the type actually written in the {@code
-     *       new} expression.
+     *       new} expression. This applies to every enclosing type.
      *   <li>A member class that the tree names through a subclass of the class that declares it
      *       (e.g. {@code Outer<...>.Sub<...>.Inner} for an {@code Inner} declared in a superclass
      *       {@code Super<T>} of {@code Sub}): there, {@code type}'s enclosing type is {@code
      *       Super<...>}, which has neither the type arguments nor the enclosing types that the tree
-     *       writes.
+     *       writes. This applies from the level of {@code Sub} outward.
      * </ul>
      *
      * @param type the declared type whose enclosing types should be validated
@@ -755,8 +755,8 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 // A raw or simple-name enclosing type has no argument tree to validate.
                 nameTree = enclosingTree;
             }
-            if (!unqualifiedNewClass) {
-                enclosing = enclosing == null ? null : enclosing.getEnclosingType();
+            if (enclosing != null) {
+                enclosing = enclosing.getEnclosingType();
             }
         }
     }
@@ -768,6 +768,10 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * declared in {@code Super<T>}, as {@code Super<String>.Inner}, while the enclosing type of the
      * annotated type is still {@code Sub<Integer, String>}. Viewing it as {@code Super<String>}
      * keeps its annotations and aligns its type arguments and enclosing types with the tree.
+     *
+     * <p>Conversely, for a written {@code Outer<String>.Sub<String>.Inner}, the enclosing type of
+     * the annotated type is the class that declares {@code Inner}, {@code Super<String>}, while the
+     * tree names its subclass {@code Sub}; then this method returns null.
      *
      * @param enclosing an enclosing type of the type that a type tree names
      * @param enclosingTree the qualifier of the type tree at the level of {@code enclosing}
