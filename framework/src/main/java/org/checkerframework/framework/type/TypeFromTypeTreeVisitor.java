@@ -26,6 +26,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -395,6 +396,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      * {@link MemberSelectTree}), which visits the written type-argument trees and so preserves
      * their annotations, and transplants it onto {@code type}.
      *
+     * <p>The tree may name a member class through a subclass of the class that declares it, as
+     * {@code Outer<String>.Sub<@Anno String>.Inner} for an {@code Inner} that is declared in the
+     * superclass {@code Super<B>} of {@code Outer<X>.Sub<B>}. The enclosing type of such a type is
+     * a parameterization of the declaring class, {@code Super<@Anno String>}, which has other type
+     * arguments and other enclosing types than the written qualifier. The written qualifier is then
+     * viewed as the declaring class before it is transplanted.
+     *
      * @param type the type produced for {@code tree}, side-effected in place
      * @param tree the member-select tree that {@code type} was produced from
      * @param f the annotated type factory
@@ -418,7 +426,17 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         }
         AnnotatedTypeMirror enclosing = visit(enclosingTree, f);
         if (enclosing != null && enclosing.getKind() == TypeKind.DECLARED) {
-            declaredType.setEnclosingType((AnnotatedDeclaredType) enclosing);
+            AnnotatedDeclaredType writtenEnclosing = (AnnotatedDeclaredType) enclosing;
+            AnnotatedDeclaredType declaringEnclosing = declaredType.getEnclosingType();
+            if (!writtenEnclosing
+                    .getUnderlyingType()
+                    .asElement()
+                    .equals(declaringEnclosing.getUnderlyingType().asElement())) {
+                // The tree names an inherited member class through a subclass of the class that
+                // declares it.
+                writtenEnclosing = AnnotatedTypes.asSuper(f, writtenEnclosing, declaringEnclosing);
+            }
+            declaredType.setEnclosingType(writtenEnclosing);
         }
     }
 

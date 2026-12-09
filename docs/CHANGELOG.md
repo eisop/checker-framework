@@ -301,6 +301,14 @@ Fixed a crash for an implicitly typed lambda parameter, or one declared with `va
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
 
+Fixed two crashes for a variable whose declared type names a member class through a class that
+inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
+`Super<B>` of the inner class `Outer<X>.Sub<B>`, and for the assignment of a `Super<String>.Inner`
+to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
+now a parameterization of the class that declares the member class, `Super<String>`. The type
+arguments that are written in the type are checked against the bounds of the classes that the type
+names, now also in a method return type.
+
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
 parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
@@ -408,6 +416,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2820
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

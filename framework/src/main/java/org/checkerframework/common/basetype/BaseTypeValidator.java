@@ -649,13 +649,22 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *
      * <p>For most tree shapes, each enclosing type checked is read off {@code type}'s own
      * enclosing-type chain ({@link AnnotatedDeclaredType#getEnclosingType()}), matching the
-     * qualifier chain in the tree level for level. The exception is an unqualified class instance
-     * creation (e.g. {@code new Outer<...>.Inner()}): there, {@code type}'s enclosing type is the
-     * *receiver* used to viewpoint-adapt the constructor invocation (see {@link
-     * AnnotatedTypeFactory#getConstructorReceiverType}), which need not be, and need not carry the
-     * annotations of, the type actually written in the {@code new} expression. In that case, every
+     * qualifier chain in the tree level for level. There are two exceptions, for which every
      * enclosing type checked is instead derived directly from its own written tree via {@link
-     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}.
+     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}:
+     *
+     * <ul>
+     *   <li>An unqualified class instance creation (e.g. {@code new Outer<...>.Inner()}): there,
+     *       {@code type}'s enclosing type is the *receiver* used to viewpoint-adapt the constructor
+     *       invocation (see {@link AnnotatedTypeFactory#getConstructorReceiverType}), which need
+     *       not be, and need not carry the annotations of, the type actually written in the {@code
+     *       new} expression.
+     *   <li>A member class that the tree names through a subclass of the class that declares it
+     *       (e.g. {@code Outer<...>.Sub<...>.Inner} for an {@code Inner} declared in a superclass
+     *       {@code Super<T>} of {@code Sub}): there, {@code type}'s enclosing type is {@code
+     *       Super<...>}, which has neither the type arguments nor the enclosing types that the tree
+     *       writes.
+     * </ul>
      *
      * @param type the declared type whose enclosing types should be validated
      * @param tree the tree for {@code type}; besides a type-use tree, this may also be a {@link
@@ -728,19 +737,19 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         while (nameTree instanceof MemberSelectTree) {
             ExpressionTree enclosingTree = ((MemberSelectTree) nameTree).getExpression();
             if (enclosing != null) {
+                // This is null from the level on at which the tree names an inherited member
+                // class through a subclass.
                 enclosing = asClassOfTree(enclosing, enclosingTree);
             }
             if (enclosingTree instanceof ParameterizedTypeTree) {
                 ParameterizedTypeTree enclosingParamTree = (ParameterizedTypeTree) enclosingTree;
                 AnnotatedDeclaredType enclosingType =
-                        unqualifiedNewClass
-                                ? (AnnotatedDeclaredType)
+                        enclosing != null
+                                ? enclosing
+                                : (AnnotatedDeclaredType)
                                         atypeFactory.getAnnotatedTypeFromTypeTree(
-                                                enclosingParamTree)
-                                : enclosing;
-                if (enclosingType != null) {
-                    visitParameterizedType(enclosingType, enclosingParamTree);
-                }
+                                                enclosingParamTree);
+                visitParameterizedType(enclosingType, enclosingParamTree);
                 nameTree = enclosingParamTree.getType();
             } else {
                 // A raw or simple-name enclosing type has no argument tree to validate.
