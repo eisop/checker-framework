@@ -217,11 +217,48 @@ public final class ElementAnnotationApplier {
     }
 
     /**
+     * Returns true if {@code element} is declared in source code with a type that names a member
+     * class through a subclass of the class that declares it: for a method, its return type; for a
+     * parameter, its type; for a type parameter, one of its bounds. javac writes the positions of
+     * the type annotations of such a declaration within the written type, which the type of the
+     * element does not have, so the appliers do not apply them. Such a type is taken from its tree
+     * instead, by {@link TypeFromMemberVisitor} and by {@link #apply}. See {@link
+     * TreeUtils#containsInnerClassNamedThroughSubclass}.
+     *
+     * @param element a method, parameter, or type parameter
+     * @param atypeFactory the type factory
+     * @return true if {@code element} is declared in source code with a type that names a member
+     *     class through a subclass of the class that declares it
+     */
+    public static boolean containsInnerClassNamedThroughSubclass(
+            Element element, AnnotatedTypeFactory atypeFactory) {
+        if (!ElementUtils.isElementFromSourceCode(element)) {
+            return false;
+        }
+        switch (element.getKind()) {
+            case METHOD:
+            case CONSTRUCTOR:
+                return TreeUtils.containsInnerClassNamedThroughSubclass(
+                        getReturnTypeTree((ExecutableElement) element, atypeFactory));
+            case PARAMETER:
+                Tree decl = atypeFactory.declarationFromElement(element);
+                return decl instanceof VariableTree
+                        && TreeUtils.containsInnerClassNamedThroughSubclass(
+                                ((VariableTree) decl).getType());
+            case TYPE_PARAMETER:
+                return boundContainsInnerClassNamedThroughSubclass(
+                        getTypeParameterTree((TypeParameterElement) element, atypeFactory));
+            default:
+                return false;
+        }
+    }
+
+    /**
      * If the type parameter {@code element} is declared in source code with a bound that names a
      * member class through a subclass of the class that declares it, gives the upper bound of
      * {@code type} the annotations of the bound in the tree. The type-parameter appliers do not
      * apply the type annotations of such a bound from the element, as javac writes their positions
-     * within the written type; see {@link TreeUtils#namesMemberClassThroughSubclass}.
+     * within the written type; see {@link TreeUtils#containsInnerClassNamedThroughSubclass}.
      *
      * @param type the type of the declaration of {@code element}, side-effected
      * @param element a type parameter
@@ -230,7 +267,7 @@ public final class ElementAnnotationApplier {
     private static void useBoundsFromTree(
             AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
         TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
-        if (!boundNamesMemberClassThroughSubclass(tree)) {
+        if (!boundContainsInnerClassNamedThroughSubclass(tree)) {
             return;
         }
         Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
@@ -262,14 +299,15 @@ public final class ElementAnnotationApplier {
      * @param tree a type parameter, or null
      * @return true if a bound of {@code tree} names a member class through a subclass of the class
      *     that declares it
-     * @see TreeUtils#namesMemberClassThroughSubclass
+     * @see TreeUtils#containsInnerClassNamedThroughSubclass
      */
-    public static boolean boundNamesMemberClassThroughSubclass(@Nullable TypeParameterTree tree) {
+    private static boolean boundContainsInnerClassNamedThroughSubclass(
+            @Nullable TypeParameterTree tree) {
         if (tree == null) {
             return false;
         }
         for (Tree bound : tree.getBounds()) {
-            if (TreeUtils.namesMemberClassThroughSubclass(bound)) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound)) {
                 return true;
             }
         }
@@ -286,7 +324,7 @@ public final class ElementAnnotationApplier {
      * @return the tree of {@code element}, or null if it is not declared in source code or its tree
      *     is not available
      */
-    public static @Nullable TypeParameterTree getTypeParameterTree(
+    private static @Nullable TypeParameterTree getTypeParameterTree(
             TypeParameterElement element, AnnotatedTypeFactory atypeFactory) {
         if (!ElementUtils.isElementFromSourceCode(element)) {
             return null;
@@ -311,15 +349,14 @@ public final class ElementAnnotationApplier {
     /**
      * Returns the tree of the return type of a method declared in source code. For an accessor of a
      * record component that the compiler generates, this is the type tree of the record component,
-     * as the compiler generates the accessor without a tree. Like {@link #getParamAndLambdaTree},
-     * this is used by the appliers, but needs {@link AnnotatedTypeFactory#declarationFromElement}.
+     * as the compiler generates the accessor without a tree.
      *
      * @param method a method
      * @param atypeFactory the type factory
      * @return the tree of the return type of {@code method}, or null if {@code method} is not
      *     declared in source code or has no return type tree
      */
-    public static @Nullable Tree getReturnTypeTree(
+    /*package-private*/ static @Nullable Tree getReturnTypeTree(
             ExecutableElement method, AnnotatedTypeFactory atypeFactory) {
         if (!ElementUtils.isElementFromSourceCode(method)) {
             return null;

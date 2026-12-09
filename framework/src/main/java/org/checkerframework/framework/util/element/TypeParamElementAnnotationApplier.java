@@ -19,7 +19,6 @@ import java.util.List;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.TypeKind;
 
 /**
@@ -133,7 +132,9 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
             }
             if (anno.position.type == upperBoundTarget()) {
                 if (boundsFromTree == null) {
-                    boundsFromTree = boundNamesMemberClassThroughSubclass();
+                    boundsFromTree =
+                            ElementAnnotationApplier.containsInnerClassNamedThroughSubclass(
+                                    element, atypeFactory);
                 }
                 if (boundsFromTree) {
                     // The positions of the annotations are within the written bound, not within
@@ -153,20 +154,6 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
 
         applyLowerBounds(lowerBoundAnnos);
         applyUpperBounds(upperBoundAnnos);
-    }
-
-    /**
-     * Returns true if the type parameter is declared in source code with a bound that names a
-     * member class through a subclass of the class that declares it.
-     *
-     * @return true if the type parameter is declared in source code with a bound that names a
-     *     member class through a subclass of the class that declares it
-     * @see TreeUtils#namesMemberClassThroughSubclass
-     */
-    private boolean boundNamesMemberClassThroughSubclass() {
-        return ElementAnnotationApplier.boundNamesMemberClassThroughSubclass(
-                ElementAnnotationApplier.getTypeParameterTree(
-                        (TypeParameterElement) element, atypeFactory));
     }
 
     /**

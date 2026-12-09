@@ -16,7 +16,6 @@ import org.checkerframework.framework.util.element.ElementAnnotationUtil.Unexpec
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -268,26 +267,14 @@ public class ParamApplier extends IndexedElementAnnotationApplier {
         if (isReceiver(element)) {
             ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                     type, targetToAnnos.get(TargetType.METHOD_RECEIVER));
-        } else if (formalParams.isEmpty() || !namesMemberClassThroughSubclass()) {
+        } else if (formalParams.isEmpty()
+                || !ElementAnnotationApplier.containsInnerClassNamedThroughSubclass(
+                        element, atypeFactory)) {
             ElementAnnotationUtil.annotateViaTypeAnnoPosition(type, formalParams);
         }
         // Otherwise, the positions of the annotations are within the written type, not within the
         // type of the parameter. The type of such a parameter is taken from its tree, see
         // TypeFromMemberVisitor.
-    }
-
-    /**
-     * Returns true if the parameter is declared in source code with a type that names a member
-     * class through a subclass of the class that declares it.
-     *
-     * @return true if the parameter is declared in source code with a type that names a member
-     *     class through a subclass of the class that declares it
-     * @see TreeUtils#namesMemberClassThroughSubclass
-     */
-    private boolean namesMemberClassThroughSubclass() {
-        Tree decl = atypeFactory.declarationFromElement(element);
-        return decl instanceof VariableTree
-                && TreeUtils.namesMemberClassThroughSubclass(((VariableTree) decl).getType());
     }
 
     /**

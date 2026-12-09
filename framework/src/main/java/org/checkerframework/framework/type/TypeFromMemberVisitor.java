@@ -75,7 +75,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // The type annotations of the element of such a type cannot be applied to it; the type
         // from the tree already has the annotations written in it.
         boolean typeFromTreeOnly =
-                TreeUtils.namesMemberClassThroughSubclass(variableTree.getType());
+                TreeUtils.containsInnerClassNamedThroughSubclass(variableTree.getType());
         if (!typeFromTreeOnly
                 && (result.getKind() != TypeKind.TYPEVAR || modifierAnnos.isEmpty())) {
             // See comment in visitMethod
@@ -170,8 +170,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      * Replaces the return type and the parameter types of {@code methodType}, the type of a method
      * declared in source code, that name a member class through a subclass of the class that
      * declares it by the types of their trees, as {@link #visitVariable} does for a variable. See
-     * {@link TreeUtils#namesMemberClassThroughSubclass}. {@link ElementAnnotationApplier} does not
-     * apply the type annotations of the element to such types.
+     * {@link TreeUtils#containsInnerClassNamedThroughSubclass}. {@link ElementAnnotationApplier}
+     * does not apply the type annotations of the element to such types.
      *
      * @param methodType the type of {@code elt}, side-effected
      * @param elt a method or constructor
@@ -183,7 +183,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return;
         }
         Tree returnTypeTree = ElementAnnotationApplier.getReturnTypeTree(elt, f);
-        if (TreeUtils.namesMemberClassThroughSubclass(returnTypeTree)) {
+        if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree)) {
             AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
             for (AnnotationMirror anno : elt.getAnnotationMirrors()) {
                 if (!AnnotationUtils.isTypeUseAnnotation(anno)) {
@@ -205,7 +205,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         List<AnnotatedTypeMirror> newParamTypes = null;
         for (int i = 0; i < paramTrees.size(); i++) {
             VariableTree paramTree = paramTrees.get(i);
-            if (TreeUtils.namesMemberClassThroughSubclass(paramTree.getType())) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(paramTree.getType())) {
                 if (newParamTypes == null) {
                     newParamTypes = new ArrayList<>(paramTypes);
                 }

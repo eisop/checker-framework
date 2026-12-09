@@ -14,7 +14,6 @@ import org.checkerframework.framework.type.ElementAnnotationApplier;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
-import org.checkerframework.javacutil.TreeUtils;
 import org.plumelib.util.StringsPlume;
 
 import java.util.ArrayList;
@@ -201,7 +200,9 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
         ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                 methodType.getReceiverType(), targetTypeToAnno.get(TargetType.METHOD_RECEIVER));
         List<TypeCompound> returnAnnos = targetTypeToAnno.get(TargetType.METHOD_RETURN);
-        if (returnAnnos.isEmpty() || !returnTypeNamesMemberClassThroughSubclass()) {
+        if (returnAnnos.isEmpty()
+                || !ElementAnnotationApplier.containsInnerClassNamedThroughSubclass(
+                        methodSymbol, atypeFactory)) {
             ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                     methodType.getReturnType(), returnAnnos);
         }
@@ -221,19 +222,6 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
                             + element
                             + " ) ");
         }
-    }
-
-    /**
-     * Returns true if the method is declared in source code with a return type that names a member
-     * class through a subclass of the class that declares it.
-     *
-     * @return true if the method is declared in source code with a return type that names a member
-     *     class through a subclass of the class that declares it
-     * @see TreeUtils#namesMemberClassThroughSubclass
-     */
-    private boolean returnTypeNamesMemberClassThroughSubclass() {
-        return TreeUtils.namesMemberClassThroughSubclass(
-                ElementAnnotationApplier.getReturnTypeTree(methodSymbol, atypeFactory));
     }
 
     /** For each thrown type, collect all the annotations for that type and apply them. */

@@ -3023,7 +3023,7 @@ public final class TreeUtils {
      * @return true if {@code typeTree} names an inner member class through a subclass of the class
      *     that declares it
      */
-    public static boolean namesMemberClassThroughSubclass(@Nullable Tree typeTree) {
+    public static boolean containsInnerClassNamedThroughSubclass(@Nullable Tree typeTree) {
         if (typeTree == null) {
             return false;
         }
@@ -3038,36 +3038,36 @@ public final class TreeUtils {
                         return true;
                     }
                 }
-                return namesMemberClassThroughSubclass(qualifierTree);
+                return containsInnerClassNamedThroughSubclass(qualifierTree);
             case PARAMETERIZED_TYPE:
                 ParameterizedTypeTree parameterized = (ParameterizedTypeTree) typeTree;
-                if (namesMemberClassThroughSubclass(parameterized.getType())) {
+                if (containsInnerClassNamedThroughSubclass(parameterized.getType())) {
                     return true;
                 }
                 for (Tree typeArg : parameterized.getTypeArguments()) {
-                    if (namesMemberClassThroughSubclass(typeArg)) {
+                    if (containsInnerClassNamedThroughSubclass(typeArg)) {
                         return true;
                     }
                 }
                 return false;
             case ARRAY_TYPE:
-                return namesMemberClassThroughSubclass(((ArrayTypeTree) typeTree).getType());
+                return containsInnerClassNamedThroughSubclass(((ArrayTypeTree) typeTree).getType());
             case ANNOTATED_TYPE:
-                return namesMemberClassThroughSubclass(
+                return containsInnerClassNamedThroughSubclass(
                         ((AnnotatedTypeTree) typeTree).getUnderlyingType());
             case EXTENDS_WILDCARD:
             case SUPER_WILDCARD:
-                return namesMemberClassThroughSubclass(((WildcardTree) typeTree).getBound());
+                return containsInnerClassNamedThroughSubclass(((WildcardTree) typeTree).getBound());
             case UNION_TYPE:
                 for (Tree alternative : ((UnionTypeTree) typeTree).getTypeAlternatives()) {
-                    if (namesMemberClassThroughSubclass(alternative)) {
+                    if (containsInnerClassNamedThroughSubclass(alternative)) {
                         return true;
                     }
                 }
                 return false;
             case INTERSECTION_TYPE:
                 for (Tree bound : ((IntersectionTypeTree) typeTree).getBounds()) {
-                    if (namesMemberClassThroughSubclass(bound)) {
+                    if (containsInnerClassNamedThroughSubclass(bound)) {
                         return true;
                     }
                 }

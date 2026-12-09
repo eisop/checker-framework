@@ -374,9 +374,8 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
-New methods `TreeUtils.namesMemberClassThroughSubclass`,
-`ElementAnnotationApplier.getReturnTypeTree`, `ElementAnnotationApplier.getTypeParameterTree`, and
-`ElementAnnotationApplier.boundNamesMemberClassThroughSubclass`.
+New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
+`ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
 
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;
