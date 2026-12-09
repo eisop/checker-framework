@@ -1010,8 +1010,17 @@ public class InferenceFactory {
         // parameterization.
         AnnotatedTypeMirror referenceType = enclosingType;
         if (enclosingType.getKind() == TypeKind.DECLARED) {
+            // The type to search for the compile-time declaration is the capture of the type
+            // before :: (JLS 15.13.1), so that the type of a member of Cell<? super Integer>
+            // mentions a captured type variable, as the type of the equivalent method invocation
+            // does. makeGround then substitutes the type arguments, including those of the
+            // enclosing types, and replaces the wildcards that capture conversion leaves, such as
+            // the type arguments of a raw type.
             enclosingType =
-                    AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
+                    AbstractType.makeGround(
+                            (AnnotatedDeclaredType)
+                                    typeFactory.applyCaptureConversion(enclosingType),
+                            typeFactory);
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
