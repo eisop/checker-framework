@@ -1,9 +1,5 @@
 package org.checkerframework.framework.util.element;
 
-import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.MethodTree;
-import com.sun.source.tree.Tree;
-import com.sun.source.tree.TypeParameterTree;
 import com.sun.tools.javac.code.Attribute.TypeCompound;
 import com.sun.tools.javac.code.TargetType;
 
@@ -12,9 +8,9 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.ElementAnnotationApplier;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
-import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -23,6 +19,7 @@ import java.util.List;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.TypeKind;
 
 /**
@@ -125,8 +122,8 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
         List<TypeCompound> lowerBoundAnnos = new ArrayList<>();
         // Whether the bounds of this type parameter are taken from their trees: if one bound names
         // a
-        // member class through a subclass, then all bounds are, as the type of a bound tree has its
-        // written annotations. Computed lazily, only if there is an annotation on a bound.
+        // member class through a subclass, then all bounds are, see ElementAnnotationApplier.
+        // Computed lazily, only if there is an annotation on a bound.
         Boolean boundsFromTree = null;
 
         for (TypeCompound anno : targeted) {
@@ -167,25 +164,9 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
      * @see TreeUtils#namesMemberClassThroughSubclass
      */
     private boolean boundNamesMemberClassThroughSubclass() {
-        Tree ownerTree = atypeFactory.declarationFromElement(element.getEnclosingElement());
-        List<? extends TypeParameterTree> typeParamTrees;
-        if (ownerTree instanceof MethodTree) {
-            typeParamTrees = ((MethodTree) ownerTree).getTypeParameters();
-        } else if (ownerTree instanceof ClassTree) {
-            typeParamTrees = ((ClassTree) ownerTree).getTypeParameters();
-        } else {
-            return false;
-        }
-        int index = getElementIndex();
-        if (index < 0 || index >= typeParamTrees.size()) {
-            return false;
-        }
-        for (Tree bound : typeParamTrees.get(index).getBounds()) {
-            if (TreeUtils.namesMemberClassThroughSubclass(bound)) {
-                return true;
-            }
-        }
-        return false;
+        return ElementAnnotationApplier.boundNamesMemberClassThroughSubclass(
+                ElementAnnotationApplier.getTypeParameterTree(
+                        (TypeParameterElement) element, atypeFactory));
     }
 
     /**

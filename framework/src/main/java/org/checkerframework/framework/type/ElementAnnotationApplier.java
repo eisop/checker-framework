@@ -4,6 +4,7 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol;
 
@@ -24,8 +25,12 @@ import org.checkerframework.framework.util.element.VariableApplier;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
+import org.checkerframework.javacutil.TreeUtils;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.lang.model.element.Element;
@@ -172,8 +177,10 @@ public final class ElementAnnotationApplier {
             TypeDeclarationApplier.apply(type, element, typeFactory);
         } else if (ClassTypeParamApplier.accepts(type, element)) {
             ClassTypeParamApplier.apply((AnnotatedTypeVariable) type, element, typeFactory);
+            useBoundsFromTree((AnnotatedTypeVariable) type, element, typeFactory);
         } else if (MethodTypeParamApplier.accepts(type, element)) {
             MethodTypeParamApplier.apply((AnnotatedTypeVariable) type, element, typeFactory);
+            useBoundsFromTree((AnnotatedTypeVariable) type, element, typeFactory);
         } else if (ParamApplier.accepts(type, element)) {
             ParamApplier.apply(type, (VariableElement) element, typeFactory);
         } else if (isCaptureConvertedTypeVar(element)) {
@@ -207,6 +214,98 @@ public final class ElementAnnotationApplier {
         } catch (UnexpectedAnnotationLocationException e) {
             reportInvalidLocation(subtypeElement, supertypes.get(0).atypeFactory);
         }
+    }
+
+    /**
+     * If the type parameter {@code element} is declared in source code with a bound that names a
+     * member class through a subclass of the class that declares it, gives the upper bound of
+     * {@code type} the annotations of the bound in the tree. The type-parameter appliers do not
+     * apply the type annotations of such a bound from the element, as javac writes their positions
+     * within the written type; see {@link TreeUtils#namesMemberClassThroughSubclass}.
+     *
+     * @param type the type of the declaration of {@code element}, side-effected
+     * @param element a type parameter
+     * @param typeFactory the type factory
+     */
+    private static void useBoundsFromTree(
+            AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
+        TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
+        if (!boundNamesMemberClassThroughSubclass(tree)) {
+            return;
+        }
+        Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
+        // Building the type of the tree initializes the bounds of a use of the type parameter,
+        // which comes back here.
+        if (!inProgress.add(tree)) {
+            return;
+        }
+        try {
+            AnnotatedTypeVariable fromTree =
+                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree);
+            typeFactory.replaceAnnotations(fromTree.getUpperBound(), type.getUpperBound());
+        } finally {
+            inProgress.remove(tree);
+        }
+    }
+
+    /**
+     * The type parameters for which {@link #useBoundsFromTree} is building the type of the tree.
+     * Thread-local, as {@link #apply} is static and shared across factories and threads.
+     */
+    private static final ThreadLocal<Set<TypeParameterTree>> boundsFromTreeInProgress =
+            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+
+    /**
+     * Returns true if a bound of the type parameter {@code tree} names a member class through a
+     * subclass of the class that declares it.
+     *
+     * @param tree a type parameter, or null
+     * @return true if a bound of {@code tree} names a member class through a subclass of the class
+     *     that declares it
+     * @see TreeUtils#namesMemberClassThroughSubclass
+     */
+    public static boolean boundNamesMemberClassThroughSubclass(@Nullable TypeParameterTree tree) {
+        if (tree == null) {
+            return false;
+        }
+        for (Tree bound : tree.getBounds()) {
+            if (TreeUtils.namesMemberClassThroughSubclass(bound)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the tree of a type parameter declared in source code. {@link
+     * AnnotatedTypeFactory#declarationFromElement} does not find the trees of type parameters, so
+     * this looks it up in the tree of the class or method that declares it.
+     *
+     * @param element a type parameter
+     * @param atypeFactory the type factory
+     * @return the tree of {@code element}, or null if it is not declared in source code or its tree
+     *     is not available
+     */
+    public static @Nullable TypeParameterTree getTypeParameterTree(
+            TypeParameterElement element, AnnotatedTypeFactory atypeFactory) {
+        if (!ElementUtils.isElementFromSourceCode(element)) {
+            return null;
+        }
+        Element owner = element.getGenericElement();
+        Tree ownerTree = atypeFactory.declarationFromElement(owner);
+        List<? extends TypeParameterTree> trees;
+        List<? extends TypeParameterElement> elements;
+        if (ownerTree instanceof ClassTree && owner instanceof TypeElement) {
+            trees = ((ClassTree) ownerTree).getTypeParameters();
+            elements = ((TypeElement) owner).getTypeParameters();
+        } else if (ownerTree instanceof MethodTree && owner instanceof ExecutableElement) {
+            trees = ((MethodTree) ownerTree).getTypeParameters();
+            elements = ((ExecutableElement) owner).getTypeParameters();
+        } else {
+            return null;
+        }
+        int index = elements.indexOf(element);
+        return index >= 0 && index < trees.size() ? trees.get(index) : null;
     }
 
     /**

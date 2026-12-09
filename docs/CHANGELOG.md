@@ -310,7 +310,9 @@ arguments that are written in the type are checked against the bounds of the cla
 names, now also in a method return type.
 In a field, a parameter, a method return type, a record component, or a type-parameter bound,
 annotations on the type arguments of such a type are now read from the source code: they were
-misplaced or dropped, as `javac` records their positions within the written type.
+misplaced or dropped, as `javac` records their positions within the written type. This does not yet
+hold for a declaration in a class file, or in a class that `javac` has finished processing before
+the class that uses the declaration, see eisop#2850.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
@@ -372,8 +374,9 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
-New methods `TreeUtils.namesMemberClassThroughSubclass` and
-`ElementAnnotationApplier.getReturnTypeTree`.
+New methods `TreeUtils.namesMemberClassThroughSubclass`,
+`ElementAnnotationApplier.getReturnTypeTree`, `ElementAnnotationApplier.getTypeParameterTree`, and
+`ElementAnnotationApplier.boundNamesMemberClassThroughSubclass`.
 
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;

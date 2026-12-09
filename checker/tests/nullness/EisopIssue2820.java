@@ -326,4 +326,42 @@ public class EisopIssue2820 {
         n.toString();
         m.toString();
     }
+
+    <Z extends Outer<@Nullable String>.Sub<String>.Inner> Z outerBoundReturn() {
+        throw new Error();
+    }
+
+    <Z extends Outer<String>.Sub<@Nullable String>.Inner> Z subBoundReturn() {
+        throw new Error();
+    }
+
+    <Z extends Outer<@Nullable String>.Sub<String>.Inner> void outerBoundParam(Z z) {}
+
+    <Z extends Outer<String>.Sub<@Nullable String>.Inner> void subBoundParam(Z z) {}
+
+    void boundsAtCallSites(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
+        outerBoundReturn().t.toString();
+        // :: error: (dereference.of.nullable)
+        subBoundReturn().t.toString();
+        this.<Super<String>.Inner>outerBoundReturn();
+        // :: error: (type.argument.type.incompatible)
+        this.<Super<@Nullable String>.Inner>outerBoundReturn();
+        // :: error: (type.argument.type.incompatible)
+        this.<Super<String>.Inner>subBoundReturn();
+        this.<Super<@Nullable String>.Inner>subBoundReturn();
+        outerBoundParam(nn);
+        // :: error: (type.arguments.not.inferred)
+        outerBoundParam(nble);
+        // :: error: (type.arguments.not.inferred)
+        subBoundParam(nn);
+        subBoundParam(nble);
+    }
+
+    void classBoundsAtUses(
+            OuterBound<Super<String>.Inner> o1,
+            // :: error: (type.argument.type.incompatible)
+            OuterBound<Super<@Nullable String>.Inner> o2,
+            // :: error: (type.argument.type.incompatible)
+            SubBound<Super<String>.Inner> s1,
+            SubBound<Super<@Nullable String>.Inner> s2) {}
 }
