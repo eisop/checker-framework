@@ -2850,15 +2850,23 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          */
         private void buildCase(CaseTree caseTree, int index, boolean isLastCaseOfExhaustive) {
             boolean isDefaultCase = CaseUtils.isDefaultCaseTree(caseTree);
+            ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
             // If true, no test of labels is necessary.
-            // Unfortunately, if isLastCaseOfExhaustive==TRUE, no flow-sensitive refinement occurs
-            // within the body of the CaseNode.  In the future, that can be performed, but it
-            // requires addition of InfeasibleExitBlock, a new SpecialBlock in the CFG.
-            // The last case of an exhaustive switch is tested if it has a guard, which must be
-            // evaluated. If it does not match, the switch throws a MatchException.
+            // Unfortunately, for the unguarded last case of an exhaustive switch, no
+            // flow-sensitive refinement by its labels occurs within its body. In the future, that
+            // can be performed, but it requires addition of InfeasibleExitBlock, a new
+            // SpecialBlock in the CFG.
+            // The last case of an exhaustive switch is tested if it has a guard that must be
+            // evaluated; if it does not match, the switch throws a MatchException. A case whose
+            // guard is a constant expression with the value true is unguarded (JLS 14.11.1). That
+            // is the attributed type of the guard being the constant true, not TreeUtils
+            // .isExprConstTrue, which also holds for `effect() || true`, whose evaluation has
+            // effects.
             boolean isTerminalCase =
                     isDefaultCase
-                            || (isLastCaseOfExhaustive && CaseUtils.getGuard(caseTree) == null);
+                            || (isLastCaseOfExhaustive
+                                    && (guardTree == null
+                                            || ((Type) TreeUtils.typeOf(guardTree)).isTrue()));
 
             Label thisBodyLabel = caseBodyLabels[index];
             Label nextBodyLabel = caseBodyLabels[index + 1];
@@ -2877,7 +2885,6 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                         new CaseNode(
                                 caseTree, selectorExprAssignment, exprs, null, env.getTypeUtils());
                 extendWithNode(test);
-                ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
                 if (guardTree == null) {
                     extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
                 } else {

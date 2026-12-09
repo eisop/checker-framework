@@ -6,6 +6,7 @@
 // @infer-ajava-skip-test
 // @infer-stubs-skip-test
 
+import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.function.Function;
@@ -338,6 +339,141 @@ public class NullableBooleanCaseGuard {
         switch (o) {
             case String s when o.hashCode() == 0 -> {}
             case null, default -> {}
+        }
+    }
+
+    // A guard that is a constant expression with the value true is unguarded (JLS 14.11.1), so the
+    // last case of an exhaustive switch with such a guard matches every non-null selector: no
+    // MatchException reaches the catch clause, as for a case without a guard.
+    static final boolean ON = true;
+
+    void unguardedLastCase(Object o) {
+        @Nullable String n = null;
+        try {
+            switch (o) {
+                case Object x -> n = "x";
+            }
+        } catch (MatchException e) {
+        }
+        n.length();
+    }
+
+    void constantTrueGuard(Object o) {
+        @Nullable String n = null;
+        try {
+            switch (o) {
+                case Object x when true -> n = "x";
+            }
+        } catch (MatchException e) {
+        }
+        n.length();
+    }
+
+    void namedConstantTrueGuard(Object o) {
+        final boolean local = true;
+        @Nullable String n = null;
+        try {
+            switch (o) {
+                case Integer i when ON -> n = "i";
+                case Object x when NullableBooleanCaseGuard.ON && local -> n = "x";
+            }
+        } catch (MatchException e) {
+        }
+        n.length();
+    }
+
+    String constantTrueGuardExpression(Object o) {
+        @Nullable String n = null;
+        try {
+            n =
+                    switch (o) {
+                        case Object x when (1 + 1 == 2) -> "x";
+                    };
+        } catch (MatchException e) {
+        }
+        return n.toString();
+    }
+
+    // A guard whose value is always true but that is not a constant expression is evaluated.
+    @Nullable String cleared;
+
+    boolean clear() {
+        cleared = null;
+        return true;
+    }
+
+    void alwaysTrueGuard(KindBox box, @Nullable Boolean b) {
+        cleared = "c";
+        switch (box) {
+            case KindBox(KindA a) -> {}
+            case KindBox(KindB kb) -> {}
+            // :: error: (dereference.of.nullable)
+            case KindBox kb when clear() || true -> cleared.length();
+        }
+        switch (box) {
+            case KindBox(KindA a) -> {}
+            case KindBox(KindB kb) -> {}
+            // :: error: (unboxing.of.nullable)
+            case KindBox kb when b || true -> {}
+        }
+    }
+
+    // A guard that does not match the last case of an exhaustive switch throws a MatchException.
+    void unmatchedLastCase(KindBox box, @Nullable String n) {
+        @Nullable String m = null;
+        try {
+            switch (box) {
+                case KindBox(KindA a) -> m = "a";
+                case KindBox(KindB kb) -> m = "b";
+                case KindBox kb when n != null -> m = n;
+            }
+            m.length();
+        } catch (MatchException e) {
+            // :: error: (dereference.of.nullable)
+            m.length();
+        }
+    }
+
+    void unmatchedLastCaseFinally(KindBox box, @Nullable String n) {
+        @Nullable String m = null;
+        try {
+            switch (box) {
+                case KindBox(KindA a) -> m = "a";
+                case KindBox(KindB kb) -> m = "b";
+                case KindBox kb when n != null -> m = n;
+            }
+        } finally {
+            // :: error: (dereference.of.nullable)
+            m.length();
+        }
+    }
+
+    // A guard of type Boolean that calls a method with a conditional postcondition.
+    @Nullable String value;
+
+    @EnsuresNonNullIf(expression = "value", result = true)
+    Boolean present() {
+        return value != null;
+    }
+
+    @EnsuresNonNullIf(expression = "value", result = false)
+    Boolean absent() {
+        return value == null;
+    }
+
+    void conditionalPostconditions(Object o) {
+        switch (o) {
+            case String s when present() -> value.length();
+            case Integer i when !absent() -> value.length();
+            default -> {}
+        }
+    }
+
+    void conditionalPostconditionNotInLaterCase(Object o) {
+        switch (o) {
+            case String s when absent() -> {}
+            // :: error: (dereference.of.nullable)
+            default -> value.length();
         }
     }
 }

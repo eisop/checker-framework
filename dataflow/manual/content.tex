@@ -1188,7 +1188,8 @@ The guard of a case, the expression in its \code{when} clause, is evaluated only
 if the case labels match: the \code{THEN_TO_BOTH} edge of the \code{CaseNode} goes
 to the nodes of the guard, which branch to the nodes in the case or to the next
 \code{CaseNode}. If the last case of an exhaustive switch has a guard, it is tested, too,
-and a node that throws a \code{MatchException} follows it.
+and a node that throws a \code{MatchException} follows it, unless the guard is a constant
+expression with the value \code{true}, which makes the case unguarded.
 
 \flow{CFGSwitch}{.21}{1.45}{Example of a switch statement with case, default and fall through.}
 

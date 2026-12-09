@@ -89,7 +89,9 @@ public class CaseNode extends Node {
     }
 
     /**
-     * Gets the node for the guard (the expression in the {@code when} clause).
+     * Gets the node for the guard (the expression in the {@code when} clause). The guard is
+     * evaluated after this node, only if the case labels match, so it is not an operand of this
+     * node and its value is not available to a transfer function for this node.
      *
      * @return the node for the guard, or null if the case has no guard
      */
