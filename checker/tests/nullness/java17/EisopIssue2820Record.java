@@ -5,6 +5,8 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
+
 public class EisopIssue2820Record {
     static class Super<T> {
         class Inner {
@@ -52,5 +54,21 @@ public class EisopIssue2820Record {
         // :: error: (dereference.of.nullable)
         c.f().t.toString();
         c.g().t.toString();
+    }
+
+    // An annotation before the type of a record component.
+    record NullableList(@Nullable List<Outer<String>.Sub<String>.Inner> xs) {
+        void use() {
+            // :: error: (dereference.of.nullable)
+            xs().size();
+            // :: error: (dereference.of.nullable)
+            xs.size();
+        }
+    }
+
+    void useNullableList(List<Outer<String>.Sub<String>.Inner> nn) {
+        new NullableList(nn);
+        // :: error: (dereference.of.nullable)
+        new NullableList(null).xs().size();
     }
 }

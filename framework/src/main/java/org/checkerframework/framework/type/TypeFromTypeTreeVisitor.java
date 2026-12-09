@@ -442,7 +442,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
 
     /**
      * Refines the bounds of type-variable type arguments in the enclosing types of {@code type} to
-     * the bounds written on their declaration.
+     * the bounds written on their declaration, keeping the qualifiers written on the use.
      *
      * <p>The type produced by {@link AnnotatedTypeFactory#type(Tree)} for a nested type derives its
      * enclosing types from the underlying javac type, whose type-variable type arguments carry
@@ -471,8 +471,16 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                     if (refinedArgs == null) {
                         refinedArgs = new ArrayList<>(typeArgs);
                     }
-                    refinedArgs.set(
-                            i, getTypeVariableFromDeclaration((AnnotatedTypeVariable) arg, f));
+                    AnnotatedTypeVariable refined =
+                            getTypeVariableFromDeclaration((AnnotatedTypeVariable) arg, f);
+                    if (!arg.getAnnotations().isEmpty()) {
+                        // Keep the qualifiers written on this use, as @Nullable in
+                        // Flat<@Nullable T>.Inner, on a copy: the use from the declaration may be
+                        // shared.
+                        refined = refined.shallowCopy();
+                        refined.replaceAnnotations(arg.getAnnotations());
+                    }
+                    refinedArgs.set(i, refined);
                 }
             }
             if (refinedArgs != null) {

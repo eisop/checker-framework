@@ -2,6 +2,7 @@
 // the class that declares Inner are those that the written type passes to it; the written type
 // arguments are checked against the bounds of the classes that the type names.
 
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
@@ -446,5 +447,66 @@ public class EisopIssue2820 {
         new OuterBoundField<>(nble);
         // :: error: (type.arguments.not.inferred)
         new SubBoundField<>(nn);
+    }
+
+    // An annotation before the type of a declaration is in its modifiers, not in its type tree.
+
+    @Nullable List<Flat<String>.Inner> nullableListField = null;
+
+    @Nullable List<Flat<String>.Inner> nullableListReturn() {
+        return null;
+    }
+
+    void nullableListParam(@Nullable List<Flat<String>.Inner> l) {
+        // :: error: (dereference.of.nullable)
+        l.size();
+    }
+
+    void modifierAnnotations(
+            List<Flat<String>.Inner> nn, @Nullable List<Flat<String>.Inner> @Nullable [] a) {
+        nullableListParam(null);
+        nullableListParam(nn);
+        // :: error: (dereference.of.nullable)
+        nullableListField.size();
+        // :: error: (dereference.of.nullable)
+        nullableListReturn().size();
+        // :: error: (accessing.nullable) :: error: (dereference.of.nullable)
+        a[0].size();
+    }
+
+    // A qualifier on a type variable that is a type argument of an enclosing type.
+    static class TypeVariables<T extends Object, N extends @Nullable Object> {
+        Flat<@Nullable T>.Inner nullableT;
+        Flat<@NonNull N>.Inner nonNullN;
+
+        TypeVariables(Flat<@Nullable T>.Inner a, Flat<@NonNull N>.Inner b) {
+            nullableT = a;
+            nonNullN = b;
+        }
+
+        void params(Flat<@Nullable T>.Inner a, Flat<@NonNull N>.Inner b, Flat<N>.Inner c) {
+            // :: error: (dereference.of.nullable)
+            a.t.toString();
+            b.t.toString();
+            // :: error: (dereference.of.nullable)
+            c.t.toString();
+        }
+
+        Flat<@Nullable T>.Inner nullableTReturn() {
+            throw new Error();
+        }
+
+        Flat<@NonNull N>.Inner nonNullNReturn() {
+            throw new Error();
+        }
+
+        void fieldsAndReturns() {
+            // :: error: (dereference.of.nullable)
+            nullableT.t.toString();
+            nonNullN.t.toString();
+            // :: error: (dereference.of.nullable)
+            nullableTReturn().t.toString();
+            nonNullNReturn().t.toString();
+        }
     }
 }
