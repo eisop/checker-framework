@@ -53,8 +53,9 @@ public class InvocationType {
     private final ExecutableType methodType;
 
     /**
-     * For an unbound method reference, the type of the first parameter of its function type, which
-     * is the reference type as written before {@code ::}; otherwise null.
+     * For an unbound method reference, the type that the first parameter of its function type must
+     * be a subtype of: the reference type before {@code ::}, with the primary qualifiers of its
+     * non-wildcard parameterization; otherwise null.
      */
     private final @Nullable AnnotatedTypeMirror unboundReceiverType;
 
@@ -88,8 +89,8 @@ public class InvocationType {
      *
      * @param annotatedExecutableType annotated method type
      * @param methodType java method type
-     * @param unboundReceiverType if {@code invocation} is an unbound method reference, the type of
-     *     the first parameter of its function type; otherwise null
+     * @param unboundReceiverType if {@code invocation} is an unbound method reference, the type
+     *     that the first parameter of its function type must be a subtype of; otherwise null
      * @param invocation a method or constructor invocation
      * @param context the context
      */
@@ -118,9 +119,6 @@ public class InvocationType {
                 });
         Set<AnnotationMirror> polys = new AnnotationMirrorSet();
         s.visit(annotatedExecutableType, polys);
-        if (unboundReceiverType != null) {
-            s.visit(unboundReceiverType, polys);
-        }
         AnnotationMirrorMap<QualifierVar> qualifierVars = new AnnotationMirrorMap<>();
         for (AnnotationMirror poly : polys) {
             qualifierVars.put(poly, new QualifierVar(invocation, poly, context));

@@ -1025,19 +1025,15 @@ public class InferenceFactory {
         }
 
         // For an unbound method reference, the first parameter of the function type is a subtype
-        // of ReferenceType as written, not of the receiver type of compileTimeDeclaration: that
-        // method may be declared in a superclass, or, for a method of an array type, in Object or
-        // javac's synthetic class Array, which is not a supertype of any array type. The type
-        // keeps the primary qualifiers of the non-wildcard parameterization, as the receiver
-        // check of a method reference ignores those of ReferenceType.
+        // of ReferenceType, not of the receiver type of compileTimeDeclaration: that method may be
+        // declared in a superclass, or, for a method of an array type, in Object or javac's
+        // synthetic class Array, which is not a supertype of any array type. The type keeps the
+        // primary qualifiers of the non-wildcard parameterization, as the receiver check of a
+        // method reference ignores those of ReferenceType.
         AnnotatedTypeMirror unboundReceiverType = null;
         if (memRefKind.isUnbound()) {
-            if (referenceType.getKind() == TypeKind.DECLARED) {
-                unboundReceiverType = referenceType.shallowCopy();
-                unboundReceiverType.replaceAnnotations(enclosingType.getAnnotations());
-            } else {
-                unboundReceiverType = referenceType;
-            }
+            unboundReceiverType = referenceType.shallowCopy();
+            unboundReceiverType.replaceAnnotations(enclosingType.getAnnotations());
         }
 
         return new InvocationType(
