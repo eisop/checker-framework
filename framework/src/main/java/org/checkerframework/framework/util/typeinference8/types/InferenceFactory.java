@@ -1005,6 +1005,10 @@ public class InferenceFactory {
         ExecutableElement compileTimeDeclaration =
                 (ExecutableElement) TreeUtils.elementFromTree(memRef);
 
+        // For an unbound method reference, the first parameter of the function type is a subtype
+        // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
+        // parameterization.
+        AnnotatedTypeMirror referenceType = enclosingType;
         if (enclosingType.getKind() == TypeKind.DECLARED) {
             enclosingType =
                     AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
@@ -1020,11 +1024,15 @@ public class InferenceFactory {
             resolvePolyQualifiers(compileTimeType, target);
         }
 
-        if (enclosingType.getKind() == TypeKind.DECLARED && memRefKind.isUnbound()) {
+        if (referenceType.getKind() == TypeKind.DECLARED && memRefKind.isUnbound()) {
             // If compileTimeDeclaration is declared in a super class, then the receiver type is
             // changed to that super type. For method references, it should remain the given
-            // enclosing type.
-            compileTimeType.setReceiverType((AnnotatedDeclaredType) enclosingType);
+            // reference type. It keeps the primary qualifiers of the non-wildcard
+            // parameterization, as the receiver check of a method reference ignores those of
+            // ReferenceType.
+            AnnotatedDeclaredType receiver = (AnnotatedDeclaredType) referenceType.shallowCopy();
+            receiver.replaceAnnotations(enclosingType.getAnnotations());
+            compileTimeType.setReceiverType(receiver);
         }
 
         return new InvocationType(
@@ -1161,20 +1169,13 @@ public class InferenceFactory {
                 ignoreAnnotations = properType.ignoreAnnotations;
             } else {
                 lubTM = lub(context.env, lubTM, tm);
-                if (properType.ignoreAnnotations == ignoreAnnotations) {
-                    lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
-                } else if (properType.ignoreAnnotations) {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    lubATM,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
-                } else {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    atm,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
+                AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
+                lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
+                if (properType.ignoreAnnotations != ignoreAnnotations) {
+                    // Only the primary annotations of one type are ignored: take those of the
+                    // other type.
+                    lubATM.replaceAnnotations(annotated.getAnnotations());
+                    ignoreAnnotations = false;
                 }
             }
         }

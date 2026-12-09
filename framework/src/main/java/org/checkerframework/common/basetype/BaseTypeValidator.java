@@ -727,6 +727,9 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         AnnotatedDeclaredType enclosing = unqualifiedNewClass ? null : type.getEnclosingType();
         while (nameTree instanceof MemberSelectTree) {
             ExpressionTree enclosingTree = ((MemberSelectTree) nameTree).getExpression();
+            if (enclosing != null) {
+                enclosing = asClassOfTree(enclosing, enclosingTree);
+            }
             if (enclosingTree instanceof ParameterizedTypeTree) {
                 ParameterizedTypeTree enclosingParamTree = (ParameterizedTypeTree) enclosingTree;
                 AnnotatedDeclaredType enclosingType =
@@ -747,6 +750,36 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 enclosing = enclosing == null ? null : enclosing.getEnclosingType();
             }
         }
+    }
+
+    /**
+     * Returns {@code enclosing} as the class that {@code enclosingTree} names. The two differ for a
+     * member class that is inherited from a superclass: javac writes the type of an implicitly
+     * typed lambda parameter whose type is {@code Sub<Integer, String>.Inner}, for an {@code Inner}
+     * declared in {@code Super<T>}, as {@code Super<String>.Inner}, while the enclosing type of the
+     * annotated type is still {@code Sub<Integer, String>}. Viewing it as {@code Super<String>}
+     * keeps its annotations and aligns its type arguments and enclosing types with the tree.
+     *
+     * @param enclosing an enclosing type of the type that a type tree names
+     * @param enclosingTree the qualifier of the type tree at the level of {@code enclosing}
+     * @return {@code enclosing} as the class that {@code enclosingTree} names, {@code enclosing}
+     *     itself if it is that class or the class cannot be determined, or null if that class is
+     *     not a superclass of {@code enclosing}
+     */
+    private @Nullable AnnotatedDeclaredType asClassOfTree(
+            AnnotatedDeclaredType enclosing, ExpressionTree enclosingTree) {
+        TypeElement treeClass = TypesUtils.getTypeElement(TreeUtils.typeOf(enclosingTree));
+        if (treeClass == null || enclosing.getUnderlyingType().asElement().equals(treeClass)) {
+            return enclosing;
+        }
+        if (!TypesUtils.isErasedSubtype(
+                enclosing.getUnderlyingType(),
+                treeClass.asType(),
+                atypeFactory.getProcessingEnv().getTypeUtils())) {
+            return null;
+        }
+        AnnotatedDeclaredType superType = atypeFactory.getAnnotatedType(treeClass).asUse();
+        return AnnotatedTypes.asSuper(atypeFactory, enclosing, superType);
     }
 
     /**
