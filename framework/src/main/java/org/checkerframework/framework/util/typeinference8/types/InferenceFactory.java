@@ -29,6 +29,8 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutab
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
+import org.checkerframework.framework.type.QualifierHierarchy;
+import org.checkerframework.framework.type.TypeHierarchy;
 import org.checkerframework.framework.type.TypeVariableSubstitutor;
 import org.checkerframework.framework.type.poly.QualifierPolymorphism;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -38,6 +40,7 @@ import org.checkerframework.framework.util.typeinference8.constraint.Typing;
 import org.checkerframework.framework.util.typeinference8.util.CheckedExceptionsUtil;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
+import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
@@ -1230,6 +1233,13 @@ public class InferenceFactory {
                 glbATM.replaceAnnotations(aAtm.getAnnotations());
             }
         }
+        // annotatedGLB need not return a subtype of a type variable without a primary annotation.
+        if (!a.ignoreAnnotations) {
+            glbATM = glbBelowTypeVariable(glbATM, aAtm, b);
+        }
+        if (!b.ignoreAnnotations) {
+            glbATM = glbBelowTypeVariable(glbATM, bAtm, a);
+        }
         if (context.types.isSameType(aJavaType, (Type) glb)) {
             return a.create(glbATM, glb, false);
         }
@@ -1246,6 +1256,72 @@ public class InferenceFactory {
 
         assert a.isProper() && b.isProper();
         return new ProperType(glbATM, glb, context, a.ignoreAnnotations && b.ignoreAnnotations);
+    }
+
+    /**
+     * Returns {@code glb}, or a subtype of it that is also a subtype of {@code bound}, if {@code
+     * glb} is a use of a type variable with a primary annotation that is not a subtype of the type
+     * variable {@code bound}.
+     *
+     * <p>{@link AnnotatedTypes#annotatedGLB} gives the greatest lower bound of {@code @Nullable U}
+     * and {@code T}, where {@code U extends T}, a primary annotation: the greatest lower bound of
+     * {@code @Nullable} and the annotation on the upper bound of {@code T}. The result,
+     * {@code @Nullable U} for {@code T extends @Nullable Object}, is not a subtype of {@code T}, so
+     * an inference variable that is instantiated to it does not satisfy its upper bound {@code T}.
+     *
+     * <p>The type variable as declared, without a primary annotation, is the greatest lower bound
+     * if it is a subtype of both types: {@code U} for {@code @Nullable U} and {@code T}, and {@code
+     * T} for {@code @Nullable T} and {@code T}. Otherwise, the result is {@code glb} with its
+     * primary annotations lowered to the annotations on the lower bound of {@code bound}.
+     *
+     * @param glb the annotated greatest lower bound of {@code bound} and {@code other}
+     * @param bound one of the two types whose greatest lower bound is {@code glb}; its annotations
+     *     are not ignored
+     * @param other the other of the two types
+     * @return {@code glb}, or a subtype of {@code glb} that is a subtype of {@code bound}
+     */
+    private AnnotatedTypeMirror glbBelowTypeVariable(
+            AnnotatedTypeMirror glb, AnnotatedTypeMirror bound, AbstractType other) {
+        if (glb.getKind() != TypeKind.TYPEVAR
+                || bound.getKind() != TypeKind.TYPEVAR
+                || glb.getAnnotations().isEmpty()) {
+            return glb;
+        }
+        TypeHierarchy typeHierarchy = typeFactory.getTypeHierarchy();
+        if (typeHierarchy.isSubtype(glb, bound)) {
+            return glb;
+        }
+
+        TypeVariable glbJavaType = (TypeVariable) glb.getUnderlyingType();
+        AnnotatedTypeMirror declared = null;
+        if (context.types.isSameType((Type) glbJavaType, (Type) bound.getUnderlyingType())) {
+            declared = bound;
+        } else if (!TypesUtils.isCapturedTypeVariable(glbJavaType)) {
+            declared = typeFactory.getAnnotatedType(glbJavaType.asElement()).asUse();
+        }
+        if (declared != null
+                && typeHierarchy.isSubtype(declared, bound)
+                && (other.ignoreAnnotations
+                        || typeHierarchy.isSubtype(declared, other.getAnnotatedType()))) {
+            return declared.deepCopy();
+        }
+
+        QualifierHierarchy qualHierarchy = typeFactory.getQualifierHierarchy();
+        AnnotationMirrorSet lowerBoundAnnos =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, bound);
+        AnnotatedTypeMirror result = glb.deepCopy();
+        for (AnnotationMirror anno : glb.getAnnotations()) {
+            AnnotationMirror lowerBoundAnno =
+                    qualHierarchy.findAnnotationInSameHierarchy(lowerBoundAnnos, anno);
+            if (lowerBoundAnno != null) {
+                AnnotationMirror lowered =
+                        qualHierarchy.greatestLowerBoundQualifiersOnly(anno, lowerBoundAnno);
+                if (lowered != null) {
+                    result.replaceAnnotation(lowered);
+                }
+            }
+        }
+        return result;
     }
 
     /**

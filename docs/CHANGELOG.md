@@ -307,6 +307,14 @@ parameter of the function type is now a subtype of the type as written, `FB<?>`,
 non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
 `app(listOfInteger, Collection<?>::iterator)` or `Comparator.comparing(Map.Entry<String, ?>::getKey)`.
 
+Type argument inference no longer reports a false `type.arguments.not.inferred` error when the
+upper bounds of a type argument are a type variable and an annotated use of the same type variable
+or of a type variable that it bounds. For example, for `<R> void plain(Consumer<? super R> a,
+Consumer<? super R> b)`, the call `plain(t, u)` with a `Consumer<T> t` and a `Consumer<@Nullable U> u`,
+where `U extends T`, now infers `U` for `R`, as javac does, rather than `@Nullable U`, which is not
+a subtype of `T`. The same holds if the annotation is on the use of the method's type variable, as
+in `Consumer<? super @Nullable R> b`.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
