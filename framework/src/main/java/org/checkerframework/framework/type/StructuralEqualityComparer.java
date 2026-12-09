@@ -82,8 +82,8 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
 
     /**
      * Returns true if type1 and type2 are structurally equivalent. The two types must be of the
-     * same kind, except that a declared type may be compared with the primitive type it boxes and
-     * with a captured type variable; any other combination of kinds is a bug.
+     * same kind, except that a declared type may be compared with the primitive type it boxes, with
+     * a captured type variable, and with the null type; any other combination of kinds is a bug.
      *
      * @param type1 the first AnnotatedTypeMirror to compare
      * @param type2 the second AnnotatedTypeMirror to compare
