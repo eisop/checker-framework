@@ -6,6 +6,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class EisopIssue2820 {
     static class Super<T> {
@@ -23,6 +24,16 @@ public class EisopIssue2820 {
     }
 
     static class Flat<B> extends Super<B> {}
+
+    interface Getter<T> {
+        T get();
+    }
+
+    interface Iface<T> {
+        class Nested {}
+    }
+
+    static class Impl implements Iface<String> {}
 
     static class Bounded<X extends Object> {
         class Sub<B extends Object> extends Super<B> {}
@@ -242,5 +253,77 @@ public class EisopIssue2820 {
             // :: error: (dereference.of.nullable)
             t.toString();
         }
+    }
+
+    <Z extends Outer<String>.Sub<String>.Inner & Getter<@Nullable String>> void intersection1(Z z) {
+        z.t.toString();
+        // :: error: (dereference.of.nullable)
+        z.get().toString();
+    }
+
+    <Z extends Outer<String>.Sub<@Nullable String>.Inner & Getter<String>> void intersection2(Z z) {
+        // :: error: (dereference.of.nullable)
+        z.t.toString();
+        z.get().toString();
+    }
+
+    static class Ctor {
+        Ctor(Outer<@Nullable String>.Sub<String>.Inner p) {
+            p.t.toString();
+        }
+    }
+
+    void constructor(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
+        new Ctor(nn);
+        // :: error: (argument.type.incompatible)
+        new Ctor(nble);
+    }
+
+    void lambda() {
+        Consumer<Outer<String>.Sub<@Nullable String>.Inner> c =
+                // :: error: (dereference.of.nullable)
+                (Outer<String>.Sub<@Nullable String>.Inner x) -> x.t.toString();
+        Consumer<Outer<@Nullable String>.Sub<String>.Inner> d =
+                (Outer<@Nullable String>.Sub<String>.Inner x) -> x.t.toString();
+    }
+
+    void forEach(
+            List<Outer<String>.Sub<@Nullable String>.Inner> l,
+            List<Outer<@Nullable String>.Sub<String>.Inner> m) {
+        for (Outer<String>.Sub<@Nullable String>.Inner x : l) {
+            // :: error: (dereference.of.nullable)
+            x.t.toString();
+        }
+        for (Outer<@Nullable String>.Sub<String>.Inner x : m) {
+            x.t.toString();
+        }
+    }
+
+    void wildcards(
+            List<? extends Outer<String>.Sub<@Nullable String>.Inner> l,
+            List<? extends Outer<@Nullable String>.Sub<String>.Inner> m) {
+        // :: error: (dereference.of.nullable)
+        l.get(0).t.toString();
+        m.get(0).t.toString();
+    }
+
+    void arrays(
+            Outer<@Nullable String>.Sub<String>.Inner[] a,
+            Outer<String>.Sub<@Nullable String>.Inner[] b) {
+        a[0].t.toString();
+        // :: error: (dereference.of.nullable)
+        b[0].t.toString();
+    }
+
+    void otherObject(EisopIssue2820 o) {
+        o.outerField.t.toString();
+        // :: error: (dereference.of.nullable)
+        o.subField.t.toString();
+    }
+
+    void staticNested(Impl.@Nullable Nested n, Impl.Nested m) {
+        // :: error: (dereference.of.nullable)
+        n.toString();
+        m.toString();
     }
 }

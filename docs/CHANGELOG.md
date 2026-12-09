@@ -308,9 +308,9 @@ to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing typ
 now a parameterization of the class that declares the member class, `Super<String>`. The type
 arguments that are written in the type are checked against the bounds of the classes that the type
 names, now also in a method return type.
-In a field, a parameter, a method return type, or a type-parameter bound, annotations on the type
-arguments of such a type are now read from the source code: they were misplaced or dropped, as `javac` records their
-positions within the written type.
+In a field, a parameter, a method return type, a record component, or a type-parameter bound,
+annotations on the type arguments of such a type are now read from the source code: they were
+misplaced or dropped, as `javac` records their positions within the written type.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
@@ -372,7 +372,8 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
-New method `TreeUtils.namesMemberClassThroughSubclass`.
+New methods `TreeUtils.namesMemberClassThroughSubclass` and
+`ElementAnnotationApplier.getReturnTypeTree`.
 
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;

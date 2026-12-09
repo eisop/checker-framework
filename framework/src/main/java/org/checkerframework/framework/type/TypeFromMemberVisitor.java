@@ -12,6 +12,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -162,26 +163,26 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // This would be similar to
         // org.checkerframework.framework.util.element.ElementAnnotationUtil.addDeclarationAnnotationsFromElement.
         ElementAnnotationApplier.apply(result, elt, f);
-        useTypesFromTreesForMemberClassesThroughSubclasses(result, tree, elt, f);
         return result;
     }
 
     /**
-     * Replaces the return type and the parameter types of {@code methodType} that name a member
-     * class through a subclass of the class that declares it by the types of their trees, as {@link
-     * #visitVariable} does for a variable. See {@link TreeUtils#namesMemberClassThroughSubclass}.
+     * Replaces the return type and the parameter types of {@code methodType}, the type of a method
+     * declared in source code, that name a member class through a subclass of the class that
+     * declares it by the types of their trees, as {@link #visitVariable} does for a variable. See
+     * {@link TreeUtils#namesMemberClassThroughSubclass}. {@link ElementAnnotationApplier} does not
+     * apply the type annotations of the element to such types.
      *
-     * @param methodType the type of the method that {@code tree} declares, side-effected
-     * @param tree a method declaration
-     * @param elt the element of {@code tree}
+     * @param methodType the type of {@code elt}, side-effected
+     * @param elt a method or constructor
      * @param f the annotated type factory
      */
-    private static void useTypesFromTreesForMemberClassesThroughSubclasses(
-            AnnotatedExecutableType methodType,
-            MethodTree tree,
-            ExecutableElement elt,
-            AnnotatedTypeFactory f) {
-        Tree returnTypeTree = tree.getReturnType();
+    /*package-private*/ static void useTypesFromTreesForMemberClassesThroughSubclasses(
+            AnnotatedExecutableType methodType, ExecutableElement elt, AnnotatedTypeFactory f) {
+        if (!ElementUtils.isElementFromSourceCode(elt)) {
+            return;
+        }
+        Tree returnTypeTree = ElementAnnotationApplier.getReturnTypeTree(elt, f);
         if (TreeUtils.namesMemberClassThroughSubclass(returnTypeTree)) {
             AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
             for (AnnotationMirror anno : elt.getAnnotationMirrors()) {
@@ -192,7 +193,11 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             methodType.setReturnType(returnType);
         }
 
-        List<? extends VariableTree> paramTrees = tree.getParameters();
+        Tree decl = f.declarationFromElement(elt);
+        if (!(decl instanceof MethodTree)) {
+            return;
+        }
+        List<? extends VariableTree> paramTrees = ((MethodTree) decl).getParameters();
         List<AnnotatedTypeMirror> paramTypes = methodType.getParameterTypes();
         if (paramTrees.size() != paramTypes.size()) {
             return;

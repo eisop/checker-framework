@@ -123,6 +123,10 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
         int paramIndex = getElementIndex();
         List<TypeCompound> upperBoundAnnos = new ArrayList<>();
         List<TypeCompound> lowerBoundAnnos = new ArrayList<>();
+        // Whether the bounds of this type parameter are taken from their trees: if one bound names
+        // a
+        // member class through a subclass, then all bounds are, as the type of a bound tree has its
+        // written annotations. Computed lazily, only if there is an annotation on a bound.
         Boolean boundsFromTree = null;
 
         for (TypeCompound anno : targeted) {

@@ -1,7 +1,5 @@
 package org.checkerframework.framework.util.element;
 
-import com.sun.source.tree.MethodTree;
-import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Attribute.TypeCompound;
 import com.sun.tools.javac.code.Symbol;
@@ -12,6 +10,7 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.ElementAnnotationApplier;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -233,9 +232,8 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
      * @see TreeUtils#namesMemberClassThroughSubclass
      */
     private boolean returnTypeNamesMemberClassThroughSubclass() {
-        Tree decl = atypeFactory.declarationFromElement(methodSymbol);
-        return decl instanceof MethodTree
-                && TreeUtils.namesMemberClassThroughSubclass(((MethodTree) decl).getReturnType());
+        return TreeUtils.namesMemberClassThroughSubclass(
+                ElementAnnotationApplier.getReturnTypeTree(methodSymbol, atypeFactory));
     }
 
     /** For each thrown type, collect all the annotations for that type and apply them. */
