@@ -82,8 +82,8 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
 
     /**
      * Returns true if type1 and type2 are structurally equivalent. The two types must be of the
-     * same kind, except that a declared type may be compared with the primitive type it boxes, with
-     * a captured type variable, and with the null type; any other combination of kinds is a bug.
+     * same kind, except that a declared type may be compared with the primitive type it boxes and
+     * with a captured type variable; any other combination of kinds is a bug.
      *
      * @param type1 the first AnnotatedTypeMirror to compare
      * @param type2 the second AnnotatedTypeMirror to compare
@@ -363,22 +363,6 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
 
     @Override
     public Boolean visitNull_Null(AnnotatedNullType type1, AnnotatedNullType type2, Void unused) {
-        return arePrimaryAnnosEqual(type1, type2);
-    }
-
-    // The lower bounds of two captured type variables, one of a wildcard with a super bound and one
-    // of a wildcard without, are a declared type and the null type. Type argument inference can
-    // require two such captured type variables to be equal, although javac would not. Compare the
-    // primary annotations, as for a primitive type and its boxed type.
-    @Override
-    public Boolean visitDeclared_Null(
-            AnnotatedDeclaredType type1, AnnotatedNullType type2, Void unused) {
-        return arePrimaryAnnosEqual(type1, type2);
-    }
-
-    @Override
-    public Boolean visitNull_Declared(
-            AnnotatedNullType type1, AnnotatedDeclaredType type2, Void unused) {
         return arePrimaryAnnosEqual(type1, type2);
     }
 

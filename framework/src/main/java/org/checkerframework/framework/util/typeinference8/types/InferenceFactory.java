@@ -1171,18 +1171,14 @@ public class InferenceFactory {
                 lubTM = lub(context.env, lubTM, tm);
                 if (properType.ignoreAnnotations == ignoreAnnotations) {
                     lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
-                } else if (properType.ignoreAnnotations) {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    lubATM,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
                 } else {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    atm,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
+                    // Only the primary annotations of one type are ignored. Unlike asSuper, the
+                    // least upper bound also has the type arguments of lubTM, such as
+                    // List<? extends Object> for List<? extends A> and List<? super A>.
+                    AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
+                    lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
+                    lubATM.replaceAnnotations(annotated.getAnnotations());
+                    ignoreAnnotations = false;
                 }
             }
         }
