@@ -325,6 +325,15 @@ it by the ordinary subtyping rules rather than as if they were the same type. Th
 `methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
 where a `Box<? extends B>` is expected.
 
+An inner class instance creation whose enclosing instance was itself created through an enclosing
+instance of a type variable or intersection type, as `u.new Inner().new Deeper()` for
+`<U extends Outer<String>>`, now has the type arguments of the bound of the type variable, as
+`u.new Inner()` has. The Checker Framework used `javac`'s type of such a creation, which is a member
+type of a raw type, so the members of `Deeper` had their erased types. This fixes false positives,
+such as a `dereference.of.nullable` error for the result of a method of `Deeper` that returns the
+type parameter of `Outer`, and missed errors, such as a `null` argument for a parameter of that type.
+Such a creation with a class body, as `u.new Inner().new Deeper() {}`, is not handled yet.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
@@ -408,6 +417,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2815
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
