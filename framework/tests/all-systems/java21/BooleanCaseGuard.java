@@ -81,4 +81,32 @@ public class BooleanCaseGuard {
                 break;
         }
     }
+
+    static final boolean ON = true;
+
+    // The last case of an exhaustive switch has a guard that is a constant expression with the
+    // value true, so it is unguarded.
+    int constantTrueLast(Object o) {
+        return switch (o) {
+            case Integer i when ON -> 1;
+            case Object x when true -> 2;
+        };
+    }
+
+    // An exception handler for the MatchException that a guarded last case can throw.
+    int guardedLastInTry(KindBox box, Boolean b) {
+        int r = 0;
+        try {
+            switch (box) {
+                case KindBox(KindA a) -> r = 1;
+                case KindBox(KindB kb) -> r = 2;
+                case KindBox kb when b -> r = 3;
+            }
+        } catch (MatchException e) {
+            r = -1;
+        } finally {
+            r++;
+        }
+        return r;
+    }
 }

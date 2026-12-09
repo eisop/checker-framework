@@ -297,7 +297,8 @@ guard only if the labels of its case match, so the facts that a guard establishe
 dereferenced or unboxed value being non-null, or that it establishes if it is false, no longer carry
 over to the following cases. The guard of the last case of an exhaustive switch is now evaluated,
 too, and the facts that it establishes hold in the body of its case, unless it is a constant
-expression with the value `true`.
+expression with the value `true`. The Resource Leak Checker ignores the `MatchException` that such a
+switch throws if no case matches, as it ignores a `ClassCastException`.
 
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or

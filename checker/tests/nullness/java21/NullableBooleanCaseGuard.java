@@ -324,12 +324,13 @@ public class NullableBooleanCaseGuard {
         }
     }
 
-    // A guard that is false does not establish facts for the following cases either.
+    // A guard that is false does not establish facts for the following cases either: a String
+    // does not evaluate the guard.
     void falseGuard(Object o, @Nullable String n) {
         switch (o) {
             case Integer i when n == null -> {}
             // :: error: (dereference.of.nullable)
-            case Integer j -> n.length();
+            case String s -> n.length();
             default -> {}
         }
     }

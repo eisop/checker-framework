@@ -369,6 +369,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     /** The NullPointerException type . */
     protected final TypeMirror nullPointerExceptionType;
 
+    /** The MatchException type, or null before JDK 21, which has no case guards. */
+    protected final @Nullable TypeMirror matchExceptionType;
+
     /** The OutOfMemoryError type. */
     protected final @Nullable TypeMirror outOfMemoryErrorType;
 
@@ -482,6 +485,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         iterableType = types.erasure(getTypeMirror(Iterable.class));
         negativeArraySizeExceptionType = getTypeMirror(NegativeArraySizeException.class);
         nullPointerExceptionType = getTypeMirror(NullPointerException.class);
+        TypeElement matchExceptionElement = elements.getTypeElement("java.lang.MatchException");
+        matchExceptionType = matchExceptionElement == null ? null : matchExceptionElement.asType();
         outOfMemoryErrorType = maybeGetTypeMirror(OutOfMemoryError.class);
         classCircularityErrorType = maybeGetTypeMirror(ClassCircularityError.class);
         classFormatErrorType = maybeGetTypeMirror(ClassFormatError.class);
@@ -2846,7 +2851,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          * @param caseTree a case tree whose CFG to build
          * @param index the index of the case tree in {@link #caseBodyLabels}
          * @param isLastCaseOfExhaustive true if this is the last case of an exhaustive switch
-         *     statement or expression. If it has no guard, no test of its labels is necessary.
+         *     statement or expression. If it is unguarded (JLS 14.11.1), with no guard or with a
+         *     guard that is a constant expression with the value true, no test of its labels is
+         *     necessary.
          */
         private void buildCase(CaseTree caseTree, int index, boolean isLastCaseOfExhaustive) {
             boolean isDefaultCase = CaseUtils.isDefaultCaseTree(caseTree);
@@ -2858,10 +2865,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // SpecialBlock in the CFG.
             // The last case of an exhaustive switch is tested if it has a guard that must be
             // evaluated; if it does not match, the switch throws a MatchException. A case whose
-            // guard is a constant expression with the value true is unguarded (JLS 14.11.1). That
-            // is the attributed type of the guard being the constant true, not TreeUtils
-            // .isExprConstTrue, which also holds for `effect() || true`, whose evaluation has
-            // effects.
+            // guard is a constant expression with the value true is unguarded (JLS 14.11.1): the
+            // attributed type of the guard is the constant true. TreeUtils.isExprConstTrue would
+            // also hold for `effect() || true`, whose evaluation has effects.
             boolean isTerminalCase =
                     isDefaultCase
                             || (isLastCaseOfExhaustive
@@ -2870,7 +2876,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
             Label thisBodyLabel = caseBodyLabels[index];
             Label nextBodyLabel = caseBodyLabels[index + 1];
-            // `nextCaseLabel` is not used if isTerminalCase==FALSE.
+            // `nextCaseLabel` is not used if isTerminalCase==TRUE.
             Label nextCaseLabel = new Label();
 
             // Handle the case expressions
@@ -2940,14 +2946,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                                             + TreeUtils.treeUids.get(switchTree)
                                             + " matched",
                                     env.getTypeUtils());
-                    TypeElement matchException =
-                            env.getElementUtils().getTypeElement("java.lang.MatchException");
+                    if (matchExceptionType == null) {
+                        throw new BugInCF("A case guard without java.lang.MatchException");
+                    }
                     NodeWithExceptionsHolder noMatchHolder =
-                            extendWithNodeWithException(
-                                    noMatch,
-                                    matchException != null
-                                            ? matchException.asType()
-                                            : getTypeMirror(RuntimeException.class));
+                            extendWithNodeWithException(noMatch, matchExceptionType);
                     noMatchHolder.setTerminatesExecution(true);
                 }
             }

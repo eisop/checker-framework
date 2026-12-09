@@ -84,6 +84,11 @@ public class ResourceLeakChecker extends AggregateChecker {
                             OutOfMemoryError.class.getCanonicalName(),
                             // It's not our problem if the Java type system is wrong.
                             ClassCastException.class.getCanonicalName(),
+                            // A switch throws this if no case matches, for instance as the guard
+                            // of the last case of an exhaustive switch is false; like a
+                            // ClassCastException, it is not a resource leak to report. The class
+                            // exists only since JDK 21.
+                            "java.lang.MatchException",
                             // It's not our problem if the code is going to divide by zero.
                             ArithmeticException.class.getCanonicalName(),
                             // Use the Index Checker to prevent these errors.
