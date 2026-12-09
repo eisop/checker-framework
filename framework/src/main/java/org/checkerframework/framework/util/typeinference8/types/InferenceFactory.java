@@ -1012,10 +1012,6 @@ public class InferenceFactory {
         if (enclosingType.getKind() == TypeKind.DECLARED) {
             enclosingType =
                     AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
-            // The receiver keeps the primary qualifiers of the non-wildcard parameterization, as
-            // the receiver check of a method reference ignores those of ReferenceType.
-            referenceType = referenceType.shallowCopy();
-            referenceType.replaceAnnotations(enclosingType.getAnnotations());
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
@@ -1031,8 +1027,12 @@ public class InferenceFactory {
         if (referenceType.getKind() == TypeKind.DECLARED && memRefKind.isUnbound()) {
             // If compileTimeDeclaration is declared in a super class, then the receiver type is
             // changed to that super type. For method references, it should remain the given
-            // reference type.
-            compileTimeType.setReceiverType((AnnotatedDeclaredType) referenceType);
+            // reference type. It keeps the primary qualifiers of the non-wildcard
+            // parameterization, as the receiver check of a method reference ignores those of
+            // ReferenceType.
+            AnnotatedDeclaredType receiver = (AnnotatedDeclaredType) referenceType.shallowCopy();
+            receiver.replaceAnnotations(enclosingType.getAnnotations());
+            compileTimeType.setReceiverType(receiver);
         }
 
         return new InvocationType(
