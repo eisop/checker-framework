@@ -301,6 +301,21 @@ Fixed a crash for an implicitly typed lambda parameter, or one declared with `va
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
 
+Fixed two crashes for a variable whose declared type names a member class through a class that
+inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
+`Super<B>` of the inner class `Outer<X>.Sub<B>`, and for the assignment of a `Super<String>.Inner`
+to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
+now a parameterization of the class that declares the member class, `Super<String>`. The type
+arguments that are written in the type are checked against the bounds of the classes that the type
+names, now also in a method return type. In a field, a parameter, a method return type, a record
+component, or a type-parameter bound, annotations on the type arguments of such a type are now read
+from the source code: they were misplaced or dropped, as `javac` records their positions within the
+written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
+has finished processing before the class that uses the declaration, see eisop#2850. A qualifier
+written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
+`Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
+of such a type.
+
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
 parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
@@ -361,6 +376,9 @@ New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
+New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
+`ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
+
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;
 use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
@@ -416,6 +434,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2820
 eisop#2823
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

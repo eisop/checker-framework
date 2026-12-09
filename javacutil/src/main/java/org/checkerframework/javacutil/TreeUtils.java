@@ -3,6 +3,7 @@ package org.checkerframework.javacutil;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayAccessTree;
+import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
@@ -42,6 +43,7 @@ import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WildcardTree;
 import com.sun.source.util.SimpleTreeVisitor;
 import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Flags;
@@ -3006,6 +3008,74 @@ public final class TreeUtils {
      */
     public static boolean isYield(Tree tree) {
         return tree.getKind() == YIELD_KIND;
+    }
+
+    /**
+     * Returns true if {@code typeTree} names an inner member class through a subclass of the class
+     * that declares it, anywhere in the tree, as {@code Outer<String>.Sub<String>.Inner} for an
+     * {@code Inner} that is declared in a superclass {@code Super<B>} of {@code Outer<X>.Sub<B>}.
+     * javac gives such a tree the type of the declaring class, {@code Super<String>.Inner}, but
+     * writes the positions of the type annotations of a declaration of that type within the written
+     * type, which the type of the declaring class does not have. A static member class has no
+     * enclosing type, so naming it through a subclass does not change these positions.
+     *
+     * @param typeTree a type tree, or null
+     * @return true if {@code typeTree} names an inner member class through a subclass of the class
+     *     that declares it
+     */
+    public static boolean containsInnerClassNamedThroughSubclass(@Nullable Tree typeTree) {
+        if (typeTree == null) {
+            return false;
+        }
+        switch (typeTree.getKind()) {
+            case MEMBER_SELECT:
+                MemberSelectTree select = (MemberSelectTree) typeTree;
+                ExpressionTree qualifierTree = select.getExpression();
+                Element member = elementFromUse(select);
+                if (member instanceof TypeElement && !ElementUtils.isStatic(member)) {
+                    TypeElement qualifier = TypesUtils.getTypeElement(typeOf(qualifierTree));
+                    if (qualifier != null && !qualifier.equals(member.getEnclosingElement())) {
+                        return true;
+                    }
+                }
+                return containsInnerClassNamedThroughSubclass(qualifierTree);
+            case PARAMETERIZED_TYPE:
+                ParameterizedTypeTree parameterized = (ParameterizedTypeTree) typeTree;
+                if (containsInnerClassNamedThroughSubclass(parameterized.getType())) {
+                    return true;
+                }
+                for (Tree typeArg : parameterized.getTypeArguments()) {
+                    if (containsInnerClassNamedThroughSubclass(typeArg)) {
+                        return true;
+                    }
+                }
+                return false;
+            case ARRAY_TYPE:
+                return containsInnerClassNamedThroughSubclass(((ArrayTypeTree) typeTree).getType());
+            case ANNOTATED_TYPE:
+                return containsInnerClassNamedThroughSubclass(
+                        ((AnnotatedTypeTree) typeTree).getUnderlyingType());
+            case EXTENDS_WILDCARD:
+            case SUPER_WILDCARD:
+                return containsInnerClassNamedThroughSubclass(((WildcardTree) typeTree).getBound());
+            case UNION_TYPE:
+                for (Tree alternative : ((UnionTypeTree) typeTree).getTypeAlternatives()) {
+                    if (containsInnerClassNamedThroughSubclass(alternative)) {
+                        return true;
+                    }
+                }
+                return false;
+            case INTERSECTION_TYPE:
+                for (Tree bound : ((IntersectionTypeTree) typeTree).getBounds()) {
+                    if (containsInnerClassNamedThroughSubclass(bound)) {
+                        return true;
+                    }
+                }
+                return false;
+            default:
+                // An identifier, a primitive type, or an unbounded wildcard.
+                return false;
+        }
     }
 
     /**
