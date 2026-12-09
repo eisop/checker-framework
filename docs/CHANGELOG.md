@@ -365,6 +365,15 @@ This fixes a missed `methodref.return.invalid` error for a method reference that
 `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
+A method reference to a method of an array type, such as `String[]::clone`, is checked as the
+equivalent lambda `a -> a.clone()` is: the method is invoked on the first parameter of the function
+type, and the result of `clone` has the type of that parameter rather than the array type before
+`::`, whose component qualifiers cannot be written. This reports errors that were missed:
+`methodref.receiver.invalid` for `Function<String @Nullable [], Object> f = String[]::clone`,
+`methodref.receiver.bound.invalid` for `nullableArray::toString`, and `methodref.return.invalid` for
+`Function<@Nullable String[], String[]> g = String[]::clone`. It removes a false positive
+`type.arguments.not.inferred` for `app(elts, String[]::clone)` if `elts` is a `@Nullable String[]`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -460,6 +469,7 @@ eisop#2818
 eisop#2820
 eisop#2823
 eisop#2827
+eisop#2830
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
