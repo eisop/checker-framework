@@ -1224,10 +1224,10 @@ public class InferenceFactory {
                 && !context.types.isSubtypeNoCapture(bJavaType, aJavaType)) {
             AbstractType aLower = lowerBoundsOfDroppedCaptures(a, glb);
             AbstractType bLower = lowerBoundsOfDroppedCaptures(b, glb);
-            if (aLower != a || bLower != b) {
+            if (aLower != null || bLower != null) {
                 // javac computed glb from the lower bounds of the captured type variables, so
                 // the annotated type must be computed from them, too.
-                return glb(aLower, bLower);
+                return glb(aLower != null ? aLower : a, bLower != null ? bLower : b);
             }
         }
 
@@ -1268,9 +1268,9 @@ public class InferenceFactory {
      * @param type one of the types whose greatest lower bound is {@code glb}
      * @param glb javac's greatest lower bound of {@code type} and another type
      * @return {@code type} with the lower bounds of the captured type variables that are not in
-     *     {@code glb}, or {@code type} itself if there are none
+     *     {@code glb}, or null if there are none
      */
-    private AbstractType lowerBoundsOfDroppedCaptures(AbstractType type, TypeMirror glb) {
+    private @Nullable AbstractType lowerBoundsOfDroppedCaptures(AbstractType type, TypeMirror glb) {
         switch (type.getTypeKind()) {
             case TYPEVAR:
                 if (TypesUtils.isCapturedTypeVariable(type.getJavaType())
@@ -1278,18 +1278,22 @@ public class InferenceFactory {
                         && !isTypeOrIntersectionBound(type.getJavaType(), glb)) {
                     return type.getTypeVarLowerBound();
                 }
-                return type;
+                return null;
             case INTERSECTION:
                 Set<AbstractType> newBounds = new LinkedHashSet<>();
                 boolean changed = false;
                 for (AbstractType bound : type.getIntersectionBounds()) {
                     AbstractType newBound = lowerBoundsOfDroppedCaptures(bound, glb);
-                    changed |= newBound != bound;
-                    newBounds.add(newBound);
+                    if (newBound != null) {
+                        changed = true;
+                        newBounds.add(newBound);
+                    } else {
+                        newBounds.add(bound);
+                    }
                 }
-                return changed ? glb(newBounds) : type;
+                return changed ? glb(newBounds) : null;
             default:
-                return type;
+                return null;
         }
     }
 
