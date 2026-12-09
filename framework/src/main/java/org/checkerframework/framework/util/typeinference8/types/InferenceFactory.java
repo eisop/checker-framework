@@ -1035,10 +1035,8 @@ public class InferenceFactory {
             if (referenceType.getKind() == TypeKind.DECLARED) {
                 unboundReceiverType = referenceType.shallowCopy();
                 unboundReceiverType.replaceAnnotations(enclosingType.getAnnotations());
-            } else if (referenceType.getKind() == TypeKind.ARRAY) {
-                unboundReceiverType = referenceType;
             } else {
-                unboundReceiverType = compileTimeType.getReceiverType();
+                unboundReceiverType = referenceType;
             }
         }
 

@@ -93,7 +93,7 @@ public class InvocationType {
      * @param invocation a method or constructor invocation
      * @param context the context
      */
-    public InvocationType(
+    /*package-private*/ InvocationType(
             AnnotatedExecutableType annotatedExecutableType,
             ExecutableType methodType,
             @Nullable AnnotatedTypeMirror unboundReceiverType,

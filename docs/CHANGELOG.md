@@ -328,7 +328,10 @@ where a `Box<? extends B>` is expected.
 Type argument inference no longer crashes with `False bound` for an unbound method reference to a
 method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
 `<X, R> R app(X x, Function<X, R> f)`. The first parameter of the function type is now a subtype of
-the array type as written rather than of `javac`'s synthetic class `Array`.
+the array type as written rather than of `javac`'s synthetic class `Array`. Likewise, for a type
+variable before `::`, it is a subtype of the type variable rather than of the class that declares
+the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported as
+`methodref.receiver.invalid` instead of `type.arguments.not.inferred`.
 
 ### Implementation details
 

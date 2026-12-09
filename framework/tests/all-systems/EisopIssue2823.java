@@ -48,6 +48,17 @@ public class EisopIssue2823<T> {
         String[] s2 = app(strings, a -> a.clone());
     }
 
+    interface Self<S extends Self<S>> {
+        S self();
+    }
+
+    <U extends Number, V extends U, W extends Self<W>> void typeVariables(U u, V v, W w) {
+        String s = app(u, U::toString);
+        String s2 = app(v, U::toString);
+        String s3 = app(v, V::toString);
+        W w2 = same(w, W::self);
+    }
+
     void constructors() {
         int[] i = make(int[]::new);
         String[][] s = make(String[][]::new);
