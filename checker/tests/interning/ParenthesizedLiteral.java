@@ -1,0 +1,61 @@
+// A parenthesized literal is treated like the plain literal in the heuristics that suppress
+// warnings about reference equality.
+public class ParenthesizedLiteral implements Comparable<ParenthesizedLiteral> {
+
+    boolean equalsWithNullTest(Object a, Object b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    boolean equalsWithParenthesizedNullTest(Object a, Object b) {
+        return a == b || (a != (null) && a.equals(b));
+    }
+
+    boolean equalsWithParenthesizedNullTestFlipped(Object a, Object b) {
+        return a == b || ((null) != a && a.equals(b));
+    }
+
+    boolean equalsWithConditional(Object a, Object b) {
+        return a == b || (a != null ? a.equals(b) : false);
+    }
+
+    boolean equalsWithParenthesizedConditional(Object a, Object b) {
+        return a == b || (a != (null) ? a.equals(b) : (false));
+    }
+
+    boolean notTheEqualsPattern(Object a, Object b) {
+        // :: error: (not.interned)
+        return a == b || (a != (null) ? a.equals(b) : (true));
+    }
+
+    boolean compareToZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        return a == b || a.compareTo(b) == 0;
+    }
+
+    boolean compareToParenthesizedZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        return a == b || a.compareTo(b) == (0);
+    }
+
+    boolean compareToParenthesizedOne(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        // :: error: (not.interned)
+        return a == b || a.compareTo(b) == (1);
+    }
+
+    @Override
+    public int compareTo(ParenthesizedLiteral o) {
+        if (this == o) {
+            return (0);
+        }
+        return 1;
+    }
+
+    static class ReturnsOne implements Comparable<ReturnsOne> {
+        @Override
+        public int compareTo(ReturnsOne o) {
+            // :: error: (not.interned)
+            if (this == o) {
+                return (1);
+            }
+            return 0;
+        }
+    }
+}

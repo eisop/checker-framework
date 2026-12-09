@@ -563,9 +563,11 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
 
                     @Override
                     public Boolean visitReturn(ReturnTree tree, Void p) {
-                        ExpressionTree expr = tree.getExpression();
-                        return (expr != null
-                                && expr.getKind() == Tree.Kind.INT_LITERAL
+                        if (tree.getExpression() == null) {
+                            return false;
+                        }
+                        ExpressionTree expr = TreeUtils.withoutParens(tree.getExpression());
+                        return (expr.getKind() == Tree.Kind.INT_LITERAL
                                 && ((LiteralTree) expr).getValue().equals(0));
                     }
                 };
@@ -664,8 +666,10 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         if (e.getKind() != Tree.Kind.NOT_EQUAL_TO) {
                             return false;
                         }
-                        ExpressionTree neqLeft = ((BinaryTree) e).getLeftOperand();
-                        ExpressionTree neqRight = ((BinaryTree) e).getRightOperand();
+                        ExpressionTree neqLeft =
+                                TreeUtils.withoutParens(((BinaryTree) e).getLeftOperand());
+                        ExpressionTree neqRight =
+                                TreeUtils.withoutParens(((BinaryTree) e).getRightOperand());
                         return (((TreeUtils.sameTree(neqLeft, e1)
                                                 || TreeUtils.sameTree(neqLeft, e2))
                                         && neqRight.getKind() == Tree.Kind.NULL_LITERAL)
@@ -708,7 +712,8 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         // looking for: (a != null ? a.equals(b) : false)
                         ExpressionTree cond = tree.getCondition();
                         ExpressionTree trueExp = tree.getTrueExpression();
-                        ExpressionTree falseExp = tree.getFalseExpression();
+                        ExpressionTree falseExp =
+                                TreeUtils.withoutParens(tree.getFalseExpression());
                         if (isNeqNull(cond, left, right)
                                 && (falseExp.getKind() == Tree.Kind.BOOLEAN_LITERAL)
                                 && ((LiteralTree) falseExp).getValue().equals(false)) {
@@ -798,7 +803,9 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                             ExpressionTree leftTree =
                                     tree.getLeftOperand(); // looking for a.compareTo(b) or
                             // b.compareTo(a)
-                            ExpressionTree rightTree = tree.getRightOperand(); // looking for 0
+                            // looking for 0
+                            ExpressionTree rightTree =
+                                    TreeUtils.withoutParens(tree.getRightOperand());
 
                             if (rightTree.getKind() != Tree.Kind.INT_LITERAL) {
                                 return false;

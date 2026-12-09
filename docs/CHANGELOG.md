@@ -297,6 +297,22 @@ constructor or that is the body of an expression lambda, and reports each such v
 longer crashes when one is passed as a variable-arity argument or created in an instance
 initializer block.
 
+A parenthesized literal is treated like the plain literal in these places:
+
+- Regex Checker: the group number in `m.group((2))`, `m.start((2))`, and `m.end((2))`, which was
+  reported as `group.count.unknown`, and the flag in `Pattern.compile(s, (Pattern.LITERAL))`.
+- Signature Checker: the arguments of `binaryName.replace(('.'), ('/'))` and of the `String`
+  overload.
+- Nullness Checker: the property name in `System.getProperty(("java.version"))` and
+  `System.clearProperty(("my.property"))`, the null literal in `x == (null)` for
+  `-Alint=redundantNullComparison`, and the dimension in `new Object[(0)]` for
+  `-Alint=soundArrayCreationNullness`.
+- Interning Checker: the heuristics that permit `a == b || (a != (null) && a.equals(b))`,
+  `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`.
+- Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`.
+- Constant Value Checker: the cast `(int[]) (null)`, whose type is `@BottomVal`.
+- `@Unused` fields: the assignment `this.f = (null)`.
+
 Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
@@ -408,6 +424,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2817
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

@@ -242,7 +242,7 @@ public class SignednessShifts {
         }
 
         BinaryTree maskExpr = (BinaryTree) enclosing;
-        ExpressionTree shiftAmountExpr = shiftExpr.getRightOperand();
+        ExpressionTree shiftAmountExpr = TreeUtils.withoutParens(shiftExpr.getRightOperand());
 
         // Determine which child of maskExpr leads to shiftExpr. The other one is the mask.
         ExpressionTree mask =
@@ -292,7 +292,7 @@ public class SignednessShifts {
         TypeKind shiftTypeKind = TreeUtils.typeOf(shiftExpr).getKind();
 
         // Determine shift literal
-        ExpressionTree shiftAmountExpr = shiftExpr.getRightOperand();
+        ExpressionTree shiftAmountExpr = TreeUtils.withoutParens(shiftExpr.getRightOperand());
         if (!isLiteral(shiftAmountExpr)) {
             return false;
         }
