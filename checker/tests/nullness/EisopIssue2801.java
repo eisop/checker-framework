@@ -12,9 +12,21 @@ public class EisopIssue2801 {
         Cell(B b) {
             this.b = b;
         }
+
+        RunnableBox<? extends @Nullable B> nullRunnableBox() {
+            return () -> null;
+        }
+
+        RunnableBox<? extends B> sameRunnableBox() {
+            throw new Error();
+        }
     }
 
     interface Box<T> {
+        T get();
+    }
+
+    interface RunnableBox<T extends @Nullable Runnable> {
         T get();
     }
 
@@ -24,6 +36,14 @@ public class EisopIssue2801 {
 
     static <B> Box<? extends B> sameBox(Cell<B> c) {
         return () -> c.b;
+    }
+
+    static <B> Function<Function<Cell<B>, RunnableBox<? extends B>>, Cell<B>> storeRunnable(
+            Cell<B> c) {
+        return f -> {
+            c.b = f.apply(c).get();
+            return c;
+        };
     }
 
     static <B> Function<Function<Cell<B>, Box<? extends B>>, Cell<B>> store(Cell<B> c) {
@@ -50,5 +70,15 @@ public class EisopIssue2801 {
     void same(Cell<Integer> ci) {
         store(widen(ci)).apply(EisopIssue2801::sameBox);
         store(widen(ci)).apply(c -> sameBox(c));
+    }
+
+    // The upper bound of the capture of ? extends @Nullable B is an intersection type.
+    void intersection(Cell<Integer> ci) {
+        // :: error: (methodref.return.invalid)
+        storeRunnable(widen(ci)).apply(Cell::nullRunnableBox);
+        // False negative, as for the lambda above.
+        storeRunnable(widen(ci)).apply(c -> c.nullRunnableBox());
+        storeRunnable(widen(ci)).apply(Cell::sameRunnableBox);
+        storeRunnable(widen(ci)).apply(c -> c.sameRunnableBox());
     }
 }

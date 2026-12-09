@@ -319,10 +319,11 @@ whose type arguments do not match those of another argument for such a parameter
 `type.arguments.not.inferred` instead of `argument.type.incompatible`, as for an unannotated type
 variable.
 
-A captured type variable whose upper bound is another type variable, such as the capture of
-`? extends @Nullable B`, is no longer treated as the same type as an unrelated captured type
-variable. This fixes a missed `methodref.return.invalid` error for a method reference that returns
-a `Box<? extends @Nullable B>` where a `Box<? extends B>` is expected.
+A captured type variable that `javac` considers a subtype of another captured type variable, such
+as the capture of `? extends @Nullable B` for the captured type variable `B`, is now compared with
+it by the ordinary subtyping rules rather than as if they were the same type. This fixes a missed
+`methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
+where a `Box<? extends B>` is expected.
 
 ### Implementation details
 
