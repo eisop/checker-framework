@@ -80,6 +80,8 @@ public class EisopIssue2827 {
         store(widen(ci)).apply(EisopIssue2827::staticValue);
         store(widen(ci)).apply(c -> c.value());
         store(widen(ci)).apply(c -> staticValue(c));
+        // TODO: should be a return.type.incompatible error; see eisop#2852.
+        store(widen(ci)).apply(c -> c.nullValue());
         storeGetter(widen(ci)).apply(Cell::value);
         storeGetter(widen(ci)).apply(EisopIssue2827::staticValue);
     }
@@ -127,6 +129,8 @@ public class EisopIssue2827 {
 
     static void boundCapture(Cell<Integer> ci, Cell<?> c) {
         storeBound(widen(ci)).apply(c2 -> c2::valueOf);
+        // TODO: should be a methodref.return.invalid error; see eisop#2852.
+        storeBound(widen(ci)).apply(c2 -> c2::nullValueOf);
         // :: error: (methodref.return.invalid)
         storeBound(c).apply(c2 -> c2::nullValueOf);
         storeBound(c).apply(c2 -> c2::valueOf);

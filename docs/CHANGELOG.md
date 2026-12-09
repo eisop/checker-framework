@@ -321,7 +321,7 @@ names, now also in a method return type. In a field, a parameter, a method retur
 component, or a type-parameter bound, annotations on the type arguments of such a type are now read
 from the source code: they were misplaced or dropped, as `javac` records their positions within the
 written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
-has finished processing before the class that uses the declaration, see eisop#2850. A qualifier
+has finished processing before the class that uses the declaration. A qualifier
 written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
 `Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
 of such a type.
@@ -361,8 +361,8 @@ the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported 
 A method reference whose function type is that of `java.util.function.Function` and returns a
 captured type variable is now checked like any other method reference: its return type has to be a
 subtype of the captured type variable, not just of the upper bound of the captured type variable.
-This fixes a missed `methodref.return.invalid` error for a method reference that returns
-`@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
+This fixes a missed `methodref.return.invalid` error for an unbound or static method reference
+that returns `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
 ### Implementation details
