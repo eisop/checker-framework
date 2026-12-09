@@ -364,4 +364,87 @@ public class EisopIssue2820 {
             // :: error: (type.argument.type.incompatible)
             SubBound<Super<String>.Inner> s1,
             SubBound<Super<@Nullable String>.Inner> s2) {}
+
+    <Z extends Outer<String>.Sub<@Nullable String>.Inner & Getter<Z>> void fBounded1(Z z) {
+        // :: error: (dereference.of.nullable)
+        z.t.toString();
+        // :: error: (dereference.of.nullable)
+        z.get().t.toString();
+    }
+
+    <Z extends Outer<@Nullable String>.Sub<String>.Inner & Getter<Z>> void fBounded2(Z z) {
+        z.t.toString();
+        z.get().t.toString();
+    }
+
+    static class FBounded<Z extends Outer<String>.Sub<@Nullable String>.Inner & Getter<Z>> {
+        void m(Z z) {
+            // :: error: (dereference.of.nullable)
+            z.t.toString();
+            // :: error: (dereference.of.nullable)
+            z.get().t.toString();
+        }
+    }
+
+    static class Overridden {
+        void m(Outer<@Nullable String>.Sub<String>.Inner p) {}
+
+        Outer<String>.Sub<@Nullable String>.Inner r() {
+            throw new Error();
+        }
+    }
+
+    static class SameOverride extends Overridden {
+        @Override
+        void m(Super<String>.Inner p) {}
+
+        @Override
+        Super<@Nullable String>.Inner r() {
+            throw new Error();
+        }
+    }
+
+    static class WrongOverride extends Overridden {
+        @Override
+        // :: error: (override.param.invalid)
+        void m(Super<@Nullable String>.Inner p) {}
+
+        @Override
+        // :: error: (override.return.invalid)
+        Super<String>.Inner r() {
+            throw new Error();
+        }
+    }
+
+    static class SubBoundField<Z extends Outer<String>.Sub<@Nullable String>.Inner> {
+        Z z;
+
+        SubBoundField(Z z) {
+            this.z = z;
+        }
+    }
+
+    static class OuterBoundField<Z extends Outer<@Nullable String>.Sub<String>.Inner> {
+        Z z;
+
+        OuterBoundField(Z z) {
+            this.z = z;
+        }
+    }
+
+    void classBoundsWildcards(SubBoundField<?> s, OuterBoundField<?> o) {
+        // :: error: (dereference.of.nullable)
+        s.z.t.toString();
+        o.z.t.toString();
+    }
+
+    void classBoundsDiamond(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
+        // :: error: (dereference.of.nullable)
+        new SubBoundField<>(nble).z.t.toString();
+        new OuterBoundField<>(nn).z.t.toString();
+        // :: error: (type.arguments.not.inferred)
+        new OuterBoundField<>(nble);
+        // :: error: (type.arguments.not.inferred)
+        new SubBoundField<>(nn);
+    }
 }
