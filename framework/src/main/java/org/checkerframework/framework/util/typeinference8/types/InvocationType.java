@@ -249,10 +249,31 @@ public class InvocationType {
         if (invocation instanceof MemberReferenceTree
                 && MemberReferenceKind.getMemberReferenceKind((MemberReferenceTree) invocation)
                         .isUnbound()) {
-            params.add(0, annotatedExecutableType.getReceiverType());
-            paramsJava.add(0, annotatedExecutableType.getReceiverType().getUnderlyingType());
+            AnnotatedTypeMirror receiver = unboundReceiverType((MemberReferenceTree) invocation);
+            params.add(0, receiver);
+            paramsJava.add(0, receiver.getUnderlyingType());
         }
         return InferenceType.create(params, paramsJava, map, qualifierVars, context);
+    }
+
+    /**
+     * Returns the type of the receiver of this method, which is the compile-time declaration of the
+     * unbound method reference {@code memRef}.
+     *
+     * <p>The compile-time declaration of a method of an array type is declared in {@code Object}
+     * or, for {@code clone}, in javac's synthetic class {@code Array}, which is not a supertype of
+     * any array type. So for {@code String[]::clone}, the receiver type is the array type as
+     * written, {@code String[]}, as it is the reference type as written for a declared type.
+     *
+     * @param memRef an unbound method reference whose compile-time declaration is this method
+     * @return the type of the receiver of this method
+     */
+    private AnnotatedTypeMirror unboundReceiverType(MemberReferenceTree memRef) {
+        ExpressionTree preColonTree = memRef.getQualifierExpression();
+        if (TreeUtils.typeOf(preColonTree).getKind() == TypeKind.ARRAY) {
+            return typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+        }
+        return annotatedExecutableType.getReceiverType();
     }
 
     /**
