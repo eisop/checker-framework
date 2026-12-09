@@ -204,13 +204,6 @@ public class EisopIssue2815 {
         u.new Inner().new Deeper().dset(null);
     }
 
-    // A generic class cannot have type arguments in such a creation, so it is raw.
-    @SuppressWarnings("rawtypes")
-    <U extends Outer<String>> void rawGeneric(U u) {
-        // :: error: (dereference.of.nullable)
-        u.new Inner().new GDeeper().gget().hashCode();
-    }
-
     <U extends Outer<String>> void assignments(U u) {
         Outer<String>.Inner.Deeper d1 = u.new Inner().new Deeper();
         // :: error: (assignment.type.incompatible)

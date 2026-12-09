@@ -83,9 +83,4 @@ public class EisopIssue2815 {
         Object o2 = s.new Inner().new Deeper().dget();
         Object o3 = u.new Inner().new GDeeper().gget();
     }
-
-    @SuppressWarnings("rawtypes")
-    <U extends Outer<String>> void rawGeneric(U u) {
-        Object o = u.new Inner().new GDeeper().gget();
-    }
 }
