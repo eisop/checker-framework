@@ -500,6 +500,14 @@ public class EisopIssue2820 {
             throw new Error();
         }
 
+        void locals(Super<@Nullable T>.Inner pa, Super<@NonNull N>.Inner pb) {
+            Super<@Nullable T>.Inner la = pa;
+            Super<@NonNull N>.Inner lb = pb;
+            // :: error: (dereference.of.nullable)
+            la.t.toString();
+            lb.t.toString();
+        }
+
         void fieldsAndReturns() {
             // :: error: (dereference.of.nullable)
             nullableT.t.toString();
@@ -508,5 +516,34 @@ public class EisopIssue2820 {
             nullableTReturn().t.toString();
             nonNullNReturn().t.toString();
         }
+    }
+
+    // An annotation that is both a type annotation and a declaration annotation applies in both
+    // ways: the declaration annotation to the array, the variable, or the return type, and the
+    // type annotation to the leftmost type of the written name, which for Flat<String>.Inner is
+    // the outer type Flat, as for Super<String>.Inner.
+
+    @org.jetbrains.annotations.Nullable List<Flat<String>.Inner>[] mixedArrayField;
+
+    // :: error: (nullness.on.outer)
+    @org.jetbrains.annotations.Nullable Flat<String>.Inner mixedField;
+
+    // :: error: (nullness.on.outer)
+    @org.jetbrains.annotations.Nullable Flat<String>.Inner mixedReturn() {
+        return null;
+    }
+
+    // :: error: (nullness.on.outer)
+    void mixed(@org.jetbrains.annotations.Nullable Flat<String>.Inner p) {
+        // :: error: (dereference.of.nullable)
+        p.toString();
+        // :: error: (dereference.of.nullable)
+        mixedField.toString();
+        // :: error: (dereference.of.nullable)
+        mixedReturn().toString();
+        // :: error: (dereference.of.nullable)
+        mixedArrayField.toString();
+        // :: error: (nullness.on.outer)
+        @org.jetbrains.annotations.Nullable Flat<String>.Inner l = null;
     }
 }

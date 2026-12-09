@@ -307,12 +307,14 @@ inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared 
 to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
 now a parameterization of the class that declares the member class, `Super<String>`. The type
 arguments that are written in the type are checked against the bounds of the classes that the type
-names, now also in a method return type.
-In a field, a parameter, a method return type, a record component, or a type-parameter bound,
-annotations on the type arguments of such a type are now read from the source code: they were
-misplaced or dropped, as `javac` records their positions within the written type. This does not yet
-hold for a declaration in a class file, or in a class that `javac` has finished processing before
-the class that uses the declaration, see eisop#2850.
+names, now also in a method return type. In a field, a parameter, a method return type, a record
+component, or a type-parameter bound, annotations on the type arguments of such a type are now read
+from the source code: they were misplaced or dropped, as `javac` records their positions within the
+written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
+has finished processing before the class that uses the declaration, see eisop#2850. A qualifier
+written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
+`Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
+of such a type.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first

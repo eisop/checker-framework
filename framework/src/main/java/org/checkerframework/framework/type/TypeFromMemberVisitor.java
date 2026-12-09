@@ -3,7 +3,6 @@ package org.checkerframework.framework.type;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
@@ -90,7 +89,11 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         }
 
         if (typeFromTreeOnly) {
-            addModifierAnnotations(result, variableTree.getType(), modifierAnnos);
+            addDeclarationAnnotations(
+                    result,
+                    variableTree.getType(),
+                    typeAnnotations(modifierAnnos),
+                    elt.getAnnotationMirrors());
         } else if (result.getKind() == TypeKind.DECLARED
                 &&
                 // Annotations on enum constants are not in the TypeMirror and always apply to the
@@ -202,19 +205,13 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
                     returnDecl instanceof MethodTree
                             ? ((MethodTree) returnDecl).getModifiers()
                             : ((VariableTree) returnDecl).getModifiers();
-            List<AnnotationMirror> annos = new ArrayList<>();
-            for (AnnotationMirror anno :
-                    TreeUtils.annotationsFromTypeAnnotationTrees(modifiers.getAnnotations())) {
-                if (AnnotationUtils.isTypeUseAnnotation(anno)) {
-                    annos.add(anno);
-                }
-            }
-            for (AnnotationMirror anno : elt.getAnnotationMirrors()) {
-                if (!AnnotationUtils.isTypeUseAnnotation(anno)) {
-                    annos.add(anno);
-                }
-            }
-            addModifierAnnotations(returnType, returnTypeTree, annos);
+            addDeclarationAnnotations(
+                    returnType,
+                    returnTypeTree,
+                    typeAnnotations(
+                            TreeUtils.annotationsFromTypeAnnotationTrees(
+                                    modifiers.getAnnotations())),
+                    elt.getAnnotationMirrors());
             methodType.setReturnType(returnType);
         }
 
@@ -247,46 +244,53 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Adds the annotations written in the modifiers of a declaration, before its type tree {@code
-     * typeTree}, to {@code type}, the type of {@code typeTree}. This is used instead of applying
-     * the annotations of the element when {@code typeTree} names a member class through a subclass,
-     * as javac writes their positions within the written type; see {@link
+     * Adds the annotations of a declaration whose type tree {@code typeTree} names a member class
+     * through a subclass to {@code type}, the type of {@code typeTree}, which already has the
+     * annotations written in {@code typeTree}. This is used instead of applying the annotations of
+     * the element, as javac writes their positions within the written type; see {@link
      * TreeUtils#containsInnerClassNamedThroughSubclass}.
      *
-     * <p>A type annotation applies to the innermost component type of an array type, and there, or
-     * in a type that is not an array, to the leftmost type of the written name of a declared type
-     * (JLS 9.7.4), as {@code Outer} in {@code @A Outer.Inner}, and otherwise to the type itself. It
-     * is dropped if the leftmost type of the written name is not an enclosing type of {@code type},
-     * as for an annotation on {@code Outer} in {@code @A Outer<String>.Sub<String>.Inner}, whose
-     * type is {@code Super<String>.Inner}. A declaration annotation applies as in {@link
-     * org.checkerframework.framework.util.element.ElementAnnotationUtil}: to {@code type}, except
-     * that a Checker Framework annotation applies to the innermost component type of an array type.
+     * <p>A type annotation written before {@code typeTree}, in the modifiers of the declaration,
+     * applies to the innermost component type of an array type, and there, or in a type that is not
+     * an array, to the leftmost type of the written name of a declared type (JLS 9.7.4), as {@code
+     * Outer} in {@code @A Outer.Inner}. A declaration annotation of the element applies as in
+     * {@link org.checkerframework.framework.util.element.ElementAnnotationUtil}: to {@code type},
+     * except that a Checker Framework annotation applies to the innermost component type of an
+     * array type. An annotation that is both, such as one targeting {@code TYPE_USE} and {@code
+     * FIELD}, applies in both ways, as when the annotations of the element are applied.
      *
      * @param type the type of {@code typeTree}, side-effected
      * @param typeTree the type tree of a declaration
-     * @param annos the annotations in the modifiers of the declaration
+     * @param typeAnnos the type annotations in the modifiers of the declaration
+     * @param declAnnos the annotations of the element of the declaration
      */
-    private static void addModifierAnnotations(
-            AnnotatedTypeMirror type, Tree typeTree, List<? extends AnnotationMirror> annos) {
-        if (annos.isEmpty()) {
-            return;
-        }
+    private static void addDeclarationAnnotations(
+            AnnotatedTypeMirror type,
+            Tree typeTree,
+            List<? extends AnnotationMirror> typeAnnos,
+            List<? extends AnnotationMirror> declAnnos) {
         AnnotatedTypeMirror innerType = AnnotatedTypes.innerMostType(type);
-        Tree innerTypeTree = typeTree;
-        while (innerTypeTree instanceof ArrayTypeTree) {
-            innerTypeTree = ((ArrayTypeTree) innerTypeTree).getType();
-        }
-        for (AnnotationMirror anno : annos) {
-            if (AnnotationUtils.isTypeUseAnnotation(anno)) {
-                AnnotatedTypeMirror target =
-                        innerType.getKind() == TypeKind.DECLARED
-                                ? leftmostWrittenType(
-                                        (AnnotatedDeclaredType) innerType, innerTypeTree)
-                                : innerType;
-                if (target != null) {
-                    target.addAnnotation(anno);
+        if (!typeAnnos.isEmpty()) {
+            Tree innerTypeTree = typeTree;
+            while (true) {
+                if (innerTypeTree instanceof AnnotatedTypeTree) {
+                    innerTypeTree = ((AnnotatedTypeTree) innerTypeTree).getUnderlyingType();
+                } else if (innerTypeTree instanceof ArrayTypeTree) {
+                    innerTypeTree = ((ArrayTypeTree) innerTypeTree).getType();
+                } else {
+                    break;
                 }
-            } else if (type.getKind() == TypeKind.ARRAY
+            }
+            AnnotatedTypeMirror target =
+                    innerType.getKind() == TypeKind.DECLARED
+                            ? leftmostWrittenType((AnnotatedDeclaredType) innerType, innerTypeTree)
+                            : innerType;
+            if (target != null) {
+                target.addAnnotations(typeAnnos);
+            }
+        }
+        for (AnnotationMirror anno : declAnnos) {
+            if (type.getKind() == TypeKind.ARRAY
                     && AnnotationUtils.annotationName(anno).startsWith("org.checkerframework")) {
                 innerType.addAnnotation(anno);
             } else {
@@ -296,15 +300,34 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
+     * Returns the type annotations among {@code annos}.
+     *
+     * @param annos annotations
+     * @return the type annotations among {@code annos}
+     */
+    private static List<AnnotationMirror> typeAnnotations(List<? extends AnnotationMirror> annos) {
+        List<AnnotationMirror> result = new ArrayList<>(annos.size());
+        for (AnnotationMirror anno : annos) {
+            if (AnnotationUtils.isTypeUseAnnotation(anno)) {
+                result.add(anno);
+            }
+        }
+        return result;
+    }
+
+    /**
      * Returns the part of {@code type} for the leftmost type of its written name {@code typeTree},
      * to which an annotation written before the name applies: {@code type} itself, or for an inner
-     * class named through its enclosing types, the outermost of them.
+     * class named through its enclosing types, the outermost of them. A written enclosing type that
+     * is a subclass of the class that declares the inner class corresponds to the enclosing type of
+     * the declaring class, as in {@link TypeFromTypeTreeVisitor}.
      *
      * @param type the type of {@code typeTree}
      * @param typeTree the tree of a declared type
-     * @return the part of {@code type} for the leftmost type of {@code typeTree}, or null if {@code
-     *     typeTree} names an inner class through a subclass of the class that declares it at a
-     *     level, so that the leftmost type is not an enclosing type of {@code type}
+     * @return the part of {@code type} for the leftmost type of {@code typeTree}, or null if the
+     *     written name has more enclosing types than {@code type}, as {@code Outer} in {@code
+     *     Outer<String>.Sub<String>.Inner} for an {@code Inner} declared in a static class {@code
+     *     Super}, a superclass of {@code Sub}
      */
     private static @Nullable AnnotatedDeclaredType leftmostWrittenType(
             AnnotatedDeclaredType type, Tree typeTree) {
@@ -322,20 +345,18 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             }
             MemberSelectTree select = (MemberSelectTree) name;
             Element member = TreeUtils.elementFromUse(select);
-            if (!(member instanceof TypeElement) || ElementUtils.isStatic(member)) {
+            if (!(member instanceof TypeElement)
+                    || ElementUtils.isStatic(member)
+                    || !(member.getEnclosingElement() instanceof TypeElement)) {
                 // The qualifier is a package or a class that only scopes the name.
                 return current;
             }
-            ExpressionTree qualifier = select.getExpression();
-            TypeElement qualifierClass = TypesUtils.getTypeElement(TreeUtils.typeOf(qualifier));
             AnnotatedDeclaredType enclosing = current.getEnclosingType();
-            if (enclosing == null
-                    || qualifierClass == null
-                    || !qualifierClass.equals(enclosing.getUnderlyingType().asElement())) {
+            if (enclosing == null) {
                 return null;
             }
             current = enclosing;
-            name = qualifier;
+            name = select.getExpression();
         }
     }
 
