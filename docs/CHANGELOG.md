@@ -61,6 +61,14 @@ argument contains an invocation with a lambda argument that in turn contains a g
 as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
 parameter of `run` instead of the type argument that the innermost lambda determines.
 
+Type argument inference no longer crashes with a `False bound` for a generic method reference or
+method invocation whose inferred type argument is the capture of a `? super` wildcard, as
+`Crash::staticValue` or `c -> staticValue(c)` for a `<B> B staticValue(Cell<B>)` and a target type
+`Function<Cell<CAP>, CAP>`, where `CAP` is the capture of `? super Integer`. As javac does,
+inference keeps a captured type variable as the upper bound of an inference variable instead of
+replacing it by its lower bound, and uses the lower bound only for a greatest lower bound with
+another class.
+
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
 type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
@@ -408,6 +416,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2833
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
