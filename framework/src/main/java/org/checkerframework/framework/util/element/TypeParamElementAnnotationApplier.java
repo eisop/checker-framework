@@ -1,5 +1,9 @@
 package org.checkerframework.framework.util.element;
 
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeParameterTree;
 import com.sun.tools.javac.code.Attribute.TypeCompound;
 import com.sun.tools.javac.code.TargetType;
 
@@ -10,6 +14,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -118,11 +123,22 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
         int paramIndex = getElementIndex();
         List<TypeCompound> upperBoundAnnos = new ArrayList<>();
         List<TypeCompound> lowerBoundAnnos = new ArrayList<>();
+        Boolean boundsFromTree = null;
 
         for (TypeCompound anno : targeted) {
             if (anno.position.parameter_index != paramIndex
                     || !atypeFactory.isSupportedQualifierOrAlias(anno)) {
                 continue;
+            }
+            if (anno.position.type == upperBoundTarget()) {
+                if (boundsFromTree == null) {
+                    boundsFromTree = boundNamesMemberClassThroughSubclass();
+                }
+                if (boundsFromTree) {
+                    // The positions of the annotations are within the written bound, not within
+                    // the type of the bound, which is taken from its tree.
+                    continue;
+                }
             }
 
             if (ElementAnnotationUtil.isOnComponentType(anno)) {
@@ -136,6 +152,36 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
 
         applyLowerBounds(lowerBoundAnnos);
         applyUpperBounds(upperBoundAnnos);
+    }
+
+    /**
+     * Returns true if the type parameter is declared in source code with a bound that names a
+     * member class through a subclass of the class that declares it.
+     *
+     * @return true if the type parameter is declared in source code with a bound that names a
+     *     member class through a subclass of the class that declares it
+     * @see TreeUtils#namesMemberClassThroughSubclass
+     */
+    private boolean boundNamesMemberClassThroughSubclass() {
+        Tree ownerTree = atypeFactory.declarationFromElement(element.getEnclosingElement());
+        List<? extends TypeParameterTree> typeParamTrees;
+        if (ownerTree instanceof MethodTree) {
+            typeParamTrees = ((MethodTree) ownerTree).getTypeParameters();
+        } else if (ownerTree instanceof ClassTree) {
+            typeParamTrees = ((ClassTree) ownerTree).getTypeParameters();
+        } else {
+            return false;
+        }
+        int index = getElementIndex();
+        if (index < 0 || index >= typeParamTrees.size()) {
+            return false;
+        }
+        for (Tree bound : typeParamTrees.get(index).getBounds()) {
+            if (TreeUtils.namesMemberClassThroughSubclass(bound)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

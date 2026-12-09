@@ -200,4 +200,47 @@ public class EisopIssue2820 {
         // :: error: (dereference.of.nullable)
         subReturnWithParam(null).t.toString();
     }
+
+    <Z extends Outer<@Nullable String>.Sub<String>.Inner> void outerBound(Z z) {
+        z.t.toString();
+    }
+
+    <Z extends Outer<String>.Sub<@Nullable String>.Inner> void subBound(Z z) {
+        // :: error: (dereference.of.nullable)
+        z.t.toString();
+    }
+
+    static class OuterBound<Z extends Outer<@Nullable String>.Sub<String>.Inner> {
+        void m(Z z) {
+            z.t.toString();
+        }
+    }
+
+    static class SubBound<Z extends Outer<String>.Sub<@Nullable String>.Inner> {
+        void m(Z z) {
+            // :: error: (dereference.of.nullable)
+            z.t.toString();
+        }
+    }
+
+    class OuterExtends extends Outer<@Nullable String>.Sub<String>.Inner {
+        OuterExtends(Outer<@Nullable String>.Sub<String> s) {
+            s.super("");
+        }
+
+        void m() {
+            t.toString();
+        }
+    }
+
+    class SubExtends extends Outer<String>.Sub<@Nullable String>.Inner {
+        SubExtends(Outer<String>.Sub<@Nullable String> s) {
+            s.super(null);
+        }
+
+        void m() {
+            // :: error: (dereference.of.nullable)
+            t.toString();
+        }
+    }
 }
