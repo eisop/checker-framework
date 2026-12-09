@@ -83,7 +83,8 @@ public class EisopIssue2446Inherited extends EisopIssue2446Outer<@Nullable Strin
 }
 
 // The enclosing instance of a superclass constructor invocation must have the type arguments of the
-// enclosing type of the superclass.
+// enclosing type of the superclass. The constructor is that of the superclass, so its parameter
+// types do not depend on the type of the enclosing instance.
 class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
     EisopIssue2446Enclosing() {
         super(null);
@@ -100,7 +101,7 @@ class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
 
     class Qualified extends Inner {
         Qualified(EisopIssue2446Outer<String> o) {
-            // :: error: (enclosingexpr.type.incompatible) :: error: (argument.type.incompatible)
+            // :: error: (enclosingexpr.type.incompatible)
             o.super(null);
         }
     }
@@ -134,7 +135,7 @@ class EisopIssue2446Enclosing extends EisopIssue2446Outer<@Nullable String> {
 
     class TypeVariable extends Inner {
         <T extends EisopIssue2446Outer<String>> TypeVariable(T o) {
-            // :: error: (enclosingexpr.type.incompatible) :: error: (argument.type.incompatible)
+            // :: error: (enclosingexpr.type.incompatible)
             o.super(null);
         }
     }
