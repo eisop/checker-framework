@@ -7,6 +7,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -14,6 +15,7 @@ import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -69,7 +71,12 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             modifierAnnos = Collections.emptyList();
         }
 
-        if (result.getKind() != TypeKind.TYPEVAR || modifierAnnos.isEmpty()) {
+        // The type annotations of the element of such a type cannot be applied to it; the type
+        // from the tree already has the annotations written in it.
+        boolean typeFromTreeOnly =
+                TreeUtils.namesMemberClassThroughSubclass(variableTree.getType());
+        if (!typeFromTreeOnly
+                && (result.getKind() != TypeKind.TYPEVAR || modifierAnnos.isEmpty())) {
             // See comment in visitMethod
             ElementAnnotationApplier.apply(result, elt, f);
         }
@@ -91,7 +98,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // VariableTree#getType returns null for binding variables from a
             // DeconstructionPatternTree.
             if (variableTree.getType() != null
-                    && !TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
+                    && !TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)
+                    && !typeFromTreeOnly) {
                 DeclaredType declaredType = (DeclaredType) TreeUtils.typeOf(variableTree.getType());
                 AnnotatedTypes.applyAnnotationsFromDeclaredType(
                         annotatedDeclaredType, declaredType);
@@ -154,7 +162,58 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // This would be similar to
         // org.checkerframework.framework.util.element.ElementAnnotationUtil.addDeclarationAnnotationsFromElement.
         ElementAnnotationApplier.apply(result, elt, f);
+        useTypesFromTreesForMemberClassesThroughSubclasses(result, tree, elt, f);
         return result;
+    }
+
+    /**
+     * Replaces the return type and the parameter types of {@code methodType} that name a member
+     * class through a subclass of the class that declares it by the types of their trees, as {@link
+     * #visitVariable} does for a variable. See {@link TreeUtils#namesMemberClassThroughSubclass}.
+     *
+     * @param methodType the type of the method that {@code tree} declares, side-effected
+     * @param tree a method declaration
+     * @param elt the element of {@code tree}
+     * @param f the annotated type factory
+     */
+    private static void useTypesFromTreesForMemberClassesThroughSubclasses(
+            AnnotatedExecutableType methodType,
+            MethodTree tree,
+            ExecutableElement elt,
+            AnnotatedTypeFactory f) {
+        Tree returnTypeTree = tree.getReturnType();
+        if (TreeUtils.namesMemberClassThroughSubclass(returnTypeTree)) {
+            AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
+            for (AnnotationMirror anno : elt.getAnnotationMirrors()) {
+                if (!AnnotationUtils.isTypeUseAnnotation(anno)) {
+                    returnType.addAnnotation(anno);
+                }
+            }
+            methodType.setReturnType(returnType);
+        }
+
+        List<? extends VariableTree> paramTrees = tree.getParameters();
+        List<AnnotatedTypeMirror> paramTypes = methodType.getParameterTypes();
+        if (paramTrees.size() != paramTypes.size()) {
+            return;
+        }
+        List<AnnotatedTypeMirror> newParamTypes = null;
+        for (int i = 0; i < paramTrees.size(); i++) {
+            VariableTree paramTree = paramTrees.get(i);
+            if (TreeUtils.namesMemberClassThroughSubclass(paramTree.getType())) {
+                if (newParamTypes == null) {
+                    newParamTypes = new ArrayList<>(paramTypes);
+                }
+                newParamTypes.set(i, TypeFromTree.fromMember(f, paramTree));
+            }
+        }
+        if (newParamTypes != null) {
+            if (methodType.isVarargs()) {
+                methodType.setVarargType(
+                        (AnnotatedArrayType) newParamTypes.get(newParamTypes.size() - 1));
+            }
+            methodType.setParameterTypes(Collections.unmodifiableList(newParamTypes));
+        }
     }
 
     /**

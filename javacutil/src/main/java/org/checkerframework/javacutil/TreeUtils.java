@@ -3009,6 +3009,46 @@ public final class TreeUtils {
     }
 
     /**
+     * Returns true if {@code typeTree} names a member class through a subclass of the class that
+     * declares it, anywhere in the tree, as {@code Outer<String>.Sub<String>.Inner} for an {@code
+     * Inner} that is declared in a superclass {@code Super<B>} of {@code Outer<X>.Sub<B>}. javac
+     * gives such a tree the type of the declaring class, {@code Super<String>.Inner}, but writes
+     * the positions of the type annotations of a declaration of that type within the written type,
+     * which the type of the declaring class does not have.
+     *
+     * @param typeTree a type tree, or null
+     * @return true if {@code typeTree} names a member class through a subclass of the class that
+     *     declares it
+     */
+    public static boolean namesMemberClassThroughSubclass(@Nullable Tree typeTree) {
+        if (typeTree == null) {
+            return false;
+        }
+        Boolean result =
+                new TreeScanner<Boolean, Void>() {
+                    @Override
+                    public Boolean reduce(Boolean r1, Boolean r2) {
+                        return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2);
+                    }
+
+                    @Override
+                    public Boolean visitMemberSelect(MemberSelectTree tree, Void p) {
+                        Element member = elementFromUse(tree);
+                        if (member instanceof TypeElement) {
+                            TypeElement qualifier =
+                                    TypesUtils.getTypeElement(typeOf(tree.getExpression()));
+                            if (qualifier != null
+                                    && !qualifier.equals(member.getEnclosingElement())) {
+                                return true;
+                            }
+                        }
+                        return super.visitMemberSelect(tree, p);
+                    }
+                }.scan(typeTree, null);
+        return Boolean.TRUE.equals(result);
+    }
+
+    /**
      * Returns true if the {@code variableTree} is declared using the {@code var} Java keyword.
      *
      * @param variableTree the variableTree to check

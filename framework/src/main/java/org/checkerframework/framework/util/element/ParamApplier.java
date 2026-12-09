@@ -16,6 +16,7 @@ import org.checkerframework.framework.util.element.ElementAnnotationUtil.Unexpec
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Pair;
+import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -65,6 +66,9 @@ public class ParamApplier extends IndexedElementAnnotationApplier {
     /** The corresponding lambda expression tree, or null if isLambdaParam is false. */
     private final @Nullable LambdaExpressionTree lambdaTree;
 
+    /** The type factory. */
+    private final AnnotatedTypeFactory atypeFactory;
+
     /**
      * Constructor.
      *
@@ -75,6 +79,7 @@ public class ParamApplier extends IndexedElementAnnotationApplier {
     /*package-private*/ ParamApplier(
             AnnotatedTypeMirror type, VariableElement element, AnnotatedTypeFactory atypeFactory) {
         super(type, element);
+        this.atypeFactory = atypeFactory;
         enclosingMethod = getParentMethod(element);
 
         if (enclosingMethod.getKind() != ElementKind.INSTANCE_INIT
@@ -263,9 +268,26 @@ public class ParamApplier extends IndexedElementAnnotationApplier {
         if (isReceiver(element)) {
             ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                     type, targetToAnnos.get(TargetType.METHOD_RECEIVER));
-        } else {
+        } else if (formalParams.isEmpty() || !namesMemberClassThroughSubclass()) {
             ElementAnnotationUtil.annotateViaTypeAnnoPosition(type, formalParams);
         }
+        // Otherwise, the positions of the annotations are within the written type, not within the
+        // type of the parameter. The type of such a parameter is taken from its tree, see
+        // TypeFromMemberVisitor.
+    }
+
+    /**
+     * Returns true if the parameter is declared in source code with a type that names a member
+     * class through a subclass of the class that declares it.
+     *
+     * @return true if the parameter is declared in source code with a type that names a member
+     *     class through a subclass of the class that declares it
+     * @see TreeUtils#namesMemberClassThroughSubclass
+     */
+    private boolean namesMemberClassThroughSubclass() {
+        Tree decl = atypeFactory.declarationFromElement(element);
+        return decl instanceof VariableTree
+                && TreeUtils.namesMemberClassThroughSubclass(((VariableTree) decl).getType());
     }
 
     /**

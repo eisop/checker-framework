@@ -125,4 +125,79 @@ public class EisopIssue2820 {
         // :: error: (argument.type.incompatible)
         l2.add(base);
     }
+
+    // The types of fields, parameters, and return types are those of their trees: javac writes the
+    // positions of their type annotations within the written type, not within Super<...>.Inner.
+
+    Outer<@Nullable String>.Sub<String>.Inner outerField =
+            new Outer<@Nullable String>().new Sub<String>().new Inner("");
+    Outer<String>.Sub<@Nullable String>.Inner subField =
+            new Outer<String>().new Sub<@Nullable String>().new Inner(null);
+    Top<String>.Sub<@Nullable String>.Inner topField =
+            new Top<String>().new Sub<@Nullable String>().new Inner(null, "");
+
+    void fields(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
+        outerField = nn;
+        // :: error: (assignment.type.incompatible)
+        outerField = nble;
+        outerField.t.toString();
+        subField = nble;
+        // :: error: (assignment.type.incompatible)
+        subField = nn;
+        // :: error: (dereference.of.nullable)
+        subField.t.toString();
+        // :: error: (dereference.of.nullable)
+        topField.t.toString();
+    }
+
+    void outerParam(Outer<@Nullable String>.Sub<String>.Inner p) {
+        p.t.toString();
+    }
+
+    void subParam(Outer<String>.Sub<@Nullable String>.Inner p) {
+        // :: error: (dereference.of.nullable)
+        p.t.toString();
+    }
+
+    void listParam(List<Outer<@Nullable String>.Sub<String>.Inner> l) {
+        l.get(0).t.toString();
+    }
+
+    @SafeVarargs
+    private final void varargsParam(Outer<String>.Sub<@Nullable String>.Inner... a) {
+        // :: error: (dereference.of.nullable)
+        a[0].t.toString();
+    }
+
+    void params(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
+        outerParam(nn);
+        // :: error: (argument.type.incompatible)
+        outerParam(nble);
+        subParam(nble);
+        // :: error: (argument.type.incompatible)
+        subParam(nn);
+        varargsParam(nble, nble);
+        // :: error: (argument.type.incompatible)
+        varargsParam(nn);
+    }
+
+    Outer<@Nullable String>.Sub<String>.Inner outerReturn() {
+        throw new Error();
+    }
+
+    Outer<String>.Sub<@Nullable String>.Inner subReturn() {
+        throw new Error();
+    }
+
+    Outer<String>.Sub<@Nullable String>.Inner subReturnWithParam(@Nullable String s) {
+        throw new Error();
+    }
+
+    void returns() {
+        outerReturn().t.toString();
+        // :: error: (dereference.of.nullable)
+        subReturn().t.toString();
+        // :: error: (dereference.of.nullable)
+        subReturnWithParam(null).t.toString();
+    }
 }

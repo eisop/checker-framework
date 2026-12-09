@@ -1,5 +1,7 @@
 package org.checkerframework.framework.util.element;
 
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Attribute.TypeCompound;
 import com.sun.tools.javac.code.Symbol;
@@ -13,6 +15,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVari
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TreeUtils;
 import org.plumelib.util.StringsPlume;
 
 import java.util.ArrayList;
@@ -198,8 +201,14 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
 
         ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                 methodType.getReceiverType(), targetTypeToAnno.get(TargetType.METHOD_RECEIVER));
-        ElementAnnotationUtil.annotateViaTypeAnnoPosition(
-                methodType.getReturnType(), targetTypeToAnno.get(TargetType.METHOD_RETURN));
+        List<TypeCompound> returnAnnos = targetTypeToAnno.get(TargetType.METHOD_RETURN);
+        if (returnAnnos.isEmpty() || !returnTypeNamesMemberClassThroughSubclass()) {
+            ElementAnnotationUtil.annotateViaTypeAnnoPosition(
+                    methodType.getReturnType(), returnAnnos);
+        }
+        // Otherwise, the positions of the annotations are within the written return type, not
+        // within the return type. Such a return type is taken from its tree, see
+        // TypeFromMemberVisitor.
         applyThrowsAnnotations(targetTypeToAnno.get(TargetType.THROWS));
 
         if (!unmatched.isEmpty()) {
@@ -213,6 +222,20 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
                             + element
                             + " ) ");
         }
+    }
+
+    /**
+     * Returns true if the method is declared in source code with a return type that names a member
+     * class through a subclass of the class that declares it.
+     *
+     * @return true if the method is declared in source code with a return type that names a member
+     *     class through a subclass of the class that declares it
+     * @see TreeUtils#namesMemberClassThroughSubclass
+     */
+    private boolean returnTypeNamesMemberClassThroughSubclass() {
+        Tree decl = atypeFactory.declarationFromElement(methodSymbol);
+        return decl instanceof MethodTree
+                && TreeUtils.namesMemberClassThroughSubclass(((MethodTree) decl).getReturnType());
     }
 
     /** For each thrown type, collect all the annotations for that type and apply them. */
