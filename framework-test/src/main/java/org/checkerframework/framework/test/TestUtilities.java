@@ -314,8 +314,12 @@ public class TestUtilities {
                 }
                 Matcher m = JDK_SKIP_TEST.matcher(nextLine);
                 while (m.find()) {
-                    int version = Integer.parseInt(m.group(2));
-                    boolean below = m.group(1).equals("below");
+                    String kind = m.group(1);
+                    String versionString = m.group(2);
+                    assert kind != null && versionString != null
+                            : "@AssumeAssertion(nullness): both groups are not optional";
+                    int version = Integer.parseInt(versionString);
+                    boolean below = kind.equals("below");
                     if (below ? SystemUtil.jreVersion < version : SystemUtil.jreVersion > version) {
                         return false;
                     }
