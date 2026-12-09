@@ -294,7 +294,9 @@ The Nullness Checker reports a possibly-null `Boolean` guard of a `case`, such a
 `case Integer i when b`, as `condition.nullable`. It did not report the unboxing of a guard, which
 throws a `NullPointerException` at run time if the guard is null. The control flow graph evaluates a
 guard only if the labels of its case match, so the facts that a guard establishes, such as a
-dereferenced or unboxed value being non-null, no longer carry over to the following cases.
+dereferenced or unboxed value being non-null, or that it establishes if it is false, no longer carry
+over to the following cases. The guard of the last case of an exhaustive switch is now evaluated,
+too, and the facts that it establishes hold in the body of its case.
 
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
@@ -356,8 +358,10 @@ the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported 
 
 ### Implementation details
 
-In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the labels,
-and new method `CaseNode.setGuard` sets the node of the guard.
+In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
+labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
+exhaustive switch has a guard, its labels are tested, and a node that throws a `MatchException`
+follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.

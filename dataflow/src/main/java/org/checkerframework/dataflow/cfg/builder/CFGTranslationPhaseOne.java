@@ -2846,8 +2846,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          * @param caseTree a case tree whose CFG to build
          * @param index the index of the case tree in {@link #caseBodyLabels}
          * @param isLastCaseOfExhaustive true if this is the last case of an exhaustive switch
-         *     statement, with no fallthrough to it. In other words, no test of the labels is
-         *     necessary.
+         *     statement or expression. If it has no guard, no test of its labels is necessary.
          */
         private void buildCase(CaseTree caseTree, int index, boolean isLastCaseOfExhaustive) {
             boolean isDefaultCase = CaseUtils.isDefaultCaseTree(caseTree);
@@ -2855,7 +2854,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // Unfortunately, if isLastCaseOfExhaustive==TRUE, no flow-sensitive refinement occurs
             // within the body of the CaseNode.  In the future, that can be performed, but it
             // requires addition of InfeasibleExitBlock, a new SpecialBlock in the CFG.
-            boolean isTerminalCase = isDefaultCase || isLastCaseOfExhaustive;
+            // The last case of an exhaustive switch is tested if it has a guard, which must be
+            // evaluated. If it does not match, the switch throws a MatchException.
+            boolean isTerminalCase =
+                    isDefaultCase
+                            || (isLastCaseOfExhaustive && CaseUtils.getGuard(caseTree) == null);
 
             Label thisBodyLabel = caseBodyLabels[index];
             Label nextBodyLabel = caseBodyLabels[index + 1];
@@ -2920,6 +2923,26 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
             if (!isTerminalCase) {
                 addLabelForNextNode(nextCaseLabel);
+                if (isLastCaseOfExhaustive) {
+                    // No case of the exhaustive switch matched, as the guard of its last case is
+                    // false: the switch throws a MatchException (JLS 14.11.3, 15.28.2).
+                    MarkerNode noMatch =
+                            new MarkerNode(
+                                    caseTree,
+                                    "no case of exhaustive switch #"
+                                            + TreeUtils.treeUids.get(switchTree)
+                                            + " matched",
+                                    env.getTypeUtils());
+                    TypeElement matchException =
+                            env.getElementUtils().getTypeElement("java.lang.MatchException");
+                    NodeWithExceptionsHolder noMatchHolder =
+                            extendWithNodeWithException(
+                                    noMatch,
+                                    matchException != null
+                                            ? matchException.asType()
+                                            : getTypeMirror(RuntimeException.class));
+                    noMatchHolder.setTerminatesExecution(true);
+                }
             }
         }
 

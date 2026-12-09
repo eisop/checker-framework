@@ -273,4 +273,71 @@ public class NullableBooleanCaseGuard {
             default -> {}
         }
     }
+
+    // The last case of an exhaustive switch is tested if it has a guard. If it does not match, the
+    // switch throws a MatchException, as for a KindBox(null) here.
+    sealed interface Kind permits KindA, KindB {}
+
+    record KindA() implements Kind {}
+
+    record KindB() implements Kind {}
+
+    record KindBox(@Nullable Kind kind) {}
+
+    int lastGuarded(KindBox box, @Nullable Boolean b) {
+        return switch (box) {
+            case KindBox(KindA a) -> 1;
+            case KindBox(KindB kb) -> 2;
+            // :: error: (condition.nullable)
+            case KindBox kb when b -> 3;
+        };
+    }
+
+    int lastGuardedColon(KindBox box, @Nullable Boolean b) {
+        return switch (box) {
+            case KindBox(KindA a):
+                yield 1;
+            case KindBox(KindB kb):
+                yield 2;
+            // :: error: (condition.nullable)
+            case KindBox kb when b:
+                yield 3;
+        };
+    }
+
+    String lastGuardedRefines(KindBox box, @Nullable String n) {
+        String r =
+                switch (box) {
+                    case KindBox(KindA a) -> "a";
+                    case KindBox(KindB kb) -> "b";
+                    case KindBox kb when n != null -> n;
+                };
+        return r.toString();
+    }
+
+    void lastGuardedStatement(KindBox box, @Nullable String n) {
+        switch (box) {
+            case KindBox(KindA a) -> {}
+            case KindBox(KindB kb) -> {}
+            case KindBox kb when n != null -> n.length();
+        }
+    }
+
+    // A guard that is false does not establish facts for the following cases either.
+    void falseGuard(Object o, @Nullable String n) {
+        switch (o) {
+            case Integer i when n == null -> {}
+            // :: error: (dereference.of.nullable)
+            case Integer j -> n.length();
+            default -> {}
+        }
+    }
+
+    // A guard sees the refinement of the selector by the labels of its case.
+    void selectorInGuard(@Nullable Object o) {
+        switch (o) {
+            case String s when o.hashCode() == 0 -> {}
+            case null, default -> {}
+        }
+    }
 }

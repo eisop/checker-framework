@@ -53,4 +53,32 @@ public class BooleanCaseGuard {
             default -> {}
         }
     }
+
+    sealed interface Kind permits KindA, KindB {}
+
+    record KindA() implements Kind {}
+
+    record KindB() implements Kind {}
+
+    record KindBox(Kind kind) {}
+
+    // The last case of an exhaustive switch has a guard.
+    int lastGuarded(KindBox box, Boolean b) {
+        return switch (box) {
+            case KindBox(KindA a) -> 1;
+            case KindBox(KindB kb) -> 2;
+            case KindBox kb when b -> 3;
+        };
+    }
+
+    void lastGuardedStatement(KindBox box, Boolean b) {
+        switch (box) {
+            case KindBox(KindA a):
+                break;
+            case KindBox(KindB kb):
+                break;
+            case KindBox kb when b:
+                break;
+        }
+    }
 }

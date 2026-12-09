@@ -51,7 +51,8 @@ public class CaseNode extends Node {
      * @param selectorExprAssignment the Node for the assignment of the switch selector expression
      *     to a synthetic local variable
      * @param caseExprs the case expression(s) to match the switch expression against
-     * @param guard the guard expression or null
+     * @param guard the guard expression or null; the CFG builder passes null and sets the guard
+     *     with {@link #setGuard} after building it
      * @param types a factory of utility methods for operating on types
      */
     public CaseNode(
@@ -90,7 +91,7 @@ public class CaseNode extends Node {
     /**
      * Gets the node for the guard (the expression in the {@code when} clause).
      *
-     * @return the node for the guard
+     * @return the node for the guard, or null if the case has no guard
      */
     public @Nullable Node getGuard() {
         return guard;
@@ -102,7 +103,7 @@ public class CaseNode extends Node {
      *
      * @param guard the node for the guard
      */
-    public void setGuard(@Nullable Node guard) {
+    public void setGuard(Node guard) {
         this.guard = guard;
     }
 
