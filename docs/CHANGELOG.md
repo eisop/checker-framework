@@ -325,6 +325,14 @@ it by the ordinary subtyping rules rather than as if they were the same type. Th
 `methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
 where a `Box<? extends B>` is expected.
 
+Type argument inference no longer crashes with `False bound` for an unbound method reference to a
+method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
+`<X, R> R app(X x, Function<X, R> f)`. The first parameter of the function type is now a subtype of
+the array type as written rather than of `javac`'s synthetic class `Array`. Likewise, for a type
+variable before `::`, it is a subtype of the type variable rather than of the class that declares
+the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported as
+`methodref.receiver.invalid` instead of `type.arguments.not.inferred`.
+
 ### Implementation details
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
@@ -408,6 +416,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2823
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
