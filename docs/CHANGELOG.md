@@ -278,6 +278,12 @@ The Lock Checker accepts the receiver of a method reference to a method with a `
 receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
 and the method does not require a lock to be held, as with `@Holding`.
 
+The Must Call Checker, and so the Resource Leak Checker, no longer checks the receiver of a method
+reference, as it already did not check the receiver of a method invocation: a method cannot take
+ownership of its receiver. `Object::hashCode` used as a function of an `InputStream`, and
+`in::hashCode` and `this::hashCode` for a receiver with a must-call obligation, no longer get a
+false `methodref.receiver.invalid` or `methodref.receiver.bound.invalid` error.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
@@ -408,6 +414,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2813
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
