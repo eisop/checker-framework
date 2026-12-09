@@ -246,6 +246,12 @@ of the superclass, independent of the type of `o`: it is erased if the superclas
 raw type, and an `o` with other type arguments than the enclosing type of the superclass is
 reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
 
+A bound method reference to a generic method whose receiver has a raw type, or a member type of a
+raw type, as `raw::id` for a `Box raw` and a method `<U> U id(U)` of `Box<T>`, now has the erased
+type of the method when it is an argument of a generic method, as the invocation `raw.id(x)` and a
+method reference through a receiver whose class extends the raw type have. This fixes a false
+`methodref.return.invalid` error for `stream.map(raw::id)`.
+
 A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
 receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
 method has a variable-arity parameter or an argument is boxed or unboxed.
@@ -408,6 +414,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2816
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

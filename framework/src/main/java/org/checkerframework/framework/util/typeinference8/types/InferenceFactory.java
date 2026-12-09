@@ -1009,7 +1009,10 @@ public class InferenceFactory {
         // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
         // parameterization.
         AnnotatedTypeMirror referenceType = enclosingType;
-        if (enclosingType.getKind() == TypeKind.DECLARED) {
+        // A raw type has no non-wildcard parameterization, and a member of a raw type has the
+        // erasure of its declared type (JLS 4.8), so a raw type stays raw.
+        if (enclosingType.getKind() == TypeKind.DECLARED
+                && !TypesUtils.isRawOrMemberOfRaw(enclosingType.getUnderlyingType())) {
             enclosingType =
                     AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
         }
