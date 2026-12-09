@@ -9,6 +9,7 @@ import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.TypeTag;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -23,7 +24,6 @@ import org.checkerframework.javacutil.AnnotationMirrorMap;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -52,6 +52,12 @@ public class InvocationType {
     /** The Java method type. */
     private final ExecutableType methodType;
 
+    /**
+     * For an unbound method reference, the type of the first parameter of its function type, which
+     * is the reference type as written before {@code ::}; otherwise null.
+     */
+    private final @Nullable AnnotatedTypeMirror unboundReceiverType;
+
     /** The context. */
     private final Java8InferenceContext context;
 
@@ -74,9 +80,29 @@ public class InvocationType {
             ExecutableType methodType,
             ExpressionTree invocation,
             Java8InferenceContext context) {
+        this(annotatedExecutableType, methodType, null, invocation, context);
+    }
+
+    /**
+     * Creates an invocation type.
+     *
+     * @param annotatedExecutableType annotated method type
+     * @param methodType java method type
+     * @param unboundReceiverType if {@code invocation} is an unbound method reference, the type of
+     *     the first parameter of its function type; otherwise null
+     * @param invocation a method or constructor invocation
+     * @param context the context
+     */
+    public InvocationType(
+            AnnotatedExecutableType annotatedExecutableType,
+            ExecutableType methodType,
+            @Nullable AnnotatedTypeMirror unboundReceiverType,
+            ExpressionTree invocation,
+            Java8InferenceContext context) {
         assert annotatedExecutableType != null && methodType != null;
         this.annotatedExecutableType = annotatedExecutableType;
         this.methodType = methodType;
+        this.unboundReceiverType = unboundReceiverType;
         this.invocation = invocation;
         this.context = context;
         this.typeFactory = context.typeFactory;
@@ -92,6 +118,9 @@ public class InvocationType {
                 });
         Set<AnnotationMirror> polys = new AnnotationMirrorSet();
         s.visit(annotatedExecutableType, polys);
+        if (unboundReceiverType != null) {
+            s.visit(unboundReceiverType, polys);
+        }
         AnnotationMirrorMap<QualifierVar> qualifierVars = new AnnotationMirrorMap<>();
         for (AnnotationMirror poly : polys) {
             qualifierVars.put(poly, new QualifierVar(invocation, poly, context));
@@ -246,34 +275,11 @@ public class InvocationType {
                 paramsJava.add(vararg.getComponentType());
             }
         }
-        if (invocation instanceof MemberReferenceTree
-                && MemberReferenceKind.getMemberReferenceKind((MemberReferenceTree) invocation)
-                        .isUnbound()) {
-            AnnotatedTypeMirror receiver = unboundReceiverType((MemberReferenceTree) invocation);
-            params.add(0, receiver);
-            paramsJava.add(0, receiver.getUnderlyingType());
+        if (unboundReceiverType != null) {
+            params.add(0, unboundReceiverType);
+            paramsJava.add(0, unboundReceiverType.getUnderlyingType());
         }
         return InferenceType.create(params, paramsJava, map, qualifierVars, context);
-    }
-
-    /**
-     * Returns the type of the receiver of this method, which is the compile-time declaration of the
-     * unbound method reference {@code memRef}.
-     *
-     * <p>The compile-time declaration of a method of an array type is declared in {@code Object}
-     * or, for {@code clone}, in javac's synthetic class {@code Array}, which is not a supertype of
-     * any array type. So for {@code String[]::clone}, the receiver type is the array type as
-     * written, {@code String[]}, as it is the reference type as written for a declared type.
-     *
-     * @param memRef an unbound method reference whose compile-time declaration is this method
-     * @return the type of the receiver of this method
-     */
-    private AnnotatedTypeMirror unboundReceiverType(MemberReferenceTree memRef) {
-        ExpressionTree preColonTree = memRef.getQualifierExpression();
-        if (TreeUtils.typeOf(preColonTree).getKind() == TypeKind.ARRAY) {
-            return typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-        }
-        return annotatedExecutableType.getReceiverType();
     }
 
     /**
