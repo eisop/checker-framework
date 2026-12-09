@@ -2871,7 +2871,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 }
 
                 ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
-                Node guard = (guardTree == null) ? null : scan(guardTree, null);
+                // A guard of type Boolean is unboxed (JLS 14.11.1), as is the condition of an if
+                // statement.
+                Node guard = (guardTree == null) ? null : unbox(scan(guardTree, null));
 
                 CaseNode test =
                         new CaseNode(

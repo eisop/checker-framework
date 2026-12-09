@@ -1,0 +1,252 @@
+// @below-java21-jdk-skip-test
+
+// None of the WPI formats supports the new Java 21 languages features, so skip inference until they
+// do.
+// @infer-jaifs-skip-test
+// @infer-ajava-skip-test
+// @infer-stubs-skip-test
+
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+// A case guard of type Boolean is unboxed, like the condition of an if statement.
+public class NullableBooleanCaseGuard {
+
+    record Box(@Nullable Boolean flag) {}
+
+    record Pair(Object first, @Nullable Boolean second) {}
+
+    @Nullable Boolean field;
+
+    static @Nullable Boolean staticField;
+
+    @Nullable Boolean nullableMethod() {
+        return null;
+    }
+
+    Boolean nonNullMethod() {
+        return true;
+    }
+
+    void switchStatement(Object o, @Nullable Boolean b) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when b -> {}
+            default -> {}
+        }
+    }
+
+    int switchExpression(Object o, @Nullable Boolean b) {
+        return switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when b -> 1;
+            default -> 2;
+        };
+    }
+
+    void oldStyleCase(Object o, @Nullable Boolean b) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when b:
+                break;
+            default:
+                break;
+        }
+    }
+
+    int parenthesized(Object o, @Nullable Boolean b, @Nullable Boolean b2) {
+        return switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when (b) -> 1;
+            // :: error: (condition.nullable)
+            case String s when ((b2)) -> 2;
+            default -> 3;
+        };
+    }
+
+    void nonNull(Object o, Boolean b, boolean p) {
+        switch (o) {
+            case Integer i when b -> {}
+            case String s when p -> {}
+            case Long l when nonNullMethod() -> {}
+            default -> {}
+        }
+    }
+
+    void fieldGuard(Object o) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when field -> {}
+            // :: error: (condition.nullable)
+            case Long l when staticField -> {}
+            default -> {}
+        }
+    }
+
+    void thisFieldGuard(Object o) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case String s when this.field -> {}
+            default -> {}
+        }
+    }
+
+    void methodGuard(Object o) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when nullableMethod() -> {}
+            default -> {}
+        }
+    }
+
+    // An operand of a logical operator is not itself the condition, as in `if (b && p)`.
+    void operators(
+            Object o,
+            boolean p,
+            @Nullable Boolean b1,
+            @Nullable Boolean b2,
+            @Nullable Boolean b3,
+            @Nullable Boolean b4) {
+        switch (o) {
+            // :: error: (unboxing.of.nullable)
+            case Integer i when b1 && p -> {}
+            // :: error: (unboxing.of.nullable)
+            case String s when p || b2 -> {}
+            // :: error: (unboxing.of.nullable)
+            case Long l when !b3 -> {}
+            // :: error: (unboxing.of.nullable)
+            case Character c when (p && (b4)) -> {}
+            default -> {}
+        }
+    }
+
+    void conditionalGuard(Object o, @Nullable Boolean b, boolean p, Boolean nn) {
+        switch (o) {
+            // The conditional expression has type boolean; its second operand is unboxed where
+            // the conditional expression is used.
+            // :: error: (condition.nullable)
+            case Integer i when p ? b : false -> {}
+            // The conditional expression has type Boolean.
+            // :: error: (condition.nullable)
+            case String s when p ? b : nn -> {}
+            // The condition of the conditional expression.
+            // :: error: (condition.nullable)
+            case Long l when b ? p : false -> {}
+            default -> {}
+        }
+    }
+
+    int switchExpressionGuard(Object o, int k, @Nullable Boolean b) {
+        return switch (o) {
+            // The error is reported at the possibly-null result expression.
+            case Integer i when switch (k) {
+                // :: error: (condition.nullable)
+                case 1 -> b;
+                default -> true;
+            } -> 1;
+            default -> 2;
+        };
+    }
+
+    int yieldGuard(Object o, @Nullable Boolean b) {
+        return switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when b:
+                yield 1;
+            default:
+                yield 2;
+        };
+    }
+
+    <T extends @Nullable Boolean> void typeVariable(Object o, T t) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when t -> {}
+            default -> {}
+        }
+    }
+
+    void refined(Object o, @Nullable Boolean b) {
+        switch (o) {
+            case Integer i when b != null && b -> {}
+            // :: error: (unboxing.of.nullable)
+            case String s when b != null || b -> {}
+            default -> {}
+        }
+    }
+
+    void refinedBefore(Object o, @Nullable Boolean b) {
+        if (b != null) {
+            switch (o) {
+                case Integer i when b -> {}
+                default -> {}
+            }
+        }
+    }
+
+    // An earlier guard that completed normally unboxed the value.
+    void laterGuard(Object o, @Nullable Boolean b) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when b -> {}
+            case String s when b -> {}
+            default -> {}
+        }
+    }
+
+    void recordPattern(Object o) {
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Box(Boolean flag) when flag -> {}
+            // :: error: (condition.nullable)
+            case Pair(Integer first, var second) when second -> {}
+            case Pair(String first, Boolean second) when second != null && second -> {}
+            // :: error: (condition.nullable)
+            case Box box when box.flag() -> {}
+            default -> {}
+        }
+    }
+
+    sealed interface Shape permits Circle, Square {}
+
+    record Circle(@Nullable Boolean filled) implements Shape {}
+
+    record Square(@Nullable Boolean filled) implements Shape {}
+
+    int sealedSwitch(Shape shape) {
+        return switch (shape) {
+            // :: error: (condition.nullable)
+            case Circle c when c.filled() -> 1;
+            // :: error: (condition.nullable)
+            case Square(var filled) when filled -> 2;
+            case Circle c -> 3;
+            case Square s -> 4;
+        };
+    }
+
+    void inLambda(Object o, @Nullable Boolean b) {
+        Runnable r =
+                () -> {
+                    switch (o) {
+                        // :: error: (condition.nullable)
+                        case Integer i when b -> {}
+                        default -> {}
+                    }
+                };
+        Function<Object, Integer> f =
+                x ->
+                        switch (x) {
+                            // :: error: (condition.nullable)
+                            case Integer i when b -> 1;
+                            default -> 2;
+                        };
+        Supplier<@Nullable Boolean> supplier = this::nullableMethod;
+        switch (o) {
+            // :: error: (condition.nullable)
+            case Integer i when supplier.get() -> {}
+            default -> {}
+        }
+    }
+}

@@ -290,6 +290,10 @@ or operand of a conditional expression whose other operand is a `boolean`, that 
 `Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
 must be changed to `nullness:condition.nullable`.
 
+The Nullness Checker reports a possibly-null `Boolean` guard of a `case`, such as
+`case Integer i when b`, as `condition.nullable`. It did not report the unboxing of a guard, which
+throws a `NullPointerException` at run time if the guard is null.
+
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
@@ -408,6 +412,7 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2818
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
