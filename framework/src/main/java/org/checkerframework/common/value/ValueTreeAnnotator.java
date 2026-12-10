@@ -286,7 +286,7 @@ class ValueTreeAnnotator extends TreeAnnotator {
             }
             atm.addMissingAnnotation(newAnno);
         } else if (atm.getKind() == TypeKind.ARRAY) {
-            if (tree.getExpression().getKind() == Tree.Kind.NULL_LITERAL) {
+            if (TreeUtils.withoutParens(tree.getExpression()).getKind() == Tree.Kind.NULL_LITERAL) {
                 atm.addMissingAnnotation(atypeFactory.BOTTOMVAL);
             }
         }
