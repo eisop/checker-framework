@@ -8,6 +8,7 @@ import org.checkerframework.checker.mustcall.MustCallChecker;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.rlccalledmethods.RLCCalledMethodsChecker;
+import org.checkerframework.checker.signature.qual.CanonicalName;
 import org.checkerframework.framework.source.AggregateChecker;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.source.SupportedOptions;
@@ -60,6 +61,10 @@ public class ResourceLeakChecker extends AggregateChecker {
      */
     public static final String COUNT_MUST_CALL = "countMustCall";
 
+    /** The canonical name of {@code java.lang.MatchException}, which exists only since JDK 21. */
+    @SuppressWarnings("signature:assignment.type.incompatible") // a literal canonical name
+    private static final @CanonicalName String MATCH_EXCEPTION = "java.lang.MatchException";
+
     /**
      * The exception types in this set are ignored in the CFG when determining if a resource leaks
      * along an exceptional path. These kinds of errors fall into a few categories: runtime errors,
@@ -84,6 +89,10 @@ public class ResourceLeakChecker extends AggregateChecker {
                             OutOfMemoryError.class.getCanonicalName(),
                             // It's not our problem if the Java type system is wrong.
                             ClassCastException.class.getCanonicalName(),
+                            // A switch throws this if no case matches, for instance as the guard
+                            // of the last case of an exhaustive switch is false; like a
+                            // ClassCastException, it is not a resource leak to report.
+                            MATCH_EXCEPTION,
                             // It's not our problem if the code is going to divide by zero.
                             ArithmeticException.class.getCanonicalName(),
                             // Use the Index Checker to prevent these errors.

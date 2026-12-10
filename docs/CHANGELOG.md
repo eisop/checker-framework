@@ -298,6 +298,16 @@ or operand of a conditional expression whose other operand is a `boolean`, that 
 `Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
 must be changed to `nullness:condition.nullable`.
 
+The Nullness Checker reports a possibly-null `Boolean` guard of a `case`, such as
+`case Integer i when b`, as `condition.nullable`. It did not report the unboxing of a guard, which
+throws a `NullPointerException` at run time if the guard is null. The control flow graph evaluates a
+guard only if the labels of its case match, so the facts that a guard establishes, such as a
+dereferenced or unboxed value being non-null, or that it establishes if it is false, no longer carry
+over to the following cases. The guard of the last case of an exhaustive switch is now evaluated,
+too, and the facts that it establishes hold in the body of its case, unless it is a constant
+expression with the value `true`. The Resource Leak Checker ignores the `MatchException` that such a
+switch throws if no case matches, as it ignores a `ClassCastException`.
+
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
@@ -308,6 +318,21 @@ initializer block.
 Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+
+Fixed two crashes for a variable whose declared type names a member class through a class that
+inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
+`Super<B>` of the inner class `Outer<X>.Sub<B>`, and for the assignment of a `Super<String>.Inner`
+to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
+now a parameterization of the class that declares the member class, `Super<String>`. The type
+arguments that are written in the type are checked against the bounds of the classes that the type
+names, now also in a method return type. In a field, a parameter, a method return type, a record
+component, or a type-parameter bound, annotations on the type arguments of such a type are now read
+from the source code: they were misplaced or dropped, as `javac` records their positions within the
+written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
+has finished processing before the class that uses the declaration. A qualifier
+written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
+`Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
+of such a type.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
@@ -333,7 +358,27 @@ it by the ordinary subtyping rules rather than as if they were the same type. Th
 `methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
 where a `Box<? extends B>` is expected.
 
+Type argument inference no longer crashes with `False bound` for an unbound method reference to a
+method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
+`<X, R> R app(X x, Function<X, R> f)`. The first parameter of the function type is now a subtype of
+the array type as written rather than of `javac`'s synthetic class `Array`. Likewise, for a type
+variable before `::`, it is a subtype of the type variable rather than of the class that declares
+the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported as
+`methodref.receiver.invalid` instead of `type.arguments.not.inferred`.
+
+A method reference whose function type is that of `java.util.function.Function` and returns a
+captured type variable is now checked like any other method reference: its return type has to be a
+subtype of the captured type variable, not just of the upper bound of the captured type variable.
+This fixes a missed `methodref.return.invalid` error for a method reference that returns
+`@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
+`Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
+
 ### Implementation details
+
+In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
+labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
+exhaustive switch has a guard that is not a constant expression with the value `true`, its labels
+are tested, and a node that throws a `MatchException` follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
@@ -360,6 +405,9 @@ assignment.
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
+`ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
 
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;
@@ -416,6 +464,10 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2818
+eisop#2820
+eisop#2823
+eisop#2827
 eisop#2833
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
