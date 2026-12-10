@@ -27,6 +27,22 @@ public class ParenthesizedLiteral implements Comparable<ParenthesizedLiteral> {
         return a == b || (a != (null) ? a.equals(b) : (true));
     }
 
+    // A comparison with null is not a reference equality test that needs interned operands.
+    void nullComparison(Object o) {
+        if (o == null) {}
+        if (o == (null)) {}
+        if ((null) == o) {}
+        if (o != ((null))) {}
+        if (((null)) != o) {}
+    }
+
+    void notNullComparison(Object o, Object p) {
+        // :: error: (not.interned)
+        if (o == (p)) {}
+        // :: error: (not.interned)
+        if (((p)) != o) {}
+    }
+
     boolean compareToZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
         return a == b || a.compareTo(b) == 0;
     }
