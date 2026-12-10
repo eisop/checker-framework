@@ -3,6 +3,8 @@
 // The type of a conditional or switch expression of a capture of a wildcard with a lower bound,
 // whose Java type is not relevant to the checker, is a subtype of the capture.
 
+import org.checkerframework.checker.signedness.qual.Unsigned;
+
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -20,6 +22,10 @@ public class EisopIssue2833 {
         }
 
         void fill(Supplier<B> s) {}
+
+        @Unsigned B unsigned() {
+            throw new Error();
+        }
     }
 
     static <T> T id(T t) {
@@ -65,5 +71,12 @@ public class EisopIssue2833 {
         store(ci).apply(x -> flag ? 1 : 2);
         c.fill(() -> flag ? s : "b");
         ci.fill(() -> flag ? boxed : 1);
+    }
+
+    // A qualifier on a use of a capture is compared with the lower bound of the capture using the
+    // Java type of the lower bound, which is not relevant to the Signedness Checker for `? super
+    // String`. So this is accepted, as `ls.add(s)` is.
+    static void irrelevantLowerBound(Cell<? super String> c) {
+        store(c).apply(x -> x.unsigned());
     }
 }
