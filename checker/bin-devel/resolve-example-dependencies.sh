@@ -16,8 +16,8 @@ for settings in "$ROOT_DIR"/docs/examples/*/settings.gradle; do
     */afu-consumer | */publish-smoketest) continue ;;
   esac
   echo "=== Resolving the dependencies of ${dir#"$ROOT_DIR"/}"
-  if ! "$ROOT_DIR"/gradlew --project-dir "$dir" --init-script "$SCRIPT_DIR/resolve-dependencies.gradle" \
-    --quiet resolveAllDependencies; then
+  if ! "$ROOT_DIR"/gradlew --project-dir "$dir" --init-script "$SCRIPT_DIR/resolve-dependencies.init.gradle" \
+    --quiet resolveDependencies; then
     echo "Could not resolve the dependencies of ${dir#"$ROOT_DIR"/}."
     status=1
   fi
