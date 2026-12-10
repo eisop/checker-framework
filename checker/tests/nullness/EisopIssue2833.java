@@ -1,5 +1,7 @@
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
 import java.util.function.Function;
 
 public class EisopIssue2833 {
@@ -46,5 +48,54 @@ public class EisopIssue2833 {
         store(cs).apply(EisopIssue2833::nullableValue);
         // :: error: (return.type.incompatible)
         store(cs).apply(c -> nullableValue(c));
+    }
+
+    // A type variable whose only bound is a capture of `? super Integer` is inferred to be the
+    // captured type variable, as by javac. With another bound below the lower bound of the
+    // capture, it is inferred from the lower bound, so a @Nullable target is fine.
+    static <T> T pick(List<? super T> l) {
+        throw new Error();
+    }
+
+    @Nullable Integer nullableField;
+
+    void pickSuper(List<? super Integer> l) {
+        Integer i = pick(l);
+        nullableField = pick(l);
+        @Nullable Integer n = pick(l);
+        // :: error: (dereference.of.nullable)
+        pick(l).toString();
+    }
+
+    // The result of a generic method stored into a capture of `? super Integer`.
+    static class Box<B> {
+        B b;
+
+        Box(B b) {
+            this.b = b;
+        }
+
+        void set(B b) {
+            this.b = b;
+        }
+    }
+
+    static <T> @Nullable T makeNullable() {
+        return null;
+    }
+
+    static <T> @NonNull T makeNonNull() {
+        throw new Error();
+    }
+
+    void storeIntoSuper(Box<? super Integer> nonNull, Box<? super @Nullable Integer> nullable) {
+        // :: error: (assignment.type.incompatible)
+        nonNull.b = makeNullable();
+        // :: error: (argument.type.incompatible)
+        nonNull.set(makeNullable());
+        nonNull.b = makeNonNull();
+        nullable.b = makeNullable();
+        nullable.b = makeNonNull();
+        nullable.set(makeNonNull());
     }
 }

@@ -1211,10 +1211,12 @@ public class InferenceFactory {
     /**
      * Returns the greatest lower bound of {@code a} and {@code b}.
      *
-     * <p>As in javac ({@code Types#glbFlattened}), there is no intersection of two types that are
-     * not interfaces. If one of them is a captured type variable with a lower bound, such as the
-     * capture of {@code ? super T}, the result is the greatest lower bound with the lower bound of
-     * the captured type variable instead.
+     * <p>javac's greatest lower bound ({@code Types#glbFlattened}) can drop a captured type
+     * variable with a lower bound, such as the capture of {@code ? super T}: if the other type is a
+     * subtype of the captured type variable, or if there is no intersection of the two types, as
+     * for two types that are not interfaces. Then the result is the greatest lower bound with the
+     * lower bound of the captured type variable instead, whose annotations a subtype of the
+     * captured type variable must have.
      *
      * @param a type to glb
      * @param b type to glb
@@ -1224,9 +1226,7 @@ public class InferenceFactory {
         Type aJavaType = (Type) a.getJavaType();
         Type bJavaType = (Type) b.getJavaType();
         TypeMirror glb = TypesUtils.greatestLowerBound(aJavaType, bJavaType, context.env);
-        if (glb.getKind() != TypeKind.ERROR
-                && !context.types.isSubtypeNoCapture(aJavaType, bJavaType)
-                && !context.types.isSubtypeNoCapture(bJavaType, aJavaType)) {
+        if (glb.getKind() != TypeKind.ERROR) {
             AbstractType aLower = lowerBoundsOfDroppedCaptures(a, glb);
             AbstractType bLower = lowerBoundsOfDroppedCaptures(b, glb);
             if (aLower != null || bLower != null) {

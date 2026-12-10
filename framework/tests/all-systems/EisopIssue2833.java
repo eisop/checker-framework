@@ -125,10 +125,6 @@ public class EisopIssue2833 {
         throw new Error();
     }
 
-    static <T extends Comparable<T>> T comparable(Class<? super T> e) {
-        throw new Error();
-    }
-
     static <T> T unbounded(Class<? super T> e) {
         throw new Error();
     }
