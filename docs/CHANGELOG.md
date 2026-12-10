@@ -365,6 +365,15 @@ This fixes a missed `methodref.return.invalid` error for a method reference that
 `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
+Type arguments that are written in the component type of an array, in the bound of a wildcard, or
+in a bound of the intersection type of a cast are now checked against the bounds of their type
+parameters: for a `class Gen<T extends Object>`, the Nullness Checker accepted
+`Gen<@Nullable String>[]` and `List<? extends Gen<@Nullable String>>` without a
+`type.argument.type.incompatible` error. This also holds for the type arguments of the written
+enclosing types of a type in these positions, as in `Outer<@Nullable String>.Inner[]`, and for
+those of a type whose simple name, or that of one of its enclosing types, is annotated, as in
+`Outer<@Nullable String>.@Nullable Inner`. Code that writes such type arguments may get new errors.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -460,6 +469,7 @@ eisop#2818
 eisop#2820
 eisop#2823
 eisop#2827
+eisop#2849
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

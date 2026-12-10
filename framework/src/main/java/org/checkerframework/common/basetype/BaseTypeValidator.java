@@ -1,9 +1,11 @@
 package org.checkerframework.common.basetype;
 
 import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.IntersectionTypeTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
@@ -12,6 +14,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WildcardTree;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -462,7 +465,20 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                     : "size mismatch for type arguments: " + type + " and " + typeArgTree;
 
             for (int i = 0; i < tatypes.size(); ++i) {
-                scan(tatypes.get(i), typeArgTree.getTypeArguments().get(i));
+                AnnotatedTypeMirror typeArg = tatypes.get(i);
+                Tree argTree = typeArgTree.getTypeArguments().get(i);
+                Tree wildcardTree = withoutAnnotations(argTree);
+                if (typeArg.getKind() == TypeKind.TYPEVAR
+                        && wildcardTree instanceof WildcardTree
+                        && ((WildcardTree) wildcardTree).getBound() != null) {
+                    // The type of a cast is capture converted, so the type argument for a wildcard
+                    // tree is a captured type variable, whose bounds do not correspond to the
+                    // written bound. Validate the written bound as the type of its own tree.
+                    Tree boundTree = ((WildcardTree) wildcardTree).getBound();
+                    scan(atypeFactory.getAnnotatedTypeFromTypeTree(boundTree), boundTree);
+                } else {
+                    scan(typeArg, argTree);
+                }
             }
         }
 
@@ -620,14 +636,49 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         if (comp.getKind() == TypeKind.DECLARED
                 && checker.shouldSkipUses(
                         ((AnnotatedDeclaredType) comp).getUnderlyingType().asElement())) {
-            return super.visitArray(type, tree);
+            return scan(type.getComponentType(), componentTypeTree(tree));
         }
 
         if (!visitor.isValidUse(type, tree)) {
             reportInvalidAnnotationsOnUse(type, tree);
         }
 
-        return super.visitArray(type, tree);
+        return scan(type.getComponentType(), componentTypeTree(tree));
+    }
+
+    @Override
+    public Void visitIntersection(AnnotatedIntersectionType type, Tree tree) {
+        Tree typeTree = writtenTypeTree(tree);
+        if (!(typeTree instanceof IntersectionTypeTree)) {
+            return super.visitIntersection(type, tree);
+        }
+        if (hasVisited(type)) {
+            return getVisited(type);
+        }
+        markVisited(type, defaultResult);
+        // Scan each bound of the target type of a cast with its own tree, so that the type
+        // arguments written in it, as in `(List<String> & Serializable) x`, are checked.
+        List<? extends Tree> boundTrees = ((IntersectionTypeTree) typeTree).getBounds();
+        List<AnnotatedTypeMirror> bounds = type.getBounds();
+        for (int i = 0; i < bounds.size(); i++) {
+            scan(bounds.get(i), boundTrees.get(i));
+        }
+        return null;
+    }
+
+    /**
+     * Returns the tree of the component type of the array type that {@code tree} is validated with.
+     * Scanning the component type with its own tree keeps the type and the tree in correspondence,
+     * so that the type arguments written in the component type, as in {@code List<String>[]} or
+     * {@code Outer<String>.Inner[]}, are checked against their bounds.
+     *
+     * @param tree the tree that an array type is validated with
+     * @return the tree of the component type; {@code tree} itself if it does not write the array
+     *     type, as an expression does
+     */
+    private static Tree componentTypeTree(Tree tree) {
+        Tree typeTree = writtenTypeTree(tree);
+        return typeTree instanceof ArrayTypeTree ? ((ArrayTypeTree) typeTree).getType() : tree;
     }
 
     /**
@@ -684,36 +735,17 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 tree instanceof NewClassTree
                         && ((NewClassTree) tree).getEnclosingExpression() == null;
 
-        // Unwrap the type tree down to the tree that actually names the type: strip a surrounding
-        // VariableTree or AnnotatedTypeTree, unwrap a MethodTree to its return type, a NewClassTree
-        // to its instantiated type, or a TypeCastTree to its target type, then drop a top-level
-        // ParameterizedTypeTree's own type arguments to reach the (possibly qualified) name.
-        Tree nameTree = tree;
-        while (true) {
-            if (nameTree instanceof VariableTree) {
-                nameTree = ((VariableTree) nameTree).getType();
-            } else if (nameTree instanceof AnnotatedTypeTree) {
-                nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
-            } else if (nameTree instanceof MethodTree) {
-                // A constructor has no written return type to unwrap further.
-                nameTree = ((MethodTree) nameTree).getReturnType();
-                if (nameTree == null) {
-                    return;
-                }
-            } else if (nameTree instanceof NewClassTree) {
-                nameTree = ((NewClassTree) nameTree).getIdentifier();
-            } else if (nameTree instanceof TypeCastTree) {
-                nameTree = ((TypeCastTree) nameTree).getType();
-            } else {
-                break;
-            }
-        }
-        // A lambda parameter without a declared type has no type tree.
+        // Unwrap the tree down to the tree that actually names the type: take the written type
+        // tree, then drop a top-level ParameterizedTypeTree's own type arguments to reach the
+        // (possibly qualified) name.
+        Tree nameTree = writtenTypeTree(tree);
+        // A constructor has no written return type, and neither does a lambda parameter without a
+        // declared type.
         if (nameTree == null) {
             return;
         }
         if (nameTree instanceof ParameterizedTypeTree) {
-            nameTree = ((ParameterizedTypeTree) nameTree).getType();
+            nameTree = withoutAnnotations(((ParameterizedTypeTree) nameTree).getType());
         }
 
         // The scan of a declared type also visits its enclosing type, passing the same tree. Then
@@ -755,10 +787,58 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 // A raw or simple-name enclosing type has no argument tree to validate.
                 nameTree = enclosingTree;
             }
+            // An annotation on the simple name of an enclosing type, as `@Anno` in
+            // `Outer<...>.@Anno Mid<...>.Inner`, wraps the qualified name `Outer<...>.Mid`.
+            nameTree = withoutAnnotations(nameTree);
             if (enclosing != null) {
                 enclosing = enclosing.getEnclosingType();
             }
         }
+    }
+
+    /**
+     * Returns the type tree that is written for the type that {@code tree} is validated with,
+     * without its top-level annotations: the type of a {@link VariableTree}, the return type of a
+     * {@link MethodTree}, the instantiated type of a {@link NewClassTree}, the target type of a
+     * {@link TypeCastTree}, or the underlying type of an {@link AnnotatedTypeTree}. Any other tree
+     * is returned as it is.
+     *
+     * @param tree a tree that a type is validated with
+     * @return the type tree written in {@code tree}, without its top-level annotations; null if
+     *     {@code tree} is a declaration that has no written type, such as a constructor or an
+     *     implicitly typed lambda parameter
+     */
+    private static @Nullable Tree writtenTypeTree(Tree tree) {
+        Tree typeTree = tree;
+        while (typeTree != null) {
+            if (typeTree instanceof VariableTree) {
+                typeTree = ((VariableTree) typeTree).getType();
+            } else if (typeTree instanceof AnnotatedTypeTree) {
+                typeTree = ((AnnotatedTypeTree) typeTree).getUnderlyingType();
+            } else if (typeTree instanceof MethodTree) {
+                typeTree = ((MethodTree) typeTree).getReturnType();
+            } else if (typeTree instanceof NewClassTree) {
+                typeTree = ((NewClassTree) typeTree).getIdentifier();
+            } else if (typeTree instanceof TypeCastTree) {
+                typeTree = ((TypeCastTree) typeTree).getType();
+            } else {
+                break;
+            }
+        }
+        return typeTree;
+    }
+
+    /**
+     * Returns the type tree that {@code tree} annotates, or {@code tree} itself if it is not an
+     * {@link AnnotatedTypeTree}.
+     *
+     * @param tree a tree
+     * @return {@code tree} without the annotations of an {@link AnnotatedTypeTree}
+     */
+    private static Tree withoutAnnotations(Tree tree) {
+        return tree instanceof AnnotatedTypeTree
+                ? ((AnnotatedTypeTree) tree).getUnderlyingType()
+                : tree;
     }
 
     /**
@@ -1015,7 +1095,23 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         if (!areBoundsValid(type.getExtendsBound(), type.getSuperBound())) {
             reportInvalidBounds(type, tree);
         }
-        return super.visitWildcard(type, tree);
+
+        // Scan the explicitly written bound with its own tree, so that the type and the tree
+        // correspond and the type arguments written in the bound, as in `? extends List<String>`
+        // or `? super Outer<String>.Inner`, are checked against their bounds. The other bound is
+        // not written; it is scanned with the wildcard's tree, like both bounds of `?`.
+        Tree extendsBoundTree = tree;
+        Tree superBoundTree = tree;
+        Tree wildcardTree = withoutAnnotations(tree);
+        if (wildcardTree.getKind() == Tree.Kind.EXTENDS_WILDCARD) {
+            extendsBoundTree = ((WildcardTree) wildcardTree).getBound();
+        } else if (wildcardTree.getKind() == Tree.Kind.SUPER_WILDCARD) {
+            superBoundTree = ((WildcardTree) wildcardTree).getBound();
+        }
+        markVisited(type, defaultResult);
+        scan(type.getExtendsBound(), extendsBoundTree);
+        scan(type.getSuperBound(), superBoundTree);
+        return null;
     }
 
     /**
