@@ -278,6 +278,13 @@ The Lock Checker accepts the receiver of a method reference to a method with a `
 receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
 and the method does not require a lock to be held, as with `@Holding`.
 
+The Lock Checker reports `contracts.precondition.not.satisfied` for a method reference to a method
+that requires a lock to be held, as with `@Holding`, as it does for the corresponding lambda
+expression. It reports the new error `guardsatisfied.capture.disallowed` if a lambda expression, a
+method reference, or a local or anonymous class captures a `@GuardSatisfied` reference: a local
+variable, a formal parameter, or the receiver of the enclosing method, as in `this::m` or
+`() -> this.m()`. The function can be invoked when the locks are no longer held.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
@@ -456,6 +463,8 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2807
+eisop#2814
 eisop#2818
 eisop#2820
 eisop#2823
