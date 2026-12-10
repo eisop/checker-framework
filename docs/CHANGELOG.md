@@ -85,6 +85,11 @@ expression that is not compatible with the capture, as for `ls.add(flag ? s : ns
 variable with a lower bound, such as `l.add(u)` for a `List<? super @Signed Integer>` and an
 `@Unsigned int u`, is now checked against the lower bound, as a boxed value is.
 
+A type argument that is a captured type variable with a different qualifier is no longer accepted
+for that captured type variable: a `Box<@Nullable CAP>` is not a `Box<CAP>`, as for any other type
+variable. It was accepted for a method reference or a lambda that returns such a type, as in
+`store(widen(ci)).apply(c -> nullBox(c))`.
+
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
 type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
@@ -483,6 +488,7 @@ eisop#2806
 eisop#2818
 eisop#2820
 eisop#2823
+eisop#2826
 eisop#2827
 eisop#2833
 eisop#2852

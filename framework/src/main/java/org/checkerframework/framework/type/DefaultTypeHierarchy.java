@@ -413,9 +413,16 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                             canBeCovariant);
             areEqualVisitHistory.put(inside, outside, currentTop, result);
             return result;
-        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())) {
+        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())
+                && !(inside.getKind() == TypeKind.TYPEVAR
+                        && AnnotatedTypes.haveSameDeclaration(
+                                checker.getTypeUtils(),
+                                (AnnotatedTypeVariable) inside,
+                                (AnnotatedTypeVariable) outside))) {
             // Sometimes the wildcard has been captured too early, so treat the captured type
-            // variable as wildcard.
+            // variable as wildcard. A use of the very same captured type variable is not such a
+            // case: it is contained only if it is the same type, as for any other type variable,
+            // so that `@Nullable CAP` is not contained by `CAP`.
             // This is all cases except bullet 6, "T <= T".
             AnnotatedTypeVariable outsideTypeVar = (AnnotatedTypeVariable) outside;
 
