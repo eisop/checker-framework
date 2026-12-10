@@ -795,10 +795,10 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                     @Override
                     public Boolean visitBinary(BinaryTree tree, Void p) {
                         if (tree.getKind() == Tree.Kind.EQUAL_TO) { // a.compareTo(b) == 0
-                            ExpressionTree leftTree =
-                                    tree.getLeftOperand(); // looking for a.compareTo(b) or
-                            // b.compareTo(a)
-                            // looking for 0
+                            // Looking for a.compareTo(b) or b.compareTo(a); visit unwraps
+                            // parentheses.
+                            ExpressionTree leftTree = tree.getLeftOperand();
+                            // Looking for 0.
                             ExpressionTree rightTree =
                                     TreeUtils.withoutParens(tree.getRightOperand());
 
@@ -813,13 +813,15 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                             return visit(leftTree, p);
                         } else {
                             // a == b || a.compareTo(b) == 0
+                            // Looking for a == b.
                             @SuppressWarnings(
                                     "interning:assignment.type.incompatible" // AST node comparisons
                             )
-                            @InternedDistinct ExpressionTree leftTree = tree.getLeftOperand(); // looking for a==b
+                            @InternedDistinct ExpressionTree leftTree =
+                                    TreeUtils.withoutParens(tree.getLeftOperand());
+                            // Looking for a.compareTo(b) == 0 or b.compareTo(a) == 0.
                             ExpressionTree rightTree =
-                                    tree.getRightOperand(); // looking for a.compareTo(b) == 0
-                            // or b.compareTo(a) == 0
+                                    TreeUtils.withoutParens(tree.getRightOperand());
                             if (leftTree != topBinaryTree) {
                                 return false;
                             }

@@ -1,4 +1,4 @@
-// A parenthesized literal is treated like the plain literal in the heuristics that suppress
+// A parenthesized literal or operand is treated like the plain one in the heuristics that suppress
 // warnings about reference equality.
 public class ParenthesizedLiteral implements Comparable<ParenthesizedLiteral> {
 
@@ -49,6 +49,19 @@ public class ParenthesizedLiteral implements Comparable<ParenthesizedLiteral> {
 
     boolean compareToParenthesizedZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
         return a == b || a.compareTo(b) == (0);
+    }
+
+    boolean compareToParenthesizedComparison(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        return a == b || (a.compareTo(b) == 0);
+    }
+
+    boolean compareToParenthesizedEquality(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        return (a == b) || a.compareTo(b) == 0;
+    }
+
+    boolean compareToParenthesizedNotZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        // :: error: (not.interned)
+        return (a == b) || (a.compareTo(b) == 1);
     }
 
     boolean compareToParenthesizedOne(ParenthesizedLiteral a, ParenthesizedLiteral b) {

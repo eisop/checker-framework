@@ -350,7 +350,9 @@ A parenthesized literal is treated like the plain literal in these places:
   `-Alint=redundantNullComparison`, and the dimension in `new Object[(0)]` for
   `-Alint=soundArrayCreationNullness`.
 - Interning Checker: the heuristics that permit `a == b || (a != (null) && a.equals(b))`,
-  `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`.
+  `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`. The
+  `compareTo` heuristic also permits parenthesized operands of `||`, as in
+  `a == b || (a.compareTo(b) == 0)` and `(a == b) || a.compareTo(b) == 0`.
 - Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`.
 - Constant Value Checker: the cast `(int[]) (null)`, whose type is `@BottomVal`.
 - `@Unused` fields: the assignment `this.f = (null)`.
