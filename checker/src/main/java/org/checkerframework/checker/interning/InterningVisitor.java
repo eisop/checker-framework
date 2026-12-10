@@ -126,12 +126,6 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         ExpressionTree leftOp = tree.getLeftOperand();
         ExpressionTree rightOp = tree.getRightOperand();
 
-        // Check passes if either arg is null.
-        if (leftOp.getKind() == Tree.Kind.NULL_LITERAL
-                || rightOp.getKind() == Tree.Kind.NULL_LITERAL) {
-            return super.visitBinary(tree, p);
-        }
-
         AnnotatedTypeMirror left = atypeFactory.getAnnotatedType(leftOp);
         AnnotatedTypeMirror right = atypeFactory.getAnnotatedType(rightOp);
 
@@ -140,6 +134,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
             return super.visitBinary(tree, p);
         }
 
+        // Check passes if either arg is @InternedDistinct, such as null, parenthesized or not.
         if (left.hasEffectiveAnnotation(INTERNED_DISTINCT)
                 || right.hasEffectiveAnnotation(INTERNED_DISTINCT)) {
             return super.visitBinary(tree, p);
