@@ -10,6 +10,7 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.ElementAnnotationApplier;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -198,8 +199,16 @@ public class MethodApplier extends TargetedElementAnnotationApplier {
 
         ElementAnnotationUtil.annotateViaTypeAnnoPosition(
                 methodType.getReceiverType(), targetTypeToAnno.get(TargetType.METHOD_RECEIVER));
-        ElementAnnotationUtil.annotateViaTypeAnnoPosition(
-                methodType.getReturnType(), targetTypeToAnno.get(TargetType.METHOD_RETURN));
+        List<TypeCompound> returnAnnos = targetTypeToAnno.get(TargetType.METHOD_RETURN);
+        if (returnAnnos.isEmpty()
+                || !ElementAnnotationApplier.containsInnerClassNamedThroughSubclass(
+                        methodSymbol, atypeFactory)) {
+            ElementAnnotationUtil.annotateViaTypeAnnoPosition(
+                    methodType.getReturnType(), returnAnnos);
+        }
+        // Otherwise, the positions of the annotations are within the written return type, not
+        // within the return type. Such a return type is taken from its tree, see
+        // TypeFromMemberVisitor.
         applyThrowsAnnotations(targetTypeToAnno.get(TargetType.THROWS));
 
         if (!unmatched.isEmpty()) {

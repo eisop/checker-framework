@@ -25,7 +25,6 @@ import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -225,26 +224,6 @@ public class Expression extends TypeConstraint {
             List<AbstractType> ps = T.getFunctionTypeParameterTypes();
             List<AbstractType> fs = typeOfPoAppMethod.getParameterTypes(null);
 
-            if (ps.size() == fs.size() + 1) {
-                AbstractType targetReference = ps.remove(0);
-                ExpressionTree preColonTree = memRef.getQualifierExpression();
-                AbstractType referenceType;
-                if (context.isLambdaParam(preColonTree)) {
-                    AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(preColonTree);
-                    referenceType = T.create(atm, atm.getUnderlyingType(), false);
-                } else {
-                    if (MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()) {
-                        AnnotatedTypeMirror atm =
-                                context.typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-                        referenceType = new ProperType(atm, atm.getUnderlyingType(), context);
-                    } else {
-                        referenceType = new ProperType(preColonTree, context);
-                    }
-                }
-                constraintSet.add(
-                        new Typing(
-                                this, targetReference, referenceType, TypeConstraint.Kind.SUBTYPE));
-            }
             for (int i = 0; i < ps.size(); i++) {
                 constraintSet.add(
                         new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));

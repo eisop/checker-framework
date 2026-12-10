@@ -221,9 +221,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     /** The element for java.util.Vector#copyInto. */
     private final ExecutableElement vectorCopyInto;
 
-    /** The element for java.util.function.Function#apply. */
-    private final ExecutableElement functionApply;
-
     /** The type of java.util.Vector. */
     private final AnnotatedDeclaredType vectorType;
 
@@ -346,7 +343,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         this.typeValidator = createTypeValidator();
         ProcessingEnvironment env = checker.getProcessingEnvironment();
         this.vectorCopyInto = TreeUtils.getMethod("java.util.Vector", "copyInto", 1, env);
-        this.functionApply = TreeUtils.getMethod("java.util.function.Function", "apply", 1, env);
         this.vectorType =
                 atypeFactory.fromElement(elements.getTypeElement(Vector.class.getCanonicalName()));
         targetValueElement = TreeUtils.getMethod(Target.class, "value", 0, env);
@@ -6441,22 +6437,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
             AnnotatedTypeMirror adaptedReturnType = adaptToOverrider(overriddenReturnType);
             boolean success = isReturnOverrideValid(adaptedReturnType, overriderReturnType);
-
-            // Sometimes the overridden return type of a method reference becomes a captured
-            // type variable.  This leads to defaulting that often makes the overriding return type
-            // invalid.  We ignore these.  This happens in Issue403/Issue404.
-            if (!success
-                    && isMethodReference
-                    && TypesUtils.isCapturedTypeVariable(
-                            overriddenReturnType.getUnderlyingType())) {
-                if (ElementUtils.isMethod(
-                        overridden.getElement(), functionApply, atypeFactory.getProcessingEnv())) {
-                    success =
-                            typeHierarchy.isSubtype(
-                                    overriderReturnType,
-                                    ((AnnotatedTypeVariable) overriddenReturnType).getUpperBound());
-                }
-            }
 
             checkReturnMsg(success, adaptedReturnType);
             return success;
