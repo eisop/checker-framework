@@ -6,11 +6,16 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 public class EisopIssue2837 {
     static class Cell<B> {
         B value() {
             throw new Error();
+        }
+
+        B id(B b) {
+            return b;
         }
     }
 
@@ -27,6 +32,10 @@ public class EisopIssue2837 {
     }
 
     static <A, B> B myApply(MyFunction<A, B> f, A a) {
+        throw new Error();
+    }
+
+    static <A> A unary(UnaryOperator<A> f, A a) {
         throw new Error();
     }
 
@@ -79,5 +88,17 @@ public class EisopIssue2837 {
         // :: error: (type.arguments.not.inferred)
         @Untainted Object u8 = apply(c -> c.value(), ta);
         @Untainted Object u9 = apply(Cell<? extends @Untainted Number>::value, un);
+    }
+
+    // The same inference variable is the parameter and the return type of the function type, and
+    // it has another lower bound, Integer, which is a subtype of the capture.
+    void sameParameterAndReturn(
+            Cell<? super @Untainted Integer> cs, @Untainted Integer u, @Tainted Integer t) {
+        @Tainted Object o1 = unary(cs::id, u);
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        @Untainted Object o2 = unary(cs::id, u);
+        // :: error: (type.arguments.not.inferred)
+        unary(cs::id, t);
     }
 }

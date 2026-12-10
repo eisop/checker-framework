@@ -32,6 +32,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * Resolution finds an instantiation for each variable in a given set of variables. It does this
@@ -427,7 +428,9 @@ public class Resolution {
      * @param lowerBounds {@code ai}'s set of proper lower bounds
      */
     private void resolveWithLowerBounds(Variable ai, Set<ProperType> lowerBounds) {
-        ProperType lubProperType = context.inferenceTypeFactory.lub(lowerBounds);
+        ProperType lubProperType =
+                context.inferenceTypeFactory.lub(
+                        lowerBounds, greatestLowerBoundWithinUpperBounds(ai, lowerBounds));
         Set<AbstractQualifier> qualifierLowerBounds =
                 ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
         if (!qualifierLowerBounds.isEmpty()) {
@@ -436,6 +439,52 @@ public class Resolution {
             lubProperType = boundQualifiers(qh, lubProperType, lubAnnos, BoundKind.LOWER);
         }
         ai.getBounds().addBound(null, BoundKind.EQUAL, lubProperType);
+    }
+
+    /**
+     * Returns the Java type of the proper lower bound of {@code ai} that is a supertype of all the
+     * others, if javac's least upper bound of the lower bounds is not a subtype of a proper upper
+     * bound of {@code ai} and that lower bound is a subtype of all of them; otherwise, returns
+     * null. For example, for the capture {@code CAP} of {@code ? super Integer}, javac's least
+     * upper bound of {@code CAP} and {@code Integer} is {@code Object}, which is not a subtype of
+     * an upper bound {@code CAP}, but {@code CAP} is an upper bound of both, as javac infers for
+     * {@code unary(cs::id, 1)} with {@code <A> A unary(UnaryOperator<A> f, A a)} and a {@code
+     * Cell<? super Integer> cs}.
+     *
+     * @param ai a variable to resolve
+     * @param lowerBounds {@code ai}'s set of proper lower bounds
+     * @return the greatest of {@code lowerBounds} if it, but not javac's least upper bound, is
+     *     within the proper upper bounds of {@code ai}; otherwise null
+     */
+    private @Nullable TypeMirror greatestLowerBoundWithinUpperBounds(
+            Variable ai, Set<ProperType> lowerBounds) {
+        if (lowerBounds.size() < 2) {
+            return null;
+        }
+        Types types = context.env.getTypeUtils();
+        TypeMirror greatest = null;
+        for (ProperType lowerBound : lowerBounds) {
+            TypeMirror tm = lowerBound.getJavaType();
+            if (greatest == null || types.isSubtype(greatest, tm)) {
+                greatest = tm;
+            } else if (!types.isSubtype(tm, greatest)) {
+                return null;
+            }
+        }
+        TypeMirror lub = null;
+        for (ProperType lowerBound : lowerBounds) {
+            TypeMirror tm = lowerBound.getJavaType();
+            lub = lub == null ? tm : InferenceFactory.lub(context.env, lub, tm);
+        }
+        boolean lubWithin = true;
+        for (ProperType upperBound : ai.getBounds().findProperUpperBounds()) {
+            TypeMirror upper = upperBound.getJavaType();
+            if (!types.isSubtype(greatest, upper)) {
+                return null;
+            }
+            lubWithin &= types.isSubtype(lub, upper);
+        }
+        return lubWithin ? null : greatest;
     }
 
     /**

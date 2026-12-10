@@ -1099,7 +1099,8 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                 && TypesUtils.isCapturedTypeVariable(superTM)
                 && !checker.getTypeUtils().isSubtype(subTM, superTM)) {
             // This case happens when the captured type variables should be the same type, but
-            // aren't because type argument inference isn't implemented correctly. It does not
+            // each capture conversion of the same type creates new ones: for example, inference
+            // and the visitor each capture the type before :: of a method reference. It does not
             // apply if the Java types are subtypes, as for the capture of `? extends T` where T is
             // the other captured type variable: then the checks below compare them.
             if ((subtype.getAnnotationInHierarchy(currentTop) != null

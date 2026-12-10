@@ -234,13 +234,28 @@ public abstract class AbstractType {
                 || getAnnotatedType().getKind() != TypeKind.DECLARED) {
             return capture(context);
         }
-        DeclaredType capturedJava = (DeclaredType) context.types.capture((Type) getJavaType());
+        AnnotatedDeclaredType captured =
+                captureWithEnclosingTypes((AnnotatedDeclaredType) getAnnotatedType(), context);
+        return create(captured, captured.getUnderlyingType(), ignoreAnnotations);
+    }
+
+    /**
+     * Returns the capture of {@code type} and of its enclosing types, as javac's {@code
+     * Types#capture} computes it. For example, the capture of {@code Outer<? extends String>.Inner}
+     * is {@code Outer<CAP#1>.Inner}.
+     *
+     * @param type an annotated declared type
+     * @param context the context object
+     * @return the capture of {@code type} and of its enclosing types
+     */
+    static AnnotatedDeclaredType captureWithEnclosingTypes(
+            AnnotatedDeclaredType type, Java8InferenceContext context) {
+        DeclaredType capturedJava =
+                (DeclaredType) context.types.capture((Type) type.getUnderlyingType());
         AnnotatedDeclaredType captured =
                 (AnnotatedDeclaredType)
-                        context.typeFactory.applyCaptureConversion(
-                                getAnnotatedType(), capturedJava);
-        captured = captureEnclosingTypes(captured, capturedJava, context.typeFactory);
-        return create(captured, capturedJava, ignoreAnnotations);
+                        context.typeFactory.applyCaptureConversion(type, capturedJava);
+        return captureEnclosingTypes(captured, capturedJava, context.typeFactory);
     }
 
     /**

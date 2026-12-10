@@ -18,6 +18,28 @@ public class EisopIssue2837 {
         Cell<? super B> nested() {
             throw new Error();
         }
+
+        class Inner {
+            B inner() {
+                throw new Error();
+            }
+
+            class Deep {
+                B deep() {
+                    throw new Error();
+                }
+            }
+        }
+    }
+
+    static class Rec<E extends Rec<E>> {
+        E me() {
+            throw new Error();
+        }
+
+        List<E> all() {
+            throw new Error();
+        }
     }
 
     interface MySupplier<T> {
@@ -101,5 +123,22 @@ public class EisopIssue2837 {
         Object l5 = supply(() -> c3.value().value());
         Object o6 = apply(Cell<? extends Cell<? super Integer>>::value, c1);
         Object o7 = apply(Cell<? super Cell<? super Integer>>::value, c2);
+    }
+
+    // The type before :: has an enclosing type with a wildcard type argument.
+    static void enclosing(Cell<? super Integer>.Inner in, Cell<? super Integer>.Inner.Deep deep) {
+        Object o1 = supply(in::inner);
+        Object l1 = supply(() -> in.inner());
+        Object o2 = supply(deep::deep);
+        Object l2 = supply(() -> deep.deep());
+        Object o3 = apply(Cell<? super Integer>.Inner::inner, in);
+        Object l3 = apply(i -> i.inner(), in);
+    }
+
+    static void fBounded(Rec<?> r) {
+        Rec<?> o1 = supply(r::me);
+        Rec<?> l1 = supply(() -> r.me());
+        List<? extends Rec<?>> o2 = supply(r::all);
+        List<? extends Rec<?>> l2 = supply(() -> r.all());
     }
 }

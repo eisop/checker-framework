@@ -3,8 +3,11 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 public class EisopIssue2837 {
     static class Cell<B extends @Nullable Object> {
@@ -14,6 +17,20 @@ public class EisopIssue2837 {
 
         @Nullable B nble() {
             throw new Error();
+        }
+
+        List<B> list() {
+            throw new Error();
+        }
+
+        B id(B b) {
+            return b;
+        }
+
+        class Inner {
+            B inner() {
+                throw new Error();
+            }
         }
     }
 
@@ -39,6 +56,10 @@ public class EisopIssue2837 {
 
     static <A extends @Nullable Object, B extends @Nullable Object> B myApply(
             MyFunction<A, B> f, A a) {
+        throw new Error();
+    }
+
+    static <A extends @Nullable Object> A unary(UnaryOperator<A> f, A a) {
         throw new Error();
     }
 
@@ -184,5 +205,42 @@ public class EisopIssue2837 {
         Supplier<Object> bad2 = () -> cs.value();
         // :: error: (methodref.return.invalid)
         Supplier<Number> bad3 = nn::nble;
+    }
+
+    void list(Cell<? super Integer> cs) {
+        List<? extends @Nullable Object> ok1 = supply(cs::list);
+        List<? extends @Nullable Object> ok2 = supply(() -> cs.list());
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        List<? extends Object> bad1 = supply(cs::list);
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        List<? extends Object> bad2 = supply(() -> cs.list());
+    }
+
+    void enclosing(Cell<? super Integer>.Inner in) {
+        @Nullable Object o1 = supply(in::inner);
+        @Nullable Object l1 = supply(() -> in.inner());
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        f = supply(in::inner);
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        f = supply(() -> in.inner());
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        f = apply(Cell<? super Integer>.Inner::inner, in);
+    }
+
+    // The same inference variable is the parameter and the return type of the function type, and
+    // it has another lower bound, Integer, which is a subtype of the capture.
+    void sameParameterAndReturn(Cell<? super Integer> cs, UnaryOperator<? super Integer> op) {
+        @Nullable Object o1 = unary(cs::id, 1);
+        Stream<? super Integer> o2 = Stream.iterate(1, op::apply);
+        // :: error: (assignment.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
+        f = unary(cs::id, 1);
+        // :: error: (type.arguments.not.inferred)
+        unary(cs::id, null);
     }
 }

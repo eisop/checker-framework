@@ -380,9 +380,20 @@ Type argument inference uses the capture of the type before `::` of a method ref
 for the receiver of the equivalent method invocation in a lambda. This removes a false
 `methodref.return.invalid` error for a method reference whose receiver or reference type has a
 `? super` wildcard, as `supply(cs::value)` or `apply(Cell<? super Integer>::value, cs)` for a
-`Cell<? super Integer> cs`. Such an invocation previously had the wildcard's lower bound as its type,
-`Integer`, and now has the captured type variable; for the Nullness Checker, its result can therefore
-be null, as the result of `supply(() -> cs.value())` can.
+`Cell<? super Integer> cs`, also if the wildcard is a type argument of an enclosing type, as for
+`Cell<? super Integer>.Inner`. Such an invocation previously had the wildcard's lower bound as its
+type, `Integer`, and now has the captured type variable; for the Nullness Checker, its result can
+therefore be null, as the result of `supply(() -> cs.value())` can, and `supply(cs::list)` for a
+method `List<T> list()` is no longer accepted where a `List<? extends Object>` is expected. Type
+argument inference also no longer crashes for a method reference to a method of an F-bounded type
+with a wildcard, as `supply(r::me)` for a `Rec<?> r` and a `class Rec<E extends Rec<E>>`.
+
+Type argument inference no longer crashes for a method reference whose parameter and return type
+are the same inference variable, as `Stream.iterate(1, op::apply)` for a
+`UnaryOperator<? super Integer> op`. The least upper bound of the capture of `? super Integer` and
+`Integer` is `Object`, which is not a subtype of the capture, an upper bound of the inference
+variable. Inference now uses the lower bound that is a supertype of all others if it, but not the
+least upper bound, is within the upper bounds; javac also infers the capture here.
 
 Type argument inference no longer crashes with `False bound` for an unbound method reference to a
 method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
