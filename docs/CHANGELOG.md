@@ -56,11 +56,6 @@ argument, such as the `? extends V` in an argument of type `List<Bar<? extends V
 `Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
 checkers.
 
-Type argument inference no longer crashes with a `False bound` for an invocation whose lambda
-argument contains an invocation with a lambda argument that in turn contains a generic invocation,
-as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
-parameter of `run` instead of the type argument that the innermost lambda determines.
-
 Type argument inference no longer crashes with a `False bound` for a generic method reference or
 method invocation whose inferred type argument is the capture of a `? super` wildcard, as
 `Crash::staticValue` or `c -> staticValue(c)` for a `<B> B staticValue(Cell<B>)` and a target type
@@ -69,21 +64,28 @@ inference keeps a captured type variable as the upper bound of an inference vari
 replacing it by its lower bound, and uses the lower bound only where the greatest lower bound with
 another type drops the captured type variable. So for `<T> T pick(List<? super T> l)` and a
 `List<? super Integer> l`, the type argument of `pick(l)` is the captured type variable, and the
-Nullness Checker reports `pick(l).toString()` as a possibly-null dereference. A qualifier written on
-a captured type variable is now compared with the bounds of another captured type variable that
-should be the same, as for two uses of the same type variable, so storing the `@Nullable` result of
-such a generic method into a field of a `Cell<? super Integer>` is still reported. For the same
-reason, a lambda that returns `@Nullable B` where the capture `B` is expected, or a bound method
-reference on the lambda's parameter, is now reported also if the capture is that of the result of a
-method invocation, as `store(widen(ci)).apply(c -> c.nullValue())`. A conditional or switch
-expression of type `String` or `Integer` passed to a `List<? super String>` or
-`List<? super Integer>` no longer causes false errors in the Signedness and Index Checkers: such an
-expression, whose type is a captured type variable, is checked by its result expressions, and an
-error is reported at the result expression that is not compatible. This also reports a result
-expression that is not compatible with the capture, as for `ls.add(flag ? s : ns)` with a
-`@Nullable String ns`, which was not reported. A primitive value assigned to a captured type
-variable with a lower bound, such as `l.add(u)` for a `List<? super @Signed Integer>` and an
-`@Unsigned int u`, is now checked against the lower bound, as a boxed value is.
+Nullness Checker reports `pick(l).toString()` as a possibly-null dereference.
+
+A qualifier written on a captured type variable is now compared with the bounds of another captured
+type variable that should be the same, as for two uses of the same type variable, so storing the
+`@Nullable` result of such a generic method into a field of a `Cell<? super Integer>` is still
+reported. For the same reason, a lambda that returns `@Nullable B` where the capture `B` is
+expected, or a bound method reference on the lambda's parameter, is now reported also if the
+capture is that of the result of a method invocation, as
+`store(widen(ci)).apply(c -> c.nullValue())`.
+
+A conditional or switch expression whose type is a captured type variable, as one of type `String`
+or `Integer` passed to a `List<? super String>` or `List<? super Integer>`, is now checked by its
+result expressions, and an error is reported at each result expression that is not compatible. This
+removes false errors in the Signedness and Index Checkers, and reports an incompatible result
+expression in any checker, as for `ls.add(flag ? s : ns)` with a `@Nullable String ns`, which was
+not reported.
+
+A primitive value assigned to a captured type variable with a lower bound is now checked against
+the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed Integer>` and an
+`@Unsigned int u` is reported. In a checker whose explicit wildcard lower bounds default to the
+bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
+like `l.add(i)` for an `Integer i` already was.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
