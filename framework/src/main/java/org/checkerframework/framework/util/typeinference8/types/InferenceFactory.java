@@ -1020,14 +1020,15 @@ public class InferenceFactory {
         // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
         // parameterization.
         AnnotatedTypeMirror referenceType = enclosingType;
-        if (enclosingType.getKind() == TypeKind.DECLARED) {
+        // A raw type has no non-wildcard parameterization, and a member of a raw type has the
+        // erasure of its declared type (JLS 4.8), so a raw type stays raw.
+        if (enclosingType.getKind() == TypeKind.DECLARED
+                && !TypesUtils.isRawOrMemberOfRaw(enclosingType.getUnderlyingType())) {
             // The type to search for the compile-time declaration is the capture of the type
             // before :: and of its enclosing types (JLS 15.13.1), so that the type of a member of
             // Cell<? super Integer> or Cell<? super Integer>.Inner mentions a captured type
             // variable, as the type of the equivalent method invocation does. makeGround then
-            // substitutes the type arguments, including those of the enclosing types, and replaces
-            // the wildcards that capture conversion leaves, such as the type arguments of a raw
-            // type.
+            // substitutes the type arguments, including those of the enclosing types.
             enclosingType =
                     AbstractType.makeGround(
                             AbstractType.captureWithEnclosingTypes(
