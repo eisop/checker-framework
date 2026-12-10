@@ -594,7 +594,8 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
      */
     private static boolean isNewArrayAllZeroDims(NewArrayTree tree) {
         boolean isAllZeros = true;
-        for (ExpressionTree dim : tree.getDimensions()) {
+        for (ExpressionTree dimWithParens : tree.getDimensions()) {
+            ExpressionTree dim = TreeUtils.withoutParens(dimWithParens);
             if (dim instanceof LiteralTree) {
                 Object val = ((LiteralTree) dim).getValue();
                 if (!(val instanceof Number) || !Integer.valueOf(0).equals(val)) {
@@ -913,8 +914,8 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
      * @param tree a tree that might be a comparison of a @NonNull expression with the null literal
      */
     protected void checkForRedundantTests(BinaryTree tree) {
-        ExpressionTree leftOp = tree.getLeftOperand();
-        ExpressionTree rightOp = tree.getRightOperand();
+        ExpressionTree leftOp = TreeUtils.withoutParens(tree.getLeftOperand());
+        ExpressionTree rightOp = TreeUtils.withoutParens(tree.getRightOperand());
 
         // respect command-line option
         if (!redundantNullComparison) {
@@ -1042,7 +1043,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
     /*package-private*/ static @Nullable String literalFirstArgument(MethodInvocationTree tree) {
         List<? extends ExpressionTree> args = tree.getArguments();
         assert !args.isEmpty();
-        ExpressionTree arg = args.get(0);
+        ExpressionTree arg = TreeUtils.withoutParens(args.get(0));
         if (arg.getKind() == Tree.Kind.STRING_LITERAL) {
             String literal = (String) ((LiteralTree) arg).getValue();
             return literal;
