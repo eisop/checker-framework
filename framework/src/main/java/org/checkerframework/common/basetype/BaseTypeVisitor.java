@@ -116,8 +116,6 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.SystemUtil;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
@@ -222,9 +220,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     /** The element for java.util.Vector#copyInto. */
     private final ExecutableElement vectorCopyInto;
-
-    /** The element for java.util.function.Function#apply. */
-    private final ExecutableElement functionApply;
 
     /** The type of java.util.Vector. */
     private final AnnotatedDeclaredType vectorType;
@@ -348,7 +343,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         this.typeValidator = createTypeValidator();
         ProcessingEnvironment env = checker.getProcessingEnvironment();
         this.vectorCopyInto = TreeUtils.getMethod("java.util.Vector", "copyInto", 1, env);
-        this.functionApply = TreeUtils.getMethod("java.util.function.Function", "apply", 1, env);
         this.vectorType =
                 atypeFactory.fromElement(elements.getTypeElement(Vector.class.getCanonicalName()));
         targetValueElement = TreeUtils.getMethod(Target.class, "value", 0, env);
@@ -1177,15 +1171,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * @see #checkExtendsOrImplements(Tree, AnnotationMirrorSet, TypeMirror, boolean)
      */
     protected void checkAnnotationOnSupertype(Tree boundClause) {
-        // In `@A C<T>`, the annotation is on `C`, inside the parameterized type.
-        Tree supertype =
-                boundClause instanceof ParameterizedTypeTree
-                        ? ((ParameterizedTypeTree) boundClause).getType()
-                        : boundClause;
-        if (!(supertype instanceof AnnotatedTypeTree)) {
+        AnnotatedTypeTree supertype = TreeUtils.getOutermostAnnotatedTypeTree(boundClause);
+        if (supertype == null) {
             return;
         }
-        List<? extends AnnotationTree> annoTrees = ((AnnotatedTypeTree) supertype).getAnnotations();
+        List<? extends AnnotationTree> annoTrees = supertype.getAnnotations();
         for (AnnotationTree annoTree : annoTrees) {
             // The annotation is as written, so it may need alias resolution before this checker
             // recognizes it as supported.
@@ -2037,11 +2027,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     protected void checkExplicitAnnotationsOnIntersectionBounds(
             AnnotatedIntersectionType intersection, List<? extends Tree> boundTrees) {
         for (Tree boundTree : boundTrees) {
-            if (!(boundTree instanceof AnnotatedTypeTree)) {
+            AnnotatedTypeTree annotatedBound = TreeUtils.getOutermostAnnotatedTypeTree(boundTree);
+            if (annotatedBound == null) {
                 continue;
             }
             List<? extends AnnotationMirror> explicitAnnos =
-                    TreeUtils.annotationsFromTree((AnnotatedTypeTree) boundTree);
+                    TreeUtils.annotationsFromTree(annotatedBound);
             for (AnnotationMirror writtenAnno : explicitAnnos) {
                 AnnotationMirror explicitAnno = atypeFactory.asSupportedQualifier(writtenAnno);
                 if (explicitAnno != null) {
@@ -2099,7 +2090,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // so only validate if commonAssignmentCheck wasn't called.
             validateTypeOf(tree);
         }
-        typeValidator.validateVariableTargetLocation(variableType, tree);
+        // The type of a parameter of an implicitly typed lambda is the parameter type of the
+        // function type, which the programmer did not write at this location. Its qualifiers come
+        // from the target type or from type argument inference, so the location restrictions for
+        // a parameter do not apply to it.
+        if (!TreeUtils.isImplicitlyTypedLambda(getCurrentPath().getParentPath().getLeaf())) {
+            typeValidator.validateVariableTargetLocation(variableType, tree);
+        }
         warnRedundantAnnotations(tree, variableType);
         Void result = super.visitVariable(tree, p);
 
@@ -2742,15 +2739,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             actual = atypeFactory.getAnnotatedType(explicitEnclosing);
         } else {
             // The implicit enclosing instance is the innermost enclosing instance, other than the
-            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1); not
-            // AnnotatedTypeFactory#getImplicitReceiverType, nor #getEnclosingSubType, which starts
-            // from the class itself.
-            AnnotatedDeclaredType enclosing = classType.getEnclosingType();
+            // class itself, of a subclass of the superclass's enclosing class (JLS 8.8.7.1). The
+            // search starts from the enclosing type, which excludes the class itself.
             actual =
-                    enclosing == null
-                            ? null
-                            : AnnotatedTypes.innermostEnclosingSubtype(
-                                    enclosing, formal.getUnderlyingType(), types);
+                    AnnotatedTypes.innermostEnclosingSubtype(
+                            classType.getEnclosingType(), formal.getUnderlyingType(), types);
         }
         while (actual != null && actual.getKind() == TypeKind.TYPEVAR) {
             actual = ((AnnotatedTypeVariable) actual).getUpperBound();
@@ -2759,9 +2752,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The bound that is a subtype of the enclosing type of the superclass.
             AnnotatedTypeMirror subtypeBound = null;
             for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) actual).getBounds()) {
-                if (types.isSubtype(
-                        types.erasure(bound.getUnderlyingType()),
-                        types.erasure(formal.getUnderlyingType()))) {
+                if (TypesUtils.isErasedSubtype(
+                        bound.getUnderlyingType(), formal.getUnderlyingType(), types)) {
                     subtypeBound = bound;
                     break;
                 }
@@ -3271,8 +3263,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (TreeUtils.isPolyExpression(tree)) {
             // From the JLS:
             // A poly reference conditional expression is compatible with a target type T if its
-            // second and third operand expressions are compatible with T.  In the Checker
-            // Framework this check happens in #commonAssignmentCheck.
+            // second and third operand expressions are compatible with T. In the Checker
+            // Framework, #commonAssignmentCheck(Tree, ExpressionTree, String, Object[]) checks
+            // each operand of an assigned conditional expression, and
+            // #commonAssignmentCheck(AnnotatedTypeMirror, ExpressionTree, String, Object[])
+            // checks each result expression against T if one of them, possibly nested, is a
+            // lambda expression or a method reference; otherwise the conditional expression is
+            // checked as a whole.
             return super.visitConditionalExpression(tree, p);
         }
 
@@ -3329,18 +3326,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean valid = validateTypeOf(switchExpressionTree);
         if (valid) {
             AnnotatedTypeMirror switchType = atypeFactory.getAnnotatedType(switchExpressionTree);
-            SwitchExpressionScanner<Void, Void> scanner =
-                    new FunctionalSwitchExpressionScanner<>(
-                            (ExpressionTree valueTree, Void unused) -> {
-                                BaseTypeVisitor.this.commonAssignmentCheck(
-                                        switchType,
-                                        valueTree,
-                                        "switch.expression.type.incompatible");
-                                return null;
-                            },
-                            (r1, r2) -> null);
-
-            scanner.scanSwitchExpression(switchExpressionTree, null);
+            for (ExpressionTree valueTree :
+                    TreeUtils.getResultExpressions((ExpressionTree) switchExpressionTree)) {
+                commonAssignmentCheck(switchType, valueTree, "switch.expression.type.incompatible");
+            }
         }
         super.scan(switchExpressionTree, null);
 
@@ -3450,11 +3439,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean reported = false;
         for (AnnotationMirror top : atypeFactory.getQualifierParameterHierarchies(castType)) {
             if (!isTypeCastSafeInvariant(castType, exprType, top)) {
+                FoundRequired pair = FoundRequired.of(exprType, castType);
                 checker.reportError(
-                        typeCastTree,
-                        "invariant.cast.unsafe",
-                        exprType.toString(true),
-                        castType.toString(true));
+                        typeCastTree, "invariant.cast.unsafe", pair.found, pair.required);
             }
             reported = true; // don't issue cast unsafe warning.
         }
@@ -3464,8 +3451,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (!reported
                 && !isTypeCastSafe(castType, exprType)
                 && !isBoxingCastSafeForBoxedValue(typeCastTree, castType, exprType)) {
-            checker.reportWarning(
-                    typeCastTree, "cast.unsafe", exprType.toString(true), castType.toString(true));
+            // Print the types verbosely only if they would otherwise print the same.
+            FoundRequired pair = FoundRequired.of(exprType, castType);
+            checker.reportWarning(typeCastTree, "cast.unsafe", pair.found, pair.required);
         }
     }
 
@@ -3772,7 +3760,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         } else {
             Tree refTypeTree = tree.getType();
             validateTypeOf(refTypeTree);
-            if (refTypeTree instanceof AnnotatedTypeTree) {
+            if (TreeUtils.getOutermostAnnotatedTypeTree(refTypeTree) != null) {
                 AnnotatedTypeMirror refType = atypeFactory.getAnnotatedType(refTypeTree);
                 AnnotatedTypeMirror expType = atypeFactory.getAnnotatedType(tree.getExpression());
                 if (typeHierarchy.isSubtype(refType, expType)
@@ -4136,19 +4124,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             ExpressionTree valueExpTree,
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
-        if (valueExpTree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree condExprTree = (ConditionalExpressionTree) valueExpTree;
-            boolean trueResult =
-                    commonAssignmentCheck(
-                            varTree,
-                            condExprTree.getTrueExpression(),
-                            "assignment.type.incompatible");
-            boolean falseResult =
-                    commonAssignmentCheck(
-                            varTree,
-                            condExprTree.getFalseExpression(),
-                            "assignment.type.incompatible");
-            return trueResult && falseResult;
+        // Check each result expression of a conditional or switch expression, so that an error
+        // is reported at the result expression that is not compatible with the variable.
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(valueExpTree);
+        if (!results.isEmpty()) {
+            boolean success = true;
+            for (ExpressionTree result : results) {
+                success &= commonAssignmentCheck(varTree, result, errorKey, extraArgs);
+            }
+            return success;
         }
 
         AnnotatedTypeMirror varType = atypeFactory.getAnnotatedTypeLhs(varTree);
@@ -4174,6 +4158,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Returns true if {@code tree} is a lambda expression or a method reference, or a conditional
+     * or switch expression with such a result expression, possibly nested in parentheses or in
+     * another conditional or switch expression.
+     *
+     * @param tree an expression
+     * @return true if {@code tree} is or has a lambda expression or method reference result
+     */
+    private static boolean hasFunctionalResult(ExpressionTree tree) {
+        tree = TreeUtils.withoutParens(tree);
+        if (tree instanceof LambdaExpressionTree || tree instanceof MemberReferenceTree) {
+            return true;
+        }
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
+            if (hasFunctionalResult(result)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Checks the validity of an assignment (or pseudo-assignment) from a value to a variable and
      * emits an error message (through the compiler's messaging interface) if it is not valid.
      *
@@ -4188,6 +4193,21 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             ExpressionTree valueExpTree,
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
+        // A poly conditional or switch expression is compatible with its target type if each of
+        // its result expressions is (JLS 15.25.3, 15.28.1). Its own type, the least upper bound of
+        // the types of its result expressions, is not meaningful for a lambda expression or a
+        // method reference result, whose type is the target type.
+        ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
+        if (!results.isEmpty()
+                && TreeUtils.isPolyExpression(withoutParens)
+                && results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult)) {
+            boolean success = true;
+            for (ExpressionTree result : results) {
+                success &= commonAssignmentCheck(varType, result, errorKey, extraArgs);
+            }
+            return success;
+        }
         if (shouldSkipUses(valueExpTree)) {
             if (showchecks) {
                 System.out.printf(
@@ -4203,8 +4223,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
             return true;
         }
-        if (valueExpTree instanceof MemberReferenceTree
-                || valueExpTree instanceof LambdaExpressionTree) {
+        if (withoutParens instanceof MemberReferenceTree
+                || withoutParens instanceof LambdaExpressionTree) {
             // Member references and lambda expressions are type checked separately
             // and do not need to be checked again as arguments.
             if (showchecks) {
@@ -4319,12 +4339,73 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         FoundRequired pair = FoundRequired.of(valueType, varType);
-        Object valueTypeString = pair.found;
-        Object varTypeString = pair.required;
-        checker.reportError(
-                valueTree,
-                errorKey,
-                ArraysPlume.concatenate(extraArgs, valueTypeString, varTypeString));
+        Object[] args = ArraysPlume.concatenate(extraArgs, pair.found, pair.required);
+        Object @Nullable [] noteArgs = typeVariableUseNoteArgs(varType, valueType);
+        if (noteArgs == null) {
+            checker.reportError(valueTree, errorKey, args);
+        } else {
+            checker.report(
+                    valueTree,
+                    DiagMessage.error(errorKey, args).withNote("type.variable.use.note", noteArgs));
+        }
+    }
+
+    /**
+     * Returns the arguments of the note {@code type.variable.use.note} that explains an error for a
+     * value of type {@code valueType} that is not compatible with an unqualified use of a type
+     * variable, {@code varType}, or null if there is no such explanation. The value is a use of the
+     * same type variable with a qualifier, as in a {@code @Nullable T} for a {@code T}, or {@code
+     * null}. Either has its qualifier for every type argument, whereas the unqualified use has the
+     * qualifier of its type argument.
+     *
+     * @param varType the type of the variable
+     * @param valueType the type of the value
+     * @return the arguments of the note: the value, its qualifiers, and the name of the type
+     *     variable; or null if there is no note
+     */
+    private Object @Nullable [] typeVariableUseNoteArgs(
+            AnnotatedTypeMirror varType, AnnotatedTypeMirror valueType) {
+        if (varType.getKind() != TypeKind.TYPEVAR || !varType.getAnnotations().isEmpty()) {
+            return null;
+        }
+        AnnotatedTypeVariable var = (AnnotatedTypeVariable) varType;
+        TypeVariable typeVariable = var.getUnderlyingType();
+        // A captured wildcard has no name that the user wrote, and no use that could be qualified.
+        if (TypesUtils.isCapturedTypeVariable(typeVariable)) {
+            return null;
+        }
+        boolean isNull = valueType.getKind() == TypeKind.NULL;
+        if (!isNull
+                && !(valueType.getKind() == TypeKind.TYPEVAR
+                        && TypesUtils.areSame(
+                                (TypeVariable) valueType.getUnderlyingType(), typeVariable))) {
+            return null;
+        }
+        // The qualifiers of the value that the unqualified use does not have for every type
+        // argument.
+        AnnotationMirrorSet varLower =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, var);
+        AnnotationMirrorSet qualifiers = new AnnotationMirrorSet();
+        for (AnnotationMirror anno : valueType.getAnnotations()) {
+            if (!AnnotationUtils.containsSame(varLower, anno)) {
+                qualifiers.add(anno);
+            }
+        }
+        // Print the qualifiers even if they are invisible, as @UnknownInterned in the Interning
+        // Checker: the note is about them.
+        String qualifierString =
+                atypeFactory
+                        .getAnnotationFormatter()
+                        .formatAnnotationString(qualifiers, true)
+                        .trim();
+        if (qualifierString.isEmpty()) {
+            return null;
+        }
+        // The simple name, as the type formatter prints it, not javac's string, which includes
+        // fully qualified type annotations.
+        String name = typeVariable.asElement().getSimpleName().toString();
+        String value = isNull ? "null" : qualifierString + " " + name;
+        return new Object[] {value, qualifierString, name};
     }
 
     /**
@@ -4833,6 +4914,24 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Returns true if to skip the subtype check of the receiver of the method that a method
+     * reference refers to, as {@link #skipReceiverSubtypeCheck} does for a method invocation. For
+     * an unbound method reference, {@code receiverArg} is the type of the first parameter of the
+     * function type; otherwise it is the type of the receiver expression.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true if to skip the subtype check of the receiver
+     */
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        return false;
+    }
+
+    /**
      * Returns true if invoking {@code method} on a receiver of type {@code receiverType} would be
      * reported as a {@code method.invocation.invalid} error. It answers the question that {@link
      * #checkMethodInvocability} answers, without reporting anything, which is what lets a synthetic
@@ -5327,11 +5426,25 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ExpressionTree preColonTree = memberReferenceTree.getQualifierExpression();
         MemberReferenceKind memRefKind =
                 MemberReferenceKind.getMemberReferenceKind(memberReferenceTree);
+        // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
+        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memberReferenceTree);
+
         AnnotatedTypeMirror enclosingType;
+        // True if the type before :: is raw and its type arguments come from the function type.
+        boolean qualifierTypeArgsFromFunctionType = false;
         if (TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
-            TypeElement typeElt = TypesUtils.getTypeElement(TreeUtils.typeOf(preColonTree));
-            // A use of the class, not its declaration.
-            enclosingType = atypeFactory.getAnnotatedType(typeElt).asUse();
+            enclosingType =
+                    compileTimeDeclaration.getTypeParameters().isEmpty()
+                                    && functionalInterface.getKind() == TypeKind.DECLARED
+                            ? getTypeToSearchForRawQualifier(preColonTree, functionType)
+                            : null;
+            if (enclosingType != null) {
+                qualifierTypeArgsFromFunctionType = true;
+            } else {
+                TypeElement typeElt = TypesUtils.getTypeElement(TreeUtils.typeOf(preColonTree));
+                // A use of the class, not its declaration.
+                enclosingType = atypeFactory.getAnnotatedType(typeElt).asUse();
+            }
         } else if (memberReferenceTree.getMode() == ReferenceMode.NEW
                 || memRefKind == MemberReferenceKind.UNBOUND
                 || memRefKind == MemberReferenceKind.STATIC) {
@@ -5343,13 +5456,20 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         // ========= Overriding Executable =========
-        // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
-        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memberReferenceTree);
-
         ParameterizedExecutableType preInference =
                 atypeFactory.methodFromUseWithoutTypeArgInference(
                         memberReferenceTree, compileTimeDeclaration, enclosingType);
-        if (TreeUtils.needsTypeArgInference(memberReferenceTree)) {
+        // A generic method of a raw type has the erasure of its type, which has no type variables
+        // to infer.
+        boolean isErasedGenericMethod =
+                !compileTimeDeclaration.getTypeParameters().isEmpty()
+                        && preInference.executableType.getTypeVariables().isEmpty();
+        // If the type arguments of the type before :: come from the function type, then the
+        // compile-time declaration is not generic, and there is nothing to infer.
+        boolean inferTypeArgs =
+                TreeUtils.needsTypeArgInference(memberReferenceTree)
+                        && !qualifierTypeArgsFromFunctionType;
+        if (inferTypeArgs && !isErasedGenericMethod) {
             if (!checkTypeArgumentInference(memberReferenceTree, preInference.executableType)) {
                 return true;
             }
@@ -5358,9 +5478,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
         AnnotatedExecutableType invocationType =
-                atypeFactory.methodFromUse(
-                                memberReferenceTree, compileTimeDeclaration, enclosingType)
-                        .executableType;
+                inferTypeArgs
+                        ? atypeFactory.methodFromUse(
+                                        memberReferenceTree, compileTimeDeclaration, enclosingType)
+                                .executableType
+                        : preInference.executableType;
 
         if (functionalInterface.getKind() == TypeKind.DECLARED) {
             // The result of an array constructor reference is the array type, not the type that
@@ -5424,6 +5546,40 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // raw type. In that case, only return false if raw types should not be ignored.
             return !atypeFactory.ignoreRawTypeArguments;
         }
+    }
+
+    /**
+     * Returns the type to search for the compile-time declaration of an unbound method reference
+     * whose qualifier, the type before {@code ::}, is a raw type or a member type of a raw type.
+     * JLS 15.13.1: if a parameterization of the raw type is a supertype of the first parameter type
+     * of the function type, then the type to search is the capture of that parameterization.
+     *
+     * @param qualifierTree the type tree before {@code ::}, whose type is raw
+     * @param functionType the function type of the target type of the method reference
+     * @return the parameterization of the type of {@code qualifierTree} that is a supertype of the
+     *     first parameter type of {@code functionType}, or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror getTypeToSearchForRawQualifier(
+            ExpressionTree qualifierTree, AnnotatedExecutableType functionType) {
+        AnnotatedTypeMirror qualifierType =
+                atypeFactory.getAnnotatedTypeFromTypeTree(qualifierTree);
+        AnnotatedTypeMirror firstParameter = functionType.getParameterTypes().get(0);
+        if (qualifierType.getKind() != TypeKind.DECLARED
+                || !types.isSubtype(
+                        types.erasure(firstParameter.getUnderlyingType()),
+                        types.erasure(qualifierType.getUnderlyingType()))) {
+            return null;
+        }
+        AnnotatedTypeMirror parameterization =
+                AnnotatedTypes.asSuper(atypeFactory, firstParameter, qualifierType);
+        if (parameterization.getKind() != TypeKind.DECLARED
+                || TypesUtils.isRawOrMemberOfRaw(parameterization.getUnderlyingType())) {
+            return null;
+        }
+        // The qualifiers of the type to search are those of the type before ::, as for a
+        // parameterized type there.
+        parameterization.replaceAnnotations(qualifierType.getAnnotations());
+        return atypeFactory.applyCaptureConversion(parameterization);
     }
 
     /**
@@ -5727,7 +5883,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (methodRefKind == MemberReferenceKind.UNBOUND) {
                 AnnotatedTypeMirror overriderReceiver = overrider.getReceiverType();
                 AnnotatedTypeMirror overriddenReceiver = overridden.getParameterTypes().get(0);
-                boolean success = typeHierarchy.isSubtype(overriddenReceiver, overriderReceiver);
+                boolean success =
+                        skipMethodReferenceReceiverSubtypeCheck(
+                                        memberTree, overriderReceiver, overriddenReceiver)
+                                || typeHierarchy.isSubtype(overriddenReceiver, overriderReceiver);
                 if (!success) {
                     checker.reportError(
                             overriderTree,
@@ -5791,7 +5950,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return true;
             }
 
-            boolean success = typeHierarchy.isSubtype(receiverArg, receiverDecl);
+            boolean success =
+                    skipMethodReferenceReceiverSubtypeCheck(memberTree, receiverDecl, receiverArg)
+                            || typeHierarchy.isSubtype(receiverArg, receiverDecl);
             if (!success) {
                 checker.reportError(
                         overriderTree,
@@ -5898,7 +6059,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return false;
                 }
                 AnnotatedDeclaredType pinning =
-                        isReceiver ? seen : enclosingTypeOf(overriddenReceiver, typeElt);
+                        isReceiver
+                                ? seen
+                                : AnnotatedTypes.enclosingTypeOfClass(
+                                        overriddenReceiver.getEnclosingType(), typeElt);
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
                     if (isTypeVariableFor(arg, params.get(i))
@@ -5936,26 +6100,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 }
             }
             return true;
-        }
-
-        /**
-         * Returns the enclosing type of {@code type}, at any depth, that is for the class {@code
-         * typeElt}, or null if there is none.
-         *
-         * @param type a declared type
-         * @param typeElt a class
-         * @return an enclosing type of {@code type} for {@code typeElt}, or null
-         */
-        private @Nullable AnnotatedDeclaredType enclosingTypeOf(
-                AnnotatedDeclaredType type, TypeElement typeElt) {
-            for (AnnotatedDeclaredType enclosing = type.getEnclosingType();
-                    enclosing != null;
-                    enclosing = enclosing.getEnclosingType()) {
-                if (enclosing.getUnderlyingType().asElement().equals(typeElt)) {
-                    return enclosing;
-                }
-            }
-            return null;
         }
 
         /**
@@ -6293,22 +6437,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
             AnnotatedTypeMirror adaptedReturnType = adaptToOverrider(overriddenReturnType);
             boolean success = isReturnOverrideValid(adaptedReturnType, overriderReturnType);
-
-            // Sometimes the overridden return type of a method reference becomes a captured
-            // type variable.  This leads to defaulting that often makes the overriding return type
-            // invalid.  We ignore these.  This happens in Issue403/Issue404.
-            if (!success
-                    && isMethodReference
-                    && TypesUtils.isCapturedTypeVariable(
-                            overriddenReturnType.getUnderlyingType())) {
-                if (ElementUtils.isMethod(
-                        overridden.getElement(), functionApply, atypeFactory.getProcessingEnv())) {
-                    success =
-                            typeHierarchy.isSubtype(
-                                    overriderReturnType,
-                                    ((AnnotatedTypeVariable) overriddenReturnType).getUpperBound());
-                }
-            }
 
             checkReturnMsg(success, adaptedReturnType);
             return success;

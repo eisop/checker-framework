@@ -3,6 +3,7 @@ package org.checkerframework.javacutil;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayAccessTree;
+import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
@@ -42,6 +43,7 @@ import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WildcardTree;
 import com.sun.source.util.SimpleTreeVisitor;
 import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Flags;
@@ -1044,6 +1046,23 @@ public final class TreeUtils {
      */
     public static boolean isAnonymousDiamondTree(NewClassTree tree) {
         return tree.getClassBody() != null && isDiamondTree(tree);
+    }
+
+    /**
+     * Returns the tree that holds the annotations written on the outermost type of the given type
+     * tree, or null if there are none. javac puts the annotations of a parameterized type on the
+     * type that it applies to the type arguments: the tree of {@code @A C<T>} is a {@code
+     * ParameterizedTypeTree} whose type is the {@code AnnotatedTypeTree} of {@code @A C}.
+     *
+     * @param typeTree a type tree
+     * @return the tree that holds the annotations on the outermost type of {@code typeTree}, or
+     *     null
+     */
+    public static @Nullable AnnotatedTypeTree getOutermostAnnotatedTypeTree(Tree typeTree) {
+        if (typeTree instanceof ParameterizedTypeTree) {
+            typeTree = ((ParameterizedTypeTree) typeTree).getType();
+        }
+        return typeTree instanceof AnnotatedTypeTree ? (AnnotatedTypeTree) typeTree : null;
     }
 
     /**
@@ -2951,6 +2970,37 @@ public final class TreeUtils {
     }
 
     /**
+     * Returns the result expressions of {@code tree} if it is a conditional or switch expression:
+     * the second and third operands of a conditional expression, or the expressions that a switch
+     * expression yields. Returns the empty list for any other expression, including a parenthesized
+     * conditional or switch expression. The result expressions themselves may be parenthesized.
+     *
+     * <p>For the expressions that the body of a lambda expression returns, use {@link
+     * #getReturnedExpressions}.
+     *
+     * @param tree an expression
+     * @return the result expressions of {@code tree}, or the empty list
+     */
+    public static List<ExpressionTree> getResultExpressions(ExpressionTree tree) {
+        if (tree instanceof ConditionalExpressionTree) {
+            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
+            return Arrays.asList(conditional.getTrueExpression(), conditional.getFalseExpression());
+        }
+        if (isSwitchExpression(tree)) {
+            List<ExpressionTree> results = new ArrayList<>();
+            new SwitchExpressionScanner.FunctionalSwitchExpressionScanner<Void, Void>(
+                            (ExpressionTree result, Void unused) -> {
+                                results.add(result);
+                                return null;
+                            },
+                            (r1, r2) -> null)
+                    .scanSwitchExpression(tree, null);
+            return results;
+        }
+        return Collections.emptyList();
+    }
+
+    /**
      * Returns true if the given tree is a yield expression.
      *
      * @param tree a tree to check
@@ -2958,6 +3008,74 @@ public final class TreeUtils {
      */
     public static boolean isYield(Tree tree) {
         return tree.getKind() == YIELD_KIND;
+    }
+
+    /**
+     * Returns true if {@code typeTree} names an inner member class through a subclass of the class
+     * that declares it, anywhere in the tree, as {@code Outer<String>.Sub<String>.Inner} for an
+     * {@code Inner} that is declared in a superclass {@code Super<B>} of {@code Outer<X>.Sub<B>}.
+     * javac gives such a tree the type of the declaring class, {@code Super<String>.Inner}, but
+     * writes the positions of the type annotations of a declaration of that type within the written
+     * type, which the type of the declaring class does not have. A static member class has no
+     * enclosing type, so naming it through a subclass does not change these positions.
+     *
+     * @param typeTree a type tree, or null
+     * @return true if {@code typeTree} names an inner member class through a subclass of the class
+     *     that declares it
+     */
+    public static boolean containsInnerClassNamedThroughSubclass(@Nullable Tree typeTree) {
+        if (typeTree == null) {
+            return false;
+        }
+        switch (typeTree.getKind()) {
+            case MEMBER_SELECT:
+                MemberSelectTree select = (MemberSelectTree) typeTree;
+                ExpressionTree qualifierTree = select.getExpression();
+                Element member = elementFromUse(select);
+                if (member instanceof TypeElement && !ElementUtils.isStatic(member)) {
+                    TypeElement qualifier = TypesUtils.getTypeElement(typeOf(qualifierTree));
+                    if (qualifier != null && !qualifier.equals(member.getEnclosingElement())) {
+                        return true;
+                    }
+                }
+                return containsInnerClassNamedThroughSubclass(qualifierTree);
+            case PARAMETERIZED_TYPE:
+                ParameterizedTypeTree parameterized = (ParameterizedTypeTree) typeTree;
+                if (containsInnerClassNamedThroughSubclass(parameterized.getType())) {
+                    return true;
+                }
+                for (Tree typeArg : parameterized.getTypeArguments()) {
+                    if (containsInnerClassNamedThroughSubclass(typeArg)) {
+                        return true;
+                    }
+                }
+                return false;
+            case ARRAY_TYPE:
+                return containsInnerClassNamedThroughSubclass(((ArrayTypeTree) typeTree).getType());
+            case ANNOTATED_TYPE:
+                return containsInnerClassNamedThroughSubclass(
+                        ((AnnotatedTypeTree) typeTree).getUnderlyingType());
+            case EXTENDS_WILDCARD:
+            case SUPER_WILDCARD:
+                return containsInnerClassNamedThroughSubclass(((WildcardTree) typeTree).getBound());
+            case UNION_TYPE:
+                for (Tree alternative : ((UnionTypeTree) typeTree).getTypeAlternatives()) {
+                    if (containsInnerClassNamedThroughSubclass(alternative)) {
+                        return true;
+                    }
+                }
+                return false;
+            case INTERSECTION_TYPE:
+                for (Tree bound : ((IntersectionTypeTree) typeTree).getBounds()) {
+                    if (containsInnerClassNamedThroughSubclass(bound)) {
+                        return true;
+                    }
+                }
+                return false;
+            default:
+                // An identifier, a primitive type, or an unbounded wildcard.
+                return false;
+        }
     }
 
     /**
@@ -3192,6 +3310,9 @@ public final class TreeUtils {
     /**
      * Returns all expressions that might be the result of {@code lambda}.
      *
+     * <p>For the result expressions of a conditional or switch expression, use {@link
+     * #getResultExpressions}.
+     *
      * @param lambda a lambda with or without a body
      * @return a list of expressions that are returned by {@code lambda}
      */
@@ -3314,22 +3435,22 @@ public final class TreeUtils {
     }
 
     /**
-     * Returns true if {@code tree} is a method reference with a raw type to the left of {@code ::}.
-     * For example, {@code Class::getName}.
+     * Returns true if {@code tree} is an unbound method reference with a raw type to the left of
+     * {@code ::}, such as {@code Class::getName}. A member type of a raw type, such as {@code
+     * Outer.Inner} for a generic class {@code Outer}, is raw, too.
      *
      * @param tree a tree
-     * @return true if {@code tree} is a method reference with a raw type to the left of {@code ::}
+     * @return true if {@code tree} is an unbound method reference with a raw type to the left of
+     *     {@code ::}
      */
     public static boolean isLikeDiamondMemberReference(ExpressionTree tree) {
         if (!(tree instanceof MemberReferenceTree)) {
             return false;
         }
         MemberReferenceTree memberReferenceTree = (MemberReferenceTree) tree;
-        if (TreeUtils.MemberReferenceKind.getMemberReferenceKind(memberReferenceTree).isUnbound()) {
-            TypeMirror preColonTreeType = typeOf(memberReferenceTree.getQualifierExpression());
-            return TypesUtils.isRaw(preColonTreeType);
-        }
-        return false;
+        return TreeUtils.MemberReferenceKind.getMemberReferenceKind(memberReferenceTree).isUnbound()
+                && TypesUtils.isRawOrMemberOfRaw(
+                        typeOf(memberReferenceTree.getQualifierExpression()));
     }
 
     /**

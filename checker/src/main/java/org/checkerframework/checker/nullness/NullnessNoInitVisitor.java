@@ -25,6 +25,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.SynchronizedTree;
@@ -63,7 +64,6 @@ import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
-import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtilsAfterJava11;
@@ -1163,58 +1163,82 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
 
     /**
      * Reports {@code errMsg} for the possibly-null {@code tree}. If {@code tree} is a conditional
-     * expression, reports it at each operand that may be null instead, so that the error points at
-     * the null value.
+     * or switch expression, reports it at each result expression that may be null instead, so that
+     * the error points at the null value.
      *
      * @param tree a possibly-null expression
      * @param errMsg the error key
      */
     private void reportPossiblyNull(ExpressionTree tree, @CompilerMessageKey String errMsg) {
-        if (tree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
-            boolean reported = reportPossiblyNullOperand(conditional.getTrueExpression(), errMsg);
-            reported |= reportPossiblyNullOperand(conditional.getFalseExpression(), errMsg);
-            if (reported) {
-                return;
-            }
+        boolean reported = false;
+        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
+            reported |= reportPossiblyNullResult(result, errMsg);
         }
-        checker.reportError(tree, errMsg, tree);
+        if (!reported) {
+            checker.reportError(tree, errMsg, tree);
+        }
     }
 
     /**
-     * Reports {@code errMsg} for an operand of a conditional expression if the operand may be null.
+     * Reports {@code errMsg} for a result expression of a conditional or switch expression if the
+     * result expression may be null.
      *
-     * @param operand an operand of a conditional expression
+     * @param result a result expression of a conditional or switch expression
      * @param errMsg the error key
      * @return true if an error was reported
      */
-    private boolean reportPossiblyNullOperand(
-            ExpressionTree operand, @CompilerMessageKey String errMsg) {
-        if (atypeFactory.getAnnotatedType(operand).hasEffectiveAnnotation(NONNULL)) {
+    private boolean reportPossiblyNullResult(
+            ExpressionTree result, @CompilerMessageKey String errMsg) {
+        if (atypeFactory.getAnnotatedType(result).hasEffectiveAnnotation(NONNULL)) {
             return false;
         }
-        reportPossiblyNull(TreeUtils.withoutParens(operand), errMsg);
+        reportPossiblyNull(TreeUtils.withoutParens(result), errMsg);
         return true;
     }
 
     /**
      * Returns the error key for the unboxing of a possibly-null {@code tree}: {@code
-     * condition.nullable} if {@code tree} is a condition, {@code switching.nullable} if it is a
-     * switch selector, and {@code unboxing.of.nullable} otherwise.
+     * condition.nullable} if {@code tree} is a condition or a case guard, {@code
+     * switching.nullable} if it is a switch selector, and {@code unboxing.of.nullable} otherwise. A
+     * result expression of a switch expression and the second or third operand of a conditional
+     * expression get the key of the switch or conditional expression, possibly parenthesized.
      *
      * @param tree an expression that is unboxed
      * @return the error key for the unboxing of {@code tree}
      */
     private @CompilerMessageKey String unboxingMessageKey(ExpressionTree tree) {
         TreePath path = atypeFactory.getPath(tree);
-        if (path == null || path.getParentPath() == null) {
+        if (path == null) {
             return UNBOXING_OF_NULLABLE;
         }
-        Pair<Tree, Tree> enclosingPair = TreePathUtil.enclosingNonParen(path);
-        Tree parent = enclosingPair.first;
-        // child is tree or a parenthesized version of it.
+        // javac unboxes a result expression of a switch expression, or an operand of a conditional
+        // expression whose other operand is primitive, where the switch or conditional
+        // expression is used, so climb to that expression.
+        TreePath parentPath;
+        while ((parentPath = path.getParentPath()) != null) {
+            Tree parentTree = parentPath.getLeaf();
+            @SuppressWarnings("interning:not.interned") // comparing AST nodes
+            boolean isConditionalOperand =
+                    parentTree instanceof ConditionalExpressionTree
+                            && ((ConditionalExpressionTree) parentTree).getCondition()
+                                    != path.getLeaf();
+            if (parentTree instanceof ParenthesizedTree || isConditionalOperand) {
+                path = parentPath;
+                continue;
+            }
+            TreePath switchPath =
+                    TreePathUtil.pathToSwitchExpressionOfResult(path.getLeaf(), parentPath);
+            if (switchPath == null) {
+                break;
+            }
+            path = switchPath;
+        }
+        if (parentPath == null) {
+            return UNBOXING_OF_NULLABLE;
+        }
+        Tree parent = parentPath.getLeaf();
         @SuppressWarnings("interning:assignment.type.incompatible") // comparing AST nodes
-        @InternedDistinct Tree child = enclosingPair.second;
+        @InternedDistinct Tree child = path.getLeaf();
         Tree condition = null;
         Tree selector = null;
         if (parent instanceof IfTree) {
@@ -1229,6 +1253,8 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
             condition = ((AssertTree) parent).getCondition();
         } else if (parent instanceof ConditionalExpressionTree) {
             condition = ((ConditionalExpressionTree) parent).getCondition();
+        } else if (parent instanceof CaseTree) {
+            condition = CaseUtils.getGuard((CaseTree) parent);
         } else if (parent instanceof SwitchTree) {
             selector = ((SwitchTree) parent).getExpression();
         } else if (TreeUtils.isSwitchExpression(parent)) {

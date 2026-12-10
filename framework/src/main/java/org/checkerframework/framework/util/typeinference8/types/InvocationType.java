@@ -9,6 +9,7 @@ import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.TypeTag;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -23,7 +24,7 @@ import org.checkerframework.javacutil.AnnotationMirrorMap;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -32,6 +33,7 @@ import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
@@ -49,6 +51,13 @@ public class InvocationType {
 
     /** The Java method type. */
     private final ExecutableType methodType;
+
+    /**
+     * For an unbound method reference, the type that the first parameter of its function type must
+     * be a subtype of: the reference type before {@code ::}, with the primary qualifiers of its
+     * non-wildcard parameterization; otherwise null.
+     */
+    private final @Nullable AnnotatedTypeMirror unboundReceiverType;
 
     /** The context. */
     private final Java8InferenceContext context;
@@ -72,9 +81,29 @@ public class InvocationType {
             ExecutableType methodType,
             ExpressionTree invocation,
             Java8InferenceContext context) {
+        this(annotatedExecutableType, methodType, null, invocation, context);
+    }
+
+    /**
+     * Creates an invocation type.
+     *
+     * @param annotatedExecutableType annotated method type
+     * @param methodType java method type
+     * @param unboundReceiverType if {@code invocation} is an unbound method reference, the type
+     *     that the first parameter of its function type must be a subtype of; otherwise null
+     * @param invocation a method or constructor invocation
+     * @param context the context
+     */
+    /*package-private*/ InvocationType(
+            AnnotatedExecutableType annotatedExecutableType,
+            ExecutableType methodType,
+            @Nullable AnnotatedTypeMirror unboundReceiverType,
+            ExpressionTree invocation,
+            Java8InferenceContext context) {
         assert annotatedExecutableType != null && methodType != null;
         this.annotatedExecutableType = annotatedExecutableType;
         this.methodType = methodType;
+        this.unboundReceiverType = unboundReceiverType;
         this.invocation = invocation;
         this.context = context;
         this.typeFactory = context.typeFactory;
@@ -156,7 +185,11 @@ public class InvocationType {
             // the type arguments of the type of the enclosing instance.
             AnnotatedDeclaredType declaredEnclosing =
                     ((AnnotatedDeclaredType) returnType).getEnclosingType();
-            Type javaEnclosing = classTypeJava.getEnclosingType();
+            // For `t.new C<>()`, the enclosing type can be a type variable or an intersection type.
+            Type javaEnclosing =
+                    (Type)
+                            TypesUtils.enclosingTypeAsDeclaringClass(
+                                    classTypeJava.getEnclosingType(), (TypeElement) e, context.env);
             AnnotatedTypeMirror receiver = typeFactory.getReceiverType(invocation);
             if (newClassTree.getClassBody() != null
                     && newClassTree.getEnclosingExpression() == null
@@ -240,11 +273,9 @@ public class InvocationType {
                 paramsJava.add(vararg.getComponentType());
             }
         }
-        if (invocation instanceof MemberReferenceTree
-                && MemberReferenceKind.getMemberReferenceKind((MemberReferenceTree) invocation)
-                        .isUnbound()) {
-            params.add(0, annotatedExecutableType.getReceiverType());
-            paramsJava.add(0, annotatedExecutableType.getReceiverType().getUnderlyingType());
+        if (unboundReceiverType != null) {
+            params.add(0, unboundReceiverType);
+            paramsJava.add(0, unboundReceiverType.getUnderlyingType());
         }
         return InferenceType.create(params, paramsJava, map, qualifierVars, context);
     }

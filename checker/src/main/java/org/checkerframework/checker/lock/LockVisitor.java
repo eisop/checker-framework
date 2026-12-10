@@ -9,6 +9,7 @@ import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -320,6 +321,38 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         }
 
         return false;
+    }
+
+    /**
+     * Skips the receiver subtype check of a method reference to a method with a
+     * {@code @GuardSatisfied} receiver, such as {@code Object::getClass}, if the receiver it is
+     * invoked with is {@code @GuardedBy({})} and the method has no preconditions, such as
+     * {@code @Holding}. The function can be invoked at any time, when it is not known which locks
+     * are held, so a receiver that is guarded by a lock is still rejected, and so is a method that
+     * requires a lock to be held.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true if the receiver subtype check can be skipped
+     */
+    @Override
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        AnnotationMirror declGb =
+                receiverDecl.getAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        if (declGb == null || !atypeFactory.areSameByClass(declGb, checkerGuardSatisfiedClass)) {
+            return false;
+        }
+        AnnotationMirror argGb =
+                receiverArg.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        if (!AnnotationUtils.areSame(argGb, atypeFactory.GUARDEDBY)) {
+            return false;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        return atypeFactory.getContractsFromMethod().getPreconditions(method).isEmpty();
     }
 
     @Override
@@ -839,7 +872,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 TypesUtils.typeFromClass(
                         Lock.class, types, processingEnvironment.getElementUtils());
 
-        if (types.isSubtype(types.erasure(lockExpressionType), lockInterfaceTypeMirror)) {
+        if (TypesUtils.isErasedSubtype(lockExpressionType, lockInterfaceTypeMirror, types)) {
             ensureExpressionIsEffectivelyFinal(lockExpression);
         }
     }
@@ -876,10 +909,9 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         ensureExpressionIsEffectivelyFinal(synchronizedExpression);
 
         TypeMirror expressionType =
-                types.erasure(
-                        atypeFactory.getAnnotatedType(synchronizedExpression).getUnderlyingType());
+                atypeFactory.getAnnotatedType(synchronizedExpression).getUnderlyingType();
 
-        if (types.isSubtype(expressionType, lockInterfaceTypeMirror)) {
+        if (TypesUtils.isErasedSubtype(expressionType, lockInterfaceTypeMirror, types)) {
             checker.reportError(tree, "explicit.lock.synchronized");
         }
 

@@ -6,9 +6,11 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
@@ -22,10 +24,7 @@ import org.checkerframework.framework.util.typeinference8.util.Java8InferenceCon
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -92,7 +91,7 @@ public class Expression extends TypeConstraint {
     public ReductionResult reduce(Java8InferenceContext context) {
         // See JLS 18.2.1
         if (getT().isProper()) {
-            return reduceProperType();
+            return reduceProperType(context);
         } else if (!InferenceFactory.isPolyExpression(expression)) {
             AbstractType s;
             if (!context.isLambdaParam(expression)) {
@@ -103,37 +102,19 @@ public class Expression extends TypeConstraint {
             }
             return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
+        }
         switch (expression.getKind()) {
-            case PARENTHESIZED:
-                return new Expression(this, TreeUtils.withoutParens(expression), T);
             case NEW_CLASS:
             case METHOD_INVOCATION:
                 return reduceMethodInvocation(context);
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-                TypeConstraint trueConstraint =
-                        new Expression(this, conditional.getTrueExpression(), T);
-                Constraint falseConstraint =
-                        new Expression(this, conditional.getFalseExpression(), T);
-                return new ConstraintSet(trueConstraint, falseConstraint);
             case LAMBDA_EXPRESSION:
                 return reduceLambda(context);
             case MEMBER_REFERENCE:
                 return reduceMethodRef(context);
             default:
-                if (TreeUtils.isSwitchExpression(expression)) {
-                    ConstraintSet set = new ConstraintSet();
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree valueTree, Void unused) -> {
-                                        Constraint c = new Expression(this, valueTree, T);
-                                        set.add(c);
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(expression, null);
-                    return set;
-                }
                 throw new BugInCF(
                         "Unexpected expression kind: %s, Expression: %s",
                         expression.getKind(), expression);
@@ -141,12 +122,49 @@ public class Expression extends TypeConstraint {
     }
 
     /**
+     * If {@code expression} is a parenthesized, conditional, or switch expression, returns the
+     * constraints that each of its result expressions is compatible with {@code T} (JLS 18.2.1).
+     *
+     * @return the constraints for the result expressions of {@code expression}, or null if it is
+     *     not a parenthesized, conditional, or switch expression
+     */
+    private @Nullable ReductionResult reduceResultExpressions() {
+        if (expression instanceof ParenthesizedTree) {
+            return new Expression(this, TreeUtils.withoutParens(expression), T);
+        }
+        if (expression instanceof ConditionalExpressionTree
+                || TreeUtils.isSwitchExpression(expression)) {
+            ConstraintSet set = new ConstraintSet();
+            for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
+                set.add(new Expression(this, result, T));
+            }
+            return set;
+        }
+        return null;
+    }
+
+    /**
      * JLS 18.2.1: "If T is a proper type, the constraint reduces to true if the expression is
      * compatible in a loose invocation context with T (5.3), and false otherwise."
      *
+     * <p>For a parenthesized, conditional, or switch expression, the result expressions are reduced
+     * against {@code T}. A method or constructor invocation that {@code
+     * InvocationTypeInference#createAdditionalArgConstraints} already made part of this problem is
+     * reduced against {@code T}: {@code T} became proper only because the input variables of the
+     * constraint of the whole argument were resolved first. Everything else reduces to true.
+     *
+     * @param context the context
      * @return the result of reducing a proper type
      */
-    private ReductionResult reduceProperType() {
+    private ReductionResult reduceProperType(Java8InferenceContext context) {
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
+        }
+        if ((expression instanceof MethodInvocationTree || expression instanceof NewClassTree)
+                && context.maps.containsKey(expression)) {
+            return reduceMethodInvocation(context);
+        }
         // Assume the constraint reduces to TRUE, if it did not the code wouldn't compile with
         // javac.
 
@@ -206,26 +224,6 @@ public class Expression extends TypeConstraint {
             List<AbstractType> ps = T.getFunctionTypeParameterTypes();
             List<AbstractType> fs = typeOfPoAppMethod.getParameterTypes(null);
 
-            if (ps.size() == fs.size() + 1) {
-                AbstractType targetReference = ps.remove(0);
-                ExpressionTree preColonTree = memRef.getQualifierExpression();
-                AbstractType referenceType;
-                if (context.isLambdaParam(preColonTree)) {
-                    AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(preColonTree);
-                    referenceType = T.create(atm, atm.getUnderlyingType(), false);
-                } else {
-                    if (MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()) {
-                        AnnotatedTypeMirror atm =
-                                context.typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-                        referenceType = new ProperType(atm, atm.getUnderlyingType(), context);
-                    } else {
-                        referenceType = new ProperType(preColonTree, context);
-                    }
-                }
-                constraintSet.add(
-                        new Typing(
-                                this, targetReference, referenceType, TypeConstraint.Kind.SUBTYPE));
-            }
             for (int i = 0; i < ps.size(); i++) {
                 constraintSet.add(
                         new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));
@@ -330,12 +328,11 @@ public class Expression extends TypeConstraint {
      * @return true if the type of the compile-time declaration of {@code memRef} is erased
      */
     private static boolean isMemberOfRawTypeToSearch(MemberReferenceTree memRef) {
-        if (!MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()
-                || !TypesUtils.isRaw(TreeUtils.typeOf(memRef.getQualifierExpression()))) {
+        if (!TreeUtils.isLikeDiamondMemberReference(memRef)) {
             return false;
         }
         Symbol member = (Symbol) TreeUtils.elementFromUse(memRef);
-        return !member.isStatic() && member.owner.type.allparams().nonEmpty();
+        return !member.isStatic() && member.owner.type.isParameterized();
     }
 
     /**

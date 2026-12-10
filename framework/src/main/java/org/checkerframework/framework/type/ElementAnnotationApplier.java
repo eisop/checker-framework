@@ -1,12 +1,16 @@
 package org.checkerframework.framework.type;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.util.element.ClassTypeParamApplier;
@@ -21,12 +25,17 @@ import org.checkerframework.framework.util.element.VariableApplier;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
+import org.checkerframework.javacutil.TreeUtils;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
@@ -85,6 +94,10 @@ public final class ElementAnnotationApplier {
             applyInternal(type, element, typeFactory);
         } catch (UnexpectedAnnotationLocationException e) {
             reportInvalidLocation(element, typeFactory);
+        }
+        if (type instanceof AnnotatedExecutableType && element instanceof ExecutableElement) {
+            TypeFromMemberVisitor.useTypesFromTreesForMemberClassesThroughSubclasses(
+                    (AnnotatedExecutableType) type, (ExecutableElement) element, typeFactory);
         }
         // Also copy annotations from type parameters to their uses. Borrow a pooled scanner rather
         // than allocating one per call; see pooledTypeVarAnnotator.
@@ -164,8 +177,10 @@ public final class ElementAnnotationApplier {
             TypeDeclarationApplier.apply(type, element, typeFactory);
         } else if (ClassTypeParamApplier.accepts(type, element)) {
             ClassTypeParamApplier.apply((AnnotatedTypeVariable) type, element, typeFactory);
+            useBoundsFromTree((AnnotatedTypeVariable) type, element, typeFactory);
         } else if (MethodTypeParamApplier.accepts(type, element)) {
             MethodTypeParamApplier.apply((AnnotatedTypeVariable) type, element, typeFactory);
+            useBoundsFromTree((AnnotatedTypeVariable) type, element, typeFactory);
         } else if (ParamApplier.accepts(type, element)) {
             ParamApplier.apply(type, (VariableElement) element, typeFactory);
         } else if (isCaptureConvertedTypeVar(element)) {
@@ -199,6 +214,190 @@ public final class ElementAnnotationApplier {
         } catch (UnexpectedAnnotationLocationException e) {
             reportInvalidLocation(subtypeElement, supertypes.get(0).atypeFactory);
         }
+    }
+
+    /**
+     * Returns true if {@code element} is declared in source code with a type that names a member
+     * class through a subclass of the class that declares it: for a method, its return type; for a
+     * parameter, its type; for a type parameter, one of its bounds. javac writes the positions of
+     * the type annotations of such a declaration within the written type, which the type of the
+     * element does not have, so the appliers do not apply them. Such a type is taken from its tree
+     * instead, by {@link TypeFromMemberVisitor} and by {@link #apply}. See {@link
+     * TreeUtils#containsInnerClassNamedThroughSubclass}.
+     *
+     * @param element a method, parameter, or type parameter
+     * @param atypeFactory the type factory
+     * @return true if {@code element} is declared in source code with a type that names a member
+     *     class through a subclass of the class that declares it
+     */
+    public static boolean containsInnerClassNamedThroughSubclass(
+            Element element, AnnotatedTypeFactory atypeFactory) {
+        if (!ElementUtils.isElementFromSourceCode(element)) {
+            return false;
+        }
+        switch (element.getKind()) {
+            case METHOD:
+            case CONSTRUCTOR:
+                return TreeUtils.containsInnerClassNamedThroughSubclass(
+                        getReturnTypeTree((ExecutableElement) element, atypeFactory));
+            case PARAMETER:
+                Tree decl = atypeFactory.declarationFromElement(element);
+                return decl instanceof VariableTree
+                        && TreeUtils.containsInnerClassNamedThroughSubclass(
+                                ((VariableTree) decl).getType());
+            case TYPE_PARAMETER:
+                return boundContainsInnerClassNamedThroughSubclass(
+                        getTypeParameterTree((TypeParameterElement) element, atypeFactory));
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * If the type parameter {@code element} is declared in source code with a bound that names a
+     * member class through a subclass of the class that declares it, gives the upper bound of
+     * {@code type} the annotations of the bound in the tree. The type-parameter appliers do not
+     * apply the type annotations of such a bound from the element, as javac writes their positions
+     * within the written type; see {@link TreeUtils#containsInnerClassNamedThroughSubclass}.
+     *
+     * @param type the type of the declaration of {@code element}, side-effected
+     * @param element a type parameter
+     * @param typeFactory the type factory
+     */
+    private static void useBoundsFromTree(
+            AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
+        TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
+        if (!boundContainsInnerClassNamedThroughSubclass(tree)) {
+            return;
+        }
+        Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
+        // Building the type of the tree initializes the bounds of a use of the type parameter,
+        // which comes back here.
+        if (!inProgress.add(tree)) {
+            return;
+        }
+        try {
+            AnnotatedTypeVariable fromTree =
+                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree);
+            typeFactory.replaceAnnotations(fromTree.getUpperBound(), type.getUpperBound());
+        } finally {
+            inProgress.remove(tree);
+        }
+    }
+
+    /**
+     * The type parameters for which {@link #useBoundsFromTree} is building the type of the tree.
+     * Thread-local, as {@link #apply} is static and shared across factories and threads.
+     */
+    private static final ThreadLocal<Set<TypeParameterTree>> boundsFromTreeInProgress =
+            ThreadLocal.withInitial(() -> Collections.newSetFromMap(new IdentityHashMap<>()));
+
+    /**
+     * Returns true if a bound of the type parameter {@code tree} names a member class through a
+     * subclass of the class that declares it.
+     *
+     * @param tree a type parameter, or null
+     * @return true if a bound of {@code tree} names a member class through a subclass of the class
+     *     that declares it
+     * @see TreeUtils#containsInnerClassNamedThroughSubclass
+     */
+    private static boolean boundContainsInnerClassNamedThroughSubclass(
+            @Nullable TypeParameterTree tree) {
+        if (tree == null) {
+            return false;
+        }
+        for (Tree bound : tree.getBounds()) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the tree of a type parameter declared in source code. {@link
+     * AnnotatedTypeFactory#declarationFromElement} does not find the trees of type parameters, so
+     * this looks it up in the tree of the class or method that declares it.
+     *
+     * @param element a type parameter
+     * @param atypeFactory the type factory
+     * @return the tree of {@code element}, or null if it is not declared in source code or its tree
+     *     is not available
+     */
+    private static @Nullable TypeParameterTree getTypeParameterTree(
+            TypeParameterElement element, AnnotatedTypeFactory atypeFactory) {
+        if (!ElementUtils.isElementFromSourceCode(element)) {
+            return null;
+        }
+        Element owner = element.getGenericElement();
+        Tree ownerTree = atypeFactory.declarationFromElement(owner);
+        List<? extends TypeParameterTree> trees;
+        List<? extends TypeParameterElement> elements;
+        if (ownerTree instanceof ClassTree && owner instanceof TypeElement) {
+            trees = ((ClassTree) ownerTree).getTypeParameters();
+            elements = ((TypeElement) owner).getTypeParameters();
+        } else if (ownerTree instanceof MethodTree && owner instanceof ExecutableElement) {
+            trees = ((MethodTree) ownerTree).getTypeParameters();
+            elements = ((ExecutableElement) owner).getTypeParameters();
+        } else {
+            return null;
+        }
+        int index = elements.indexOf(element);
+        return index >= 0 && index < trees.size() ? trees.get(index) : null;
+    }
+
+    /**
+     * Returns the tree of the return type of a method declared in source code. For an accessor of a
+     * record component that the compiler generates, this is the type tree of the record component,
+     * as the compiler generates the accessor without a tree.
+     *
+     * @param method a method
+     * @param atypeFactory the type factory
+     * @return the tree of the return type of {@code method}, or null if {@code method} is not
+     *     declared in source code or has no return type tree
+     */
+    /*package-private*/ static @Nullable Tree getReturnTypeTree(
+            ExecutableElement method, AnnotatedTypeFactory atypeFactory) {
+        Tree decl = getReturnTypeDeclaration(method, atypeFactory);
+        if (decl instanceof MethodTree) {
+            return ((MethodTree) decl).getReturnType();
+        } else if (decl instanceof VariableTree) {
+            return ((VariableTree) decl).getType();
+        } else {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the declaration whose type tree and modifiers give the return type of a method
+     * declared in source code: the tree of the method or, for an accessor of a record component
+     * that the compiler generates without a tree, the tree of the record component.
+     *
+     * @param method a method
+     * @param atypeFactory the type factory
+     * @return a {@link MethodTree} or {@link VariableTree}, or null if {@code method} is not
+     *     declared in source code or its tree is not available
+     */
+    /*package-private*/ static @Nullable Tree getReturnTypeDeclaration(
+            ExecutableElement method, AnnotatedTypeFactory atypeFactory) {
+        if (!ElementUtils.isElementFromSourceCode(method)) {
+            return null;
+        }
+        if (ElementUtils.isRecordAccessor(method)
+                && ElementUtils.isAutoGeneratedRecordMember(method)) {
+            Tree recordTree = atypeFactory.declarationFromElement(method.getEnclosingElement());
+            if (recordTree instanceof ClassTree) {
+                for (Tree member : ((ClassTree) recordTree).getMembers()) {
+                    if (member instanceof VariableTree
+                            && ((VariableTree) member).getName() == method.getSimpleName()) {
+                        return member;
+                    }
+                }
+            }
+            return null;
+        }
+        Tree decl = atypeFactory.declarationFromElement(method);
+        return decl instanceof MethodTree ? decl : null;
     }
 
     /**

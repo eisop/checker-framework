@@ -649,13 +649,22 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *
      * <p>For most tree shapes, each enclosing type checked is read off {@code type}'s own
      * enclosing-type chain ({@link AnnotatedDeclaredType#getEnclosingType()}), matching the
-     * qualifier chain in the tree level for level. The exception is an unqualified class instance
-     * creation (e.g. {@code new Outer<...>.Inner()}): there, {@code type}'s enclosing type is the
-     * *receiver* used to viewpoint-adapt the constructor invocation (see {@link
-     * AnnotatedTypeFactory#getConstructorReceiverType}), which need not be, and need not carry the
-     * annotations of, the type actually written in the {@code new} expression. In that case, every
-     * enclosing type checked is instead derived directly from its own written tree via {@link
-     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}.
+     * qualifier chain in the tree level for level. There are two exceptions, for which an enclosing
+     * type checked is instead derived directly from its own written tree via {@link
+     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}:
+     *
+     * <ul>
+     *   <li>An unqualified class instance creation (e.g. {@code new Outer<...>.Inner()}): there,
+     *       {@code type}'s enclosing type is the *receiver* used to viewpoint-adapt the constructor
+     *       invocation (see {@link AnnotatedTypeFactory#getConstructorReceiverType}), which need
+     *       not be, and need not carry the annotations of, the type actually written in the {@code
+     *       new} expression. This applies to every enclosing type.
+     *   <li>A member class that the tree names through a subclass of the class that declares it
+     *       (e.g. {@code Outer<...>.Sub<...>.Inner} for an {@code Inner} declared in a superclass
+     *       {@code Super<T>} of {@code Sub}): there, {@code type}'s enclosing type is {@code
+     *       Super<...>}, which has neither the type arguments nor the enclosing types that the tree
+     *       writes. This applies from the level of {@code Sub} outward.
+     * </ul>
      *
      * @param type the declared type whose enclosing types should be validated
      * @param tree the tree for {@code type}; besides a type-use tree, this may also be a {@link
@@ -727,26 +736,63 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         AnnotatedDeclaredType enclosing = unqualifiedNewClass ? null : type.getEnclosingType();
         while (nameTree instanceof MemberSelectTree) {
             ExpressionTree enclosingTree = ((MemberSelectTree) nameTree).getExpression();
+            if (enclosing != null) {
+                // This is null from the level on at which the tree names an inherited member
+                // class through a subclass.
+                enclosing = asClassOfTree(enclosing, enclosingTree);
+            }
             if (enclosingTree instanceof ParameterizedTypeTree) {
                 ParameterizedTypeTree enclosingParamTree = (ParameterizedTypeTree) enclosingTree;
                 AnnotatedDeclaredType enclosingType =
-                        unqualifiedNewClass
-                                ? (AnnotatedDeclaredType)
+                        enclosing != null
+                                ? enclosing
+                                : (AnnotatedDeclaredType)
                                         atypeFactory.getAnnotatedTypeFromTypeTree(
-                                                enclosingParamTree)
-                                : enclosing;
-                if (enclosingType != null) {
-                    visitParameterizedType(enclosingType, enclosingParamTree);
-                }
+                                                enclosingParamTree);
+                visitParameterizedType(enclosingType, enclosingParamTree);
                 nameTree = enclosingParamTree.getType();
             } else {
                 // A raw or simple-name enclosing type has no argument tree to validate.
                 nameTree = enclosingTree;
             }
-            if (!unqualifiedNewClass) {
-                enclosing = enclosing == null ? null : enclosing.getEnclosingType();
+            if (enclosing != null) {
+                enclosing = enclosing.getEnclosingType();
             }
         }
+    }
+
+    /**
+     * Returns {@code enclosing} as the class that {@code enclosingTree} names. The two differ for a
+     * member class that is inherited from a superclass: javac writes the type of an implicitly
+     * typed lambda parameter whose type is {@code Sub<Integer, String>.Inner}, for an {@code Inner}
+     * declared in {@code Super<T>}, as {@code Super<String>.Inner}, while the enclosing type of the
+     * annotated type is still {@code Sub<Integer, String>}. Viewing it as {@code Super<String>}
+     * keeps its annotations and aligns its type arguments and enclosing types with the tree.
+     *
+     * <p>Conversely, for a written {@code Outer<String>.Sub<String>.Inner}, the enclosing type of
+     * the annotated type is the class that declares {@code Inner}, {@code Super<String>}, while the
+     * tree names its subclass {@code Sub}; then this method returns null.
+     *
+     * @param enclosing an enclosing type of the type that a type tree names
+     * @param enclosingTree the qualifier of the type tree at the level of {@code enclosing}
+     * @return {@code enclosing} as the class that {@code enclosingTree} names, {@code enclosing}
+     *     itself if it is that class or the class cannot be determined, or null if that class is
+     *     not a superclass of {@code enclosing}
+     */
+    private @Nullable AnnotatedDeclaredType asClassOfTree(
+            AnnotatedDeclaredType enclosing, ExpressionTree enclosingTree) {
+        TypeElement treeClass = TypesUtils.getTypeElement(TreeUtils.typeOf(enclosingTree));
+        if (treeClass == null || enclosing.getUnderlyingType().asElement().equals(treeClass)) {
+            return enclosing;
+        }
+        if (!TypesUtils.isErasedSubtype(
+                enclosing.getUnderlyingType(),
+                treeClass.asType(),
+                atypeFactory.getProcessingEnv().getTypeUtils())) {
+            return null;
+        }
+        AnnotatedDeclaredType superType = atypeFactory.getAnnotatedType(treeClass).asUse();
+        return AnnotatedTypes.asSuper(atypeFactory, enclosing, superType);
     }
 
     /**
