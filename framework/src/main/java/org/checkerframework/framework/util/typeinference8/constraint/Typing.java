@@ -236,13 +236,11 @@ public class Typing extends TypeConstraint {
 
         if (S.isUseOfVariable() || T.isUseOfVariable()) {
             if (S.isUseOfVariable()) {
-                if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
-                    ((UseOfVariable) S)
-                            .addBound(
-                                    this, VariableBounds.BoundKind.UPPER, T.getTypeVarLowerBound());
-                } else {
-                    ((UseOfVariable) S).addBound(this, VariableBounds.BoundKind.UPPER, T);
-                }
+                // Per JLS 18.2.3, alpha <: T reduces to exactly that bound, even if T is a type
+                // variable with a lower bound, such as the capture of "? super Integer". Do not
+                // use T's lower bound as the upper bound of alpha instead: that over-constrains
+                // alpha, which may be T itself.
+                ((UseOfVariable) S).addBound(this, VariableBounds.BoundKind.UPPER, T);
             }
             if (T.isUseOfVariable()) {
                 // Per JLS 18.2.3, S <: alpha reduces to exactly that bound, even if S is a capture

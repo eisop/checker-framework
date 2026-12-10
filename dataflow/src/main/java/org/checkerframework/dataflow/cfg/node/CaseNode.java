@@ -38,8 +38,11 @@ public class CaseNode extends Node {
      */
     protected final List<Node> caseExprs;
 
-    /** The guard (the expression in the {@code when} clause) for this case. */
-    protected final @Nullable Node guard;
+    /**
+     * The guard (the expression in the {@code when} clause) for this case. It is evaluated after
+     * this node, only if the case labels match, and it is not an operand of this node.
+     */
+    protected @Nullable Node guard;
 
     /**
      * Create a new CaseNode.
@@ -48,7 +51,8 @@ public class CaseNode extends Node {
      * @param selectorExprAssignment the Node for the assignment of the switch selector expression
      *     to a synthetic local variable
      * @param caseExprs the case expression(s) to match the switch expression against
-     * @param guard the guard expression or null
+     * @param guard the guard expression or null; the CFG builder passes null and sets the guard
+     *     with {@link #setGuard} after building it
      * @param types a factory of utility methods for operating on types
      */
     public CaseNode(
@@ -85,12 +89,25 @@ public class CaseNode extends Node {
     }
 
     /**
-     * Gets the node for the guard (the expression in the {@code when} clause).
+     * Gets the node for the guard (the expression in the {@code when} clause). The guard is
+     * evaluated after this node, only if the case labels match, so it is not an operand of this
+     * node and its value is not available to a transfer function for this node. For a guard of type
+     * {@code Boolean}, it is the node that unboxes the guard.
      *
-     * @return the node for the guard
+     * @return the node for the guard, or null if the case has no guard
      */
     public @Nullable Node getGuard() {
         return guard;
+    }
+
+    /**
+     * Sets the node for the guard (the expression in the {@code when} clause). The CFG builder
+     * builds the guard after this node, as it is evaluated only if the case labels match.
+     *
+     * @param guard the node for the guard
+     */
+    public void setGuard(Node guard) {
+        this.guard = guard;
     }
 
     @Override
