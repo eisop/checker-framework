@@ -8,6 +8,7 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.ElementAnnotationApplier;
 import org.checkerframework.framework.util.element.ElementAnnotationUtil.UnexpectedAnnotationLocationException;
 import org.checkerframework.javacutil.BugInCF;
 
@@ -118,11 +119,27 @@ abstract class TypeParamElementAnnotationApplier extends IndexedElementAnnotatio
         int paramIndex = getElementIndex();
         List<TypeCompound> upperBoundAnnos = new ArrayList<>();
         List<TypeCompound> lowerBoundAnnos = new ArrayList<>();
+        // Whether the bounds of this type parameter are taken from their trees, as one of them
+        // names a member class through a subclass; see ElementAnnotationApplier. Computed lazily,
+        // only if there is an annotation on a bound.
+        Boolean boundsFromTree = null;
 
         for (TypeCompound anno : targeted) {
             if (anno.position.parameter_index != paramIndex
                     || !atypeFactory.isSupportedQualifierOrAlias(anno)) {
                 continue;
+            }
+            if (anno.position.type == upperBoundTarget()) {
+                if (boundsFromTree == null) {
+                    boundsFromTree =
+                            ElementAnnotationApplier.containsInnerClassNamedThroughSubclass(
+                                    element, atypeFactory);
+                }
+                if (boundsFromTree) {
+                    // The positions of the annotations are within the written bound, not within
+                    // the type of the bound, which is taken from its tree.
+                    continue;
+                }
             }
 
             if (ElementAnnotationUtil.isOnComponentType(anno)) {

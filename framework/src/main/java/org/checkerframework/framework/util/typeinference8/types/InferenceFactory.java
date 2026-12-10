@@ -53,6 +53,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,6 +67,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -1033,19 +1035,24 @@ public class InferenceFactory {
             resolvePolyQualifiers(compileTimeType, target);
         }
 
-        if (referenceType.getKind() == TypeKind.DECLARED && memRefKind.isUnbound()) {
-            // If compileTimeDeclaration is declared in a super class, then the receiver type is
-            // changed to that super type. For method references, it should remain the given
-            // reference type. It keeps the primary qualifiers of the non-wildcard
-            // parameterization, as the receiver check of a method reference ignores those of
-            // ReferenceType.
-            AnnotatedDeclaredType receiver = (AnnotatedDeclaredType) referenceType.shallowCopy();
-            receiver.replaceAnnotations(enclosingType.getAnnotations());
-            compileTimeType.setReceiverType(receiver);
+        // For an unbound method reference, the first parameter of the function type is a subtype
+        // of ReferenceType, not of the receiver type of compileTimeDeclaration: that method may be
+        // declared in a superclass, or, for a method of an array type, in Object or javac's
+        // synthetic class Array, which is not a supertype of any array type. The type keeps the
+        // primary qualifiers of the non-wildcard parameterization, as the receiver check of a
+        // method reference ignores those of ReferenceType.
+        AnnotatedTypeMirror unboundReceiverType = null;
+        if (memRefKind.isUnbound()) {
+            unboundReceiverType = referenceType.shallowCopy();
+            unboundReceiverType.replaceAnnotations(enclosingType.getAnnotations());
         }
 
         return new InvocationType(
-                compileTimeType, compileTimeType.getUnderlyingType(), memRef, context);
+                compileTimeType,
+                compileTimeType.getUnderlyingType(),
+                unboundReceiverType,
+                memRef,
+                context);
     }
 
     /**
@@ -1213,6 +1220,13 @@ public class InferenceFactory {
     /**
      * Returns the greatest lower bound of {@code a} and {@code b}.
      *
+     * <p>javac's greatest lower bound ({@code Types#glbFlattened}) can drop a captured type
+     * variable with a lower bound, such as the capture of {@code ? super T}: if the other type is a
+     * subtype of the captured type variable, or if there is no intersection of the two types, as
+     * for two types that are not interfaces. Then the result is the greatest lower bound with the
+     * lower bound of the captured type variable instead, whose annotations a subtype of the
+     * captured type variable must have.
+     *
      * @param a type to glb
      * @param b type to glb
      * @return the greatest lower bound of {@code a} and {@code b}
@@ -1221,6 +1235,15 @@ public class InferenceFactory {
         Type aJavaType = (Type) a.getJavaType();
         Type bJavaType = (Type) b.getJavaType();
         TypeMirror glb = TypesUtils.greatestLowerBound(aJavaType, bJavaType, context.env);
+        if (glb.getKind() != TypeKind.ERROR) {
+            AbstractType aLower = lowerBoundsOfDroppedCaptures(a, glb);
+            AbstractType bLower = lowerBoundsOfDroppedCaptures(b, glb);
+            if (aLower != null || bLower != null) {
+                // javac computed glb from the lower bounds of the captured type variables, so
+                // the annotated type must be computed from them, too.
+                return glb(aLower != null ? aLower : a, bLower != null ? bLower : b);
+            }
+        }
 
         AnnotatedTypeMirror aAtm = a.getAnnotatedType();
         AnnotatedTypeMirror bAtm = b.getAnnotatedType();
@@ -1248,6 +1271,65 @@ public class InferenceFactory {
 
         assert a.isProper() && b.isProper();
         return new ProperType(glbATM, glb, context, a.ignoreAnnotations && b.ignoreAnnotations);
+    }
+
+    /**
+     * Returns {@code type}, where each captured type variable with a lower bound that javac
+     * replaced by that lower bound to compute {@code glb} is replaced by it, too. Such a captured
+     * type variable is {@code type} itself or a bound of the intersection type {@code type}, and it
+     * is not a bound of {@code glb}.
+     *
+     * @param type one of the types whose greatest lower bound is {@code glb}
+     * @param glb javac's greatest lower bound of {@code type} and another type
+     * @return {@code type} with the lower bounds of the captured type variables that are not in
+     *     {@code glb}, or null if there are none
+     */
+    private @Nullable AbstractType lowerBoundsOfDroppedCaptures(AbstractType type, TypeMirror glb) {
+        switch (type.getTypeKind()) {
+            case TYPEVAR:
+                if (TypesUtils.isCapturedTypeVariable(type.getJavaType())
+                        && type.isLowerBoundTypeVariable()
+                        && !isTypeOrIntersectionBound(type.getJavaType(), glb)) {
+                    return type.getTypeVarLowerBound();
+                }
+                return null;
+            case INTERSECTION:
+                Set<AbstractType> newBounds = new LinkedHashSet<>();
+                boolean changed = false;
+                for (AbstractType bound : type.getIntersectionBounds()) {
+                    AbstractType newBound = lowerBoundsOfDroppedCaptures(bound, glb);
+                    if (newBound != null) {
+                        changed = true;
+                        newBounds.add(newBound);
+                    } else {
+                        newBounds.add(bound);
+                    }
+                }
+                return changed ? glb(newBounds) : null;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Returns true if {@code type} is {@code other} or one of the bounds of the intersection type
+     * {@code other}.
+     *
+     * @param type a type
+     * @param other a type
+     * @return true if {@code type} is {@code other} or one of the bounds of the intersection type
+     *     {@code other}
+     */
+    private boolean isTypeOrIntersectionBound(TypeMirror type, TypeMirror other) {
+        if (other.getKind() == TypeKind.INTERSECTION) {
+            for (TypeMirror bound : ((IntersectionType) other).getBounds()) {
+                if (context.modelTypes.isSameType(type, bound)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return context.modelTypes.isSameType(type, other);
     }
 
     /**
