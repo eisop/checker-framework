@@ -1,6 +1,5 @@
-// A Gradle init script that adds the Checker Framework build's "resolveDependencies" task to every
-// project of another build, such as an example in docs/examples.  The plugins of that build are
-// resolved when it is configured.  See resolve-example-dependencies.sh.
+// A Gradle init script that adds the "resolveDependencies" task of gradle/resolve-dependencies.gradle
+// to every project of another build.  See resolve-example-dependencies.sh.
 
 def resolveDependenciesScript =
         new File(buildscript.sourceFile.parentFile, "../../gradle/resolve-dependencies.gradle")

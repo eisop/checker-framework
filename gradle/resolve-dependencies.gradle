@@ -1,7 +1,5 @@
-// Registers the task "resolveDependencies" in the project that applies this script.  The task
-// downloads the artifacts of the external modules of every resolvable configuration.  The root
-// build.gradle applies it to every project, and checker/bin-devel/resolve-dependencies.init.gradle
-// to every project of an example build in docs/examples.
+// Registers the task "resolveDependencies", which downloads the artifacts of the external modules
+// of every resolvable configuration of the project that applies this script.
 
 tasks.register("resolveDependencies") {
     description = "Downloads the artifacts of every resolvable configuration."

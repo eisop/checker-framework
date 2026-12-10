@@ -717,7 +717,6 @@ allprojects { currentProj ->
 
 // CI runs this task before a build, with a retry, so that a dependency that fails to download, for
 // example because Maven Central rate-limits the runner, is retried instead of failing a test task.
-// checker/bin-devel/resolve-example-dependencies.sh applies the same task to the example builds.
 allprojects {
     apply(from: rootProject.file("gradle/resolve-dependencies.gradle"))
 }

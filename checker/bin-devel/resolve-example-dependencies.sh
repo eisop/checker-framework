@@ -1,8 +1,9 @@
 #!/bin/bash
 
-# Downloads the plugins and dependencies of the Gradle builds in docs/examples into the Gradle
-# user home.  Only exampleTests builds these examples, in jobs that read the Gradle cache but do not
-# write it, so on master the job that writes the cache runs this script to cache them, too.
+# Downloads the plugins and dependencies of the Gradle builds in docs/examples into the Gradle user
+# home.  The plugins are resolved when a build is configured.  These builds run only in exampleTests
+# and in the clean task, in jobs that read the Gradle cache but do not write it, so on master the job
+# that writes the cache runs this script to cache them, too.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &> /dev/null && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
