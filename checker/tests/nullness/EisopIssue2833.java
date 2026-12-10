@@ -26,8 +26,7 @@ public class EisopIssue2833 {
     static void captureSuper(Cell<? super Integer> cs) {
         store(cs).apply(EisopIssue2833::staticValue);
         store(cs).apply(c -> staticValue(c));
-        // No error: for Function#apply, the visitor checks the return type of a method reference
-        // against the upper bound of a captured type variable.
+        // :: error: (methodref.return.invalid)
         store(cs).apply(EisopIssue2833::nullableValue);
         // :: error: (return.type.incompatible)
         store(cs).apply(c -> nullableValue(c));
