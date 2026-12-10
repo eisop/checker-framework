@@ -2,11 +2,14 @@ package org.checkerframework.framework.util.typeinference8;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Type;
@@ -30,12 +33,16 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Name;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
@@ -491,11 +498,17 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
      * javac erases the members of its type, and the Checker Framework does not.
      *
      * <p>The scanner does not ask for the annotated type of the tree it is started on, of a poly
-     * expression, or of an expression in the body of a lambda, and does not look into the bodies of
-     * classes: these types can depend on the inference that failed. In the body of a lambda, which
-     * takes part in the inference of the invocation that it is an argument of, the scanner only
-     * recognizes an expression whose Java type is a member type of a type variable, as {@code u.new
-     * Inner()}, from which the other such expressions derive.
+     * expression, or of an expression in the body of a lambda other than a variable declared
+     * outside the lambda, and does not look into the bodies of classes: these types can depend on
+     * the inference that failed. In the body of a lambda, which takes part in the inference of the
+     * invocation that it is an argument of, the scanner otherwise only recognizes an expression
+     * whose Java type is a member type of a type variable, as {@code u.new Inner()}, from which the
+     * other such expressions derive.
+     *
+     * <p>The scanner does not determine whether the expression that it finds caused the false
+     * bound. So a false bound from another part of the same invocation, as one for a generic method
+     * of a genuinely raw receiver in another argument, is also reported as an error rather than as
+     * a crash.
      */
     private static class JavacOnlyRawScanner extends TreeScanner<Boolean, Void> {
 
@@ -507,6 +520,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
 
         /** True while the body of a lambda is scanned. */
         private boolean inLambda = false;
+
+        /** The parameters of the lambdas and the variables declared in their bodies so far. */
+        private final Set<Element> lambdaVariables = new HashSet<>();
 
         /**
          * Creates a scanner.
@@ -526,7 +542,7 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             if (isRoot) {
                 root = tree;
             }
-            return isJavacOnlyRaw(tree, !isRoot && !inLambda)
+            return isJavacOnlyRaw(tree, !isRoot && (!inLambda || isVariableOutsideLambda(tree)))
                     || Boolean.TRUE.equals(super.scan(tree, p));
         }
 
@@ -539,6 +555,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         public Boolean visitLambdaExpression(LambdaExpressionTree tree, Void p) {
             boolean oldInLambda = inLambda;
             inLambda = true;
+            for (VariableTree parameter : tree.getParameters()) {
+                lambdaVariables.add(TreeUtils.elementFromDeclaration(parameter));
+            }
             try {
                 return scan(tree.getBody(), p);
             } finally {
@@ -549,6 +568,31 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         @Override
         public Boolean visitClass(ClassTree tree, Void p) {
             return false;
+        }
+
+        @Override
+        public Boolean visitVariable(VariableTree tree, Void p) {
+            if (inLambda) {
+                lambdaVariables.add(TreeUtils.elementFromDeclaration(tree));
+            }
+            return super.visitVariable(tree, p);
+        }
+
+        /**
+         * Returns true if {@code tree} is a use of a variable that is declared outside the lambdas
+         * that are being scanned. The type of such a variable does not depend on the inference of
+         * the invocation that the lambda is an argument of, unlike that of a lambda parameter or of
+         * a variable declared with {@code var} in the body of a lambda.
+         *
+         * @param tree a tree
+         * @return true if {@code tree} is a use of a variable declared outside the scanned lambdas
+         */
+        private boolean isVariableOutsideLambda(Tree tree) {
+            if (!(tree instanceof IdentifierTree)) {
+                return false;
+            }
+            Element element = TreeUtils.elementFromTree(tree);
+            return element instanceof VariableElement && !lambdaVariables.contains(element);
         }
 
         /**
@@ -565,6 +609,12 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                 case IDENTIFIER:
                 case MEMBER_SELECT:
                     Element element = TreeUtils.elementFromTree(tree);
+                    if (TreeUtils.isExplicitThisDereference((ExpressionTree) tree)
+                            || isSuper(tree)) {
+                        // The type of this or super is the type of a class declaration or its
+                        // declared superclass, which is raw for javac exactly if it is raw here.
+                        return false;
+                    }
                     if (element == null
                             || element.getKind() == ElementKind.PACKAGE
                             || element.getKind().isClass()
@@ -601,6 +651,20 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             return type.getKind() == TypeKind.DECLARED
                     && !((AnnotatedDeclaredType) type).isUnderlyingTypeRaw()
                     && !TypesUtils.isRawOrMemberOfRaw(type.getUnderlyingType());
+        }
+
+        /**
+         * Returns true if {@code tree} is {@code super} or {@code C.super}.
+         *
+         * @param tree an identifier or member select
+         * @return true if {@code tree} is {@code super} or {@code C.super}
+         */
+        private static boolean isSuper(Tree tree) {
+            Name name =
+                    tree instanceof IdentifierTree
+                            ? ((IdentifierTree) tree).getName()
+                            : ((MemberSelectTree) tree).getIdentifier();
+            return name.contentEquals("super");
         }
     }
 }

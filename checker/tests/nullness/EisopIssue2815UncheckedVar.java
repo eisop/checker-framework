@@ -28,6 +28,8 @@ public class EisopIssue2815UncheckedVar {
 
     static <M extends Integer> void take(Supplier<M> s) {}
 
+    static <T> void consume(Supplier<T> s) {}
+
     <U extends Outer<Number>> void locals(U u, Object o) {
         var d = u.new Inner().new Deeper();
         // :: error: (type.arguments.not.inferred)
@@ -39,5 +41,8 @@ public class EisopIssue2815UncheckedVar {
         // :: error: (type.arguments.not.inferred)
         ds[0].pick(o);
         ds[0].pick(1);
+        // :: error: (type.arguments.not.inferred)
+        consume(() -> d.pick(o));
+        consume(() -> d.pick(1));
     }
 }
