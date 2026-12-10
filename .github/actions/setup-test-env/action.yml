@@ -147,10 +147,28 @@ runs:
     # the primary JDK saves the entry, without the snapshots of the Checker Framework that it
     # published locally, if the key was not found; see the linux-tests job in ci.yml.  So an entry
     # is saved once for each version of the POM files.
+    #
+    # The guava job builds a clone of Guava in ../guava, outside the workspace, so hashFiles does not
+    # see its POM files, which determine the Maven artifacts that it downloads.  Its key also
+    # contains a digest of them.  So that the digest describes the checkout that is built, Guava is
+    # cloned here, and test-guava.sh does not update it (GUAVA_CLONED).
+    - name: Clone Guava
+      if: ${{ inputs.script == 'guava' }}
+      shell: bash
+      run: |
+        ./checker/bin-devel/clone-guava.sh
+        echo "GUAVA_CLONED=true" >> "$GITHUB_ENV"
+
     - name: Key the Maven cache by the script
       if: ${{ inputs.script == 'cftests-nonjunit' || inputs.script == 'guava' || inputs.script == 'release' }}
       shell: bash
-      run: echo "MAVEN_CACHE_KEY=maven-${{ runner.os }}-${{ inputs.script }}-${{ hashFiles('**/pom.xml') }}" >> "$GITHUB_ENV"
+      run: |
+        key="maven-${{ runner.os }}-${{ inputs.script }}-${{ hashFiles('**/pom.xml') }}"
+        if [ "${{ inputs.script }}" = guava ]; then
+          guava="$(./checker/bin-devel/guava-maven-fingerprint.sh ../guava)"
+          key="$key-$guava"
+        fi
+        echo "MAVEN_CACHE_KEY=$key" >> "$GITHUB_ENV"
 
     - name: Restore the Maven repository
       id: maven-cache
