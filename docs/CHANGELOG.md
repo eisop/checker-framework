@@ -77,7 +77,9 @@ reason, a lambda that returns `@Nullable B` where the capture `B` is expected, o
 reference on the lambda's parameter, is now reported also if the capture is that of the result of a
 method invocation, as `store(widen(ci)).apply(c -> c.nullValue())`. A conditional or switch
 expression of type `String` or `Integer` passed to a `List<? super String>` or
-`List<? super Integer>` no longer causes false errors in the Signedness and Index Checkers.
+`List<? super Integer>` no longer causes false errors in the Signedness and Index Checkers: such an
+expression, whose type is a captured type variable, is checked by its result expressions, and an
+error is reported at the result expression that is not compatible.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target

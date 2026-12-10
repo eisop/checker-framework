@@ -1184,11 +1184,7 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                     AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
             AnnotationMirror superLB =
                     qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
-            // The qualifier is on the lower bound, so use the Java type of the lower bound: it,
-            // not the type variable, decides whether the qualifier is relevant. This matters for
-            // the capture of a wildcard with a lower bound, such as `? super String`.
-            return qualHierarchy.isSubtypeShallow(
-                    subtypeAnno, subTM, superLB, supertype.getLowerBound().getUnderlyingType());
+            return qualHierarchy.isSubtypeShallow(subtypeAnno, subTM, superLB, superTM);
         } else if (!subtypeHasAnno && supertypeHasAnno) {
             // This is the case "T <: @A T" where T is a type variable.
             // TODO: should this also test the lower bounds?

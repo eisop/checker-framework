@@ -1,7 +1,8 @@
 // @below-java14-jdk-skip-test
 
-// The type of a conditional or switch expression of a capture of a wildcard with a lower bound,
-// whose Java type is not relevant to the checker, is a subtype of the capture.
+// A conditional or switch expression passed where a capture of a wildcard with a lower bound is
+// expected is checked by its result expressions, which are Strings or Integers here, not by their
+// least upper bound, the captured type variable.
 
 import org.checkerframework.checker.signedness.qual.Unsigned;
 
@@ -73,10 +74,10 @@ public class EisopIssue2833 {
         ci.fill(() -> flag ? boxed : 1);
     }
 
-    // A qualifier on a use of a capture is compared with the lower bound of the capture using the
-    // Java type of the lower bound, which is not relevant to the Signedness Checker for `? super
-    // String`. So this is accepted, as `ls.add(s)` is.
-    static void irrelevantLowerBound(Cell<? super String> c) {
+    // An explicitly qualified value of a capture of `? super String` is not a String: the capture
+    // may be `@Signed Object`. So its qualifier is checked even though the lower bound is a String.
+    static void qualifiedCapture(Cell<? super String> c) {
+        // :: error: (return.type.incompatible)
         store(c).apply(x -> x.unsigned());
     }
 }
