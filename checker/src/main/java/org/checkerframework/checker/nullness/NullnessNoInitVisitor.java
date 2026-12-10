@@ -1198,10 +1198,10 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
 
     /**
      * Returns the error key for the unboxing of a possibly-null {@code tree}: {@code
-     * condition.nullable} if {@code tree} is a condition, {@code switching.nullable} if it is a
-     * switch selector, and {@code unboxing.of.nullable} otherwise. A result expression of a switch
-     * expression and the second or third operand of a conditional expression get the key of the
-     * switch or conditional expression, possibly parenthesized.
+     * condition.nullable} if {@code tree} is a condition or a case guard, {@code
+     * switching.nullable} if it is a switch selector, and {@code unboxing.of.nullable} otherwise. A
+     * result expression of a switch expression and the second or third operand of a conditional
+     * expression get the key of the switch or conditional expression, possibly parenthesized.
      *
      * @param tree an expression that is unboxed
      * @return the error key for the unboxing of {@code tree}
@@ -1253,6 +1253,8 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
             condition = ((AssertTree) parent).getCondition();
         } else if (parent instanceof ConditionalExpressionTree) {
             condition = ((ConditionalExpressionTree) parent).getCondition();
+        } else if (parent instanceof CaseTree) {
+            condition = CaseUtils.getGuard((CaseTree) parent);
         } else if (parent instanceof SwitchTree) {
             selector = ((SwitchTree) parent).getExpression();
         } else if (TreeUtils.isSwitchExpression(parent)) {
