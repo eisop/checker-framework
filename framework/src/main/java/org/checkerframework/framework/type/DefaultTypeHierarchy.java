@@ -635,9 +635,14 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             // neither supertype nor subtype as a type of that class has a type argument, and there
             // is nothing to compare.
             return true;
+        } else if (!types.isSubtype(subtypeErasure, supertypeErasure)
+                && !TypesUtils.isString(supertype.getUnderlyingType())) {
+            // The Java types are not related. This happens only after an unchecked conversion
+            // that javac performed on a type that it considers raw, but whose type arguments are
+            // known here, as Supplier<Number> where Supplier<Integer> is expected: then the
+            // type argument Number is compared with Integer. Such types are not subtypes.
+            return false;
         } else {
-            // If subtype is not an erased subtype of supertype, then castedAsSuper throws an
-            // exception, which isContainedWithinBounds and visitTypevar_Type handle.
             subtypeAsSuper = AnnotatedTypes.castedAsSuper(typeFactory, subtype, supertype);
         }
 

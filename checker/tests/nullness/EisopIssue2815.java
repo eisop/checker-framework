@@ -57,12 +57,6 @@ public class EisopIssue2815 {
                 }
             }
 
-            class GDeeper<X extends @Nullable Object> {
-                V gget() {
-                    return f;
-                }
-            }
-
             Deeper make() {
                 return new Deeper();
             }

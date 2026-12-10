@@ -14,11 +14,13 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutab
 import org.checkerframework.framework.util.typeinference8.types.ContainsInferenceVariable;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
+import org.checkerframework.framework.util.typeinference8.util.FalseBoundException;
 import org.checkerframework.framework.util.typeinference8.util.InferenceBudgetExceededError;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,6 +32,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 
@@ -183,6 +186,15 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             return new InferenceResult(
                     Collections.emptyList(), false, true, false, true, budget.getMessage());
         } catch (Exception ex) {
+            if (ex instanceof FalseBoundException
+                    && (hasRawJavaReceiver(expressionTree) || hasRawJavaReceiver(outerTree))) {
+                // javac's type of the receiver is raw or a member of a raw type, so javac erased
+                // the method and inferred nothing. The annotated type of the receiver has type
+                // arguments, as for u.new Inner().new Deeper().m(o) for <U extends Outer<String>>,
+                // and under them the Java types of the invocation are not compatible.
+                return new InferenceResult(
+                        Collections.emptyList(), false, true, ex.getLocalizedMessage());
+            }
             if (typeFactory
                     .getChecker()
                     .getBooleanOption("convertTypeArgInferenceCrashToWarning", true)) {
@@ -462,5 +474,25 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         }
         return ContainsInferenceVariable.hasAnyTypeVariable(
                 executableType.getTypeVariables(), param);
+    }
+
+    /**
+     * Returns true if {@code tree} is a method invocation whose receiver has a Java type that is
+     * raw or a member type of a raw type.
+     *
+     * @param tree an expression
+     * @return true if {@code tree} is a method invocation on a receiver with a raw Java type
+     */
+    private static boolean hasRawJavaReceiver(ExpressionTree tree) {
+        if (!(tree instanceof MethodInvocationTree)) {
+            return false;
+        }
+        ExpressionTree receiver = TreeUtils.getReceiverTree(tree);
+        if (receiver == null) {
+            return false;
+        }
+        TypeMirror receiverType = TreeUtils.typeOf(receiver);
+        return receiverType.getKind() == TypeKind.DECLARED
+                && TypesUtils.isRawOrMemberOfRaw(receiverType);
     }
 }
