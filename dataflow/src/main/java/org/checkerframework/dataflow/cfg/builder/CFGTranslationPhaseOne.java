@@ -369,6 +369,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     /** The NullPointerException type . */
     protected final TypeMirror nullPointerExceptionType;
 
+    /** The MatchException type, or null before JDK 21, which has no case guards. */
+    protected final @Nullable TypeMirror matchExceptionType;
+
     /** The OutOfMemoryError type. */
     protected final @Nullable TypeMirror outOfMemoryErrorType;
 
@@ -482,6 +485,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         iterableType = types.erasure(getTypeMirror(Iterable.class));
         negativeArraySizeExceptionType = getTypeMirror(NegativeArraySizeException.class);
         nullPointerExceptionType = getTypeMirror(NullPointerException.class);
+        TypeElement matchExceptionElement = elements.getTypeElement("java.lang.MatchException");
+        matchExceptionType = matchExceptionElement == null ? null : matchExceptionElement.asType();
         outOfMemoryErrorType = maybeGetTypeMirror(OutOfMemoryError.class);
         classCircularityErrorType = maybeGetTypeMirror(ClassCircularityError.class);
         classFormatErrorType = maybeGetTypeMirror(ClassFormatError.class);
@@ -2846,20 +2851,32 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          * @param caseTree a case tree whose CFG to build
          * @param index the index of the case tree in {@link #caseBodyLabels}
          * @param isLastCaseOfExhaustive true if this is the last case of an exhaustive switch
-         *     statement, with no fallthrough to it. In other words, no test of the labels is
+         *     statement or expression. If it is unguarded (JLS 14.11.1), with no guard or with a
+         *     guard that is a constant expression with the value true, no test of its labels is
          *     necessary.
          */
         private void buildCase(CaseTree caseTree, int index, boolean isLastCaseOfExhaustive) {
             boolean isDefaultCase = CaseUtils.isDefaultCaseTree(caseTree);
+            ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
             // If true, no test of labels is necessary.
-            // Unfortunately, if isLastCaseOfExhaustive==TRUE, no flow-sensitive refinement occurs
-            // within the body of the CaseNode.  In the future, that can be performed, but it
-            // requires addition of InfeasibleExitBlock, a new SpecialBlock in the CFG.
-            boolean isTerminalCase = isDefaultCase || isLastCaseOfExhaustive;
+            // Unfortunately, for the unguarded last case of an exhaustive switch, no
+            // flow-sensitive refinement by its labels occurs within its body. In the future, that
+            // can be performed, but it requires addition of InfeasibleExitBlock, a new
+            // SpecialBlock in the CFG.
+            // The last case of an exhaustive switch is tested if it has a guard that must be
+            // evaluated; if it does not match, the switch throws a MatchException. A case whose
+            // guard is a constant expression with the value true is unguarded (JLS 14.11.1): the
+            // attributed type of the guard is the constant true. TreeUtils.isExprConstTrue would
+            // also hold for `effect() || true`, whose evaluation has effects.
+            boolean isTerminalCase =
+                    isDefaultCase
+                            || (isLastCaseOfExhaustive
+                                    && (guardTree == null
+                                            || ((Type) TreeUtils.typeOf(guardTree)).isTrue()));
 
             Label thisBodyLabel = caseBodyLabels[index];
             Label nextBodyLabel = caseBodyLabels[index + 1];
-            // `nextCaseLabel` is not used if isTerminalCase==FALSE.
+            // `nextCaseLabel` is not used if isTerminalCase==TRUE.
             Label nextCaseLabel = new Label();
 
             // Handle the case expressions
@@ -2870,14 +2887,22 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     exprs.add(scan(exprTree, null));
                 }
 
-                ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
-                Node guard = (guardTree == null) ? null : scan(guardTree, null);
-
                 CaseNode test =
                         new CaseNode(
-                                caseTree, selectorExprAssignment, exprs, guard, env.getTypeUtils());
+                                caseTree, selectorExprAssignment, exprs, null, env.getTypeUtils());
                 extendWithNode(test);
-                extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                if (guardTree == null) {
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                } else {
+                    // The guard is evaluated only if the labels match (JLS 14.11.1), so the facts
+                    // that it establishes hold in the body, but not in the next case.
+                    Label guardLabel = new Label();
+                    extendWithExtendedNode(new ConditionalJump(guardLabel, nextCaseLabel));
+                    addLabelForNextNode(guardLabel);
+                    // A guard of type Boolean is unboxed, as is the condition of an if statement.
+                    test.setGuard(unbox(scan(guardTree, null)));
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                }
             }
 
             // Handle the case body
@@ -2911,6 +2936,23 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
             if (!isTerminalCase) {
                 addLabelForNextNode(nextCaseLabel);
+                if (isLastCaseOfExhaustive) {
+                    // No case of the exhaustive switch matched, as the guard of its last case is
+                    // false: the switch throws a MatchException (JLS 14.11.3, 15.28.2).
+                    MarkerNode noMatch =
+                            new MarkerNode(
+                                    caseTree,
+                                    "no case of exhaustive switch #"
+                                            + TreeUtils.treeUids.get(switchTree)
+                                            + " matched",
+                                    env.getTypeUtils());
+                    if (matchExceptionType == null) {
+                        throw new BugInCF("A case guard without java.lang.MatchException");
+                    }
+                    NodeWithExceptionsHolder noMatchHolder =
+                            extendWithNodeWithException(noMatch, matchExceptionType);
+                    noMatchHolder.setTerminatesExecution(true);
+                }
             }
         }
 
