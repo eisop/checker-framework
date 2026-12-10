@@ -361,8 +361,8 @@ the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported 
 A method reference whose function type is that of `java.util.function.Function` and returns a
 captured type variable is now checked like any other method reference: its return type has to be a
 subtype of the captured type variable, not just of the upper bound of the captured type variable.
-This fixes a missed `methodref.return.invalid` error for an unbound or static method reference
-that returns `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
+This fixes a missed `methodref.return.invalid` error for a method reference that returns
+`@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
 ### Implementation details
