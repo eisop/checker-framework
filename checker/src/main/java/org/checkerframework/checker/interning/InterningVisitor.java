@@ -843,7 +843,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         if (args.size() != 1) {
                             return false;
                         }
-                        ExpressionTree arg = args.get(0);
+                        ExpressionTree arg = TreeUtils.withoutParens(args.get(0));
                         if (!(arg instanceof IdentifierTree)) {
                             return false;
                         }
@@ -854,11 +854,12 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                             return false;
                         }
                         MemberSelectTree member = (MemberSelectTree) exp;
-                        if (!(member.getExpression() instanceof IdentifierTree)) {
+                        ExpressionTree receiver = TreeUtils.withoutParens(member.getExpression());
+                        if (!(receiver instanceof IdentifierTree)) {
                             return false;
                         }
 
-                        Element refElt = TreeUtils.elementFromUse(member.getExpression());
+                        Element refElt = TreeUtils.elementFromUse(receiver);
 
                         if (!((refElt.equals(lhs) && argElt.equals(rhs))
                                 || (refElt.equals(rhs) && argElt.equals(lhs)))) {

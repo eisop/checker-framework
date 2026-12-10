@@ -59,6 +59,16 @@ public class ParenthesizedLiteral implements Comparable<ParenthesizedLiteral> {
         return (a == b) || a.compareTo(b) == 0;
     }
 
+    boolean compareToParenthesizedOperands(ParenthesizedLiteral a, ParenthesizedLiteral b) {
+        return ((a) == (b)) || ((a).compareTo((b)) == ((0)));
+    }
+
+    boolean compareToParenthesizedOtherArgument(
+            ParenthesizedLiteral a, ParenthesizedLiteral b, ParenthesizedLiteral c) {
+        // :: error: (not.interned)
+        return (a == b) || ((a).compareTo((c)) == 0);
+    }
+
     boolean compareToParenthesizedNotZero(ParenthesizedLiteral a, ParenthesizedLiteral b) {
         // :: error: (not.interned)
         return (a == b) || (a.compareTo(b) == 1);
