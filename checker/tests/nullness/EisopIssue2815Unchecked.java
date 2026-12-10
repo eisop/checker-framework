@@ -1,7 +1,8 @@
 // Code that javac accepts only with an unchecked conversion, because it types u.new One() and
 // u.new Inner().new Deeper() as members of a raw type and erases their members, but that is not
 // well-typed under the type arguments of the bound of U. Such code gets an ordinary error.
-// From JDK 26 on, javac rejects this code.
+// From JDK 26 on, javac rejects this code. EisopIssue2815UncheckedVar.java has the cases that need
+// `var`.
 // @above-java25-jdk-skip-test
 
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -104,6 +105,8 @@ public class EisopIssue2815Unchecked {
 
     static <M extends Integer> void take(Supplier<M> s) {}
 
+    static <T extends @Nullable Object> void consume(Supplier<T> s) {}
+
     static <T extends @Nullable Object> T id(T t) {
         return t;
     }
@@ -134,11 +137,6 @@ public class EisopIssue2815Unchecked {
         id(u.new Inner().new Deeper(1).pick(o));
         // :: error: (type.arguments.not.inferred)
         Collections.singletonList(u.new Inner().new Deeper(1).pick(o));
-        var d = u.new Inner().new Deeper(1);
-        // :: error: (type.arguments.not.inferred)
-        d.pick(o);
-        // :: error: (type.arguments.not.inferred)
-        take(d);
 
         // :: error: (type.arguments.not.inferred)
         Box.take(u.new One().self());
@@ -156,5 +154,15 @@ public class EisopIssue2815Unchecked {
         id(u.new One().pick(o));
         // :: error: (type.arguments.not.inferred)
         Collections.singletonList(u.new One().pick(o));
+    }
+
+    // The invocation in the lambda takes part in the inference of consume.
+    <U extends Outer<Number>> void lambdas(U u, Object o) {
+        // :: error: (type.arguments.not.inferred)
+        consume(() -> u.new Inner().new Deeper(1).pick(o));
+        consume(() -> u.new Inner().new Deeper(1).pick(1));
+        // :: error: (type.arguments.not.inferred)
+        consume(() -> u.new One().pick(o));
+        consume(() -> u.new One().pick(1));
     }
 }

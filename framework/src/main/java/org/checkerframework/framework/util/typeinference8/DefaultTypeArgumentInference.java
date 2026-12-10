@@ -490,9 +490,12 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
      * Inner()} for {@code <U extends Outer<String>>}, or an expression whose type derives from one:
      * javac erases the members of its type, and the Checker Framework does not.
      *
-     * <p>The scanner does not ask for the annotated type of the tree it is started on or of a poly
-     * expression, and does not look into the bodies of lambdas and classes: these types can depend
-     * on the inference that failed.
+     * <p>The scanner does not ask for the annotated type of the tree it is started on, of a poly
+     * expression, or of an expression in the body of a lambda, and does not look into the bodies of
+     * classes: these types can depend on the inference that failed. In the body of a lambda, which
+     * takes part in the inference of the invocation that it is an argument of, the scanner only
+     * recognizes an expression whose Java type is a member type of a type variable, as {@code u.new
+     * Inner()}, from which the other such expressions derive.
      */
     private static class JavacOnlyRawScanner extends TreeScanner<Boolean, Void> {
 
@@ -501,6 +504,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
 
         /** The tree that {@link #scan(Tree, Void)} was first called on, or null before that. */
         private @Nullable Tree root;
+
+        /** True while the body of a lambda is scanned. */
+        private boolean inLambda = false;
 
         /**
          * Creates a scanner.
@@ -520,7 +526,8 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             if (isRoot) {
                 root = tree;
             }
-            return isJavacOnlyRaw(tree, !isRoot) || Boolean.TRUE.equals(super.scan(tree, p));
+            return isJavacOnlyRaw(tree, !isRoot && !inLambda)
+                    || Boolean.TRUE.equals(super.scan(tree, p));
         }
 
         @Override
@@ -530,7 +537,13 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
 
         @Override
         public Boolean visitLambdaExpression(LambdaExpressionTree tree, Void p) {
-            return false;
+            boolean oldInLambda = inLambda;
+            inLambda = true;
+            try {
+                return scan(tree.getBody(), p);
+            } finally {
+                inLambda = oldInLambda;
+            }
         }
 
         @Override
@@ -561,6 +574,7 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                         return false;
                     }
                     break;
+                case ARRAY_ACCESS:
                 case METHOD_INVOCATION:
                 case NEW_CLASS:
                     break;
