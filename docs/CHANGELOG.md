@@ -392,8 +392,12 @@ it considers the creation raw, can now get errors, as for assigning a `Supplier<
 A type argument that is not even a Java subtype of the expected one, as after an unchecked
 conversion of a type that `javac` considers raw, no longer crashes the subtype check with an
 `AsSuperVisitor` error; the types are not subtypes. Likewise, type argument inference reports
-`type.arguments.not.inferred` instead of crashing for an invocation of a generic method whose
-receiver `javac` considers raw, if the arguments do not fit the type arguments of the receiver.
+`type.arguments.not.inferred` instead of crashing for an invocation, constructor invocation, or
+method reference whose Java types do not fit the type arguments of an expression in it that `javac`
+considers raw but the Checker Framework does not, as `u.new Inner()` and `u.new Inner().new Deeper()`
+above. `javac` erases the generic methods of such an expression; an invocation of one as an argument
+of another generic method, as `id(u.new Inner().pick(x))`, no longer crashes with an
+`AssertionError`, and its type arguments are inferred.
 
 Type argument inference uses the capture of the type before `::` of a method reference, as it does
 for the receiver of the equivalent method invocation in a lambda. This removes a false

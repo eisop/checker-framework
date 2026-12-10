@@ -1,8 +1,10 @@
 // An inner class instance creation whose enclosing instance was itself created through an enclosing
 // instance of a type variable or intersection type. javac's type of such a creation is a member
-// type of a raw type.
+// type of a raw type. javac erases the generic methods of such a creation and of u.new One().
 
 import java.io.Serializable;
+import java.util.Collections;
+import java.util.function.Function;
 
 @SuppressWarnings("unchecked") // javac types the nested instance creations as raw
 public class EisopIssue2815 {
@@ -11,6 +13,16 @@ public class EisopIssue2815 {
 
         Outer(V f) {
             this.f = f;
+        }
+
+        class One {
+            <M extends V> M pick(M m) {
+                return m;
+            }
+
+            <M> M any(M m) {
+                return m;
+            }
         }
 
         class Inner {
@@ -30,6 +42,14 @@ public class EisopIssue2815 {
                 }
 
                 void dset(V v) {}
+
+                <M extends V> M pick(M m) {
+                    return m;
+                }
+
+                <M> M any(M m) {
+                    return m;
+                }
 
                 class Deepest {
                     V zget() {
@@ -53,6 +73,23 @@ public class EisopIssue2815 {
         SubRaw(Object f) {
             super(f);
         }
+    }
+
+    static <T> T id(T t) {
+        return t;
+    }
+
+    <U extends Outer<String>> void genericMethods(U u, String s, Integer i) {
+        Object o1 = u.new Inner().new Deeper().pick(s);
+        Object o2 = id(u.new Inner().new Deeper().pick(s));
+        Object o3 = id(u.new Inner().new Deeper().any(i));
+        Object o4 = Collections.singletonList(u.new Inner().new Deeper().any(i));
+        Function<String, Object> f1 = u.new Inner().new Deeper()::pick;
+        Object o5 = u.new One().pick(s);
+        Object o6 = id(u.new One().pick(s));
+        Object o7 = id(u.new One().any(i));
+        Object o8 = Collections.singletonList(u.new One().any(i));
+        Function<String, Object> f2 = u.new One()::pick;
     }
 
     <U extends Outer<String>> void typeVariable(U u, String s) {

@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -7,9 +8,13 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreeScanner;
+import com.sun.tools.javac.code.Type;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
+import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.util.typeinference8.types.ContainsInferenceVariable;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
@@ -28,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.type.DeclaredType;
@@ -187,11 +193,12 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                     Collections.emptyList(), false, true, false, true, budget.getMessage());
         } catch (Exception ex) {
             if (ex instanceof FalseBoundException
-                    && (hasRawJavaReceiver(expressionTree) || hasRawJavaReceiver(outerTree))) {
-                // javac's type of the receiver is raw or a member of a raw type, so javac erased
-                // the method and inferred nothing. The annotated type of the receiver has type
-                // arguments, as for u.new Inner().new Deeper().m(o) for <U extends Outer<String>>,
-                // and under them the Java types of the invocation are not compatible.
+                    && new JavacOnlyRawScanner(typeFactory).scan(outerTree, null)) {
+                // An expression of the invocation has a type that javac considers raw, so javac
+                // erased its members or converted it without a check, and did not infer with its
+                // type arguments. Its annotated type has type arguments, as u.new Inner() has for
+                // <U extends Outer<String>>, and under them the Java types of the invocation are
+                // not compatible. That is an error in the program rather than in the inference.
                 return new InferenceResult(
                         Collections.emptyList(), false, true, ex.getLocalizedMessage());
             }
@@ -477,22 +484,109 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
     }
 
     /**
-     * Returns true if {@code tree} is a method invocation whose receiver has a Java type that is
-     * raw or a member type of a raw type.
+     * Returns true for a tree that contains an expression whose Java type javac considers raw, but
+     * that is not raw for the Checker Framework. Such an expression is an inner class instance
+     * creation whose enclosing instance has a type variable or intersection type, as {@code u.new
+     * Inner()} for {@code <U extends Outer<String>>}, or an expression whose type derives from one:
+     * javac erases the members of its type, and the Checker Framework does not.
      *
-     * @param tree an expression
-     * @return true if {@code tree} is a method invocation on a receiver with a raw Java type
+     * <p>The scanner does not ask for the annotated type of the tree it is started on or of a poly
+     * expression, and does not look into the bodies of lambdas and classes: these types can depend
+     * on the inference that failed.
      */
-    private static boolean hasRawJavaReceiver(ExpressionTree tree) {
-        if (!(tree instanceof MethodInvocationTree)) {
+    private static class JavacOnlyRawScanner extends TreeScanner<Boolean, Void> {
+
+        /** The type factory. */
+        private final AnnotatedTypeFactory typeFactory;
+
+        /** The tree that {@link #scan(Tree, Void)} was first called on, or null before that. */
+        private @Nullable Tree root;
+
+        /**
+         * Creates a scanner.
+         *
+         * @param typeFactory the type factory
+         */
+        JavacOnlyRawScanner(AnnotatedTypeFactory typeFactory) {
+            this.typeFactory = typeFactory;
+        }
+
+        @Override
+        public Boolean scan(Tree tree, Void p) {
+            if (tree == null) {
+                return false;
+            }
+            boolean isRoot = root == null;
+            if (isRoot) {
+                root = tree;
+            }
+            return isJavacOnlyRaw(tree, !isRoot) || Boolean.TRUE.equals(super.scan(tree, p));
+        }
+
+        @Override
+        public Boolean reduce(Boolean r1, Boolean r2) {
+            return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2);
+        }
+
+        @Override
+        public Boolean visitLambdaExpression(LambdaExpressionTree tree, Void p) {
             return false;
         }
-        ExpressionTree receiver = TreeUtils.getReceiverTree(tree);
-        if (receiver == null) {
+
+        @Override
+        public Boolean visitClass(ClassTree tree, Void p) {
             return false;
         }
-        TypeMirror receiverType = TreeUtils.typeOf(receiver);
-        return receiverType.getKind() == TypeKind.DECLARED
-                && TypesUtils.isRawOrMemberOfRaw(receiverType);
+
+        /**
+         * Returns true if {@code tree} is an expression, other than the name of a type, whose Java
+         * type javac considers raw, but that is not raw for the Checker Framework.
+         *
+         * @param tree a tree
+         * @param useAnnotatedType whether the annotated type of {@code tree} may be computed
+         * @return true if javac considers the type of the expression {@code tree} raw, but the
+         *     Checker Framework does not
+         */
+        private boolean isJavacOnlyRaw(Tree tree, boolean useAnnotatedType) {
+            switch (tree.getKind()) {
+                case IDENTIFIER:
+                case MEMBER_SELECT:
+                    Element element = TreeUtils.elementFromTree(tree);
+                    if (element == null
+                            || element.getKind() == ElementKind.PACKAGE
+                            || element.getKind().isClass()
+                            || element.getKind().isInterface()) {
+                        // The name of a type, as before the dot of a static method invocation.
+                        // javac's type of it is the erasure of the type.
+                        return false;
+                    }
+                    break;
+                case METHOD_INVOCATION:
+                case NEW_CLASS:
+                    break;
+                default:
+                    return false;
+            }
+            TypeMirror javaType = TreeUtils.typeOf(tree);
+            if (javaType == null
+                    || javaType.getKind() != TypeKind.DECLARED
+                    || !((Type) javaType).isRaw()) {
+                return false;
+            }
+            if (!TypesUtils.isRawOrMemberOfRaw(javaType)) {
+                // A member type of a type variable, as the type U.Inner of u.new Inner(): javac
+                // considers it raw, but it is raw only if the bound of the type variable is.
+                return true;
+            }
+            if (!useAnnotatedType || InferenceFactory.isPolyExpression((ExpressionTree) tree)) {
+                return false;
+            }
+            // The Java type is raw, but the annotated type need not be, as that of
+            // u.new Inner().new Deeper(), whose Java type is Outer.Inner.Deeper.
+            AnnotatedTypeMirror type = typeFactory.getAnnotatedType(tree);
+            return type.getKind() == TypeKind.DECLARED
+                    && !((AnnotatedDeclaredType) type).isUnderlyingTypeRaw()
+                    && !TypesUtils.isRawOrMemberOfRaw(type.getUnderlyingType());
+        }
     }
 }
