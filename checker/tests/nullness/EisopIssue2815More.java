@@ -1,10 +1,9 @@
 // More cases of EisopIssue2815.java: constructors with varargs and generic parameters, a generic
-// middle class, a receiver whose type variable is bounded by an inner class, and code that javac
-// accepts only with an unchecked conversion, because it types the creation as a member of a raw
-// type, but that is not well-typed under the type arguments of the bound. Such code gets an
-// ordinary error. javac also erases the generic methods and constructors of u.new One() and of
-// u.new Inner().new Deeper(); their type arguments are inferred here, also if the invocation is an
-// argument of another generic method.
+// middle class, a receiver whose type variable is bounded by an inner class, and generic methods
+// and constructors of u.new One() and of u.new Inner().new Deeper(), whose type arguments are
+// inferred here, also if the invocation is an argument of another generic method. Before JDK 26,
+// javac erases these generic methods and constructors. EisopIssue2815Unchecked.java has the code
+// that javac accepts only for that reason.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -133,17 +132,6 @@ public class EisopIssue2815More {
         i.new Deeper(1).new Deepest().zset(null);
     }
 
-    <U extends Outer<Number>> void unchecked(U u, Object o) {
-        // :: error: (assignment.type.incompatible)
-        Supplier<Integer> s1 = u.new Inner().new Deeper(1);
-        // :: error: (assignment.type.incompatible)
-        Supplier<Integer> s2 = u.new Inner().new Deeper(1).self();
-        Supplier<Number> s3 = u.new Inner().new Deeper(1).self();
-        // :: error: (type.arguments.not.inferred)
-        u.new Inner().new Deeper(1).pick(o);
-        u.new Inner().new Deeper(1).pick(1);
-    }
-
     // javac erases the generic methods and constructors, so these invocations are not poly
     // expressions for javac.
     <U extends Outer<Number>> void nested(U u, @Nullable String ns) {
@@ -167,44 +155,5 @@ public class EisopIssue2815More {
         id(u.new One().lst(1)).hashCode();
         u.new One(1).get().hashCode();
         Function<Integer, Object> g = u.new One()::pick;
-    }
-
-    <U extends Outer<Number>> void uncheckedInference(U u, Object o) {
-        // :: error: (type.arguments.not.inferred)
-        Box.take(u.new Inner().new Deeper(1).self());
-        // :: error: (type.arguments.not.inferred)
-        NotGeneric.take(u.new Inner().new Deeper(1).self());
-        // :: error: (type.arguments.not.inferred)
-        take(u.new Inner().new Deeper(1).self());
-        // :: error: (type.arguments.not.inferred)
-        u.new Inner().new Deeper(o, 2, 3);
-        // :: error: (type.arguments.not.inferred)
-        Function<Object, Object> f = u.new Inner().new Deeper(1)::pick;
-        // :: error: (type.arguments.not.inferred)
-        id(u.new Inner().new Deeper(1).pick(o));
-        // :: error: (type.arguments.not.inferred)
-        Collections.singletonList(u.new Inner().new Deeper(1).pick(o));
-        var d = u.new Inner().new Deeper(1);
-        // :: error: (type.arguments.not.inferred)
-        d.pick(o);
-        // :: error: (type.arguments.not.inferred)
-        take(d);
-
-        // :: error: (type.arguments.not.inferred)
-        Box.take(u.new One().self());
-        // :: error: (type.arguments.not.inferred)
-        NotGeneric.take(u.new One().self());
-        // :: error: (type.arguments.not.inferred)
-        take(u.new One().self());
-        // :: error: (type.arguments.not.inferred)
-        u.new One(o);
-        // :: error: (type.arguments.not.inferred)
-        Function<Object, Object> g = u.new One()::pick;
-        // :: error: (type.arguments.not.inferred)
-        u.new One().pick(o);
-        // :: error: (type.arguments.not.inferred)
-        id(u.new One().pick(o));
-        // :: error: (type.arguments.not.inferred)
-        Collections.singletonList(u.new One().pick(o));
     }
 }
