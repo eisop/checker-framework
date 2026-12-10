@@ -1117,8 +1117,13 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                 // the other, as for "@Nullable CAP <: CAP".
                 return isSubtypeAsSameTypeVariable(subtype, supertype);
             }
-            if (isContainedWithinBounds(
-                    subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
+            // A capture of `? extends U` is never the same type as a capture of `? super L`: it
+            // is a subtype only if it is a subtype of L, which is checked below. Being within the
+            // bounds of the supertype would only show that L is a subtype of it.
+            if ((supertype.getLowerBound().getKind() == TypeKind.NULL
+                            || subtype.getLowerBound().getKind() != TypeKind.NULL)
+                    && isContainedWithinBounds(
+                            subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
                 return true;
             }
         }

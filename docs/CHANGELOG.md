@@ -87,8 +87,10 @@ variable with a lower bound, such as `l.add(u)` for a `List<? super @Signed Inte
 
 A type argument that is a captured type variable with a different qualifier is no longer accepted
 for that captured type variable: a `Box<@Nullable CAP>` is not a `Box<CAP>`, as for any other type
-variable. It was accepted for a method reference or a lambda that returns such a type, as in
-`store(widen(ci)).apply(c -> nullBox(c))`.
+variable. A captured type variable is no longer a subtype of the capture of a `? super` wildcard
+merely because it is within the bounds of that wildcard, so a `List<? super CAP>` is not a
+`List<? super @Nullable CAP>`. Both were accepted for a method reference or a lambda that returns
+such a type, as in `store(widen(ci)).apply(c -> nullBox(c))`.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
@@ -490,6 +492,7 @@ eisop#2820
 eisop#2823
 eisop#2826
 eisop#2827
+eisop#2828
 eisop#2833
 eisop#2852
 
