@@ -1012,8 +1012,18 @@ public class InferenceFactory {
         // parameterization.
         AnnotatedTypeMirror referenceType = enclosingType;
         if (enclosingType.getKind() == TypeKind.DECLARED) {
+            // The type to search for the compile-time declaration is the capture of the type
+            // before :: and of its enclosing types (JLS 15.13.1), so that the type of a member of
+            // Cell<? super Integer> or Cell<? super Integer>.Inner mentions a captured type
+            // variable, as the type of the equivalent method invocation does. makeGround then
+            // substitutes the type arguments, including those of the enclosing types, and replaces
+            // the wildcards that capture conversion leaves, such as the type arguments of a raw
+            // type.
             enclosingType =
-                    AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
+                    AbstractType.makeGround(
+                            AbstractType.captureWithEnclosingTypes(
+                                    (AnnotatedDeclaredType) enclosingType, context),
+                            typeFactory);
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
@@ -1160,6 +1170,19 @@ public class InferenceFactory {
      * @return the least upper bounds of {@code properTypes}
      */
     public ProperType lub(Set<ProperType> properTypes) {
+        return lub(properTypes, null);
+    }
+
+    /**
+     * Returns the least upper bounds of {@code properTypes}, whose Java type is {@code javaLub} if
+     * it is not null.
+     *
+     * @param properTypes types to lub
+     * @param javaLub the Java type of the least upper bound, or null to compute it with javac's
+     *     least upper bound
+     * @return the least upper bounds of {@code properTypes}
+     */
+    public ProperType lub(Set<ProperType> properTypes, @Nullable TypeMirror javaLub) {
         if (properTypes.isEmpty()) {
             return null;
         }
@@ -1175,7 +1198,7 @@ public class InferenceFactory {
                 lubTM = tm;
                 ignoreAnnotations = properType.ignoreAnnotations;
             } else {
-                lubTM = lub(context.env, lubTM, tm);
+                lubTM = javaLub != null ? javaLub : lub(context.env, lubTM, tm);
                 AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
                 lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
                 if (properType.ignoreAnnotations != ignoreAnnotations) {
