@@ -117,4 +117,12 @@ public class EisopIssue2833 {
         ls.add(flag ? makeNullable() : s);
         ls.add(flag ? "a" : s);
     }
+
+    // A conditional is checked by its result expressions, which keeps the type arguments that its
+    // least upper bound drops.
+    void nestedTypeArgument(List<? super List<String>> l, List<String> ls) {
+        // :: error: (argument.type.incompatible)
+        l.add(flag ? new java.util.ArrayList<@Nullable String>() : ls);
+        l.add(flag ? new java.util.ArrayList<String>() : ls);
+    }
 }

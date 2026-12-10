@@ -95,4 +95,36 @@ public class EisopIssue2833Capture {
         // :: error: (assignment.type.incompatible)
         unsigned.b = si;
     }
+
+    // A primitive value is compared with the lower bound of a captured type variable, as a boxed
+    // value is.
+    static void primitives(
+            java.util.List<? super @Signed Integer> l,
+            Cell<? super @Signed Integer> c,
+            @Unsigned int u,
+            @Signed int si,
+            @Unsigned Integer boxed,
+            boolean flag) {
+        // :: error: (argument.type.incompatible)
+        l.add(u);
+        // :: error: (argument.type.incompatible)
+        l.add(boxed);
+        // :: error: (assignment.type.incompatible)
+        c.b = u;
+        // :: error: (return.type.incompatible)
+        update(c, x -> u);
+        // :: error: (return.type.incompatible)
+        update(c, x -> flag ? x.b : u);
+        l.add(si);
+        c.b = si;
+        update(c, x -> flag ? x.b : si);
+    }
+
+    // A primitive branch of a conditional for a Cell<@Signed Integer> stores an @Unsigned value.
+    static @Signed Integer primitiveFlow(@Signed Integer s, @Unsigned int u) {
+        Cell<@Signed Integer> c = new Cell<@Signed Integer>(s, 0);
+        // :: error: (return.type.incompatible)
+        update(c, x -> u);
+        return c.b;
+    }
 }

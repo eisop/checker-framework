@@ -1,7 +1,8 @@
 // @below-java14-jdk-skip-test
 
-// The type of a conditional or switch expression of a capture of a wildcard with a lower bound,
-// whose Java type is not relevant to the checker, is a subtype of the capture.
+// A conditional or switch expression passed where a capture of a wildcard with a lower bound is
+// expected is checked by its result expressions, which are Strings or Integers here, not by their
+// least upper bound, the captured type variable.
 
 import java.util.List;
 import java.util.function.Function;

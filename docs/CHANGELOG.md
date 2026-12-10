@@ -79,7 +79,11 @@ method invocation, as `store(widen(ci)).apply(c -> c.nullValue())`. A conditiona
 expression of type `String` or `Integer` passed to a `List<? super String>` or
 `List<? super Integer>` no longer causes false errors in the Signedness and Index Checkers: such an
 expression, whose type is a captured type variable, is checked by its result expressions, and an
-error is reported at the result expression that is not compatible.
+error is reported at the result expression that is not compatible. This also reports a result
+expression that is not compatible with the capture, as for `ls.add(flag ? s : ns)` with a
+`@Nullable String ns`, which was not reported. A primitive value assigned to a captured type
+variable with a lower bound, such as `l.add(u)` for a `List<? super @Signed Integer>` and an
+`@Unsigned int u`, is now checked against the lower bound, as a boxed value is.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target

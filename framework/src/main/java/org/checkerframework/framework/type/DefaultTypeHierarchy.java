@@ -970,6 +970,13 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitPrimitive_Typevar(
             AnnotatedPrimitiveType subtype, AnnotatedTypeVariable supertype, Void p) {
+        // As for any other type, the value has to be below the lower bound of the type variable,
+        // such as the capture of `? super Integer`, as it is assignable to every type that the
+        // type variable stands for. A primitive is assignable to a type variable only if it has
+        // such a lower bound.
+        if (supertype.getLowerBound().getKind() != TypeKind.NULL) {
+            return AtmCombo.accept(subtype, supertype.getLowerBound(), null, this);
+        }
         return AtmCombo.accept(subtype, supertype.getUpperBound(), null, this);
     }
 
