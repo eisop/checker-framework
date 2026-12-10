@@ -65,4 +65,17 @@ public class EisopIssue2827 {
         store(c).apply(Cell::value);
         store(c).apply(EisopIssue2827::staticValue);
     }
+
+    // A capture whose lower bound is @Tainted accepts a @Tainted B.
+    static void taintedLowerBound(Cell<? super @Tainted Integer> c) {
+        store(c).apply(Cell::taintedValue);
+        store(c).apply(c2 -> c2.taintedValue());
+    }
+
+    static void untaintedLowerBound(Cell<? super @Untainted Integer> c) {
+        // :: error: (methodref.return.invalid)
+        store(c).apply(Cell::taintedValue);
+        // :: error: (return.type.incompatible)
+        store(c).apply(c2 -> c2.taintedValue());
+    }
 }

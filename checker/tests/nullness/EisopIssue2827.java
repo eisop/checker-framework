@@ -144,4 +144,20 @@ public class EisopIssue2827 {
         storeBound(c).apply(c2 -> c::nullValueOf);
         storeBound(c).apply(c2 -> c::valueOf);
     }
+
+    // A capture whose lower bound is @Nullable accepts a @Nullable B.
+    static void nullableLowerBound(Cell<? super @Nullable Integer> c) {
+        store(c).apply(Cell::nullValue);
+        store(c).apply(c2 -> c2.nullValue());
+        storeBound(c).apply(c2 -> c2::nullValueOf);
+    }
+
+    static void nonNullLowerBound(Cell<? super Integer> c) {
+        // :: error: (methodref.return.invalid)
+        store(c).apply(Cell::nullValue);
+        // :: error: (return.type.incompatible)
+        store(c).apply(c2 -> c2.nullValue());
+        // :: error: (methodref.return.invalid)
+        storeBound(c).apply(c2 -> c2::nullValueOf);
+    }
 }
