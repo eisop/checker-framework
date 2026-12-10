@@ -681,9 +681,8 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
 
                         if (tree.getKind() == Tree.Kind.CONDITIONAL_OR) {
                             if (TreeUtils.sameTree(leftTree, topBinaryTree)) {
-                                // left is "a==b"
-                                // check right, which should be a.equals(b) or b.equals(a) or
-                                // similar
+                                // The left operand is a == b; the right operand should be
+                                // a.equals(b), b.equals(a), or similar.
                                 return visit(rightTree, p);
                             } else {
                                 return false;
@@ -691,7 +690,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         }
 
                         if (tree.getKind() == Tree.Kind.CONDITIONAL_AND) {
-                            // looking for: (a != null && a.equals(b)))
+                            // looking for: (a != null && a.equals(b))
                             if (isNeqNull(leftTree, left, right)) {
                                 return visit(rightTree, p);
                             }
@@ -788,48 +787,35 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         Element lhs = TreeUtils.elementFromUse((IdentifierTree) left);
         Element rhs = TreeUtils.elementFromUse((IdentifierTree) right);
 
-        // looking for ((a == b || a.compareTo(b) == 0)
+        // looking for (a == b || a.compareTo(b) == 0)
         Heuristics.Matcher matcherEqOrCompareTo =
                 new Heuristics.Matcher() {
 
                     @Override
                     public Boolean visitBinary(BinaryTree tree, Void p) {
-                        if (tree.getKind() == Tree.Kind.EQUAL_TO) { // a.compareTo(b) == 0
-                            // Looking for a.compareTo(b) or b.compareTo(a); visit unwraps
-                            // parentheses.
-                            ExpressionTree leftTree = tree.getLeftOperand();
-                            // Looking for 0.
+                        if (tree.getKind() == Tree.Kind.EQUAL_TO) {
+                            // Looking for a.compareTo(b) == 0 or b.compareTo(a) == 0. visit
+                            // unwraps the parentheses of the left operand.
                             ExpressionTree rightTree =
                                     TreeUtils.withoutParens(tree.getRightOperand());
-
-                            if (rightTree.getKind() != Tree.Kind.INT_LITERAL) {
+                            if (rightTree.getKind() != Tree.Kind.INT_LITERAL
+                                    || !((LiteralTree) rightTree).getValue().equals(0)) {
                                 return false;
                             }
-                            LiteralTree rightLiteral = (LiteralTree) rightTree;
-                            if (!rightLiteral.getValue().equals(0)) {
-                                return false;
-                            }
-
-                            return visit(leftTree, p);
-                        } else {
-                            // a == b || a.compareTo(b) == 0
-                            // Looking for a == b.
-                            @SuppressWarnings(
-                                    "interning:assignment.type.incompatible" // AST node comparisons
-                            )
-                            @InternedDistinct ExpressionTree leftTree =
-                                    TreeUtils.withoutParens(tree.getLeftOperand());
-                            // Looking for a.compareTo(b) == 0 or b.compareTo(a) == 0.
-                            ExpressionTree rightTree =
-                                    TreeUtils.withoutParens(tree.getRightOperand());
-                            if (leftTree != topBinaryTree) {
-                                return false;
-                            }
-                            if (rightTree.getKind() != Tree.Kind.EQUAL_TO) {
-                                return false;
-                            }
-                            return visit(rightTree, p);
+                            return visit(tree.getLeftOperand(), p);
                         }
+
+                        // Looking for a == b || a.compareTo(b) == 0, where a == b is
+                        // topBinaryTree.
+                        // The comparison of AST nodes by identity is intended.
+                        @SuppressWarnings("interning:not.interned")
+                        boolean leftIsTop =
+                                TreeUtils.withoutParens(tree.getLeftOperand()) == topBinaryTree;
+                        ExpressionTree rightTree = TreeUtils.withoutParens(tree.getRightOperand());
+                        if (!leftIsTop || rightTree.getKind() != Tree.Kind.EQUAL_TO) {
+                            return false;
+                        }
+                        return visit(rightTree, p);
                     }
 
                     @Override
