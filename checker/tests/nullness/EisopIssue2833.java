@@ -98,4 +98,23 @@ public class EisopIssue2833 {
         nullable.b = makeNonNull();
         nullable.set(makeNonNull());
     }
+
+    // A conditional expression with a null branch stored into a capture of a wildcard
+    // with a non-null lower bound.
+    static boolean flag;
+
+    void conditionalIntoSuper(
+            List<? super String> ls, Box<? super String> bs, String s, @Nullable String ns) {
+        // :: error: (argument.type.incompatible)
+        ls.add(flag ? "a" : null);
+        // :: error: (argument.type.incompatible)
+        ls.add(flag ? s : ns);
+        // :: error: (assignment.type.incompatible)
+        bs.b = flag ? s : ns;
+        // :: error: (argument.type.incompatible)
+        bs.set(flag ? "a" : null);
+        // :: error: (argument.type.incompatible)
+        ls.add(flag ? makeNullable() : s);
+        ls.add(flag ? "a" : s);
+    }
 }

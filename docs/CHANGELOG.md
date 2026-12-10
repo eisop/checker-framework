@@ -75,7 +75,9 @@ should be the same, as for two uses of the same type variable, so storing the `@
 such a generic method into a field of a `Cell<? super Integer>` is still reported. For the same
 reason, a lambda that returns `@Nullable B` where the capture `B` is expected, or a bound method
 reference on the lambda's parameter, is now reported also if the capture is that of the result of a
-method invocation, as `store(widen(ci)).apply(c -> c.nullValue())`.
+method invocation, as `store(widen(ci)).apply(c -> c.nullValue())`. A conditional or switch
+expression of type `String` or `Integer` passed to a `List<? super String>` or
+`List<? super Integer>` no longer causes false errors in the Signedness and Index Checkers.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target

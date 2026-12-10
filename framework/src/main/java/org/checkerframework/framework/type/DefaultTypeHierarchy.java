@@ -1098,9 +1098,9 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             if ((subtype.getAnnotationInHierarchy(currentTop) != null
                             || supertype.getAnnotationInHierarchy(currentTop) != null)
                     && haveSameJavaBounds((TypeVariable) subTM, (TypeVariable) superTM)) {
-                // Two captures of the same wildcard: compare them as the same type variable, so
-                // that a qualifier written on one of them is compared with a bound of the other,
-                // as for "@Nullable CAP <: CAP".
+                // Two captures with the same Java bounds: compare them as the same type
+                // variable, so that a qualifier written on one of them is compared with a bound of
+                // the other, as for "@Nullable CAP <: CAP".
                 return isSubtypeAsSameTypeVariable(subtype, supertype);
             }
             if (isContainedWithinBounds(
@@ -1117,8 +1117,8 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     }
 
     /**
-     * Returns true if the two type variables have the same upper and the same lower bounds, as two
-     * captures of the same wildcard.
+     * Returns true if the two type variables have the same Java upper bounds and the same Java
+     * lower bounds.
      *
      * @param a a type variable
      * @param b a type variable
@@ -1184,7 +1184,11 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                     AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
             AnnotationMirror superLB =
                     qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
-            return qualHierarchy.isSubtypeShallow(subtypeAnno, subTM, superLB, superTM);
+            // The qualifier is on the lower bound, so use the Java type of the lower bound: it,
+            // not the type variable, decides whether the qualifier is relevant. This matters for
+            // the capture of a wildcard with a lower bound, such as `? super String`.
+            return qualHierarchy.isSubtypeShallow(
+                    subtypeAnno, subTM, superLB, supertype.getLowerBound().getUnderlyingType());
         } else if (!subtypeHasAnno && supertypeHasAnno) {
             // This is the case "T <: @A T" where T is a type variable.
             // TODO: should this also test the lower bounds?
