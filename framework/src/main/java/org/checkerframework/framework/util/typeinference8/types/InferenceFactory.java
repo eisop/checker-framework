@@ -819,6 +819,15 @@ public class InferenceFactory {
             executableType = constructorTypeForInference(typeFactory, (NewClassTree) invocation);
         }
         ExecutableType javaType = getTypeOfMethodAdaptedToUse(invocation, context);
+        if (javaType.getTypeVariables().isEmpty() && !executableType.getTypeVariables().isEmpty()) {
+            // javac considers the receiver raw, so its type of the method is the erasure and has
+            // no type parameters, but the annotated type of the receiver is not raw and the
+            // annotated method type is generic. This is so for a receiver whose enclosing type
+            // is a type variable, as u.new Inner() for <U extends Outer<String>>. Use the Java
+            // type that corresponds to the annotated method type, as for an invocation that is
+            // not nested in another one.
+            javaType = executableType.getUnderlyingType();
+        }
         return new InvocationType(executableType, javaType, invocation, context);
     }
 

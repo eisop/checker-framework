@@ -635,9 +635,20 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             // neither supertype nor subtype as a type of that class has a type argument, and there
             // is nothing to compare.
             return true;
+        } else if (!types.isSubtype(subtypeErasure, supertypeErasure)
+                && !TypesUtils.isString(supertype.getUnderlyingType())) {
+            // The class of subtype is not a subclass of the class of supertype, so the types are
+            // not subtypes. One way to get here is an unchecked conversion that javac performed
+            // on a type that it considers raw, but whose type arguments are known here, as
+            // Supplier<Number> where Supplier<Integer> is expected: then the type argument Number
+            // is compared with Integer. Another is a bound that javac computed imprecisely, which
+            // isContainedWithinBounds and visitTypevar_Type describe.
+            // A supertype String is excluded because any type can be converted to String, as an
+            // operand of a string concatenation is; castedAsSuper performs that conversion. This
+            // method cannot tell such a use from String as a type argument, so the type arguments
+            // Number and String of the example above are compared by their qualifiers only.
+            return false;
         } else {
-            // If subtype is not an erased subtype of supertype, then castedAsSuper throws an
-            // exception, which isContainedWithinBounds and visitTypevar_Type handle.
             subtypeAsSuper = AnnotatedTypes.castedAsSuper(typeFactory, subtype, supertype);
         }
 

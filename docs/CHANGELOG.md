@@ -398,6 +398,29 @@ it by the ordinary subtyping rules rather than as if they were the same type. Th
 `methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
 where a `Box<? extends B>` is expected.
 
+An inner class instance creation whose enclosing instance was itself created through an enclosing
+instance of a type variable or intersection type, as `u.new Inner().new Deeper()` for
+`<U extends Outer<String>>`, now has the type arguments of the bound of the type variable, as
+`u.new Inner()` has. The Checker Framework used `javac`'s type of such a creation, which is a member
+type of a raw type, so the fields, constructors, and methods of `Deeper` had their erased types. This
+fixes false positives, such as a `dereference.of.nullable` error for the result of a method of
+`Deeper` that returns the type parameter of `Outer`, and missed errors, such as a `null` argument
+for a parameter of that type. Code that `javac` accepts only with an unchecked conversion, because
+it considers the creation raw, can now get errors, as for assigning a `Supplier<V>` of `Deeper` to a
+`Supplier<Integer>` where `V` is `Number`. Such a creation with a class body, as
+`u.new Inner().new Deeper() {}`, is not handled yet, and neither is the result of a method of
+`Deeper` whose return type is a generic type, as `List<V>`, which keeps its erased type.
+
+A type argument that is not even a Java subtype of the expected one, as after an unchecked
+conversion of a type that `javac` considers raw, no longer crashes the subtype check with an
+`AsSuperVisitor` error; the types are not subtypes. Likewise, type argument inference reports
+`type.arguments.not.inferred` instead of crashing for an invocation, constructor invocation, or
+method reference whose Java types do not fit the type arguments of an expression in it that `javac`
+considers raw but the Checker Framework does not, as `u.new Inner()` and `u.new Inner().new Deeper()`
+above. `javac` erases the generic methods of such an expression; an invocation of one as an argument
+of another generic method, as `id(u.new Inner().pick(x))`, no longer crashes with an
+`AssertionError`, and its type arguments are inferred.
+
 Type argument inference uses the capture of the type before `::` of a method reference, as it does
 for the receiver of the equivalent method invocation in a lambda. This removes a false
 `methodref.return.invalid` error for a method reference whose receiver or reference type has a
@@ -524,6 +547,7 @@ eisop#2804
 eisop#2805
 eisop#2806
 eisop#2813
+eisop#2815
 eisop#2817
 eisop#2818
 eisop#2820
