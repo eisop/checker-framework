@@ -24,6 +24,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -462,12 +463,19 @@ public class Resolution {
             return null;
         }
         Types types = context.env.getTypeUtils();
-        TypeMirror greatest = null;
-        for (ProperType lowerBound : lowerBounds) {
-            TypeMirror tm = lowerBound.getJavaType();
-            if (greatest == null || types.isSubtype(greatest, tm)) {
+        // A candidate for the greatest lower bound: a later lower bound can be a supertype of
+        // earlier ones that are not comparable, as CAP of Integer and Double, so check all of them
+        // against the candidate afterwards.
+        Iterator<ProperType> iter = lowerBounds.iterator();
+        TypeMirror greatest = iter.next().getJavaType();
+        while (iter.hasNext()) {
+            TypeMirror tm = iter.next().getJavaType();
+            if (types.isSubtype(greatest, tm)) {
                 greatest = tm;
-            } else if (!types.isSubtype(tm, greatest)) {
+            }
+        }
+        for (ProperType lowerBound : lowerBounds) {
+            if (!types.isSubtype(lowerBound.getJavaType(), greatest)) {
                 return null;
             }
         }

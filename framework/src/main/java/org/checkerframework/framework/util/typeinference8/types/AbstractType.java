@@ -276,7 +276,15 @@ public abstract class AbstractType {
             AnnotatedTypeFactory typeFactory) {
         AnnotatedDeclaredType enclosing = type.getEnclosingType();
         TypeMirror capturedEnclosingJava = capturedJava.getEnclosingType();
-        if (enclosing == null || capturedEnclosingJava.getKind() != TypeKind.DECLARED) {
+        if (enclosing == null
+                || capturedEnclosingJava.getKind() != TypeKind.DECLARED
+                // The enclosing type of an anonymous class is the type of the outer instance of
+                // its superclass, as for o.new Inner() {}, but javac's enclosing type is the class
+                // that lexically encloses it. Only corresponding enclosing types are captured.
+                || !enclosing
+                        .getUnderlyingType()
+                        .asElement()
+                        .equals(((DeclaredType) capturedEnclosingJava).asElement())) {
             return type;
         }
         AnnotatedDeclaredType capturedEnclosing =

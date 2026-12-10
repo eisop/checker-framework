@@ -392,8 +392,8 @@ Type argument inference no longer crashes for a method reference whose parameter
 are the same inference variable, as `Stream.iterate(1, op::apply)` for a
 `UnaryOperator<? super Integer> op`. The least upper bound of the capture of `? super Integer` and
 `Integer` is `Object`, which is not a subtype of the capture, an upper bound of the inference
-variable. Inference now uses the lower bound that is a supertype of all others if it, but not the
-least upper bound, is within the upper bounds; javac also infers the capture here.
+variable. Inference now uses the lower bound that is a supertype of all others, in any order, if it,
+but not the least upper bound, is within the upper bounds; javac also infers the capture here.
 
 Type argument inference no longer crashes with `False bound` for an unbound method reference to a
 method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for

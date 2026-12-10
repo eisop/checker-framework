@@ -63,6 +63,18 @@ public class EisopIssue2837 {
         throw new Error();
     }
 
+    static <A extends @Nullable Object> A first(UnaryOperator<A> f, A a, A b) {
+        throw new Error();
+    }
+
+    static <A extends @Nullable Object> A middle(A a, UnaryOperator<A> f, A b) {
+        throw new Error();
+    }
+
+    static <A extends @Nullable Object> A last(A a, A b, UnaryOperator<A> f) {
+        throw new Error();
+    }
+
     Object f = new Object();
 
     // The upper bound of the capture of `? super Integer` is `@Nullable Object`.
@@ -242,5 +254,13 @@ public class EisopIssue2837 {
         f = unary(cs::id, 1);
         // :: error: (type.arguments.not.inferred)
         unary(cs::id, null);
+    }
+
+    // The lower bounds Integer and Double are not comparable, but the capture of ? super Number,
+    // also a lower bound and an upper bound, is a supertype of both, in any order.
+    void incomparableLowerBounds(Cell<? super Number> cn) {
+        first(cn::id, 1, 2.0);
+        middle(1, cn::id, 2.0);
+        last(1, 2.0, cn::id);
     }
 }

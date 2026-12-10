@@ -141,4 +141,34 @@ public class EisopIssue2837 {
         List<? extends Rec<?>> o2 = supply(r::all);
         List<? extends Rec<?>> l2 = supply(() -> r.all());
     }
+
+    static class Plain {
+        class Inner {
+            String get() {
+                return "";
+            }
+        }
+    }
+
+    static class Generic<T> {
+        class Inner {
+            T get() {
+                throw new Error();
+            }
+        }
+    }
+
+    // The enclosing type of an anonymous class is the type of the outer instance of its
+    // superclass, but javac's enclosing type is the generic class that lexically encloses it.
+    static class Lexical<T> {
+        String plain(Plain o) {
+            return supply(o.new Inner() {}::get);
+        }
+    }
+
+    static class Lexical2<X, Y> {
+        String generic(Generic<String> o) {
+            return supply(o.new Inner() {}::get);
+        }
+    }
 }
