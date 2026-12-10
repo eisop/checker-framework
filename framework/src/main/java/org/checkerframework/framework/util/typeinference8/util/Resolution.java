@@ -431,7 +431,7 @@ public class Resolution {
     private void resolveWithLowerBounds(Variable ai, Set<ProperType> lowerBounds) {
         ProperType lubProperType =
                 context.inferenceTypeFactory.lub(
-                        lowerBounds, greatestLowerBoundWithinUpperBounds(ai, lowerBounds));
+                        lowerBounds, largestLowerBoundWithinUpperBounds(ai, lowerBounds));
         Set<AbstractQualifier> qualifierLowerBounds =
                 ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
         if (!qualifierLowerBounds.isEmpty()) {
@@ -454,28 +454,28 @@ public class Resolution {
      *
      * @param ai a variable to resolve
      * @param lowerBounds {@code ai}'s set of proper lower bounds
-     * @return the greatest of {@code lowerBounds} if it, but not javac's least upper bound, is
+     * @return the largest of {@code lowerBounds} if it, but not javac's least upper bound, is
      *     within the proper upper bounds of {@code ai}; otherwise null
      */
-    private @Nullable TypeMirror greatestLowerBoundWithinUpperBounds(
+    private @Nullable TypeMirror largestLowerBoundWithinUpperBounds(
             Variable ai, Set<ProperType> lowerBounds) {
         if (lowerBounds.size() < 2) {
             return null;
         }
         Types types = context.env.getTypeUtils();
-        // A candidate for the greatest lower bound: a later lower bound can be a supertype of
+        // A candidate for the largest lower bound: a later lower bound can be a supertype of
         // earlier ones that are not comparable, as CAP of Integer and Double, so check all of them
         // against the candidate afterwards.
         Iterator<ProperType> iter = lowerBounds.iterator();
-        TypeMirror greatest = iter.next().getJavaType();
+        TypeMirror largest = iter.next().getJavaType();
         while (iter.hasNext()) {
             TypeMirror tm = iter.next().getJavaType();
-            if (types.isSubtype(greatest, tm)) {
-                greatest = tm;
+            if (types.isSubtype(largest, tm)) {
+                largest = tm;
             }
         }
         for (ProperType lowerBound : lowerBounds) {
-            if (!types.isSubtype(lowerBound.getJavaType(), greatest)) {
+            if (!types.isSubtype(lowerBound.getJavaType(), largest)) {
                 return null;
             }
         }
@@ -487,12 +487,12 @@ public class Resolution {
         boolean lubWithin = true;
         for (ProperType upperBound : ai.getBounds().findProperUpperBounds()) {
             TypeMirror upper = upperBound.getJavaType();
-            if (!types.isSubtype(greatest, upper)) {
+            if (!types.isSubtype(largest, upper)) {
                 return null;
             }
             lubWithin &= types.isSubtype(lub, upper);
         }
-        return lubWithin ? null : greatest;
+        return lubWithin ? null : largest;
     }
 
     /**
