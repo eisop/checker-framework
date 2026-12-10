@@ -16,4 +16,14 @@ public class ParenthesizedLiteral {
         // :: error: (shift.signed)
         byte c = (byte) (u >> (25));
     }
+
+    // A char literal is not handled as a shift amount or mask, so these shifts are reported.
+    void charLiterals(@Unsigned int u) {
+        // :: error: (shift.signed)
+        byte a = (byte) (u >> ('a'));
+        // :: error: (shift.signed)
+        int b = (u >> 'a') & 0xFF;
+        // :: error: (shift.signed)
+        int c = (u >> 8) & 'a';
+    }
 }

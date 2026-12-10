@@ -353,7 +353,9 @@ A parenthesized literal is treated like the plain literal in these places:
   `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`. The
   `compareTo` heuristic also permits parenthesized operands of `||`, as in
   `a == b || (a.compareTo(b) == 0)` and `(a == b) || a.compareTo(b) == 0`.
-- Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`.
+- Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`. A char
+  literal as shift amount or mask, as in `(u >> 'a') & 0xFF`, no longer crashes the checker; such a
+  shift is reported as `shift.signed`.
 - Constant Value Checker: the cast `(int[]) (null)`, whose type is `@BottomVal`.
 - `@Unused` fields: the assignment `this.f = (null)`.
 
