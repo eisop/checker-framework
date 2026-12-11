@@ -819,6 +819,15 @@ public class InferenceFactory {
             executableType = constructorTypeForInference(typeFactory, (NewClassTree) invocation);
         }
         ExecutableType javaType = getTypeOfMethodAdaptedToUse(invocation, context);
+        if (javaType.getTypeVariables().isEmpty() && !executableType.getTypeVariables().isEmpty()) {
+            // javac considers the receiver raw, so its type of the method is the erasure and has
+            // no type parameters, but the annotated type of the receiver is not raw and the
+            // annotated method type is generic. This is so for a receiver whose enclosing type
+            // is a type variable, as u.new Inner() for <U extends Outer<String>>. Use the Java
+            // type that corresponds to the annotated method type, as for an invocation that is
+            // not nested in another one.
+            javaType = executableType.getUnderlyingType();
+        }
         return new InvocationType(executableType, javaType, invocation, context);
     }
 
@@ -1011,9 +1020,20 @@ public class InferenceFactory {
         // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
         // parameterization.
         AnnotatedTypeMirror referenceType = enclosingType;
-        if (enclosingType.getKind() == TypeKind.DECLARED) {
+        // A raw type has no non-wildcard parameterization, and a member of a raw type has the
+        // erasure of its declared type (JLS 4.8), so a raw type stays raw.
+        if (enclosingType.getKind() == TypeKind.DECLARED
+                && !TypesUtils.isRawOrMemberOfRaw(enclosingType.getUnderlyingType())) {
+            // The type to search for the compile-time declaration is the capture of the type
+            // before :: and of its enclosing types (JLS 15.13.1), so that the type of a member of
+            // Cell<? super Integer> or Cell<? super Integer>.Inner mentions a captured type
+            // variable, as the type of the equivalent method invocation does. makeGround then
+            // substitutes the type arguments, including those of the enclosing types.
             enclosingType =
-                    AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
+                    AbstractType.makeGround(
+                            AbstractType.captureWithEnclosingTypes(
+                                    (AnnotatedDeclaredType) enclosingType, context),
+                            typeFactory);
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
@@ -1160,6 +1180,19 @@ public class InferenceFactory {
      * @return the least upper bounds of {@code properTypes}
      */
     public ProperType lub(Set<ProperType> properTypes) {
+        return lub(properTypes, null);
+    }
+
+    /**
+     * Returns the least upper bounds of {@code properTypes}, whose Java type is {@code javaLub} if
+     * it is not null.
+     *
+     * @param properTypes types to lub
+     * @param javaLub the Java type of the least upper bound, or null to compute it with javac's
+     *     least upper bound
+     * @return the least upper bounds of {@code properTypes}
+     */
+    public ProperType lub(Set<ProperType> properTypes, @Nullable TypeMirror javaLub) {
         if (properTypes.isEmpty()) {
             return null;
         }
@@ -1175,7 +1208,7 @@ public class InferenceFactory {
                 lubTM = tm;
                 ignoreAnnotations = properType.ignoreAnnotations;
             } else {
-                lubTM = lub(context.env, lubTM, tm);
+                lubTM = javaLub != null ? javaLub : lub(context.env, lubTM, tm);
                 AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
                 lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
                 if (properType.ignoreAnnotations != ignoreAnnotations) {

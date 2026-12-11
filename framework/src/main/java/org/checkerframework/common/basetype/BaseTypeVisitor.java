@@ -6819,7 +6819,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (tree != null
                 && tree instanceof AssignmentTree
                 && ((AssignmentTree) tree).getVariable() == accessTree
-                && ((AssignmentTree) tree).getExpression().getKind() == Tree.Kind.NULL_LITERAL) {
+                && TreeUtils.withoutParens(((AssignmentTree) tree).getExpression()).getKind()
+                        == Tree.Kind.NULL_LITERAL) {
             // Assigning unused to null is OK.
             return;
         }

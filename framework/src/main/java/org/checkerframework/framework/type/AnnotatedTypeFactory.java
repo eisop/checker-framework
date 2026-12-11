@@ -3495,9 +3495,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @see #getMethodReceiverType(MethodInvocationTree)
      */
     public AnnotatedDeclaredType getConstructorReceiverType(NewClassTree tree) {
+        // Get the enclosing type of the constructor, if one exists.
+        // this.new InnerClass()
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+
         // Get the annotations written on the new class tree.
         AnnotatedDeclaredType type =
-                (AnnotatedDeclaredType) toAnnotatedType(TreeUtils.typeOf(tree), false);
+                (AnnotatedDeclaredType) toAnnotatedType(newClassType(tree, receiverType), false);
         if (!TreeUtils.isDiamondTree(tree)) {
             if (tree.getClassBody() == null) {
                 type.setTypeArguments(getExplicitNewClassClassTypeArgs(tree));
@@ -3511,9 +3515,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotationMirrorSet explicitAnnos = getExplicitNewClassAnnos(tree);
         type.addAnnotations(explicitAnnos);
 
-        // Get the enclosing type of the constructor, if one exists.
-        // this.new InnerClass()
-        AnnotatedTypeMirror receiverType = getReceiverType(tree);
         AnnotatedDeclaredType enclosingType;
         if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
             enclosingType = (AnnotatedDeclaredType) receiverType;
@@ -3541,6 +3542,52 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         addComputedTypeAnnotations(tree, type);
 
         return type;
+    }
+
+    /**
+     * Returns the Java type of the class that {@code tree} instantiates. It is the type that javac
+     * computed, with one exception. For a qualified inner class creation {@code e.new C()}, javac
+     * computes the type of {@code C} from a type tree that it builds for the type of {@code e}. If
+     * that type has an enclosing type that is a type variable or an intersection type, as the type
+     * {@code U.Inner} of {@code u.new Inner()} for a {@code u} of type variable type {@code U},
+     * then the type tree names the class without its enclosing type, and javac's type of {@code C}
+     * is a member type of a raw type, although the type of {@code e} is not raw. For such a
+     * creation, this method returns the type of the declaration of {@code C}. Its type variables
+     * are substituted by the type arguments of the enclosing instance when the constructor is
+     * viewed as a member of the result of {@link #getConstructorReceiverType(NewClassTree)}.
+     *
+     * @param tree a constructor invocation tree
+     * @param receiverType the type of the enclosing instance of {@code tree}, or null if there is
+     *     none
+     * @return the Java type of the class that {@code tree} instantiates
+     */
+    private TypeMirror newClassType(NewClassTree tree, @Nullable AnnotatedTypeMirror receiverType) {
+        TypeMirror type = TreeUtils.typeOf(tree);
+        if (tree.getEnclosingExpression() == null
+                || tree.getClassBody() != null
+                || receiverType == null
+                || receiverType.getKind() != TypeKind.DECLARED
+                || TypesUtils.isRaw(type)
+                || !TypesUtils.isRawOrMemberOfRaw(type)) {
+            return type;
+        }
+        TypeElement instantiatedClass = TypesUtils.getTypeElement(type);
+        TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(instantiatedClass);
+        if (declaringClass == null) {
+            return type;
+        }
+        // The annotated type of the enclosing instance rather than javac's type of the enclosing
+        // expression, which is a member type of a raw type, too, for the second creation in
+        // `u.new Inner().new Deeper().new Deepest()`.
+        TypeMirror enclosingType =
+                TypesUtils.asSuper(
+                        receiverType.getUnderlyingType(), declaringClass.asType(), processingEnv);
+        if (enclosingType == null || TypesUtils.isRawOrMemberOfRaw(enclosingType)) {
+            // The enclosing instance has a raw type, or the class that declares the instantiated
+            // class is a raw superclass of its type.
+            return type;
+        }
+        return instantiatedClass.asType();
     }
 
     /**
