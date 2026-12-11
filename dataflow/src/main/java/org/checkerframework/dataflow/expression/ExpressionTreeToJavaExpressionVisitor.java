@@ -737,7 +737,7 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             if (isInstance) {
                 assert thisReference != null
                         : "@AssumeAssertion(nullness): isInstance => thisReference";
-                receiverExpr = thisReference;
+                receiverExpr = getImplicitReceiverOfMethod(thisReference, methodElement);
             } else {
                 Element classElem = methodElement.getEnclosingElement();
                 receiverExpr = new ClassName(ElementUtils.getType(classElem));
@@ -851,6 +851,34 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             varargsType = new Type.ArrayType((Type) lub, Symtab.instance(context).arrayClass);
         }
         return varargsType;
+    }
+
+    /**
+     * Returns the implicit receiver of a call to the instance method {@code methodElement}: {@code
+     * thisReference}, or the {@code this} of the innermost enclosing class of which the method is a
+     * member, as for {@code Outer.this.method()}.
+     *
+     * @param thisReference the {@code this} of the innermost class
+     * @param methodElement an instance method
+     * @return the implicit receiver of a call to {@code methodElement}
+     */
+    private ThisReference getImplicitReceiverOfMethod(
+            ThisReference thisReference, ExecutableElement methodElement) {
+        Types types = env.getTypeUtils();
+        TypeMirror methodClass =
+                types.erasure(ElementUtils.enclosingTypeElement(methodElement).asType());
+        if (types.isSubtype(types.erasure(thisReference.getType()), methodClass)) {
+            return thisReference;
+        }
+        TypeMirror type = thisReference.getType();
+        while (type.getKind() == TypeKind.DECLARED) {
+            type = getTypeOfEnclosingClass((DeclaredType) type);
+            if (type.getKind() == TypeKind.DECLARED
+                    && types.isSubtype(types.erasure(type), methodClass)) {
+                return new ThisReference(type);
+            }
+        }
+        return thisReference;
     }
 
     /**

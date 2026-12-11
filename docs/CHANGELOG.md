@@ -498,6 +498,9 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
+`this`, and vice versa: the two `this` references denote different objects.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -610,6 +613,7 @@ eisop#2827
 eisop#2828
 eisop#2830
 eisop#2833
+eisop#2835
 eisop#2837
 eisop#2849
 eisop#2852
