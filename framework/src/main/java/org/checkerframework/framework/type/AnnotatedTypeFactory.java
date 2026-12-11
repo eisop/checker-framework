@@ -681,13 +681,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from an Element to its fully-computed annotated type: the result of {@link
-     * #getAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
+     * #getFrozenAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
      * AnnotatedTypeMirror)} (type annotators, qualifier-parameter defaults, and qualifier
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
      * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
      * function of the element for checkers where {@link #shouldCacheElementType} holds. Null when
-     * {@code !shouldCache}. Stores and returns deep copies, since callers mutate the result.
+     * {@code !shouldCache}. Stores frozen types, which {@link #getFrozenAnnotatedType(Element)}
+     * returns; {@link #getAnnotatedType(Element)} returns deep copies, since callers mutate the
+     * result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -2294,35 +2296,44 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}.
+     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}. The result is
+     * a new type that the caller may modify; {@link #getFrozenAnnotatedType(Element)} avoids the
+     * copy for a caller that only reads the type.
      *
      * @param elt the element
      * @return the annotated type of {@code elt}
      */
     public AnnotatedTypeMirror getAnnotatedType(Element elt) {
-        if (elt == null) {
-            throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
+        if (shouldCache && shouldCacheElementType()) {
+            // The cached type is frozen and shared, and callers modify the result.
+            return getFrozenAnnotatedType(elt).deepCopy();
         }
+        return computeAnnotatedType(elt);
+    }
+
+    /**
+     * Returns the annotated type of {@code elt}, as {@link #getAnnotatedType(Element)} does, but
+     * {@linkplain AnnotatedTypeMirror#freeze() frozen}. When the type is cached, the result is the
+     * cached type itself, not a copy. Use this method for a type that is only read; call {@link
+     * AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
+     *
+     * @param elt the element
+     * @return the frozen annotated type of {@code elt}
+     */
+    public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
         // Cache the fully-computed (post-defaults) declaration type. The declaration type is
         // flow-insensitive, so for checkers where shouldCacheElementType() holds it is a pure
         // function of the element; a hit skips the whole fromElement + addComputedTypeAnnotations
-        // pipeline (JFR shows it is dominated by the defaulting walk). Deep-copy on store/return,
-        // since callers mutate the result.
+        // pipeline (JFR shows it is dominated by the defaulting walk).
         boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
             if (cached != null) {
-                return cached.deepCopy();
+                return cached;
             }
         }
-        // Annotations explicitly written in the source code,
-        // or obtained from bytecode.
-        AnnotatedTypeMirror type = fromElement(elt);
-        boolean implicitEnclosingInstance = hasImplicitEnclosingInstance(type);
-        addComputedTypeAnnotations(elt, type);
-        if (type.getKind() == TypeKind.EXECUTABLE) {
-            setEnclosingInstanceType((AnnotatedExecutableType) type, implicitEnclosingInstance);
-        }
+        AnnotatedTypeMirror type = computeAnnotatedType(elt);
+        type.freeze();
         // Do not cache a result computed while an annotation file is being parsed: a fake
         // override (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
         // reentrantly calls this method on the overridden method while that method's own
@@ -2332,30 +2343,30 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // for the rest of the compilation. `fromElement`'s `elementCache` already applies this
         // same guard, for the same reason; see `isParsingAnnotationFile`'s Javadoc.
         if (useCache && !isParsingAnnotationFile()) {
-            elementTypeCache.put(elt, frozenDeepCopy(type));
+            elementTypeCache.put(elt, type);
         }
         return type;
     }
 
     /**
-     * Returns the annotated type of {@code elt}, as {@link #getAnnotatedType(Element)} does, but
-     * {@linkplain AnnotatedTypeMirror#freeze() frozen}. When the type is cached, the result is the
-     * cached type itself, not a copy, so this avoids the deep copy that {@link
-     * #getAnnotatedType(Element)} makes on every call. Use this method for a type that is only
-     * read; call {@link AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
+     * Computes the annotated type of {@code elt}, without the cache of {@link
+     * #getFrozenAnnotatedType(Element)}.
      *
      * @param elt the element
-     * @return the frozen annotated type of {@code elt}
+     * @return the annotated type of {@code elt}
      */
-    public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
-        if (shouldCache && shouldCacheElementType()) {
-            AnnotatedTypeMirror cached = elementTypeCache.get(elt);
-            if (cached != null) {
-                return cached;
-            }
+    private AnnotatedTypeMirror computeAnnotatedType(Element elt) {
+        if (elt == null) {
+            throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
         }
-        AnnotatedTypeMirror type = getAnnotatedType(elt);
-        type.freeze();
+        // Annotations explicitly written in the source code,
+        // or obtained from bytecode.
+        AnnotatedTypeMirror type = fromElement(elt);
+        boolean implicitEnclosingInstance = hasImplicitEnclosingInstance(type);
+        addComputedTypeAnnotations(elt, type);
+        if (type.getKind() == TypeKind.EXECUTABLE) {
+            setEnclosingInstanceType((AnnotatedExecutableType) type, implicitEnclosingInstance);
+        }
         return type;
     }
 
