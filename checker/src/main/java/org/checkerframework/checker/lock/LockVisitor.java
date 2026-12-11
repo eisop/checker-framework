@@ -420,7 +420,15 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      *
      * @param tree an identifier
      */
+    @SuppressWarnings("interning:not.interned") // AST node comparison
     private void checkGuardSatisfiedCapture(IdentifierTree tree) {
+        Tree parent = getCurrentPath().getParentPath().getLeaf();
+        if (parent instanceof MemberReferenceTree
+                && ((MemberReferenceTree) parent).getQualifierExpression() == tree) {
+            // visitMemberReference reports a @GuardSatisfied receiver that a method reference
+            // binds, also in a lambda expression.
+            return;
+        }
         Element element = TreeUtils.elementFromUse(tree);
         if (!(element instanceof VariableElement || element instanceof ExecutableElement)) {
             return;

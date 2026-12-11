@@ -37,6 +37,15 @@ public class GuardSatisfiedCapture {
         return this::m;
     }
 
+    // A method reference in a lambda expression is reported once, by the method reference.
+    Supplier<Supplier<Integer>> methodRefInLambda(
+            @GuardSatisfied GuardSatisfiedCapture this, @GuardSatisfied GuardSatisfiedCapture p) {
+        // :: error: (guardsatisfied.capture.disallowed)
+        Supplier<Supplier<Integer>> s = () -> p::m;
+        // :: error: (guardsatisfied.capture.disallowed)
+        return () -> this::m;
+    }
+
     Supplier<Integer> thisLambda(@GuardSatisfied GuardSatisfiedCapture this) {
         // :: error: (guardsatisfied.capture.disallowed)
         return () -> this.m();
