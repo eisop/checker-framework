@@ -285,7 +285,11 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
                     lubWildcard.getSuperBound(),
                     lubWildcard.getExtendsBound());
         } else if (lub.getKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable((TypeVariable) lub.getUnderlyingType())) {
+                && TypesUtils.isCapturedTypeVariable((TypeVariable) lub.getUnderlyingType())
+                && !isSameTypeVariable(type1AsLub, type2AsLub)) {
+            // Two uses of the same captured type variable are not treated as the wildcard it was
+            // captured from: their lub is computed as for any other type variable, so that the lub
+            // of Box<CAP> and Box<@Nullable CAP> is Box<@Nullable CAP>.
             if (visited(lub)) {
                 return;
             }
@@ -304,6 +308,22 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             // visitWildcard_Wildcard if needed.
             visit(type1AsLub, type2AsLub, lub);
         }
+    }
+
+    /**
+     * Returns true if the two types are uses of the same type variable.
+     *
+     * @param type1 a type
+     * @param type2 a type
+     * @return true if both types are uses of the same type variable
+     */
+    private boolean isSameTypeVariable(AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
+        return type1.getKind() == TypeKind.TYPEVAR
+                && type2.getKind() == TypeKind.TYPEVAR
+                && AnnotatedTypes.haveSameDeclaration(
+                        atypeFactory.getProcessingEnv().getTypeUtils(),
+                        (AnnotatedTypeVariable) type1,
+                        (AnnotatedTypeVariable) type2);
     }
 
     private void lubWildcard(

@@ -485,6 +485,10 @@ the lambda `a -> a.clone()`. This reports missed errors, as for
 `Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
 `type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
 
+The least upper bound of two types whose type arguments are the same captured type variable with
+different qualifiers, as `Box<CAP>` and `Box<@Nullable CAP>`, is now computed as for any other type
+variable. A conditional expression such as `f ? box(x) : nullBox(x)` was accepted as a `Box<CAP>`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -597,6 +601,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2873
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
