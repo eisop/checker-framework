@@ -21,6 +21,17 @@ public class EisopIssue2871 {
         id(rb.gm("x")).toString();
     }
 
+    static class Sub<U> extends Box<String> {
+        Sub() {
+            super("x");
+        }
+    }
+
+    void inheritedThroughRawSubclass(Sub rs) {
+        // :: error: (dereference.of.nullable)
+        id(rs.gm("x")).toString();
+    }
+
     void rawConstructor() {
         id(new Box("x")).toString();
     }
