@@ -498,6 +498,10 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+The least upper bound of a conditional expression no longer crashes when javac considers its operands
+members of a raw type, but the Checker Framework knows type arguments that are not subtypes of
+javac's least upper bound.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -613,6 +617,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2870
 eisop#2873
 eisop#2874
 

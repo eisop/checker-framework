@@ -231,6 +231,23 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
+     * Returns false if {@code typeArg} and {@code lub} are declared types and the erasure of {@code
+     * typeArg} is not a subtype of the erasure of {@code lub}.
+     *
+     * @param typeArg a type argument of an operand of the lub
+     * @param lub the corresponding type argument of the lub
+     * @return false if {@code typeArg} cannot be viewed as {@code lub}
+     */
+    private boolean isErasedSubtypeOfLub(AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
+        return typeArg.getKind() != TypeKind.DECLARED
+                || lub.getKind() != TypeKind.DECLARED
+                || TypesUtils.isErasedSubtype(
+                        typeArg.getUnderlyingType(),
+                        lub.getUnderlyingType(),
+                        atypeFactory.getProcessingEnv().getTypeUtils());
+    }
+
+    /**
      * Annotate the least upper bound of two type arguments.
      *
      * @param type1 the first type argument
@@ -251,6 +268,13 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             if (lub.getKind() == TypeKind.WILDCARD) {
                 ((AnnotatedWildcardType) lub).setTypeArgOfRawType();
             }
+            return;
+        }
+
+        if (!isErasedSubtypeOfLub(type1, lub) || !isErasedSubtypeOfLub(type2, lub)) {
+            // javac computed the lub for operands that it considers members of a raw type, but
+            // the Checker Framework knows type arguments that are not subtypes of javac's lub.
+            lub.addMissingAnnotations(qualHierarchy.getTopAnnotations());
             return;
         }
 
