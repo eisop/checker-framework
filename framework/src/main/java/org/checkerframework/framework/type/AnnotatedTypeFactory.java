@@ -2347,13 +2347,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
         // holds it is a pure function of the element; a hit skips the whole fromElement +
         // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
-        // The cache is neither read nor written while an annotation file is parsed: a fake
-        // override (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
-        // reentrantly asks for the overridden method while its declaring class may not have been
-        // processed yet, and `elementTypeCache` is never cleared between compilation units (see
-        // setRoot). `fromElement`'s `elementCache` applies the same guard; see
-        // `isParsingAnnotationFile`.
-        boolean useCache = shouldCache && shouldCacheElementType() && !isParsingAnnotationFile();
+        boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
             if (cached != null) {
@@ -2368,7 +2362,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (type.getKind() == TypeKind.EXECUTABLE) {
             setEnclosingInstanceType((AnnotatedExecutableType) type, implicitEnclosingInstance);
         }
-        if (useCache) {
+        // Do not cache a type computed while an annotation file is parsed: a fake override
+        // (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
+        // reentrantly asks for the overridden method while its declaring class may not have been
+        // processed yet, and `elementTypeCache` is never cleared between compilation units (see
+        // setRoot). Reading the cache then is safe: it holds only types computed outside parsing.
+        // `fromElement`'s `elementCache` applies the same guard; see `isParsingAnnotationFile`.
+        if (useCache && !isParsingAnnotationFile()) {
             // The type becomes shared once it is cached.
             type.freeze();
             elementTypeCache.put(elt, type);
