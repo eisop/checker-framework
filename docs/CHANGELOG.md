@@ -498,6 +498,9 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
+such as `t == "a"` where `t` has type `T extends String`.
+
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.
 
@@ -531,6 +534,9 @@ assignment.
 `AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
+New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the annotated type of an
+element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
@@ -617,6 +623,7 @@ eisop#2835
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2853
 eisop#2873
 eisop#2874
 
