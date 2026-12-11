@@ -87,6 +87,10 @@ the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed 
 bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
 like `l.add(i)` for an `Integer i` already was.
 
+For a captured type variable `CAP`, a `Box<@Nullable CAP>` is no longer accepted as a `Box<CAP>`,
+nor a `List<? super CAP>` as a `List<? super @Nullable CAP>`, as for any other type variable. Both
+were accepted for method references and lambdas, as in `store(widen(ci)).apply(c -> nullBox(c))`.
+
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
 type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
@@ -567,7 +571,9 @@ eisop#2818
 eisop#2820
 eisop#2822
 eisop#2823
+eisop#2826
 eisop#2827
+eisop#2828
 eisop#2833
 eisop#2837
 eisop#2852
