@@ -476,6 +476,10 @@ This fixes a missed `methodref.return.invalid` error for a method reference that
 `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
+Type arguments in an array component type, a wildcard bound, or an intersection cast, and on an
+enclosing type of an annotated simple name, are now checked against their bounds, as in
+`Gen<@Nullable String>[]` or `Outer<@Nullable String>.@Nullable Inner`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -585,6 +589,7 @@ eisop#2827
 eisop#2828
 eisop#2833
 eisop#2837
+eisop#2849
 eisop#2852
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
