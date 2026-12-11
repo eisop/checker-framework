@@ -5824,6 +5824,39 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         /**
+         * Checks that the method a method reference refers to has no precondition, unless the
+         * functional interface method has preconditions. A precondition need not hold when the
+         * function is invoked, as for the equivalent lambda.
+         *
+         * <p>Contracts are not otherwise checked for a method reference: the parse context always
+         * expects instance methods, but method references can be static. If the functional
+         * interface method has preconditions, nothing is checked.
+         *
+         * @param contractsUtils the contracts of methods
+         * @return true if the method reference has no precondition that is reported
+         */
+        private boolean checkMethodReferencePreconditions(ContractsFromMethod contractsUtils) {
+            if (!contractsUtils.getPreconditions(overridden.getElement()).isEmpty()) {
+                return true;
+            }
+            boolean result = true;
+            for (Precondition precondition :
+                    contractsUtils.getPreconditions(overrider.getElement())) {
+                result = false;
+                checker.reportError(
+                        overriderTree,
+                        "contracts.precondition.methodref.invalid",
+                        precondition.expressionString,
+                        overrider.getElement().getSimpleName(),
+                        overriddenType.getUnderlyingType().asElement(),
+                        "no information",
+                        overrider.getElement().getEnclosingElement(),
+                        precondition.annotation);
+            }
+            return result;
+        }
+
+        /**
          * Checks that overrides obey behavioral subtyping, that is, postconditions must be at least
          * as strong as the postcondition on the superclass, and preconditions must be at most as
          * strong as the condition on the superclass.
@@ -5832,14 +5865,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          */
         private boolean checkPreAndPostConditions() {
             String msgKey = isMethodReference ? "methodref" : "override";
+            ContractsFromMethod contractsUtils = atypeFactory.getContractsFromMethod();
             if (isMethodReference) {
-                // TODO: Support postconditions and method references.
-                // The parse context always expects instance methods, but method references can be
-                // static.
-                return true;
+                return checkMethodReferencePreconditions(contractsUtils);
             }
 
-            ContractsFromMethod contractsUtils = atypeFactory.getContractsFromMethod();
             boolean result = true;
 
             // Check preconditions

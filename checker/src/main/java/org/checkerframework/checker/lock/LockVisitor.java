@@ -44,7 +44,6 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory.ParameterizedExe
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
-import org.checkerframework.framework.util.Contract;
 import org.checkerframework.framework.util.StringToJavaExpression;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesError;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -357,24 +356,14 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
     }
 
     /**
-     * Checks the two ways in which a method reference can defer an operation to a time when it is
-     * not known which locks are held. The referenced method must not have a precondition, such as
-     * {@code @Holding}, because the function can be invoked when the lock is not held. The receiver
-     * that a method reference binds, as in {@code expr::m}, must not be {@code @GuardSatisfied},
-     * because the function can be invoked after the locks that guard the receiver are released.
+     * Checks that the receiver that a method reference binds, as in {@code expr::m}, is not
+     * {@code @GuardSatisfied}, because the function can be invoked after the locks that guard the
+     * receiver are released. That the referenced method has no precondition, such as
+     * {@code @Holding}, is checked by {@link BaseTypeVisitor}, because the function can be invoked
+     * when the lock is not held.
      */
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
-        ExecutableElement method = TreeUtils.elementFromUse(tree);
-        for (Contract.Precondition precondition :
-                atypeFactory.getContractsFromMethod().getPreconditions(method)) {
-            checker.reportError(
-                    tree,
-                    "contracts.precondition.not.satisfied",
-                    tree.getName(),
-                    precondition.expressionString);
-        }
-
         AnnotatedTypeMirror boundReceiver;
         switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
             case BOUND:
