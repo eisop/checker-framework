@@ -74,6 +74,13 @@ public class EisopIssue2871 {
         id(rs.gm("x"));
     }
 
+    // The receiver is a type variable whose bound is raw, so gm is erased as a member of the bound.
+    <B extends Box> void rawBound(B b) {
+        id(b.gm("x"));
+        Object o = id(b.gm("x"));
+        id(b.gm(id("x")));
+    }
+
     void rawReceiverPolyArgument(Box rb, I ri, Sub rs, boolean c) {
         id(rb.gm(id("x")));
         id(rb.gm(new ArrayList<>()));
