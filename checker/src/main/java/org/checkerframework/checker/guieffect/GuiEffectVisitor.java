@@ -273,21 +273,21 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      */
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
+        // Only the UI effect can exceed the effect of the functional interface method.
         Effect targetEffect = atypeFactory.getComputedEffectOfMemberReference(tree);
-        Effect functionEffect =
-                atypeFactory.getDeclaredEffect(
-                        TreeUtils.findFunction(tree, checker.getProcessingEnvironment()));
-        if (functionEffect.isPoly()) {
-            AnnotatedTypeMirror functionalInterface =
-                    atypeFactory.getFnInterfaceFromTree(tree).first;
-            functionEffect =
-                    new Effect(
-                            functionalInterface.hasAnnotation(UI.class)
-                                    ? UIEffect.class
-                                    : SafeEffect.class);
-        }
-        if (!targetEffect.isPoly() && !Effect.lessThanOrEqualTo(targetEffect, functionEffect)) {
-            checker.reportError(tree, "call.invalid.ui", targetEffect, functionEffect);
+        if (targetEffect.isUI()) {
+            Effect functionEffect =
+                    atypeFactory.getDeclaredEffect(
+                            TreeUtils.findFunction(tree, checker.getProcessingEnvironment()));
+            if (functionEffect.isPoly()) {
+                // A polymorphic effect is the UI effect only for a @UI functional interface type.
+                boolean isUIInterface =
+                        atypeFactory.getFnInterfaceFromTree(tree).first.hasAnnotation(UI.class);
+                functionEffect = new Effect(isUIInterface ? UIEffect.class : SafeEffect.class);
+            }
+            if (!functionEffect.isUI()) {
+                checker.reportError(tree, "call.invalid.ui", targetEffect, functionEffect);
+            }
         }
         return super.visitMemberReference(tree, p);
     }

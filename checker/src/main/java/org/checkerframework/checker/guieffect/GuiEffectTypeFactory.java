@@ -301,15 +301,27 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
                 throw new TypeSystemError("Unexpected getMethodSelect() kind at callsite " + tree);
             }
 
-            // Instantiate type-polymorphic effects
-            if (srcType.hasAnnotation(AlwaysSafe.class)) {
-                targetEffect = new Effect(SafeEffect.class);
-            } else if (srcType.hasAnnotation(UI.class)) {
-                targetEffect = new Effect(UIEffect.class);
-            }
-            // Poly substitution would be a noop.
+            targetEffect = instantiatePolyEffect(targetEffect, srcType);
         }
         return targetEffect;
+    }
+
+    /**
+     * Instantiates a polymorphic effect by the type of the receiver: the safe effect for an
+     * {@code @AlwaysSafe} receiver and the UI effect for a {@code @UI} receiver. For a
+     * {@code @PolyUI} receiver, the effect stays polymorphic.
+     *
+     * @param polyEffect a polymorphic effect
+     * @param receiverType the type of the receiver
+     * @return the instantiated effect
+     */
+    private Effect instantiatePolyEffect(Effect polyEffect, AnnotatedTypeMirror receiverType) {
+        if (receiverType.hasAnnotation(AlwaysSafe.class)) {
+            return new Effect(SafeEffect.class);
+        } else if (receiverType.hasAnnotation(UI.class)) {
+            return new Effect(UIEffect.class);
+        }
+        return polyEffect;
     }
 
     /**
@@ -348,12 +360,7 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
         Effect effect = getDeclaredEffect(TreeUtils.elementFromUse(tree));
         if (effect.isPoly()
                 && MemberReferenceKind.getMemberReferenceKind(tree) == MemberReferenceKind.BOUND) {
-            AnnotatedTypeMirror receiverType = getAnnotatedType(tree.getQualifierExpression());
-            if (receiverType.hasAnnotation(AlwaysSafe.class)) {
-                effect = new Effect(SafeEffect.class);
-            } else if (receiverType.hasAnnotation(UI.class)) {
-                effect = new Effect(UIEffect.class);
-            }
+            effect = instantiatePolyEffect(effect, getAnnotatedType(tree.getQualifierExpression()));
         }
         return effect;
     }
