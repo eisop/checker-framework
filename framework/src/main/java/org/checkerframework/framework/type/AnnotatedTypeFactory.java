@@ -4851,7 +4851,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             // If the method reference is missing type arguments, e.g. LinkedHashMap::new, then the
             // constructorReturnType will be raw.  So, use the return type from the constructor
             // instead.
-            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy(false);
+            // Keep the annotations of the inferred type arguments; the primary annotations are
+            // those of the expression, as for a `new` expression.
+            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy();
             re.clearAnnotations();
             re.addAnnotations(constructorReturnType.getAnnotationsField());
             constructorReturnType = re;

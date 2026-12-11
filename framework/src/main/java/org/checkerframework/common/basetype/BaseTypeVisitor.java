@@ -5455,6 +5455,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = atypeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (TreeUtils.isDiamondMemberReference(memberReferenceTree)) {
+                // The type arguments of a constructor reference such as HashMap::new are
+                // inferred, as for a diamond, so use a use of the class with its type parameters
+                // as type arguments, as inference does.
+                enclosingType =
+                        atypeFactory
+                                .getAnnotatedType(
+                                        TypesUtils.getTypeElement(
+                                                enclosingType.getUnderlyingType()))
+                                .asUse();
+            }
             if (memRefKind == MemberReferenceKind.UNBOUND
                     && enclosingType.getKind() == TypeKind.ARRAY) {
                 enclosingType =
