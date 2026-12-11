@@ -2304,7 +2304,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return the annotated type of {@code elt}
      */
     public AnnotatedTypeMirror getAnnotatedType(Element elt) {
-        if (shouldCache && shouldCacheElementType()) {
+        if (shouldCache && shouldCacheElementType() && !isParsingAnnotationFile()) {
             // The cached type is frozen and shared, and callers modify the result.
             return getFrozenAnnotatedType(elt).deepCopy();
         }
@@ -2317,10 +2317,18 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * cached type itself, not a copy. Use this method for a type that is only read; call {@link
      * AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
      *
+     * <p>Freezing makes changing the primary annotations of the result or of its components throw,
+     * but setters of components, such as {@code setTypeArguments} or {@code setReturnType}, are not
+     * checked. This method does not call {@link #getAnnotatedType(Element)}, so an override of that
+     * method does not affect the result.
+     *
      * @param elt the element
      * @return the frozen annotated type of {@code elt}
      */
     public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
+        if (elt == null) {
+            throw new BugInCF("AnnotatedTypeFactory.getFrozenAnnotatedType: null element");
+        }
         // Cache the fully-computed (post-defaults) declaration type. The declaration type is
         // flow-insensitive, so for checkers where shouldCacheElementType() holds it is a pure
         // function of the element; a hit skips the whole fromElement + addComputedTypeAnnotations
@@ -3478,7 +3486,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public List<AnnotatedTypeParameterBounds> typeVariablesFromUse(
             AnnotatedDeclaredType type, TypeElement element) {
-        AnnotatedDeclaredType generic = getAnnotatedType(element);
+        // The declarations are only read: the substitution below copies the bounds.
+        AnnotatedDeclaredType generic = (AnnotatedDeclaredType) getFrozenAnnotatedType(element);
         List<AnnotatedTypeMirror> targs = type.getTypeArguments();
         List<AnnotatedTypeMirror> tvars = generic.getTypeArguments();
 
@@ -3493,7 +3502,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         while (enclosing != null) {
             List<AnnotatedTypeMirror> enclosingTArgs = enclosing.getTypeArguments();
             AnnotatedDeclaredType declaredType =
-                    getAnnotatedType((TypeElement) enclosing.getUnderlyingType().asElement());
+                    (AnnotatedDeclaredType)
+                            getFrozenAnnotatedType(enclosing.getUnderlyingType().asElement());
             List<AnnotatedTypeMirror> enclosingTVars = declaredType.getTypeArguments();
             for (int i = 0; i < enclosingTArgs.size(); i++) {
                 AnnotatedTypeVariable enclosingTVar = (AnnotatedTypeVariable) enclosingTVars.get(i);
