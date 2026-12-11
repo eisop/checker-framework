@@ -38,6 +38,11 @@ public class EisopIssue2828 {
         };
     }
 
+    // The rejected cases compare a capture with the capture of `? super @Nullable CAP`, whose lower
+    // bound is @Nullable CAP: being within its bounds does not make CAP a subtype of it. Accepting
+    // them lets null flow into a list of CAP.
+
+    // The subtype, CAP, has no lower bound.
     void captured(Cell<Integer> ci) {
         // :: error: (methodref.return.invalid)
         addNull(widen(ci)).apply(EisopIssue2828::superList);
@@ -51,6 +56,7 @@ public class EisopIssue2828 {
         addValue(widen(ci)).apply(c -> superNullableList(c));
     }
 
+    // The subtype, CAP, has a lower bound, too, but different Java bounds.
     void capturedSuper(Cell<? super Integer> cs) {
         // :: error: (methodref.return.invalid)
         addNull(cs).apply(EisopIssue2828::superList);
