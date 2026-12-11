@@ -515,6 +515,9 @@ that it reports through `reportError`, `reportWarning`, or `report`.
 The test harness accepts `@below-javaN-jdk-skip-test` and `@above-javaN-jdk-skip-test` markers for
 every JDK version N, not just for a fixed list of versions.
 
+Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
+`SystemUtil.jreVersion` with N instead.
+
 ### Closed issues
 
 eisop#2390
