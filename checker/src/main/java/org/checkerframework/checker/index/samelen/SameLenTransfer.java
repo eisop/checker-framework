@@ -240,8 +240,15 @@ public class SameLenTransfer extends CFTransfer {
                 atypeFactory
                         .getQualifierHierarchy()
                         .findAnnotationInHierarchy(cfValue.getAnnotations(), UNKNOWN);
-        // The value of a type variable has no primary annotation unless it was refined.
-        return anno != null ? anno : UNKNOWN;
+        if (anno == null) {
+            // The value of a type variable has no primary annotation unless it was refined; use
+            // the annotation of its upper bound.
+            anno =
+                    atypeFactory
+                            .getAnnotatedType(n.getTree())
+                            .getEffectiveAnnotationInHierarchy(UNKNOWN);
+        }
+        return anno;
     }
 
     /** Implements the transfer rules for both equal nodes and not-equals nodes. */
