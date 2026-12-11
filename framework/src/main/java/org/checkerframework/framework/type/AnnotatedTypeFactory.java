@@ -2338,6 +2338,28 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns the annotated type of {@code elt}, as {@link #getAnnotatedType(Element)} does, but
+     * {@linkplain AnnotatedTypeMirror#freeze() frozen}. When the type is cached, the result is the
+     * cached type itself, not a copy, so this avoids the deep copy that {@link
+     * #getAnnotatedType(Element)} makes on every call. Use this method for a type that is only
+     * read; call {@link AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
+     *
+     * @param elt the element
+     * @return the frozen annotated type of {@code elt}
+     */
+    public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
+        if (shouldCache && shouldCacheElementType()) {
+            AnnotatedTypeMirror cached = elementTypeCache.get(elt);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        AnnotatedTypeMirror type = getAnnotatedType(elt);
+        type.freeze();
+        return type;
+    }
+
+    /**
      * Whether {@link #getAnnotatedType(Element)} results may be cached in {@link
      * #elementTypeCache}. Returns true by default. A checker whose {@link
      * #addComputedTypeAnnotations(Element, AnnotatedTypeMirror)} is not a pure function of the
