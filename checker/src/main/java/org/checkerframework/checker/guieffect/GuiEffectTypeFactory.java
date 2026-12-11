@@ -3,6 +3,7 @@ package org.checkerframework.checker.guieffect;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -32,6 +33,7 @@ import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypeSystemError;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -332,6 +334,28 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
             System.err.println("functionalInterfaceMethodElt found for lambda");
         }
         return getDeclaredEffect(functionalInterfaceMethodElt);
+    }
+
+    /**
+     * Returns the effect of the method that a method reference refers to. A polymorphic effect is
+     * instantiated by the type of the receiver expression of a bound method reference, as for a
+     * method invocation; otherwise it stays polymorphic.
+     *
+     * @param tree a method reference
+     * @return the effect of the referenced method
+     */
+    public Effect getComputedEffectOfMemberReference(MemberReferenceTree tree) {
+        Effect effect = getDeclaredEffect(TreeUtils.elementFromUse(tree));
+        if (effect.isPoly()
+                && MemberReferenceKind.getMemberReferenceKind(tree) == MemberReferenceKind.BOUND) {
+            AnnotatedTypeMirror receiverType = getAnnotatedType(tree.getQualifierExpression());
+            if (receiverType.hasAnnotation(AlwaysSafe.class)) {
+                effect = new Effect(SafeEffect.class);
+            } else if (receiverType.hasAnnotation(UI.class)) {
+                effect = new Effect(UIEffect.class);
+            }
+        }
+        return effect;
     }
 
     /**

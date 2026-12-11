@@ -7363,7 +7363,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case VARIABLE:
                 VariableTree varTree = (VariableTree) parentTree;
                 assertIsFunctionalInterface(TreeUtils.typeOf(varTree), parentTree, tree);
-                return getAnnotatedTypeFromTypeTree(varTree.getType());
+                // The declared type of the variable: an annotation written before the type, as
+                // in `@A Runnable r`, is not part of the type tree.
+                return getAnnotatedType(varTree);
 
             case ASSIGNMENT:
                 AssignmentTree assignmentTree = (AssignmentTree) parentTree;
