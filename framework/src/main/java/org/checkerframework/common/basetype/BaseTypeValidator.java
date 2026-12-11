@@ -468,7 +468,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 AnnotatedTypeMirror typeArg = tatypes.get(i);
                 Tree argTree = typeArgTree.getTypeArguments().get(i);
                 Tree wildcardTree = withoutAnnotations(argTree);
-                if (typeArg.getKind() == TypeKind.TYPEVAR
+                if (TypesUtils.isCapturedTypeVariable(typeArg.getUnderlyingType())
                         && wildcardTree instanceof WildcardTree
                         && ((WildcardTree) wildcardTree).getBound() != null) {
                     // The type of a cast is capture converted, so the type argument for a wildcard
@@ -660,6 +660,8 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         // arguments written in it, as in `(List<String> & Serializable) x`, are checked.
         List<? extends Tree> boundTrees = ((IntersectionTypeTree) typeTree).getBounds();
         List<AnnotatedTypeMirror> bounds = type.getBounds();
+        assert bounds.size() == boundTrees.size()
+                : "size mismatch for bounds: " + type + " and " + typeTree;
         for (int i = 0; i < bounds.size(); i++) {
             scan(bounds.get(i), boundTrees.get(i));
         }
