@@ -56,10 +56,36 @@ argument, such as the `? extends V` in an argument of type `List<Bar<? extends V
 `Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
 checkers.
 
-Type argument inference no longer crashes with a `False bound` for an invocation whose lambda
-argument contains an invocation with a lambda argument that in turn contains a generic invocation,
-as in `run(s -> wrap(() -> make().map(x -> new Box<Baz>())))`. It inferred the bound of the type
-parameter of `run` instead of the type argument that the innermost lambda determines.
+Type argument inference no longer crashes with a `False bound` for a generic method reference or
+method invocation whose inferred type argument is the capture of a `? super` wildcard, as
+`Crash::staticValue` or `c -> staticValue(c)` for a `<B> B staticValue(Cell<B>)` and a target type
+`Function<Cell<CAP>, CAP>`, where `CAP` is the capture of `? super Integer`. As javac does,
+inference keeps a captured type variable as the upper bound of an inference variable instead of
+replacing it by its lower bound, and uses the lower bound only where the greatest lower bound with
+another type drops the captured type variable. So for `<T> T pick(List<? super T> l)` and a
+`List<? super Integer> l`, the type argument of `pick(l)` is the captured type variable, and the
+Nullness Checker reports `pick(l).toString()` as a possibly-null dereference.
+
+A qualifier written on a captured type variable is now compared with the bounds of another captured
+type variable that should be the same, as for two uses of the same type variable, so storing the
+`@Nullable` result of such a generic method into a field of a `Cell<? super Integer>` is still
+reported. For the same reason, a lambda that returns `@Nullable B` where the capture `B` is
+expected, or a bound method reference on the lambda's parameter, is now reported also if the
+capture is that of the result of a method invocation, as
+`store(widen(ci)).apply(c -> c.nullValue())`.
+
+A conditional or switch expression whose type is a captured type variable, as one of type `String`
+or `Integer` passed to a `List<? super String>` or `List<? super Integer>`, is now checked by its
+result expressions, and an error is reported at each result expression that is not compatible. This
+removes false errors in the Signedness and Index Checkers, and reports an incompatible result
+expression in any checker, as for `ls.add(flag ? s : ns)` with a `@Nullable String ns`, which was
+not reported.
+
+A primitive value assigned to a captured type variable with a lower bound is now checked against
+the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed Integer>` and an
+`@Unsigned int u` is reported. In a checker whose explicit wildcard lower bounds default to the
+bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
+like `l.add(i)` for an `Integer i` already was.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
@@ -246,6 +272,12 @@ of the superclass, independent of the type of `o`: it is erased if the superclas
 raw type, and an `o` with other type arguments than the enclosing type of the superclass is
 reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
 
+A bound method reference to a generic method whose receiver has a raw type, or a member type of a
+raw type, as `raw::id` for a `Box raw` and a method `<U> U id(U)` of `Box<T>`, now has the erased
+type of the method when it is an argument of a generic method, as the invocation `raw.id(x)` and a
+method reference through a receiver whose class extends the raw type have. This fixes a false
+`methodref.return.invalid` error for `stream.map(raw::id)`.
+
 A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
 receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
 method has a variable-arity parameter or an argument is boxed or unboxed.
@@ -278,6 +310,12 @@ The Lock Checker accepts the receiver of a method reference to a method with a `
 receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
 and the method does not require a lock to be held, as with `@Holding`.
 
+The Must Call Checker, and so the Resource Leak Checker, no longer checks the receiver of a method
+reference, as it already did not check the receiver of a method invocation: a method cannot take
+ownership of its receiver. `Object::hashCode` used as a function of an `InputStream`, and
+`in::hashCode` and `this::hashCode` for a receiver with a must-call obligation, no longer get a
+false `methodref.receiver.invalid` or `methodref.receiver.bound.invalid` error.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
@@ -290,6 +328,16 @@ or operand of a conditional expression whose other operand is a `boolean`, that 
 `Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
 must be changed to `nullness:condition.nullable`.
 
+The Nullness Checker reports a possibly-null `Boolean` guard of a `case`, such as
+`case Integer i when b`, as `condition.nullable`. It did not report the unboxing of a guard, which
+throws a `NullPointerException` at run time if the guard is null. The control flow graph evaluates a
+guard only if the labels of its case match, so the facts that a guard establishes, such as a
+dereferenced or unboxed value being non-null, or that it establishes if it is false, no longer carry
+over to the following cases. The guard of the last case of an exhaustive switch is now evaluated,
+too, and the facts that it establishes hold in the body of its case, unless it is a constant
+expression with the value `true`. The Resource Leak Checker ignores the `MatchException` that such a
+switch throws if no case matches, as it ignores a `ClassCastException`.
+
 The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
@@ -297,9 +345,44 @@ constructor or that is the body of an expression lambda, and reports each such v
 longer crashes when one is passed as a variable-arity argument or created in an instance
 initializer block.
 
+A parenthesized literal is treated like the plain literal in these places:
+
+- Regex Checker: the group number in `m.group((2))`, `m.start((2))`, and `m.end((2))`, which was
+  reported as `group.count.unknown`, and the flag in `Pattern.compile(s, (Pattern.LITERAL))`.
+- Signature Checker: the arguments of `binaryName.replace(('.'), ('/'))` and of the `String`
+  overload.
+- Nullness Checker: the property name in `System.getProperty(("java.version"))` and
+  `System.clearProperty(("my.property"))`, the null literal in `x == (null)` for
+  `-Alint=redundantNullComparison`, and the dimension in `new Object[(0)]` for
+  `-Alint=soundArrayCreationNullness`.
+- Interning Checker: the heuristics that permit `a == b || (a != (null) && a.equals(b))`,
+  `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`. The
+  `compareTo` heuristic also permits parenthesized operands of `||`, as in
+  `a == b || (a.compareTo(b) == 0)` and `(a == b) || a.compareTo(b) == 0`.
+- Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`. A char
+  literal as shift amount or mask, as in `(u >> 'a') & 0xFF`, no longer crashes the checker; such a
+  shift is reported as `shift.signed`.
+- Constant Value Checker: the cast `(int[]) (null)`, whose type is `@BottomVal`.
+- `@Unused` fields: the assignment `this.f = (null)`.
+
 Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
 `Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+
+Fixed two crashes for a variable whose declared type names a member class through a class that
+inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
+`Super<B>` of the inner class `Outer<X>.Sub<B>`, and for the assignment of a `Super<String>.Inner`
+to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
+now a parameterization of the class that declares the member class, `Super<String>`. The type
+arguments that are written in the type are checked against the bounds of the classes that the type
+names, now also in a method return type. In a field, a parameter, a method return type, a record
+component, or a type-parameter bound, annotations on the type arguments of such a type are now read
+from the source code: they were misplaced or dropped, as `javac` records their positions within the
+written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
+has finished processing before the class that uses the declaration. A qualifier
+written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
+`Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
+of such a type.
 
 Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
@@ -325,7 +408,69 @@ it by the ordinary subtyping rules rather than as if they were the same type. Th
 `methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
 where a `Box<? extends B>` is expected.
 
+An inner class instance creation whose enclosing instance was itself created through an enclosing
+instance of a type variable or intersection type, as `u.new Inner().new Deeper()` for
+`<U extends Outer<String>>`, now has the type arguments of the bound of the type variable, as
+`u.new Inner()` has. The Checker Framework used `javac`'s type of such a creation, which is a member
+type of a raw type, so the fields, constructors, and methods of `Deeper` had their erased types. This
+fixes false positives, such as a `dereference.of.nullable` error for the result of a method of
+`Deeper` that returns the type parameter of `Outer`, and missed errors, such as a `null` argument
+for a parameter of that type. Code that `javac` accepts only with an unchecked conversion, because
+it considers the creation raw, can now get errors, as for assigning a `Supplier<V>` of `Deeper` to a
+`Supplier<Integer>` where `V` is `Number`. Such a creation with a class body, as
+`u.new Inner().new Deeper() {}`, is not handled yet, and neither is the result of a method of
+`Deeper` whose return type is a generic type, as `List<V>`, which keeps its erased type.
+
+A type argument that is not even a Java subtype of the expected one, as after an unchecked
+conversion of a type that `javac` considers raw, no longer crashes the subtype check with an
+`AsSuperVisitor` error; the types are not subtypes. Likewise, type argument inference reports
+`type.arguments.not.inferred` instead of crashing for an invocation, constructor invocation, or
+method reference whose Java types do not fit the type arguments of an expression in it that `javac`
+considers raw but the Checker Framework does not, as `u.new Inner()` and `u.new Inner().new Deeper()`
+above. `javac` erases the generic methods of such an expression; an invocation of one as an argument
+of another generic method, as `id(u.new Inner().pick(x))`, no longer crashes with an
+`AssertionError`, and its type arguments are inferred.
+
+Type argument inference uses the capture of the type before `::` of a method reference, as it does
+for the receiver of the equivalent method invocation in a lambda. This removes a false
+`methodref.return.invalid` error for a method reference whose receiver or reference type has a
+`? super` wildcard, as `supply(cs::value)` or `apply(Cell<? super Integer>::value, cs)` for a
+`Cell<? super Integer> cs`, also if the wildcard is a type argument of an enclosing type, as for
+`Cell<? super Integer>.Inner`. Such an invocation previously had the wildcard's lower bound as its
+type, `Integer`, and now has the captured type variable; for the Nullness Checker, its result can
+therefore be null, as the result of `supply(() -> cs.value())` can, and `supply(cs::list)` for a
+method `List<T> list()` is no longer accepted where a `List<? extends Object>` is expected. Type
+argument inference also no longer crashes for a method reference to a method of an F-bounded type
+with a wildcard, as `supply(r::me)` for a `Rec<?> r` and a `class Rec<E extends Rec<E>>`.
+
+Type argument inference no longer crashes for a method reference whose parameter and return type
+are the same inference variable, as `Stream.iterate(1, op::apply)` for a
+`UnaryOperator<? super Integer> op`. The least upper bound of the capture of `? super Integer` and
+`Integer` is `Object`, which is not a subtype of the capture, an upper bound of the inference
+variable. Inference now uses the lower bound that is a supertype of all others, in any order, if it,
+but not the least upper bound, is within the upper bounds; javac also infers the capture here.
+
+Type argument inference no longer crashes with `False bound` for an unbound method reference to a
+method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
+`<X, R> R app(X x, Function<X, R> f)`. The first parameter of the function type is now a subtype of
+the array type as written rather than of `javac`'s synthetic class `Array`. Likewise, for a type
+variable before `::`, it is a subtype of the type variable rather than of the class that declares
+the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported as
+`methodref.receiver.invalid` instead of `type.arguments.not.inferred`.
+
+A method reference whose function type is that of `java.util.function.Function` and returns a
+captured type variable is now checked like any other method reference: its return type has to be a
+subtype of the captured type variable, not just of the upper bound of the captured type variable.
+This fixes a missed `methodref.return.invalid` error for a method reference that returns
+`@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
+`Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
+
 ### Implementation details
+
+In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
+labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
+exhaustive switch has a guard that is not a constant expression with the value `true`, its labels
+are tested, and a node that throws a `MatchException` follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
@@ -352,6 +497,9 @@ assignment.
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
+`ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
 
 Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
 the strings of the types, so that two different type variables with the same name compare equal;
@@ -411,6 +559,18 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2813
+eisop#2815
+eisop#2816
+eisop#2817
+eisop#2818
+eisop#2820
+eisop#2822
+eisop#2823
+eisop#2827
+eisop#2833
+eisop#2837
+eisop#2852
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

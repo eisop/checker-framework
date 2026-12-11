@@ -95,6 +95,9 @@ public class TestUtilities {
     /** True if the JVM is version 25 or above. */
     public static final boolean IS_AT_LEAST_25_JVM = SystemUtil.jreVersion >= 25;
 
+    /** True if the JVM is version 25 or lower. */
+    public static final boolean IS_AT_MOST_25_JVM = SystemUtil.jreVersion <= 25;
+
     /**
      * Find test java sources within currentDir/tests.
      *
