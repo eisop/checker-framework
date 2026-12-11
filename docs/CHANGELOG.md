@@ -489,6 +489,13 @@ Type argument inference no longer reports a false `type.arguments.not.inferred` 
 bounds of a type argument are a type variable and an annotated use of it or of a type variable that
 it bounds, as for `plain(t, u)` with a `Consumer<T> t` and a `Consumer<@Nullable U> u`.
 
+Type argument inference keeps the bound of a captured wildcard, as `? extends List<T>`, in the return
+type of a generic method invocation that is an argument of another generic method, and resolves an
+F-bounded type parameter in such an invocation. This fixes a crash, false
+`type.argument.inference.crashed` errors, and false `dereference.of.nullable` and
+`method.invocation.invalid` errors, as for `id(entryF(...)).getValue()` with a return type
+`Map.Entry<K, ? extends V>`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -562,6 +569,9 @@ eisop#2735
 eisop#2736
 eisop#2737
 eisop#2738
+eisop#2740
+eisop#2741
+eisop#2742
 eisop#2743
 eisop#2748
 eisop#2749
