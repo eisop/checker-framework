@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
@@ -39,6 +41,14 @@ public class TestUtilities {
     private TestUtilities() {
         throw new Error("Do not instantiate");
     }
+
+    /**
+     * Matches a JDK-version skip marker. {@code @below-javaN-jdk-skip-test} skips a test file when
+     * the JDK version is lower than N, and {@code @above-javaN-jdk-skip-test} skips it when the JDK
+     * version is higher than N. Group 1 is "below" or "above"; group 2 is N.
+     */
+    private static final Pattern JDK_SKIP_TEST =
+            Pattern.compile("@(below|above)-java(\\d+)-jdk-skip-test");
 
     /** True if the JVM is version 9 or above. */
     public static final boolean IS_AT_LEAST_9_JVM = SystemUtil.jreVersion >= 9;
@@ -84,6 +94,9 @@ public class TestUtilities {
 
     /** True if the JVM is version 25 or above. */
     public static final boolean IS_AT_LEAST_25_JVM = SystemUtil.jreVersion >= 25;
+
+    /** True if the JVM is version 25 or lower. */
+    public static final boolean IS_AT_MOST_25_JVM = SystemUtil.jreVersion <= 25;
 
     /**
      * Find test java sources within currentDir/tests.
@@ -295,30 +308,24 @@ public class TestUtilities {
         try (BufferedReader br = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
             String nextLine;
             while ((nextLine = br.readLine()) != null) {
-                // Fast path: every skip marker contains "skip-test". Avoid running ~14
-                // String#contains calls on every line of every test file.
+                // Fast path: every skip marker contains "skip-test".
                 if (!nextLine.contains("skip-test")) {
                     continue;
                 }
-                if (nextLine.contains("@skip-test")
-                        || (!IS_AT_LEAST_9_JVM && nextLine.contains("@below-java9-jdk-skip-test"))
-                        || (!IS_AT_LEAST_10_JVM && nextLine.contains("@below-java10-jdk-skip-test"))
-                        || (!IS_AT_LEAST_11_JVM && nextLine.contains("@below-java11-jdk-skip-test"))
-                        || (!IS_AT_MOST_11_JVM && nextLine.contains("@above-java11-jdk-skip-test"))
-                        || (!IS_AT_LEAST_14_JVM && nextLine.contains("@below-java14-jdk-skip-test"))
-                        || (!IS_AT_MOST_14_JVM && nextLine.contains("@above-java14-jdk-skip-test"))
-                        || (!IS_AT_LEAST_16_JVM && nextLine.contains("@below-java16-jdk-skip-test"))
-                        || (!IS_AT_MOST_16_JVM && nextLine.contains("@above-java16-jdk-skip-test"))
-                        || (!IS_AT_LEAST_17_JVM && nextLine.contains("@below-java17-jdk-skip-test"))
-                        || (!IS_AT_MOST_17_JVM && nextLine.contains("@above-java17-jdk-skip-test"))
-                        || (!IS_AT_LEAST_18_JVM && nextLine.contains("@below-java18-jdk-skip-test"))
-                        || (!IS_AT_MOST_18_JVM && nextLine.contains("@above-java18-jdk-skip-test"))
-                        || (!IS_AT_LEAST_21_JVM && nextLine.contains("@below-java21-jdk-skip-test"))
-                        || (!IS_AT_LEAST_22_JVM && nextLine.contains("@below-java22-jdk-skip-test"))
-                        || (!IS_AT_LEAST_25_JVM
-                                && nextLine.contains("@below-java25-jdk-skip-test"))) {
-
+                if (nextLine.contains("@skip-test")) {
                     return false;
+                }
+                Matcher m = JDK_SKIP_TEST.matcher(nextLine);
+                while (m.find()) {
+                    String kind = m.group(1);
+                    String versionString = m.group(2);
+                    assert kind != null && versionString != null
+                            : "@AssumeAssertion(nullness): both groups are not optional";
+                    int version = Integer.parseInt(versionString);
+                    boolean below = kind.equals("below");
+                    if (below ? SystemUtil.jreVersion < version : SystemUtil.jreVersion > version) {
+                        return false;
+                    }
                 }
             }
         } catch (IOException e) {

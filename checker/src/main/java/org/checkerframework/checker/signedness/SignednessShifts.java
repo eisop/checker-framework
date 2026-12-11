@@ -73,13 +73,14 @@ public class SignednessShifts {
     }
 
     /**
-     * Returns true iff the given tree is a literal.
+     * Returns true iff the given tree is an int or long literal. Other literals, such as a char
+     * literal used as a shift amount or mask, are not handled by the heuristics in this class.
      *
      * @param expr a tree to test
-     * @return true iff expr is a literal
+     * @return true iff expr is an int or long literal
      */
     private static boolean isLiteral(ExpressionTree expr) {
-        return expr instanceof LiteralTree;
+        return expr.getKind() == Tree.Kind.INT_LITERAL || expr.getKind() == Tree.Kind.LONG_LITERAL;
     }
 
     /**
@@ -242,7 +243,7 @@ public class SignednessShifts {
         }
 
         BinaryTree maskExpr = (BinaryTree) enclosing;
-        ExpressionTree shiftAmountExpr = shiftExpr.getRightOperand();
+        ExpressionTree shiftAmountExpr = TreeUtils.withoutParens(shiftExpr.getRightOperand());
 
         // Determine which child of maskExpr leads to shiftExpr. The other one is the mask.
         ExpressionTree mask =
@@ -292,7 +293,7 @@ public class SignednessShifts {
         TypeKind shiftTypeKind = TreeUtils.typeOf(shiftExpr).getKind();
 
         // Determine shift literal
-        ExpressionTree shiftAmountExpr = shiftExpr.getRightOperand();
+        ExpressionTree shiftAmountExpr = TreeUtils.withoutParens(shiftExpr.getRightOperand());
         if (!isLiteral(shiftAmountExpr)) {
             return false;
         }
