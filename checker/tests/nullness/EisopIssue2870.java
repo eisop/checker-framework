@@ -4,6 +4,7 @@
 // type, but whose type arguments the Checker Framework knows, crashed. Now the errors are the same
 // as without the conditional expression.
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -19,7 +20,21 @@ public class EisopIssue2870 {
                 return this;
             }
         }
+
+        class Two extends ArrayList<V> {
+            Two self() {
+                return this;
+            }
+        }
     }
+
+    interface I {}
+
+    interface J {}
+
+    static void takeList(List<Integer> l) {}
+
+    static void takeStrings(List<String> l) {}
 
     static <M extends Integer> void take(Supplier<M> s) {}
 
@@ -58,6 +73,31 @@ public class EisopIssue2870 {
     // The type arguments differ only in a nested type argument.
     <U extends Outer<List<Number>>> void nestedArgument(U u, boolean c) {
         Supplier<List<Integer>> s = c ? u.new One() : u.new One().self();
+    }
+
+    // The lub is used as the argument and the returned expression, and its type argument is
+    // invariant.
+    <U extends Outer<Number>> void invariant(U u, boolean c) {
+        takeList(c ? u.new Two() : u.new Two().self());
+        takeList(u.new Two());
+    }
+
+    <U extends Outer<Number>> List<Integer> invariantReturn(U u, boolean c) {
+        return c ? u.new Two() : u.new Two().self();
+    }
+
+    <U extends Outer<CharSequence>> void string(U u, boolean c) {
+        takeStrings(c ? u.new Two() : u.new Two().self());
+        takeStrings(u.new Two());
+    }
+
+    // Ordinary code without raw types: a type variable is a subtype of each of its bounds.
+    <T extends I & J> void intersectionBound(List<T> a, List<J> b, boolean c) {
+        (c ? a : b).get(0).toString();
+    }
+
+    <T extends I & J> void intersectionBoundArray(List<T[]> a, List<J[]> b, boolean c) {
+        J[] ja = (c ? a : b).get(0);
     }
 
     <U extends Outer<Number>> void noConditional(U u) {

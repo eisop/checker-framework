@@ -22,10 +22,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * Helper class to compute the least upper bound of two AnnotatedTypeMirrors.
@@ -231,20 +233,20 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
-     * Returns true if the erasure of {@code typeArg} is a subtype of the erasure of {@code lub}, so
-     * that {@code typeArg} can be viewed as {@code lub} by {@link AnnotatedTypes#asSuper}. The
-     * erasure of a wildcard is the erasure of its upper bound, and that of a type variable is the
-     * erasure of its upper bound.
+     * Returns true if {@code typeArg} is a subtype of the erasure of {@code lub}, so that {@code
+     * typeArg} can be viewed as {@code lub} by {@link AnnotatedTypes#asSuper}. A wildcard stands
+     * for its upper bound. A type variable is not erased, so that all of its bounds count.
      *
      * @param typeArg a type argument of an operand of the lub
      * @param lub the corresponding type argument of the lub
      * @return true if {@code typeArg} can be viewed as {@code lub}
      */
-    private boolean isErasedSubtypeOfLub(AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
-        return TypesUtils.isErasedSubtype(
-                typeArg.getUnderlyingType(),
-                lub.getUnderlyingType(),
-                atypeFactory.getProcessingEnv().getTypeUtils());
+    private boolean isSubtypeOfErasedLub(AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
+        ProcessingEnvironment env = atypeFactory.getProcessingEnv();
+        Types types = env.getTypeUtils();
+        TypeMirror sub = TypesUtils.wildUpperBound(typeArg.getUnderlyingType(), env);
+        TypeMirror sup = TypesUtils.wildUpperBound(lub.getUnderlyingType(), env);
+        return types.isSubtype(sub, types.erasure(sup));
     }
 
     /**
@@ -271,10 +273,19 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             return;
         }
 
-        if (!isErasedSubtypeOfLub(type1, lub) || !isErasedSubtypeOfLub(type2, lub)) {
+        if (!isSubtypeOfErasedLub(type1, lub) || !isSubtypeOfErasedLub(type2, lub)) {
             // javac computed the lub for operands that it considers members of a raw type, but
             // the Checker Framework knows type arguments that are not subtypes of javac's lub.
-            lub.addMissingAnnotations(qualHierarchy.getTopAnnotations());
+            // As asSuper does for a type argument of a raw type, use the lub of the annotations
+            // of the type arguments.
+            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+                lub.replaceAnnotation(
+                        qualHierarchy.leastUpperBoundShallow(
+                                type1.getEffectiveAnnotationInHierarchy(top),
+                                type1.getUnderlyingType(),
+                                type2.getEffectiveAnnotationInHierarchy(top),
+                                type2.getUnderlyingType()));
+            }
             return;
         }
 
