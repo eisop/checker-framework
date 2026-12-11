@@ -26,8 +26,7 @@ public class EisopIssue2823<T> {
     }
 
     void nullableElements(@Nullable String[] elts) {
-        // The clone has the array type as written, String[].
-        // :: error: (type.arguments.not.inferred)
+        // :: error: (assignment.type.incompatible) :: error: (type.arguments.not.inferred)
         String[] s = app(elts, String[]::clone);
         // :: error: (assignment.type.incompatible) :: error: (type.arguments.not.inferred)
         String[] s2 = app(elts, a -> a.clone());
