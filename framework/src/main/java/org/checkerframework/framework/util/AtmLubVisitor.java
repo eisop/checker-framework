@@ -231,20 +231,20 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
-     * Returns false if {@code typeArg} and {@code lub} are declared types and the erasure of {@code
-     * typeArg} is not a subtype of the erasure of {@code lub}.
+     * Returns true if the erasure of {@code typeArg} is a subtype of the erasure of {@code lub}, so
+     * that {@code typeArg} can be viewed as {@code lub} by {@link AnnotatedTypes#asSuper}. The
+     * erasure of a wildcard is the erasure of its upper bound, and that of a type variable is the
+     * erasure of its upper bound.
      *
      * @param typeArg a type argument of an operand of the lub
      * @param lub the corresponding type argument of the lub
-     * @return false if {@code typeArg} cannot be viewed as {@code lub}
+     * @return true if {@code typeArg} can be viewed as {@code lub}
      */
     private boolean isErasedSubtypeOfLub(AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
-        return typeArg.getKind() != TypeKind.DECLARED
-                || lub.getKind() != TypeKind.DECLARED
-                || TypesUtils.isErasedSubtype(
-                        typeArg.getUnderlyingType(),
-                        lub.getUnderlyingType(),
-                        atypeFactory.getProcessingEnv().getTypeUtils());
+        return TypesUtils.isErasedSubtype(
+                typeArg.getUnderlyingType(),
+                lub.getUnderlyingType(),
+                atypeFactory.getProcessingEnv().getTypeUtils());
     }
 
     /**

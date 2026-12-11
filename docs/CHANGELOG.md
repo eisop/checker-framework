@@ -498,9 +498,8 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
-The least upper bound of a conditional expression no longer crashes when javac considers its operands
-members of a raw type, but the Checker Framework knows type arguments that are not subtypes of
-javac's least upper bound.
+The Checker Framework no longer crashes on a conditional expression whose operands javac considers
+members of a raw type, but whose type arguments the Checker Framework knows.
 
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
