@@ -1113,6 +1113,7 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             }
         }
 
+        boolean superHasLowerBound = supertype.getLowerBound().getKind() != TypeKind.NULL;
         if (TypesUtils.isCapturedTypeVariable(subTM)
                 && TypesUtils.isCapturedTypeVariable(superTM)
                 && !checker.getTypeUtils().isSubtype(subTM, superTM)) {
@@ -1132,15 +1133,15 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             // A capture of `? extends U` is never the same type as a capture of `? super L`: it
             // is a subtype only if it is a subtype of L, which is checked below. Being within the
             // bounds of the supertype would only show that L is a subtype of it.
-            if ((supertype.getLowerBound().getKind() == TypeKind.NULL
-                            || subtype.getLowerBound().getKind() != TypeKind.NULL)
+            boolean subHasLowerBound = subtype.getLowerBound().getKind() != TypeKind.NULL;
+            if ((!superHasLowerBound || subHasLowerBound)
                     && isContainedWithinBounds(
                             subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
                 return true;
             }
         }
 
-        if (supertype.getLowerBound().getKind() != TypeKind.NULL) {
+        if (superHasLowerBound) {
             return visit(subtype, supertype.getLowerBound(), p);
         }
         // check that the upper bound of the subtype is below the lower bound of the supertype
