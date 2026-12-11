@@ -388,8 +388,7 @@ public class NullnessNoInitTransfer
         // The point of this is to prevent cascaded errors -- the Nullness Checker will issue a
         // warning for the method invocation, but not for subsequent uses of the argument.  See test
         // case FlowNullness.java.
-        AnnotatedExecutableType methodType =
-                (AnnotatedExecutableType) nullnessTypeFactory.getFrozenAnnotatedType(method);
+        AnnotatedExecutableType methodType = nullnessTypeFactory.getFrozenAnnotatedType(method);
         List<AnnotatedTypeMirror> methodParams = methodType.getParameterTypes();
         List<? extends ExpressionTree> methodArgs = tree.getArguments();
         for (int i = 0; i < methodParams.size() && i < methodArgs.size(); ++i) {

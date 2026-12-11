@@ -42,7 +42,6 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
-import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 
 public class KeyForAnnotatedTypeFactory
@@ -293,11 +292,11 @@ public class KeyForAnnotatedTypeFactory
             if (!hasDependentAnnotations()) {
                 return;
             }
-            Element methodElt = TreeUtils.elementFromUse(methodInvocationTree);
+            ExecutableElement methodElt = TreeUtils.elementFromUse(methodInvocationTree);
 
             // The annotations on `declaredMethodType` will be copied to `methodType`.
             AnnotatedExecutableType declaredMethodType =
-                    (AnnotatedExecutableType) atypeFactory.getFrozenAnnotatedType(methodElt);
+                    atypeFactory.getFrozenAnnotatedType(methodElt);
             if (!hasDependentType(declaredMethodType)) {
                 return;
             }
