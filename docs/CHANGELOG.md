@@ -498,6 +498,9 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
+such as `t == "a"` for a `T extends String t`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -613,6 +616,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2853
 eisop#2873
 eisop#2874
 
