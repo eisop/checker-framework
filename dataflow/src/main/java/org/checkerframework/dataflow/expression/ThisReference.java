@@ -6,6 +6,8 @@ import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.Objects;
+
 import javax.lang.model.type.TypeMirror;
 
 /** A use of {@code this}. */
@@ -19,12 +21,25 @@ public class ThisReference extends JavaExpression {
         super(type);
     }
 
+    // `this` and `Outer.this` denote different objects, so two ThisReferences are equal only if
+    // they are the `this` of the same class.
     @Override
     public boolean equals(@Nullable Object obj) {
         if (this == obj) {
             return true;
         }
-        return obj instanceof ThisReference;
+        return obj instanceof ThisReference && isSameClass((ThisReference) obj);
+    }
+
+    /**
+     * Returns true if {@code other} is the {@code this} of the same class as this.
+     *
+     * @param other a {@code this} reference
+     * @return true if {@code other} is the {@code this} of the same class as this
+     */
+    private boolean isSameClass(ThisReference other) {
+        return Objects.equals(
+                TypesUtils.getTypeElement(type), TypesUtils.getTypeElement(other.type));
     }
 
     @Override
@@ -70,7 +85,7 @@ public class ThisReference extends JavaExpression {
 
     @Override
     public boolean syntacticEquals(JavaExpression je) {
-        return je instanceof ThisReference;
+        return je instanceof ThisReference && isSameClass((ThisReference) je);
     }
 
     @Override

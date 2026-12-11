@@ -1,8 +1,15 @@
 package org.checkerframework.dataflow.expression;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.ArrayList;
 import java.util.List;
+
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
@@ -86,9 +93,44 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     @Override
     protected JavaExpression visitThisReference(ThisReference thisExpr, Void unused) {
         if (thisReference != null) {
+            // The `this` of an enclosing class of the method's class, as `Outer.this`, is the same
+            // object for a receiver that is a `this` reference itself.
+            if (thisReference instanceof ThisReference
+                    && !isSuperclassOrSame(
+                            TypesUtils.getTypeElement(thisExpr.getType()),
+                            TypesUtils.getTypeElement(thisReference.getType()))) {
+                return thisExpr;
+            }
             return thisReference;
         }
         return super.visitThisReference(thisExpr, unused);
+    }
+
+    /**
+     * Returns true if {@code sup} is {@code sub} or one of its supertypes.
+     *
+     * @param sup a class
+     * @param sub a class
+     * @return true if {@code sup} is {@code sub} or one of its supertypes
+     */
+    private static boolean isSuperclassOrSame(
+            @Nullable TypeElement sup, @Nullable TypeElement sub) {
+        if (sup == null || sub == null) {
+            return true;
+        }
+        if (sup.equals(sub)) {
+            return true;
+        }
+        List<TypeMirror> supertypes = new ArrayList<>(sub.getInterfaces());
+        supertypes.add(sub.getSuperclass());
+        for (TypeMirror supertype : supertypes) {
+            if (supertype.getKind() == TypeKind.DECLARED
+                    && isSuperclassOrSame(
+                            sup, (TypeElement) ((DeclaredType) supertype).asElement())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

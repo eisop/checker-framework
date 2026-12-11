@@ -501,6 +501,9 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
+`this`, and vice versa: the two `this` references denote different objects.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -616,6 +619,7 @@ eisop#2827
 eisop#2828
 eisop#2830
 eisop#2833
+eisop#2835
 eisop#2837
 eisop#2849
 eisop#2852
