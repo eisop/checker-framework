@@ -40,6 +40,23 @@ public class EisopIssue2849 {
 
     List<? super Outer<@Untainted String>.@Tainted Mid<@Untainted String>.Inner[]> ok2;
 
+    // An annotated simple name in the bound of a wildcard; the written @Untainted type argument of
+    // the enclosing type is kept.
+    void wildcardAnnotatedNames(
+            // :: error: (type.argument.type.incompatible)
+            List<? extends Outer<@Tainted String>.@Tainted Mid<@Untainted String>> w1,
+            // :: error: (type.argument.type.incompatible)
+            List<? super Outer<@Tainted String>.@Tainted Mid<@Untainted String>> w2,
+            List<? extends Outer<@Untainted String>.@Tainted Mid<@Untainted String>> ok1,
+            List<? super Outer<@Untainted String>.@Tainted Mid<@Untainted String>> ok2) {}
+
+    @SuppressWarnings("unchecked")
+    void casts(Object o) {
+        // :: error: (type.argument.type.incompatible)
+        Object c1 = (List<? extends Outer<@Tainted String>.@Tainted Mid<@Untainted String>>) o;
+        Object ok = (List<? extends Outer<@Untainted String>.@Tainted Mid<@Untainted String>>) o;
+    }
+
     void locals() {
         // :: error: (type.argument.type.incompatible)
         Outer<@Tainted String>.@Untainted Mid<@Untainted String>.Inner l1;

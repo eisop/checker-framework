@@ -113,6 +113,15 @@ public class EisopIssue2849 {
         Outer<String>.@Nullable Mid<String> ok;
     }
 
+    // An annotated simple name in the bound of a wildcard.
+    void wildcardAnnotatedNames(
+            // :: error: (type.argument.type.incompatible)
+            List<? extends Outer<@Nullable String>.@Nullable Mid<String>> w1,
+            // :: error: (type.argument.type.incompatible)
+            List<? super Outer<@Nullable String>.@Nullable Mid<String>> w2,
+            List<? extends Outer<String>.@Nullable Mid<String>> ok1,
+            List<? super Outer<String>.@Nullable Mid<String>> ok2) {}
+
     // An annotation on the simple name of an enclosing type is an error for the Nullness Checker;
     // the type arguments of the types that enclose it are checked nevertheless.
     void annotatedEnclosingNames(
@@ -150,5 +159,8 @@ public class EisopIssue2849 {
         Object ok2 = (Gen<String> & Serializable) o;
         Object ok3 = (List<? extends Gen<String>>) o;
         Object ok4 = (List<? super Gen<String>[]>) o;
+        // :: error: (type.argument.type.incompatible)
+        Object c8 = (List<? extends Outer<@Nullable String>.@Nullable Mid<String>>) o;
+        Object ok5 = (List<? extends Outer<String>.@Nullable Mid<String>>) o;
     }
 }
