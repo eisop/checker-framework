@@ -498,12 +498,13 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
-The Checker Framework no longer crashes on invocations such as `id(new Box(m))`,
-`id(rawBox.gm(m))`, and `rawBox.new Inner(id(m))`, where `Box` is raw and its constructor, `gm`, and
-the constructor of its inner class `Inner` are generic.
+Type argument inference no longer crashes for `id(new Box(m))`, `id(rawBox.gm(m))`, and
+`rawBox.new Inner(id(m))`, where the constructors and the method `gm` of the raw type `Box` and its
+inner class `Inner` are generic.
 
-The Checker Framework no longer crashes on a conditional expression whose operands javac considers
-members of a raw type, but whose type arguments the Checker Framework knows.
+The least upper bound of a conditional expression no longer crashes when javac considers its
+operands members of a raw type but their type arguments are known, as for
+`c ? u.new One() : u.new One().self()` with `<U extends Outer<Number>>` and an inner class `One`.
 
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
