@@ -480,6 +480,11 @@ Type arguments in an array component type, a wildcard bound, or an intersection 
 enclosing type of an annotated simple name, are now checked against their bounds, as in
 `Gen<@Nullable String>[]` or `Outer<@Nullable String>.@Nullable Inner`.
 
+A method reference to a method of an array type, such as `String[]::clone`, is now checked like
+the lambda `a -> a.clone()`. This reports missed errors, as for
+`Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
+`type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -587,6 +592,7 @@ eisop#2823
 eisop#2826
 eisop#2827
 eisop#2828
+eisop#2830
 eisop#2833
 eisop#2837
 eisop#2849
