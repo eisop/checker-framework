@@ -87,6 +87,10 @@ the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed 
 bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
 like `l.add(i)` for an `Integer i` already was.
 
+For a captured type variable `CAP`, a `Box<@Nullable CAP>` is no longer accepted as a `Box<CAP>`,
+nor a `List<? super CAP>` as a `List<? super @Nullable CAP>`, as for any other type variable. Both
+were accepted for method references and lambdas, as in `store(widen(ci)).apply(c -> nullBox(c))`.
+
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
 type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
@@ -316,6 +320,13 @@ ownership of its receiver. `Object::hashCode` used as a function of an `InputStr
 `in::hashCode` and `this::hashCode` for a receiver with a must-call obligation, no longer get a
 false `methodref.receiver.invalid` or `methodref.receiver.bound.invalid` error.
 
+The Lock Checker reports `contracts.precondition.not.satisfied` for a method reference to a method
+that requires a lock to be held, as with `@Holding`, as it does for the corresponding lambda
+expression. It reports the new error `guardsatisfied.capture.disallowed` if a lambda expression, a
+method reference, or a local or anonymous class captures a `@GuardSatisfied` reference: a local
+variable, a formal parameter, or the receiver of the enclosing method, as in `this::m` or
+`() -> this.m()`. The function can be invoked when the locks are no longer held.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
@@ -465,6 +476,15 @@ This fixes a missed `methodref.return.invalid` error for a method reference that
 `@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
 `Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
 
+Type arguments in an array component type, a wildcard bound, or an intersection cast, and on an
+enclosing type of an annotated simple name, are now checked against their bounds, as in
+`Gen<@Nullable String>[]` or `Outer<@Nullable String>.@Nullable Inner`.
+
+A method reference to a method of an array type, such as `String[]::clone`, is now checked like
+the lambda `a -> a.clone()`. This reports missed errors, as for
+`Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
+`type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -562,7 +582,9 @@ eisop#2791
 eisop#2804
 eisop#2805
 eisop#2806
+eisop#2807
 eisop#2813
+eisop#2814
 eisop#2815
 eisop#2816
 eisop#2817
@@ -570,9 +592,13 @@ eisop#2818
 eisop#2820
 eisop#2822
 eisop#2823
+eisop#2826
 eisop#2827
+eisop#2828
+eisop#2830
 eisop#2833
 eisop#2837
+eisop#2849
 eisop#2852
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

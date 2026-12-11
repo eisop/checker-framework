@@ -9,6 +9,7 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.Type;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * &lt;Expression &rarr; T&gt; An expression is compatible in a loose invocation context with type T
@@ -228,11 +230,33 @@ public class Expression extends TypeConstraint {
                 constraintSet.add(
                         new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));
             }
+            ProperType arrayReceiverBound = typeOfPoAppMethod.getUnboundArrayReceiverBound();
+            if (arrayReceiverBound != null) {
+                // fs.get(0) is the array type before ::, without qualifiers. Its primary
+                // qualifiers also bound the array that the method is invoked on.
+                constraintSet.add(
+                        new Typing(
+                                this, ps.get(0), arrayReceiverBound, TypeConstraint.Kind.SUBTYPE));
+            }
             AbstractType r = T.getFunctionTypeReturnType();
             if (r != null) {
                 AbstractType rPrime = typeOfPoAppMethod.getReturnType(null).capture(context);
-                constraintSet.add(
-                        new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                boolean isArrayClone = typeOfPoAppMethod.isUnboundArrayClone();
+                if (isArrayClone) {
+                    // The clone of an array has the type of the array that clone is invoked on, as
+                    // for the lambda a -> a.clone(): the first parameter type of the function
+                    // type. R' is the array type before ::, with the qualifiers as written.
+                    constraintSet.add(
+                            new Typing(this, ps.get(0), r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                }
+                if (!isArrayClone
+                        || !isFirstParameterOfInferredFunctionType(
+                                memRef, rPrime.getJavaType(), context)) {
+                    // For an array clone, R' is only needed for its Java type, if the first
+                    // parameter type is a proper subtype of it: Integer[] for Number[]::clone.
+                    constraintSet.add(
+                            new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                }
             }
             return constraintSet;
         }
@@ -316,6 +340,22 @@ public class Expression extends TypeConstraint {
                                 r,
                                 TypeConstraint.Kind.TYPE_COMPATIBILITY)),
                 b2);
+    }
+
+    /**
+     * Returns true if {@code type} is the first parameter type of the function type of the target
+     * type that javac inferred for {@code memRef}.
+     *
+     * @param memRef a method reference whose function type has a parameter
+     * @param type a Java type
+     * @param context the context
+     * @return true if {@code type} is the first parameter type of the function type that javac
+     *     inferred for {@code memRef}
+     */
+    private static boolean isFirstParameterOfInferredFunctionType(
+            MemberReferenceTree memRef, TypeMirror type, Java8InferenceContext context) {
+        Type functionType = context.types.findDescriptorType((Type) TreeUtils.typeOf(memRef));
+        return context.types.isSameType(functionType.getParameterTypes().head, (Type) type);
     }
 
     /**
