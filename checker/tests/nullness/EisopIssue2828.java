@@ -51,6 +51,19 @@ public class EisopIssue2828 {
         addValue(widen(ci)).apply(c -> superNullableList(c));
     }
 
+    void capturedSuper(Cell<? super Integer> cs) {
+        // :: error: (methodref.return.invalid)
+        addNull(cs).apply(EisopIssue2828::superList);
+        // :: error: (return.type.incompatible)
+        addNull(cs).apply(c -> superList(c));
+        addNull(cs).apply(EisopIssue2828::superNullableList);
+        addNull(cs).apply(c -> superNullableList(c));
+        addValue(cs).apply(EisopIssue2828::superList);
+        addValue(cs).apply(c -> superList(c));
+        addValue(cs).apply(EisopIssue2828::superNullableList);
+        addValue(cs).apply(c -> superNullableList(c));
+    }
+
     static <B> void typeVariable(Cell<B> c) {
         // :: error: (type.arguments.not.inferred)
         addNull(c).apply(EisopIssue2828::superList);

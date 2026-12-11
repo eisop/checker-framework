@@ -71,4 +71,34 @@ public class EisopIssue2826 {
         // :: error: (return.type.incompatible)
         store(c).apply(c2 -> nullBox(c2));
     }
+
+    interface Maker<B> {
+        Box<@Nullable B> use(Box<B> in);
+
+        Box<? extends B> narrow(Box<B> in);
+    }
+
+    static <T> void useNullable(Function<Box<@Nullable T>, Box<@Nullable T>> f) {}
+
+    static <T> void narrow(Function<Box<T>, Box<? extends T>> f) {}
+
+    // Inference and the visitor each capture the receiver of the method reference.
+    void capturedReceiver(
+            Maker<? extends @Nullable Number> me, Maker<? super Integer> ms, Maker<?> mu) {
+        // :: error: (methodref.param.invalid)
+        useNullable(me::use);
+        // :: error: (methodref.param.invalid)
+        useNullable(ms::use);
+        // :: error: (methodref.param.invalid)
+        useNullable(mu::use);
+        narrow(me::narrow);
+        narrow(ms::narrow);
+        narrow(mu::narrow);
+    }
+
+    static <B> void typeVariableReceiver(Maker<B> m) {
+        // :: error: (methodref.param.invalid)
+        useNullable(m::use);
+        narrow(m::narrow);
+    }
 }
