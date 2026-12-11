@@ -485,6 +485,14 @@ the lambda `a -> a.clone()`. This reports missed errors, as for
 `Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
 `type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
 
+The GuiEffect Checker checks the effect of the method that a method reference refers to, as it does
+for a lambda expression that calls the method: `Runnable r = q::ui` for a `@UIEffect` method `ui`
+is now reported as `call.invalid.ui`. The receiver of such a method reference is no longer checked
+as a type, as for a method invocation.
+
+The target type of a lambda expression or method reference that initializes a variable now has the
+annotations written before the type of the variable, as `@UI` in `@UI Runnable r = q::ui`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -597,6 +605,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2869
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

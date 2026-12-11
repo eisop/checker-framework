@@ -4,6 +4,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
@@ -102,6 +103,19 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         // classes, which by default are annotated @AlwaysSafe, which for data type qualifiers is
         // reasonable, but it not what we want, since we want .
         // TODO: Undo this hack!
+    }
+
+    /**
+     * Skips the receiver check of a method reference, as {@link #checkMethodInvocability} does for
+     * a method invocation: {@link #visitMemberReference} checks the effect of the referenced
+     * method, with a polymorphic effect instantiated by the receiver.
+     */
+    @Override
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        return true;
     }
 
     /** An override checker that permits a safe override of a method of a safe instantiation. */
@@ -249,6 +263,33 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
             System.err.println("declaration: " + declarationType);
         }
         return ret;
+    }
+
+    /**
+     * Checks that the effect of the method that a method reference refers to is permitted by the
+     * effect of its functional interface method, as for a call in the body of a lambda expression.
+     * A polymorphic effect of the functional interface method is instantiated by the type of the
+     * functional interface: it is the UI effect only for a {@code @UI} functional interface type.
+     */
+    @Override
+    public Void visitMemberReference(MemberReferenceTree tree, Void p) {
+        Effect targetEffect = atypeFactory.getComputedEffectOfMemberReference(tree);
+        Effect functionEffect =
+                atypeFactory.getDeclaredEffect(
+                        TreeUtils.findFunction(tree, checker.getProcessingEnvironment()));
+        if (functionEffect.isPoly()) {
+            AnnotatedTypeMirror functionalInterface =
+                    atypeFactory.getFnInterfaceFromTree(tree).first;
+            functionEffect =
+                    new Effect(
+                            functionalInterface.hasAnnotation(UI.class)
+                                    ? UIEffect.class
+                                    : SafeEffect.class);
+        }
+        if (!targetEffect.isPoly() && !Effect.lessThanOrEqualTo(targetEffect, functionEffect)) {
+            checker.reportError(tree, "call.invalid.ui", targetEffect, functionEffect);
+        }
+        return super.visitMemberReference(tree, p);
     }
 
     @Override
