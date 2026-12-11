@@ -413,9 +413,12 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                             canBeCovariant);
             areEqualVisitHistory.put(inside, outside, currentTop, result);
             return result;
-        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())) {
+        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())
+                && !isSameCapture(inside, (AnnotatedTypeVariable) outside, canBeCovariant)) {
             // Sometimes the wildcard has been captured too early, so treat the captured type
-            // variable as wildcard.
+            // variable as wildcard. A use of the same captured type variable is not such a case:
+            // it is contained only if it is the same type, as for any other type variable, so
+            // that `@Nullable CAP` is not contained by `CAP`.
             // This is all cases except bullet 6, "T <= T".
             AnnotatedTypeVariable outsideTypeVar = (AnnotatedTypeVariable) outside;
 
@@ -1106,6 +1109,7 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             }
         }
 
+        boolean superHasLowerBound = supertype.getLowerBound().getKind() != TypeKind.NULL;
         if (TypesUtils.isCapturedTypeVariable(subTM)
                 && TypesUtils.isCapturedTypeVariable(superTM)
                 && !checker.getTypeUtils().isSubtype(subTM, superTM)) {
@@ -1122,17 +1126,54 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                 // the other, as for "@Nullable CAP <: CAP".
                 return isSubtypeAsSameTypeVariable(subtype, supertype);
             }
-            if (isContainedWithinBounds(
-                    subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
+            // For a supertype with a lower bound L, being within its bounds only shows that L is
+            // a subtype of the subtype, unless the two captures should be the same type; the
+            // subtype is otherwise compared with L and with its own upper bound below.
+            if ((!superHasLowerBound
+                            || haveSameJavaBounds((TypeVariable) subTM, (TypeVariable) superTM))
+                    && isContainedWithinBounds(
+                            subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
                 return true;
             }
         }
 
-        if (supertype.getLowerBound().getKind() != TypeKind.NULL) {
-            return visit(subtype, supertype.getLowerBound(), p);
+        if (superHasLowerBound) {
+            if (visit(subtype, supertype.getLowerBound(), p)) {
+                return true;
+            }
+            // The subtype may still be a subtype through its upper bound, as the capture of
+            // `? extends CAP` is a subtype of CAP.
+            if (subtype.getUpperBound().getKind() != TypeKind.TYPEVAR) {
+                return false;
+            }
         }
         // check that the upper bound of the subtype is below the lower bound of the supertype
         return visitTypevar_Type(subtype, supertype);
+    }
+
+    /**
+     * Returns true if {@code inside} is a use of the captured type variable {@code outside}. For
+     * invariant containment, this includes another capture with the same Java bounds, as when
+     * inference and the visitor each capture the same type.
+     *
+     * @param inside the contained type argument
+     * @param outside a captured type variable
+     * @param canBeCovariant whether {@code inside} may be a subtype of {@code outside}
+     * @return true if {@code inside} is a use of the captured type variable {@code outside}
+     */
+    private boolean isSameCapture(
+            AnnotatedTypeMirror inside, AnnotatedTypeVariable outside, boolean canBeCovariant) {
+        if (inside.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        AnnotatedTypeVariable insideTypeVar = (AnnotatedTypeVariable) inside;
+        if (AnnotatedTypes.haveSameDeclaration(checker.getTypeUtils(), insideTypeVar, outside)) {
+            return true;
+        }
+        return !canBeCovariant
+                && TypesUtils.isCapturedTypeVariable(insideTypeVar.getUnderlyingType())
+                && haveSameJavaBounds(
+                        insideTypeVar.getUnderlyingType(), outside.getUnderlyingType());
     }
 
     /**
