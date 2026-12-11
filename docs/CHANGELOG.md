@@ -516,6 +516,9 @@ New method `SourceChecker#shouldReportMessages`: a checker that returns false dr
 that it reports through `reportError`, `reportWarning`, or `report`.
 `InitializationFieldAccessSubchecker` uses it instead of overriding these three methods.
 
+The test harness accepts `@below-javaN-jdk-skip-test` and `@above-javaN-jdk-skip-test` markers for
+every JDK version N, not just for a fixed list of versions.
+
 ### Closed issues
 
 eisop#2390
