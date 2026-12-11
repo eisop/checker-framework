@@ -179,7 +179,13 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                     // it as part of its problem, and inferring expressionTree on its own would
                     // take its target type from that invocation's method type before type
                     // argument inference. So infer the enclosing invocations first.
-                    result = inferEnclosingInvocations(typeFactory, expressionTree, outerTree);
+                    // If outerTree is expressionTree, as for the erased generic constructor of a
+                    // raw type, no invocation is in between.
+                    result =
+                            outerTree == expressionTree
+                                    ? null
+                                    : inferEnclosingInvocations(
+                                            typeFactory, expressionTree, outerTree);
                     if (result == null) {
                         // Infer expressionTree on its own, now that the lambda parameters it
                         // uses have their types.
