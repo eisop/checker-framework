@@ -343,10 +343,12 @@ public class DependentTypesHelper {
 
         // The annotations on `declaredMethodType` will be copied to `methodType`.
         AnnotatedExecutableType declaredMethodType =
-                (AnnotatedExecutableType) atypeFactory.getAnnotatedType(methodElt);
+                (AnnotatedExecutableType) atypeFactory.getFrozenAnnotatedType(methodElt);
         if (!hasDependentType(declaredMethodType)) {
             return;
         }
+        // convertAnnotatedTypeMirror modifies the type.
+        declaredMethodType = declaredMethodType.deepCopy();
 
         StringToJavaExpression stringToJavaExpr;
         if (tree instanceof MethodInvocationTree) {
