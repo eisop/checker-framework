@@ -532,6 +532,9 @@ assignment.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
 
+New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the annotated type of an
+element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
+
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
 New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
