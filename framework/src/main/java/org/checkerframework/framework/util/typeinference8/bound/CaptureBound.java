@@ -166,8 +166,12 @@ public class CaptureBound {
                 // The fresh type variable that captures a wildcard has the bound of the wildcard,
                 // in addition to the bound of the type parameter (JLS 5.1.10).  Without this
                 // bound, alphai is resolved to a fresh type variable that only has the bound of
-                // the type parameter.
-                if (t.capturedTypeArg.isUpperBoundedWildcard()) {
+                // the type parameter.  A wildcard bound that is an inference variable, as in
+                // `? extends U`, is not added: VariableBounds#getWildcardConstraints already
+                // relates U to the bounds of alphai, and resolution adds U to the bound of the
+                // fresh type variable if U is resolved together with alphai.
+                if (t.capturedTypeArg.isUpperBoundedWildcard()
+                        && !t.capturedTypeArg.getWildcardUpperBound().isUseOfVariable()) {
                     t.alpha
                             .getBounds()
                             .addBound(
