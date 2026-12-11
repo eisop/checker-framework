@@ -112,6 +112,13 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             AnnotatedTypeFactory typeFactory,
             ExpressionTree expressionTree,
             AnnotatedExecutableType methodType) {
+        if (!(expressionTree instanceof MemberReferenceTree)
+                && methodType.getTypeVariables().isEmpty()
+                && !TreeUtils.isDiamondTree(expressionTree)) {
+            // The generic method or constructor is erased as a member of a raw type (JLS 4.8), as
+            // for new Box(m) with <M> Box(M m) and a raw Box, so it has no type arguments.
+            return InferenceResult.emptyResult();
+        }
         TreePath pathToExpression = typeFactory.getPath(expressionTree);
 
         // In order to find the type arguments for expressionTree, type arguments for outer method
@@ -179,13 +186,7 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                     // it as part of its problem, and inferring expressionTree on its own would
                     // take its target type from that invocation's method type before type
                     // argument inference. So infer the enclosing invocations first.
-                    // If outerTree is expressionTree, as for the erased generic constructor of a
-                    // raw type, no invocation is in between.
-                    result =
-                            outerTree == expressionTree
-                                    ? null
-                                    : inferEnclosingInvocations(
-                                            typeFactory, expressionTree, outerTree);
+                    result = inferEnclosingInvocations(typeFactory, expressionTree, outerTree);
                     if (result == null) {
                         // Infer expressionTree on its own, now that the lambda parameters it
                         // uses have their types.

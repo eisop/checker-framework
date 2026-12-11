@@ -498,8 +498,9 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
-The Checker Framework no longer overflows the stack for a generic constructor of a raw type, as
-`id(new Box("x", 1))` for a raw `Box` with a constructor `<M> Box(M m, int i)`.
+The Checker Framework no longer overflows the stack or reports a type argument inference crash for
+a generic constructor or method of a raw type used as an argument, as `id(new Box(m))` or
+`id(rawBox.gm(m))` for a raw `Box` with `<M> Box(M m)` and `<M> M gm(M m)`.
 
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
