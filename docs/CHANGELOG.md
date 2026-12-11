@@ -485,6 +485,11 @@ the lambda `a -> a.clone()`. This reports missed errors, as for
 `Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
 `type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
 
+A constructor reference to a generic class without type arguments, such as `NullBoxImpl::new`, is
+now checked with its inferred type arguments, as a diamond is. Its result was the raw type, so
+`Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
+`class NullBoxImpl<T> implements Box<@Nullable T>`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -597,6 +602,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2874
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
