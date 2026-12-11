@@ -498,6 +498,10 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+The Checker Framework no longer crashes on invocations such as `id(new Box(m))`,
+`id(rawBox.gm(m))`, and `rawBox.new Inner(id(m))`, where `Box` is raw and its constructor, `gm`, and
+the constructor of its inner class `Inner` are generic.
+
 The Checker Framework no longer crashes on a conditional expression whose operands javac considers
 members of a raw type, but whose type arguments the Checker Framework knows.
 
@@ -624,6 +628,7 @@ eisop#2849
 eisop#2852
 eisop#2853
 eisop#2870
+eisop#2871
 eisop#2873
 eisop#2874
 

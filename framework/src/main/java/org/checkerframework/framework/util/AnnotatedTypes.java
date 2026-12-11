@@ -1147,19 +1147,11 @@ public class AnnotatedTypes {
             throw new BugInCF("AnnotatedTypes.findTypeArguments: unexpected tree: " + expr);
         }
 
-        if (preType.getReceiverType() != null) {
-            DeclaredType receiverTypeMirror = preType.getReceiverType().getUnderlyingType();
-            if (TypesUtils.isRaw(receiverTypeMirror)
-                    && elt.getEnclosingElement().equals(receiverTypeMirror.asElement())) {
-                return emptyFalsePair;
-            }
-        }
-
         // Has the user supplied type arguments?
         if (!targs.isEmpty() && !TreeUtils.isDiamondTree(expr)) {
             List<? extends AnnotatedTypeVariable> tvars = preType.getTypeVariables();
             if (tvars.isEmpty()) {
-                // This happens when the method is invoked with a raw receiver.
+                // The generic method is erased as a member of a raw type (JLS 4.8).
                 return emptyFalsePair;
             }
 

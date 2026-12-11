@@ -112,6 +112,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             AnnotatedTypeFactory typeFactory,
             ExpressionTree expressionTree,
             AnnotatedExecutableType methodType) {
+        if (isErasedInvocation(expressionTree, methodType)) {
+            return InferenceResult.emptyResult();
+        }
         TreePath pathToExpression = typeFactory.getPath(expressionTree);
 
         // In order to find the type arguments for expressionTree, type arguments for outer method
@@ -244,7 +247,8 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
      * 4.8). The problem of such an invocation does not include its arguments, so the generic
      * invocations between it and {@code expressionTree} are inferred here, each on its own. Each
      * has a proper target type: the invocation enclosing it is {@code outerTree} or was inferred
-     * already, and did not include it in its problem.
+     * already, and did not include it in its problem. An erased invocation (see {@link
+     * #isErasedInvocation}) has no type arguments and is skipped.
      *
      * @param typeFactory the type factory
      * @param expressionTree a method or constructor invocation
@@ -258,6 +262,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             AnnotatedTypeFactory typeFactory,
             ExpressionTree expressionTree,
             ExpressionTree outerTree) {
+        if (outerTree == expressionTree) {
+            return null;
+        }
         List<TreePath> enclosing = new ArrayList<>();
         for (TreePath path = typeFactory.getPath(expressionTree).getParentPath();
                 path != null && path.getLeaf() != outerTree;
@@ -269,15 +276,36 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         for (int i = enclosing.size() - 1; i >= 0; i--) {
             TreePath path = enclosing.get(i);
             ExpressionTree invocation = (ExpressionTree) path.getLeaf();
+            AnnotatedExecutableType invocationType =
+                    methodTypeWithoutTypeArgInference(typeFactory, invocation);
+            if (isErasedInvocation(invocation, invocationType)) {
+                continue;
+            }
             java8Inference = new InvocationTypeInference(typeFactory, path);
-            InferenceResult result =
-                    java8Inference.infer(
-                            invocation, methodTypeWithoutTypeArgInference(typeFactory, invocation));
+            InferenceResult result = java8Inference.infer(invocation, invocationType);
             if (result.getResults().containsKey(expressionTree)) {
                 return result;
             }
         }
         return null;
+    }
+
+    /**
+     * Returns true if {@code invocation} invokes a generic method or constructor that is erased as
+     * a member of a raw type (JLS 4.8), as {@code new Box(m)} with {@code <M> Box(M m)} and a raw
+     * {@code Box}. Such an invocation has no type arguments to infer.
+     *
+     * @param invocation a method or constructor invocation or a member reference that needs type
+     *     argument inference according to its declaration
+     * @param methodType the type of the invoked method or constructor, before type argument
+     *     inference
+     * @return true if {@code invocation} invokes an erased generic method or constructor
+     */
+    private static boolean isErasedInvocation(
+            ExpressionTree invocation, AnnotatedExecutableType methodType) {
+        return !(invocation instanceof MemberReferenceTree)
+                && methodType.getTypeVariables().isEmpty()
+                && !TreeUtils.isDiamondTree(invocation);
     }
 
     /**
