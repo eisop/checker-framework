@@ -40,4 +40,16 @@ public class EisopIssue2870 {
         // :: error: (argument.type.incompatible)
         takeUntainted(u.new Two());
     }
+
+    // The operands have different qualifiers on the known type argument, in both orders. The type
+    // argument of the lub is the lub of the qualifiers, @Tainted.
+    <U1 extends Outer<@Untainted Number>, U2 extends Outer<@Tainted Number>> void mixed(
+            U1 u1, U2 u2, boolean c) {
+        takeTainted(c ? u1.new Two() : u2.new Two().self());
+        // :: error: (argument.type.incompatible)
+        takeUntainted(c ? u1.new Two() : u2.new Two().self());
+        takeTainted(c ? u2.new Two().self() : u1.new Two());
+        // :: error: (argument.type.incompatible)
+        takeUntainted(c ? u2.new Two().self() : u1.new Two());
+    }
 }
