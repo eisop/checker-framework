@@ -4196,12 +4196,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // A poly conditional or switch expression is compatible with its target type if each of
         // its result expressions is (JLS 15.25.3, 15.28.1). Its own type, the least upper bound of
         // the types of its result expressions, is not meaningful for a lambda expression or a
-        // method reference result, whose type is the target type.
+        // method reference result, whose type is the target type. If its type is a captured type
+        // variable, such as for two String result expressions passed to a List<? super String>,
+        // the least upper bound is the captured type variable, which loses that the result
+        // expressions are Strings: a qualifier on a String may be irrelevant to the checker, but
+        // not one on a captured type variable, which may stand for any supertype of String.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
         List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
-                && results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult)) {
+                && (TypesUtils.isCapturedTypeVariable(TreeUtils.typeOf(withoutParens))
+                        || results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult))) {
             boolean success = true;
             for (ExpressionTree result : results) {
                 success &= commonAssignmentCheck(varType, result, errorKey, extraArgs);
@@ -5450,6 +5455,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = atypeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (memRefKind == MemberReferenceKind.UNBOUND
+                    && enclosingType.getKind() == TypeKind.ARRAY) {
+                enclosingType =
+                        getTypeToSearchForArrayQualifier(
+                                (AnnotatedArrayType) enclosingType, functionType);
+            }
         } else {
             // The tree before :: is an expression.
             enclosingType = atypeFactory.getAnnotatedType(preColonTree);
@@ -5580,6 +5591,32 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // parameterized type there.
         parameterization.replaceAnnotations(qualifierType.getAnnotations());
         return atypeFactory.applyCaptureConversion(parameterization);
+    }
+
+    /**
+     * Returns the type to search for the compile-time declaration of an unbound method reference
+     * whose qualifier, the type before {@code ::}, is an array type. It is the first parameter type
+     * of the function type, viewed as the array type before {@code ::}. So {@code String[]::clone}
+     * is checked as the lambda {@code a -> a.clone()} is: the method is invoked on an array of the
+     * first parameter type, whose qualifiers are not those of the type as written.
+     *
+     * @param qualifierType the type of the tree before {@code ::}
+     * @param functionType the function type of the target type of the method reference
+     * @return the first parameter type of {@code functionType} as an array of the Java type of
+     *     {@code qualifierType}, or {@code qualifierType} if that parameter type is not such an
+     *     array
+     */
+    private AnnotatedTypeMirror getTypeToSearchForArrayQualifier(
+            AnnotatedArrayType qualifierType, AnnotatedExecutableType functionType) {
+        AnnotatedTypeMirror firstParameter = functionType.getParameterTypes().get(0);
+        if (!types.isSubtype(
+                types.erasure(firstParameter.getUnderlyingType()),
+                types.erasure(qualifierType.getUnderlyingType()))) {
+            return qualifierType;
+        }
+        AnnotatedTypeMirror arrayType =
+                AnnotatedTypes.asSuper(atypeFactory, firstParameter, qualifierType);
+        return arrayType.getKind() == TypeKind.ARRAY ? arrayType : qualifierType;
     }
 
     /**
@@ -5869,13 +5906,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          * @return true if the override is legal
          */
         protected boolean checkMemberReferenceReceivers() {
-            if (overriderType.getKind() == TypeKind.ARRAY) {
-                // Assume the receiver for all method on arrays are @Top.
-                // This simplifies some logic because an AnnotatedExecutableType for an array method
-                // (ie String[]::clone) has a receiver of "Array." The UNBOUND check would then
-                // have to compare "Array" to "String[]".
-                return true;
-            }
             MemberReferenceTree memberTree = (MemberReferenceTree) overriderTree;
             MemberReferenceKind methodRefKind =
                     MemberReferenceKind.getMemberReferenceKind((MemberReferenceTree) overriderTree);
@@ -6814,7 +6844,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (tree != null
                 && tree instanceof AssignmentTree
                 && ((AssignmentTree) tree).getVariable() == accessTree
-                && ((AssignmentTree) tree).getExpression().getKind() == Tree.Kind.NULL_LITERAL) {
+                && TreeUtils.withoutParens(((AssignmentTree) tree).getExpression()).getKind()
+                        == Tree.Kind.NULL_LITERAL) {
             // Assigning unused to null is OK.
             return;
         }

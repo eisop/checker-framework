@@ -296,7 +296,7 @@ public class ValueVisitor extends BaseTypeVisitor<ValueAnnotatedTypeFactory> {
 
     @Override
     public Void visitTypeCast(TypeCastTree tree, Void p) {
-        if (tree.getExpression().getKind() == Tree.Kind.NULL_LITERAL) {
+        if (TreeUtils.withoutParens(tree.getExpression()).getKind() == Tree.Kind.NULL_LITERAL) {
             return null;
         }
 

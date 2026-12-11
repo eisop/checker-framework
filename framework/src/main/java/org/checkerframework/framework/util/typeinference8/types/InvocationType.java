@@ -16,6 +16,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.SyntheticArrays;
 import org.checkerframework.framework.type.visitor.SimpleAnnotatedTypeScanner;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
@@ -241,6 +242,10 @@ public class InvocationType {
      * Returns a list of the parameter types of {@code InvocationType} where the vararg parameter
      * has been modified to match the arguments in {@code expression}.
      *
+     * <p>For an unbound method reference, the first type is the type of the receiver. If that is an
+     * array type, as for {@code String[]::clone}, its qualifiers are ignored; see {@link
+     * #getUnboundArrayReceiverBound()}.
+     *
      * @param map a mapping from type variable to inference variable
      * @param size the number of parameters to return; used to expand the vararg
      * @return a list of the parameter types of {@code InvocationType} where the vararg parameter
@@ -273,11 +278,74 @@ public class InvocationType {
                 paramsJava.add(vararg.getComponentType());
             }
         }
+        List<AbstractType> result =
+                InferenceType.create(params, paramsJava, map, qualifierVars, context);
         if (unboundReceiverType != null) {
-            params.add(0, unboundReceiverType);
-            paramsJava.add(0, unboundReceiverType.getUnderlyingType());
+            // The qualifiers of the components of an array type before :: are not those of the
+            // array that the method is invoked on, which is the first parameter of the function
+            // type. getUnboundArrayReceiverBound() has its primary qualifiers.
+            result.add(
+                    0,
+                    InferenceType.create(
+                            unboundReceiverType,
+                            unboundReceiverType.getUnderlyingType(),
+                            map,
+                            qualifierVars,
+                            context,
+                            unboundReceiverType.getKind() == TypeKind.ARRAY));
         }
-        return InferenceType.create(params, paramsJava, map, qualifierVars, context);
+        return result;
+    }
+
+    /**
+     * Returns {@code Object} with the primary qualifiers of the array type before {@code ::}, if
+     * this method is the compile-time declaration of an unbound method reference whose type before
+     * {@code ::} is an array type, such as {@code String[]::hashCode}. It is a supertype of the
+     * first parameter of the function type, which is the array that this method is invoked on. The
+     * first of {@link #getParameterTypes} is the array type as written, whose qualifiers are
+     * ignored, because the qualifiers of its components cannot be written before {@code ::}.
+     *
+     * @return {@code Object} with the primary qualifiers of the array type before {@code ::}, or
+     *     null if this method is not the compile-time declaration of an unbound array method
+     *     reference
+     */
+    public @Nullable ProperType getUnboundArrayReceiverBound() {
+        AnnotatedTypeMirror receiver = unboundArrayReceiverType();
+        if (receiver == null) {
+            return null;
+        }
+        ProperType object = context.inferenceTypeFactory.getObject();
+        AnnotatedTypeMirror bound = object.getAnnotatedType().deepCopy();
+        bound.replaceAnnotations(receiver.getAnnotations());
+        return new ProperType(bound, object.getJavaType(), context);
+    }
+
+    /**
+     * Returns true if this method is {@code clone}, as the compile-time declaration of an unbound
+     * method reference whose type before {@code ::} is an array type, such as {@code
+     * String[]::clone}. Its result has the type of the array that it is invoked on, which is the
+     * first parameter of the function type. {@link #getReturnType} is the array type as written,
+     * whose qualifiers are not those of that array.
+     *
+     * @return true if this method is {@code clone} of an unbound array method reference
+     */
+    public boolean isUnboundArrayClone() {
+        AnnotatedTypeMirror receiver = unboundArrayReceiverType();
+        return receiver != null
+                && SyntheticArrays.isArrayClone(receiver, annotatedExecutableType.getElement());
+    }
+
+    /**
+     * Returns the array type before {@code ::}, if this method is the compile-time declaration of
+     * an unbound method reference whose type before {@code ::} is an array type.
+     *
+     * @return the array type before {@code ::} of an unbound method reference, or null if this
+     *     method is not the compile-time declaration of an unbound array method reference
+     */
+    private @Nullable AnnotatedTypeMirror unboundArrayReceiverType() {
+        return unboundReceiverType != null && unboundReceiverType.getKind() == TypeKind.ARRAY
+                ? unboundReceiverType
+                : null;
     }
 
     /**
