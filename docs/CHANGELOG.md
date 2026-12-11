@@ -498,6 +498,10 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+Type argument inference no longer crashes for a lambda that returns a nested upper-bounded
+wildcard, as `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super`
+wildcard.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -615,6 +619,7 @@ eisop#2849
 eisop#2852
 eisop#2873
 eisop#2874
+eisop#2875
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
