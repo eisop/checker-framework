@@ -485,6 +485,10 @@ the lambda `a -> a.clone()`. This reports missed errors, as for
 `Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
 `type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
 
+Type argument inference no longer reports a false `type.arguments.not.inferred` when the upper
+bounds of a type argument are a type variable and an annotated use of it or of a type variable that
+it bounds, as for `plain(t, u)` with a `Consumer<T> t` and a `Consumer<@Nullable U> u`.
+
 The least upper bound of two types whose type arguments are the same captured type variable with
 different qualifiers, as `Box<CAP>` and `Box<@Nullable CAP>`, is now computed as for any other type
 variable. A conditional expression such as `f ? box(x) : nullBox(x)` was accepted as a `Box<CAP>`.
@@ -538,6 +542,9 @@ that it reports through `reportError`, `reportWarning`, or `report`.
 
 The test harness accepts `@below-javaN-jdk-skip-test` and `@above-javaN-jdk-skip-test` markers for
 every JDK version N, not just for a fixed list of versions.
+
+Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
+`SystemUtil.jreVersion` with N instead.
 
 ### Closed issues
 
