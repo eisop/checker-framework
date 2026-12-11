@@ -228,15 +228,15 @@ Write `@below-javaN-jdk-skip-test`, for any version N, to disable that
 test file if the executing JDK version is lower than N; for example,
 `@below-java17-jdk-skip-test`.
 This is useful when the test depends on Java 17 language features that
-need runtime support or depends on Java 17 APIs.
+need runtime support or depends on Java 17 APIs. If the test contains a record,
+then it must also be in a directory named `java17/` so that it is only formatted
+when using JDK 17.
 
 Similarly, `@above-javaN-jdk-skip-test` disables a test file if the executing
 JDK version is higher than N.  Prefer rewriting a test case that a newer `javac`
 rejects so that every JDK accepts it.  If a case must only run on older JDKs,
 move just that case into its own file with this marker, so that the rest of the
-test still runs on every JDK. If the test contains a record,
-then it must also be in a directory named `java17/` so that it is only formatted
-when using JDK 17.
+test still runs on every JDK.
 
 Write `@infer-ajava-skip-test`, `@infer-jaifs-skip-test`, or `@infer-stubs-skip-test`
 to skip running inference using a particular output format on a test. If you
