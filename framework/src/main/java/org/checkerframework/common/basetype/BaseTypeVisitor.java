@@ -4196,12 +4196,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // A poly conditional or switch expression is compatible with its target type if each of
         // its result expressions is (JLS 15.25.3, 15.28.1). Its own type, the least upper bound of
         // the types of its result expressions, is not meaningful for a lambda expression or a
-        // method reference result, whose type is the target type.
+        // method reference result, whose type is the target type. If its type is a captured type
+        // variable, such as for two String result expressions passed to a List<? super String>,
+        // the least upper bound is the captured type variable, which loses that the result
+        // expressions are Strings: a qualifier on a String may be irrelevant to the checker, but
+        // not one on a captured type variable, which may stand for any supertype of String.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
         List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
-                && results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult)) {
+                && (TypesUtils.isCapturedTypeVariable(TreeUtils.typeOf(withoutParens))
+                        || results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult))) {
             boolean success = true;
             for (ExpressionTree result : results) {
                 success &= commonAssignmentCheck(varType, result, errorKey, extraArgs);
@@ -6839,7 +6844,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (tree != null
                 && tree instanceof AssignmentTree
                 && ((AssignmentTree) tree).getVariable() == accessTree
-                && ((AssignmentTree) tree).getExpression().getKind() == Tree.Kind.NULL_LITERAL) {
+                && TreeUtils.withoutParens(((AssignmentTree) tree).getExpression()).getKind()
+                        == Tree.Kind.NULL_LITERAL) {
             // Assigning unused to null is OK.
             return;
         }

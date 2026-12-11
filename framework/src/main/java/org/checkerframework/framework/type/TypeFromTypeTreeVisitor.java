@@ -135,8 +135,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         result.addAnnotations(atype.getAnnotationsField());
         // For a qualified type such as Outer<@Anno String>.Inner<String>, f.type(tree) loses the
         // annotations written on the type arguments of the enclosing type. The visit of
-        // tree.getType() restores them; see restoreWrittenEnclosingType.
-        if (tree.getType() instanceof MemberSelectTree
+        // tree.getType() restores them; see restoreWrittenEnclosingType. An annotation on the
+        // simple name, as in Outer<@Anno String>.@Anno2 Inner<String>, wraps the qualified name.
+        Tree nameTree = tree.getType();
+        if (nameTree instanceof AnnotatedTypeTree) {
+            nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
+        }
+        if (nameTree instanceof MemberSelectTree
                 && result instanceof AnnotatedDeclaredType
                 && atype instanceof AnnotatedDeclaredType) {
             AnnotatedDeclaredType writtenEnclosing =
@@ -392,9 +397,10 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      * later recovers the written annotations from the element, but a local-variable element does
      * not retain them and an extends/implements clause has no element at all, so for those
      * positions the written enclosing-argument annotation would otherwise be lost. This method
-     * rebuilds the enclosing type from its own subtree (a {@link ParameterizedTypeTree} or a nested
-     * {@link MemberSelectTree}), which visits the written type-argument trees and so preserves
-     * their annotations, and transplants it onto {@code type}.
+     * rebuilds the enclosing type from its own subtree (a {@link ParameterizedTypeTree}, a nested
+     * {@link MemberSelectTree}, or an {@link AnnotatedTypeTree} around one of them), which visits
+     * the written type-argument trees and so preserves their annotations, and transplants it onto
+     * {@code type}.
      *
      * <p>The tree may name a member class through a subclass of the class that declares it, as
      * {@code Outer<String>.Sub<@Anno String>.Inner} for an {@code Inner} that is declared in the
@@ -417,11 +423,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             return;
         }
         // Only an enclosing type written with explicit type arguments (a ParameterizedTypeTree), or
-        // a further-qualified name that may contain one (a MemberSelectTree), can carry written
+        // a further-qualified name that may contain one (a MemberSelectTree, also with an
+        // annotation on its simple name, which is an AnnotatedTypeTree), can carry written
         // annotations to restore. A simple-name enclosing type (IdentifierTree) has none.
         ExpressionTree enclosingTree = tree.getExpression();
         if (!(enclosingTree instanceof ParameterizedTypeTree
-                || enclosingTree instanceof MemberSelectTree)) {
+                || enclosingTree instanceof MemberSelectTree
+                || enclosingTree instanceof AnnotatedTypeTree)) {
             return;
         }
         AnnotatedTypeMirror enclosing = visit(enclosingTree, f);
