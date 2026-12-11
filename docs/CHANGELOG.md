@@ -87,12 +87,9 @@ the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed 
 bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
 like `l.add(i)` for an `Integer i` already was.
 
-A type argument that is a captured type variable with a different qualifier is no longer accepted
-for that captured type variable: a `Box<@Nullable CAP>` is not a `Box<CAP>`, as for any other type
-variable. A captured type variable is no longer a subtype of the capture of a `? super` wildcard
-merely because it is within the bounds of that wildcard, so a `List<? super CAP>` is not a
-`List<? super @Nullable CAP>`. Both were accepted for a method reference or a lambda that returns
-such a type, as in `store(widen(ci)).apply(c -> nullBox(c))`.
+For a captured type variable `CAP`, a `Box<@Nullable CAP>` is no longer accepted as a `Box<CAP>`,
+nor a `List<? super CAP>` as a `List<? super @Nullable CAP>`, as for any other type variable. Both
+were accepted for method references and lambdas, as in `store(widen(ci)).apply(c -> nullBox(c))`.
 
 A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
 no longer makes type argument inference crash. Its type arguments are inferred without a target
