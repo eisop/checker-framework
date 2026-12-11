@@ -489,6 +489,10 @@ Type argument inference no longer reports a false `type.arguments.not.inferred` 
 bounds of a type argument are a type variable and an annotated use of it or of a type variable that
 it bounds, as for `plain(t, u)` with a `Consumer<T> t` and a `Consumer<@Nullable U> u`.
 
+The least upper bound of two types whose type arguments are the same captured type variable with
+different qualifiers, as `Box<CAP>` and `Box<@Nullable CAP>`, is now computed as for any other type
+variable. A conditional expression such as `f ? box(x) : nullBox(x)` was accepted as a `Box<CAP>`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -604,6 +608,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2873
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
