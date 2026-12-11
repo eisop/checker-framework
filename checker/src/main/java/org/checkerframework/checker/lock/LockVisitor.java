@@ -19,7 +19,7 @@ import com.sun.source.tree.SynchronizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.lock.LockAnnotatedTypeFactory.SideEffectAnnotation;
@@ -435,11 +435,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         }
         boolean isLocalVariable =
                 element instanceof VariableElement && !element.getKind().isField();
-        if (isLocalVariable) {
-            if (!isGuardSatisfied(atypeFactory.getAnnotatedType(tree))) {
-                return;
-            }
-        } else if (ElementUtils.isStatic(element)) {
+        if (!isLocalVariable && ElementUtils.isStatic(element)) {
             return;
         }
 
@@ -456,9 +452,18 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 break;
             }
         }
+        if (enclosing == null) {
+            return;
+        }
 
         boolean captured;
-        if (!isLocalVariable) {
+        if (isLocalVariable) {
+            // The variable is in scope at the use, so it is declared either in `enclosing` or
+            // before it; in the latter case, the lambda expression or class captures it.
+            captured =
+                    ((Symbol.VarSymbol) element).pos < TreeUtils.getStartPosition(enclosing)
+                            && isGuardSatisfied(atypeFactory.getAnnotatedType(tree));
+        } else {
             // `this`, `super`, or a member that is accessed through an implicit `this`.
             captured =
                     enclosing instanceof LambdaExpressionTree
@@ -467,43 +472,11 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                                                     || InternalUtils.isSuperName(tree.getName())
                                             ? atypeFactory.getSelfType(tree)
                                             : atypeFactory.getReceiverType(tree));
-        } else if (enclosing instanceof MethodTree) {
-            // A local variable that is declared in a lambda expression is not used outside of
-            // it, so the variable is declared directly in the method or is captured by a class.
-            captured =
-                    !TreeUtils.elementFromDeclaration((MethodTree) enclosing)
-                            .equals(element.getEnclosingElement());
-        } else {
-            captured = enclosing != null && !declaresVariable(enclosing, element);
         }
         if (captured) {
             checker.reportError(
                     tree, "guardsatisfied.capture.disallowed", isLocalVariable ? tree : "this");
         }
-    }
-
-    /**
-     * Returns true if the given variable is declared in the given tree.
-     *
-     * @param tree a tree
-     * @param variable a local variable or a formal parameter
-     * @return true if the given variable is declared in the given tree
-     */
-    private static boolean declaresVariable(Tree tree, Element variable) {
-        Boolean result =
-                new TreeScanner<Boolean, Void>() {
-                    @Override
-                    public Boolean visitVariable(VariableTree variableTree, Void p) {
-                        return TreeUtils.elementFromDeclaration(variableTree).equals(variable)
-                                || Boolean.TRUE.equals(super.visitVariable(variableTree, p));
-                    }
-
-                    @Override
-                    public Boolean reduce(Boolean r1, Boolean r2) {
-                        return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2);
-                    }
-                }.scan(tree, null);
-        return Boolean.TRUE.equals(result);
     }
 
     @Override
