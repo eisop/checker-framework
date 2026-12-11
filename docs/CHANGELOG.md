@@ -499,7 +499,7 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
-such as `t == "a"` for a `T extends String t`.
+such as `t == "a"` where `t` has type `T extends String`.
 
 ### Implementation details
 
