@@ -6,6 +6,8 @@ import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.Objects;
+
 import javax.lang.model.type.TypeMirror;
 
 /** A use of {@code this}. */
@@ -36,7 +38,8 @@ public class ThisReference extends JavaExpression {
      * @return true if {@code other} is the {@code this} of the same class as this
      */
     private boolean isSameClass(ThisReference other) {
-        return TypesUtils.getTypeElement(type) == TypesUtils.getTypeElement(other.type);
+        return Objects.equals(
+                TypesUtils.getTypeElement(type), TypesUtils.getTypeElement(other.type));
     }
 
     @Override
