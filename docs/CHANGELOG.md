@@ -502,6 +502,9 @@ The least upper bound of a conditional expression no longer crashes when javac c
 members of a raw type, but the Checker Framework knows type arguments that are not subtypes of
 javac's least upper bound.
 
+The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
+such as `t == "a"` where `t` has type `T extends String`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -532,6 +535,9 @@ assignment.
 `AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
+New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the annotated type of an
+element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
@@ -617,6 +623,7 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2853
 eisop#2870
 eisop#2873
 eisop#2874
