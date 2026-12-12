@@ -37,6 +37,7 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +77,14 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         this.scope = scope;
         return previous;
     }
+
+    /**
+     * The member-select trees for which {@link #restoreWrittenEnclosingType} is viewing the
+     * qualifier as the class that declares the member, with the factories that do so. The visitor
+     * is shared by all factories, and a factory can visit the tree of another.
+     */
+    private final IdentityHashMap<MemberSelectTree, List<AnnotatedTypeFactory>>
+            viewingAsDeclaringClass = new IdentityHashMap<>();
 
     /** Creates a TypeFromTypeTreeVisitor. */
     public TypeFromTypeTreeVisitor() {}
@@ -473,8 +482,29 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                     .asElement()
                     .equals(declaringEnclosing.getUnderlyingType().asElement())) {
                 // The tree names an inherited member class through a subclass of the class that
-                // declares it.
-                writtenEnclosing = AnnotatedTypes.asSuper(f, writtenEnclosing, declaringEnclosing);
+                // declares it. Viewing the subclass as the declaring class needs the supertypes of
+                // the subclass, whose header can contain this very tree, as `Sub.Inner` in `class
+                // Sub extends Base<Sub.Inner>`. In that nested visit, keep javac's enclosing type:
+                // the annotations of the supertype that the outer visit needs are those written in
+                // the header, not those of the nested occurrence.
+                List<AnnotatedTypeFactory> factories = viewingAsDeclaringClass.get(tree);
+                if (factories != null && factories.contains(f)) {
+                    return;
+                }
+                if (factories == null) {
+                    factories = new ArrayList<>(1);
+                    viewingAsDeclaringClass.put(tree, factories);
+                }
+                factories.add(f);
+                try {
+                    writtenEnclosing =
+                            AnnotatedTypes.asSuper(f, writtenEnclosing, declaringEnclosing);
+                } finally {
+                    factories.remove(factories.size() - 1);
+                    if (factories.isEmpty()) {
+                        viewingAsDeclaringClass.remove(tree);
+                    }
+                }
             }
             declaredType.setEnclosingType(writtenEnclosing);
         }

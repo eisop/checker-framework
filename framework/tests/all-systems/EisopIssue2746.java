@@ -104,4 +104,19 @@ public class EisopIssue2746 {
     }
 
     static class HeaderBase<Q> extends Header<String> {}
+
+    // An inherited member class named through the subclass in its own header, whose supertypes
+    // are needed to view the subclass as the declaring class.
+    static class RecursiveMemberHeader extends RecursiveMemberBase<RecursiveMemberHeader.Inner> {}
+
+    static class RecursiveMemberBase<T> {
+        class Inner {}
+    }
+
+    static class QualifiedImplements extends QualifiedBase<String>
+            implements Marker<QualifiedImplements.Inner> {}
+
+    static class QualifiedBase<T> {
+        class Inner {}
+    }
 }
