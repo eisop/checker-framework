@@ -36,26 +36,6 @@ public class EisopIssue2722 {
         }
     }
 
-    static class Pair<A extends @Nullable Object, B extends @Nullable Object> {
-        A first;
-        B second;
-
-        Pair(A a, B b) {
-            first = a;
-            second = b;
-        }
-    }
-
-    static class Reader<T extends Object, U extends Pair<T, @Nullable T>> extends Box<U> {
-        // :: error: (assignment.type.incompatible)
-        Object second = this.content.second;
-        Object first = this.content.first;
-
-        Reader(U u) {
-            super(u);
-        }
-    }
-
     // No false override.receiver.invalid for the implicit receiver of an override.
     static class FalseOverride<E extends Object, F extends @Nullable E> {
         @Override

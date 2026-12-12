@@ -509,10 +509,6 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
-An annotation on one use of a type variable in the bound of another type parameter, as `@Nullable T`
-in `U extends Pair<T, @Nullable T>`, now applies to that use only. It was applied to every use of the
-type variable in that bound, which caused false positives and accepted unsound code.
-
 The type of `this` in a field initializer or initializer block keeps the annotations written on the
 uses of type variables in the bounds of the type parameters of the class, as `@Nullable E` in
 `F extends @Nullable E`. It lost them, so `Object label = this.content;` for a field `F content` was
@@ -604,7 +600,6 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2722
-eisop#2723
 eisop#2730
 eisop#2733
 eisop#2735
