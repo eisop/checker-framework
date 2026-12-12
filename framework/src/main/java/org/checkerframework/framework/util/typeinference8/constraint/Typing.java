@@ -403,9 +403,9 @@ public class Typing extends TypeConstraint {
             if (alpha != null) {
                 // S is the capture of "? extends alpha" for an inference variable alpha, possibly
                 // with the bound of the type parameter, so it suffices that alpha <: T. Reducing to
-                // S <: the lower bound of T instead, as JLS 18.2.3
-                // does, gives the bound alpha <: that lower bound, which is false for alpha = T if
-                // T is the capture of "? super X".
+                // S <: the lower bound of T instead, as JLS 18.2.3 does, gives the bound
+                // alpha <: that lower bound, which is false for alpha = T if T is the capture of
+                // "? super X".
                 return subtypeNoCapture(alpha, T);
             }
         }
