@@ -1,4 +1,5 @@
-// With EisopIssue2746HeaderUse.java: a simple name of an inherited member class in the header of a
+// With EisopIssue2746HeaderClient.java: a simple name of an inherited member class in the header of
+// a
 // class in another compilation unit has the annotated superclass as enclosing type.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
