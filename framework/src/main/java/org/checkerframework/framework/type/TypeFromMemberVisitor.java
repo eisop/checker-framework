@@ -66,7 +66,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         } else {
             // (variableTree.getType() does not include the annotation before the type, so those
             // are added to the type below).
-            result = TypeFromTree.fromTypeTree(f, variableTree.getType());
+            result =
+                    TypeFromTree.fromTypeTree(
+                            f, variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
         }
 
         // Handle any annotations in variableTree.getModifiers().
@@ -81,7 +83,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // The type annotations of the element of such a type cannot be applied to it; the type
         // from the tree already has the annotations written in it.
         boolean typeFromTreeOnly =
-                TreeUtils.containsInnerClassNamedThroughSubclass(variableTree.getType());
+                TreeUtils.containsInnerClassNamedThroughSubclass(
+                        variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
         if (!typeFromTreeOnly
                 && (result.getKind() != TypeKind.TYPEVAR || modifierAnnos.isEmpty())) {
             // See comment in visitMethod
@@ -194,8 +197,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return;
         }
         Tree returnTypeTree = ElementAnnotationApplier.getReturnTypeTree(elt, f);
-        if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree)) {
-            AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
+        TypeElement scope = ElementUtils.enclosingTypeElement(elt);
+        if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree, scope)) {
+            AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree, scope);
             // The type annotations written before the return type are in the modifiers of the
             // method or, for a generated record accessor, of the record component. The
             // declaration annotations are those of the method element, which for an accessor are
@@ -227,7 +231,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         List<AnnotatedTypeMirror> newParamTypes = null;
         for (int i = 0; i < paramTrees.size(); i++) {
             VariableTree paramTree = paramTrees.get(i);
-            if (TreeUtils.containsInnerClassNamedThroughSubclass(paramTree.getType())) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(paramTree.getType(), scope)) {
                 if (newParamTypes == null) {
                     newParamTypes = new ArrayList<>(paramTypes);
                 }

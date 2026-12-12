@@ -680,6 +680,44 @@ public class ElementUtils {
     }
 
     /**
+     * Returns the class in which a simple name of the member class {@code memberClass}, used in the
+     * body of {@code scope}, is found: the innermost class among {@code scope} and its lexically
+     * enclosing classes that declares {@code memberClass} or inherits it from a superclass. A
+     * private member class is not inherited, and a member class without an access modifier only by
+     * a class in the same package. For a name in the header of a class, pass the class that
+     * encloses it, as the members of a class are not in scope in its header.
+     *
+     * @param scope the class in whose body the simple name is used
+     * @param memberClass a member class
+     * @return the class in which a simple name of {@code memberClass} is found, or null if there is
+     *     none
+     */
+    public static @Nullable TypeElement findClassWithMember(
+            TypeElement scope, TypeElement memberClass) {
+        Element declaring = memberClass.getEnclosingElement();
+        Set<Modifier> modifiers = memberClass.getModifiers();
+        boolean inheritable = !modifiers.contains(Modifier.PRIVATE);
+        boolean packageOnly =
+                !modifiers.contains(Modifier.PUBLIC) && !modifiers.contains(Modifier.PROTECTED);
+        for (TypeElement outer = scope; outer != null; outer = strictEnclosingTypeElement(outer)) {
+            if (outer.equals(declaring)) {
+                return outer;
+            }
+            if (!inheritable
+                    || (packageOnly
+                            && !enclosingPackage(outer).equals(enclosingPackage(declaring)))) {
+                continue;
+            }
+            for (TypeElement sup = getSuperClass(outer); sup != null; sup = getSuperClass(sup)) {
+                if (sup.equals(declaring)) {
+                    return outer;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Returns a type's superclass, or null if it does not have a superclass (it is object or an
      * interface, or the superclass is not on the classpath).
      *

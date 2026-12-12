@@ -517,6 +517,13 @@ cyclic. In the other order the bound of the capture for `Y` was unannotated, and
 Framework crashed with a `NullPointerException` when it compared such types. Type argument
 inference no longer crashes for such captures over the capture of a `? super` wildcard.
 
+The type of an inner member class named in a subclass of the class that declares it, as `Inner`,
+`Inner.Deep<Integer>`, or `Sub.Inner` in `class Sub extends Outer<@Nullable String>`, now has the
+enclosing type `Outer<@Nullable String>`, with the annotations of the superclass, instead of
+`Outer<String>` with defaulted annotations or, for a generic member class such as `Deep`, the raw
+`Outer`. The Value and Index Checkers crashed on members of such a type, and other checkers missed
+errors or reported false positives for them.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -587,6 +594,9 @@ Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`
 
 Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
+New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
+class is found.
+
 ### Closed issues
 
 eisop#2390
@@ -611,6 +621,8 @@ eisop#2736
 eisop#2737
 eisop#2738
 eisop#2743
+eisop#2745
+eisop#2746
 eisop#2748
 eisop#2749
 eisop#2751
@@ -658,6 +670,7 @@ eisop#2873
 eisop#2874
 eisop#2875
 eisop#2896
+eisop#2915
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
