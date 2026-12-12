@@ -509,6 +509,10 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+An annotation on one use of a type variable in the bound of another type parameter, as `@Nullable T`
+in `U extends Pair<T, @Nullable T>`, now applies to that use only. It was applied to every use of the
+type variable in that bound, which caused false positives and accepted unsound code.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -594,6 +598,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2723
 eisop#2730
 eisop#2733
 eisop#2735

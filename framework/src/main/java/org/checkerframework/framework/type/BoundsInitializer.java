@@ -156,7 +156,8 @@ public class BoundsInitializer {
          */
         private void initializeTypeVariable(AnnotatedTypeVariable annotatedTypeVariable) {
             TypeVariable t = annotatedTypeVariable.getUnderlyingType();
-            if (!annotatedTypeVariable.isDeclaration()) {
+            boolean recorded = !annotatedTypeVariable.isDeclaration();
+            if (recorded) {
                 t = (TypeVariable) TypeAnnotationUtils.unannotatedType(t);
                 typeVarToAtm.put(t, annotatedTypeVariable);
             }
@@ -165,6 +166,11 @@ public class BoundsInitializer {
                     TypesUtils.getTypeVariableLowerBound(t, atypeFactory.processingEnv);
             annotatedTypeVariable.setLowerBound(visit(lowerBound));
             annotatedTypeVariable.setUpperBound(visit(t.getUpperBound()));
+            if (recorded) {
+                // Only a reference within the bounds is the same type variable use. Another use, as
+                // the second T in Pair<T, @Nullable T>, is a separate use with its own annotations.
+                typeVarToAtm.remove(t);
+            }
         }
 
         /**
