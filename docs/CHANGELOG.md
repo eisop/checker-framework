@@ -509,6 +509,10 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The least upper bound of a conditional expression whose operands javac considers members of a raw
+type no longer crashes when the type argument of the lub is a type variable with an intersection
+bound, as `X extends Object & Comparable<X>`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -646,6 +650,7 @@ eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875
+eisop#2894
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

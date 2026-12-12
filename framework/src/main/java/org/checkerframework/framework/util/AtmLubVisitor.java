@@ -290,19 +290,13 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             return;
         }
 
-        if (!isSubtypeOfErasedLub(type1, lub) || !isSubtypeOfErasedLub(type2, lub)) {
+        if (!isSubtypeOfErasedLub(type1, lub)
+                || !isSubtypeOfErasedLub(type2, lub)
+                || isOtherThanTypeVariableLub(type1, lub)
+                || isOtherThanTypeVariableLub(type2, lub)) {
             // javac computed the lub for operands that it considers members of a raw type, but
             // the Checker Framework knows type arguments that are not subtypes of javac's lub.
-            // As asSuper does for a type argument of a raw type, use the lub of the annotations
-            // of the type arguments.
-            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
-                lub.replaceAnnotation(
-                        qualHierarchy.leastUpperBoundShallow(
-                                type1.getEffectiveAnnotationInHierarchy(top),
-                                type1.getUnderlyingType(),
-                                type2.getEffectiveAnnotationInHierarchy(top),
-                                type2.getUnderlyingType()));
-            }
+            lubEffectiveAnnotations(type1, type2, lub);
             return;
         }
 
@@ -359,6 +353,62 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             // Don't add to visit history because that will happen in visitTypevar_Typevar or
             // visitWildcard_Wildcard if needed.
             visit(type1AsLub, type2AsLub, lub);
+        }
+    }
+
+    /**
+     * Gives {@code lub} the lub of the effective annotations of {@code type1} and {@code type2} in
+     * each hierarchy, as {@link AnnotatedTypes#asSuper} does for a type argument of a raw type.
+     * This is for a lub whose structure does not correspond to that of the two types.
+     *
+     * @param type1 a type
+     * @param type2 a type
+     * @param lub the lub of {@code type1} and {@code type2}; side-effected
+     */
+    private void lubEffectiveAnnotations(
+            AnnotatedTypeMirror type1, AnnotatedTypeMirror type2, AnnotatedTypeMirror lub) {
+        for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+            lub.replaceAnnotation(
+                    qualHierarchy.leastUpperBoundShallow(
+                            type1.getEffectiveAnnotationInHierarchy(top),
+                            type1.getUnderlyingType(),
+                            type2.getEffectiveAnnotationInHierarchy(top),
+                            type2.getUnderlyingType()));
+        }
+    }
+
+    /**
+     * Returns true if {@code lub} is a type variable that is not a captured type variable, and
+     * {@code typeArg} cannot be viewed as it: a type that is not a type variable or wildcard, or
+     * another type variable if {@code lub} has an intersection bound. The type argument of a lub is
+     * such a type variable only if both type arguments are uses of it, unless javac computed the
+     * lub for operands that it considers members of a raw type, as for a type argument {@code X
+     * extends Object & Comparable<X>} of the target type and a known type argument {@code String}.
+     * Then {@link AnnotatedTypes#asSuper} does not give a type variable with the bounds of {@code
+     * lub}.
+     *
+     * @param typeArg a type argument of an operand of the lub
+     * @param lub the corresponding type argument of the lub
+     * @return true if {@code lub} is a type variable other than a capture and {@code typeArg}
+     *     cannot be viewed as it
+     */
+    private boolean isOtherThanTypeVariableLub(
+            AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
+        if (lub.getKind() != TypeKind.TYPEVAR
+                || TypesUtils.isCapturedTypeVariable(lub.getUnderlyingType())) {
+            return false;
+        }
+        switch (typeArg.getKind()) {
+            case WILDCARD:
+                return false;
+            case TYPEVAR:
+                // asSuper views another type variable as lub without crashing, unless lub has an
+                // intersection bound, whose bounds the view does not have.
+                return !isSameTypeVariable(typeArg, lub)
+                        && ((AnnotatedTypeVariable) lub).getUpperBound().getKind()
+                                == TypeKind.INTERSECTION;
+            default:
+                return true;
         }
     }
 
@@ -508,9 +558,30 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             AnnotatedIntersectionType type2,
             AnnotatedTypeMirror lub) {
         AnnotatedIntersectionType castedLub = castLub(type1, lub);
+        int n = castedLub.getBounds().size();
+        if (type1.getBounds().size() != n || type2.getBounds().size() != n) {
+            // The bounds do not correspond, as when javac computed the lub for operands that it
+            // considers members of a raw type, and the bound of a type variable X extends
+            // Comparable<X> & CharSequence in the lub is compared with the bound of a known type
+            // argument W extends Comparable<W> viewed as X. Use the lub of the primary annotations;
+            // such an intersection need not have the bounds to compute effective annotations from.
+            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+                AnnotationMirror anno1 = type1.getAnnotationInHierarchy(top);
+                AnnotationMirror anno2 = type2.getAnnotationInHierarchy(top);
+                lub.replaceAnnotation(
+                        anno1 == null || anno2 == null
+                                ? top
+                                : qualHierarchy.leastUpperBoundShallow(
+                                        anno1,
+                                        type1.getUnderlyingType(),
+                                        anno2,
+                                        type2.getUnderlyingType()));
+            }
+            return null;
+        }
         lubPrimaryAnnotations(type1, type2, lub);
 
-        for (int i = 0; i < castedLub.getBounds().size(); i++) {
+        for (int i = 0; i < n; i++) {
             AnnotatedTypeMirror lubST = castedLub.getBounds().get(i);
             visit(type1.getBounds().get(i), type2.getBounds().get(i), lubST);
         }
