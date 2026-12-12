@@ -509,6 +509,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The type of a generic member class named through a simple-name qualifier, as `Inner.Deep<Integer>`
+or `Sub.Inner<Integer>`, now has the enclosing type that javac computes, as `Outer<String>`, instead
+of the raw `Outer`. The Value and Index Checkers crashed on members of such a type, and other
+checkers missed errors or reported false positives for them.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -601,6 +606,7 @@ eisop#2736
 eisop#2737
 eisop#2738
 eisop#2743
+eisop#2746
 eisop#2748
 eisop#2749
 eisop#2751

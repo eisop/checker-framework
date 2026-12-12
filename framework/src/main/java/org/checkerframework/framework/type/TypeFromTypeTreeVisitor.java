@@ -141,7 +141,12 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (nameTree instanceof AnnotatedTypeTree) {
             nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
         }
+        // A simple-name qualifier, as Inner in Inner.Deep<Integer>, has no written annotations.
+        // javac erases the type of a generic member class named without type arguments, so the
+        // visit of Inner.Deep has the raw enclosing type Outer: keep the enclosing type of
+        // f.type(tree), as Outer<String>.Inner.
         if (nameTree instanceof MemberSelectTree
+                && mayHaveWrittenEnclosingType(((MemberSelectTree) nameTree).getExpression())
                 && result instanceof AnnotatedDeclaredType
                 && atype instanceof AnnotatedDeclaredType) {
             AnnotatedDeclaredType writtenEnclosing =
@@ -422,14 +427,8 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (declaredType.getEnclosingType() == null) {
             return;
         }
-        // Only an enclosing type written with explicit type arguments (a ParameterizedTypeTree), or
-        // a further-qualified name that may contain one (a MemberSelectTree, also with an
-        // annotation on its simple name, which is an AnnotatedTypeTree), can carry written
-        // annotations to restore. A simple-name enclosing type (IdentifierTree) has none.
         ExpressionTree enclosingTree = tree.getExpression();
-        if (!(enclosingTree instanceof ParameterizedTypeTree
-                || enclosingTree instanceof MemberSelectTree
-                || enclosingTree instanceof AnnotatedTypeTree)) {
+        if (!mayHaveWrittenEnclosingType(enclosingTree)) {
             return;
         }
         AnnotatedTypeMirror enclosing = visit(enclosingTree, f);
@@ -446,6 +445,24 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             }
             declaredType.setEnclosingType(writtenEnclosing);
         }
+    }
+
+    /**
+     * Returns true if {@code enclosingTree}, the qualifier of a qualified type, can carry written
+     * annotations on the type arguments of an enclosing type: an enclosing type written with
+     * explicit type arguments (a {@link ParameterizedTypeTree}), or a further-qualified name that
+     * may contain one (a {@link MemberSelectTree}, also with an annotation on its simple name,
+     * which is an {@link AnnotatedTypeTree}). A simple-name qualifier (an {@code IdentifierTree})
+     * has none.
+     *
+     * @param enclosingTree the qualifier of a qualified type
+     * @return true if {@code enclosingTree} can carry written annotations on enclosing type
+     *     arguments
+     */
+    private static boolean mayHaveWrittenEnclosingType(ExpressionTree enclosingTree) {
+        return enclosingTree instanceof ParameterizedTypeTree
+                || enclosingTree instanceof MemberSelectTree
+                || enclosingTree instanceof AnnotatedTypeTree;
     }
 
     /**
