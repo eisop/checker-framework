@@ -81,7 +81,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // The type annotations of the element of such a type cannot be applied to it; the type
         // from the tree already has the annotations written in it.
         boolean typeFromTreeOnly =
-                TreeUtils.containsInnerClassNamedThroughSubclass(variableTree.getType());
+                TreeUtils.containsInnerClassNamedThroughSubclass(
+                        variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
         if (!typeFromTreeOnly
                 && (result.getKind() != TypeKind.TYPEVAR || modifierAnnos.isEmpty())) {
             // See comment in visitMethod
@@ -194,7 +195,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return;
         }
         Tree returnTypeTree = ElementAnnotationApplier.getReturnTypeTree(elt, f);
-        if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree)) {
+        TypeElement scope = ElementUtils.enclosingTypeElement(elt);
+        if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree, scope)) {
             AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
             // The type annotations written before the return type are in the modifiers of the
             // method or, for a generated record accessor, of the record component. The
@@ -227,7 +229,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         List<AnnotatedTypeMirror> newParamTypes = null;
         for (int i = 0; i < paramTrees.size(); i++) {
             VariableTree paramTree = paramTrees.get(i);
-            if (TreeUtils.containsInnerClassNamedThroughSubclass(paramTree.getType())) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(paramTree.getType(), scope)) {
                 if (newParamTypes == null) {
                     newParamTypes = new ArrayList<>(paramTypes);
                 }

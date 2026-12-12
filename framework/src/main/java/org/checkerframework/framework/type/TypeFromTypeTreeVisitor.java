@@ -475,10 +475,8 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         }
         AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) type;
         AnnotatedDeclaredType enclosing = declaredType.getEnclosingType();
-        if (enclosing == null
-                || !TypesUtils.hasInstantiatedEnclosingType(declaredType.getUnderlyingType())) {
-            // Without type arguments, or with the type parameters of the class that declares the
-            // member, there are no annotations of type arguments to recover.
+        if (enclosing == null || !TypesUtils.isParameterizedType(enclosing.getUnderlyingType())) {
+            // Without type arguments, there are no annotations of type arguments to recover.
             return;
         }
         TreePath path = f.getPath(tree);

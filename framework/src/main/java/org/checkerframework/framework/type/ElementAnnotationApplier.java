@@ -239,15 +239,18 @@ public final class ElementAnnotationApplier {
             case METHOD:
             case CONSTRUCTOR:
                 return TreeUtils.containsInnerClassNamedThroughSubclass(
-                        getReturnTypeTree((ExecutableElement) element, atypeFactory));
+                        getReturnTypeTree((ExecutableElement) element, atypeFactory),
+                        ElementUtils.enclosingTypeElement(element));
             case PARAMETER:
                 Tree decl = atypeFactory.declarationFromElement(element);
                 return decl instanceof VariableTree
                         && TreeUtils.containsInnerClassNamedThroughSubclass(
-                                ((VariableTree) decl).getType());
+                                ((VariableTree) decl).getType(),
+                                ElementUtils.enclosingTypeElement(element));
             case TYPE_PARAMETER:
                 return boundContainsInnerClassNamedThroughSubclass(
-                        getTypeParameterTree((TypeParameterElement) element, atypeFactory));
+                        getTypeParameterTree((TypeParameterElement) element, atypeFactory),
+                        ElementUtils.enclosingTypeElement(element));
             default:
                 return false;
         }
@@ -267,7 +270,8 @@ public final class ElementAnnotationApplier {
     private static void useBoundsFromTree(
             AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
         TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
-        if (!boundContainsInnerClassNamedThroughSubclass(tree)) {
+        if (!boundContainsInnerClassNamedThroughSubclass(
+                tree, ElementUtils.enclosingTypeElement(element))) {
             return;
         }
         Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
@@ -297,17 +301,18 @@ public final class ElementAnnotationApplier {
      * subclass of the class that declares it.
      *
      * @param tree a type parameter, or null
+     * @param scope the class in which the names in the bounds are looked up, or null if unknown
      * @return true if a bound of {@code tree} names a member class through a subclass of the class
      *     that declares it
      * @see TreeUtils#containsInnerClassNamedThroughSubclass
      */
     private static boolean boundContainsInnerClassNamedThroughSubclass(
-            @Nullable TypeParameterTree tree) {
+            @Nullable TypeParameterTree tree, @Nullable TypeElement scope) {
         if (tree == null) {
             return false;
         }
         for (Tree bound : tree.getBounds()) {
-            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound)) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound, scope)) {
                 return true;
             }
         }

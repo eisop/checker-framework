@@ -115,6 +115,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -3020,15 +3021,18 @@ public final class TreeUtils {
      * enclosing type, so naming it through a subclass does not change these positions.
      *
      * <p>Also returns true for the simple name of an inner member class that is found in a subclass
-     * of the class that declares it, as {@code Inner} in a subclass of {@code Outer<String>}:
+     * of the class that declares it, as {@code Inner} in a subclass of {@code Outer<@Anno String>}:
      * javac's type {@code Outer<String>.Inner} lacks the annotations of the type arguments of the
      * superclass.
      *
      * @param typeTree a type tree, or null
+     * @param scope the class in which the names in {@code typeTree} are looked up, or null if
+     *     unknown
      * @return true if {@code typeTree} names an inner member class through a subclass of the class
      *     that declares it
      */
-    public static boolean containsInnerClassNamedThroughSubclass(@Nullable Tree typeTree) {
+    public static boolean containsInnerClassNamedThroughSubclass(
+            @Nullable Tree typeTree, @Nullable TypeElement scope) {
         if (typeTree == null) {
             return false;
         }
@@ -3043,48 +3047,113 @@ public final class TreeUtils {
                         return true;
                     }
                 }
-                return containsInnerClassNamedThroughSubclass(qualifierTree);
+                return containsInnerClassNamedThroughSubclass(qualifierTree, scope);
             case PARAMETERIZED_TYPE:
                 ParameterizedTypeTree parameterized = (ParameterizedTypeTree) typeTree;
-                if (parameterized.getType() instanceof IdentifierTree
-                        ? TypesUtils.hasInstantiatedEnclosingType(typeOf(parameterized))
-                        : containsInnerClassNamedThroughSubclass(parameterized.getType())) {
+                Tree parameterizedName = parameterized.getType();
+                if (parameterizedName instanceof AnnotatedTypeTree) {
+                    parameterizedName = ((AnnotatedTypeTree) parameterizedName).getUnderlyingType();
+                }
+                // javac erases the type of the name tree of a generic member class, so for a
+                // simple name, inspect the type of the whole tree.
+                if (parameterizedName instanceof IdentifierTree
+                        ? namesInheritedMemberClass(typeOf(parameterized), scope)
+                        : containsInnerClassNamedThroughSubclass(parameterized.getType(), scope)) {
                     return true;
                 }
                 for (Tree typeArg : parameterized.getTypeArguments()) {
-                    if (containsInnerClassNamedThroughSubclass(typeArg)) {
+                    if (containsInnerClassNamedThroughSubclass(typeArg, scope)) {
                         return true;
                     }
                 }
                 return false;
             case ARRAY_TYPE:
-                return containsInnerClassNamedThroughSubclass(((ArrayTypeTree) typeTree).getType());
+                return containsInnerClassNamedThroughSubclass(
+                        ((ArrayTypeTree) typeTree).getType(), scope);
             case ANNOTATED_TYPE:
                 return containsInnerClassNamedThroughSubclass(
-                        ((AnnotatedTypeTree) typeTree).getUnderlyingType());
+                        ((AnnotatedTypeTree) typeTree).getUnderlyingType(), scope);
             case EXTENDS_WILDCARD:
             case SUPER_WILDCARD:
-                return containsInnerClassNamedThroughSubclass(((WildcardTree) typeTree).getBound());
+                return containsInnerClassNamedThroughSubclass(
+                        ((WildcardTree) typeTree).getBound(), scope);
             case UNION_TYPE:
                 for (Tree alternative : ((UnionTypeTree) typeTree).getTypeAlternatives()) {
-                    if (containsInnerClassNamedThroughSubclass(alternative)) {
+                    if (containsInnerClassNamedThroughSubclass(alternative, scope)) {
                         return true;
                     }
                 }
                 return false;
             case INTERSECTION_TYPE:
                 for (Tree bound : ((IntersectionTypeTree) typeTree).getBounds()) {
-                    if (containsInnerClassNamedThroughSubclass(bound)) {
+                    if (containsInnerClassNamedThroughSubclass(bound, scope)) {
                         return true;
                     }
                 }
                 return false;
             case IDENTIFIER:
-                return TypesUtils.hasInstantiatedEnclosingType(typeOf(typeTree));
+                return namesInheritedMemberClass(typeOf(typeTree), scope);
             default:
                 // A primitive type or an unbounded wildcard.
                 return false;
         }
+    }
+
+    /**
+     * Returns true if {@code type}, the type of a simple name, is an inner member class type that
+     * the name finds in a subclass of the class that declares it, whose enclosing type therefore
+     * need not carry the annotations of the superclass: if the type arguments of its enclosing type
+     * are not the type parameters of the declaring class, as {@code Outer<String>.Inner}, or if the
+     * innermost class among {@code scope} and its lexically enclosing classes that is a subclass of
+     * the declaring class is not that class itself, as for {@code Inner} in a class nested in
+     * {@code Outer<T>} that extends {@code Outer<@Anno T>}.
+     *
+     * @param type the type of a simple name, or null
+     * @param scope the class in which the name is looked up, or null if unknown
+     * @return true if {@code type} is an inner member class type that a simple name finds in a
+     *     subclass of the class that declares it
+     */
+    private static boolean namesInheritedMemberClass(
+            @Nullable TypeMirror type, @Nullable TypeElement scope) {
+        if (type == null || type.getKind() != TypeKind.DECLARED) {
+            return false;
+        }
+        TypeMirror enclosing = ((DeclaredType) type).getEnclosingType();
+        if (enclosing.getKind() != TypeKind.DECLARED
+                || !TypesUtils.isParameterizedType(enclosing)) {
+            return false;
+        }
+        for (TypeMirror t = enclosing;
+                t.getKind() == TypeKind.DECLARED;
+                t = ((DeclaredType) t).getEnclosingType()) {
+            DeclaredType enclosingType = (DeclaredType) t;
+            List<? extends TypeMirror> args = enclosingType.getTypeArguments();
+            List<? extends TypeParameterElement> params =
+                    ((TypeElement) enclosingType.asElement()).getTypeParameters();
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror arg = args.get(i);
+                if (arg.getKind() != TypeKind.TYPEVAR
+                        || !((TypeVariable) arg).asElement().equals(params.get(i))) {
+                    return true;
+                }
+            }
+        }
+        TypeElement declaring = (TypeElement) ((DeclaredType) enclosing).asElement();
+        for (TypeElement outer = scope;
+                outer != null;
+                outer = ElementUtils.strictEnclosingTypeElement(outer)) {
+            if (outer.equals(declaring)) {
+                return false;
+            }
+            for (TypeElement sup = ElementUtils.getSuperClass(outer);
+                    sup != null;
+                    sup = ElementUtils.getSuperClass(sup)) {
+                if (sup.equals(declaring)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
