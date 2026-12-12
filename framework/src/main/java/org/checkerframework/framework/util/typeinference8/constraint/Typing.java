@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.constraint;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.InferenceType;
@@ -363,6 +364,34 @@ public class Typing extends TypeConstraint {
     }
 
     /**
+     * Returns the inference variable that the upper bound {@code bound} of a capture variable is or
+     * has as a direct component, or null if there is none. The result is {@code bound} itself, as
+     * for the capture of {@code ? extends alpha}, or a bound of an intersection, as for the capture
+     * of {@code ? extends alpha} for a type parameter with a bound. Inference variables nested in a
+     * bound, as in {@code Comparable<alpha>}, are not found: a subtype of {@code Comparable<alpha>}
+     * need not be a subtype of {@code alpha}.
+     *
+     * <p>For an intersection, the bound of the wildcard comes first (JLS 5.1.10), and that is the
+     * one returned. Another inference variable among the bounds can only come from the bound of the
+     * type parameter, of which the bound of the wildcard is a subtype.
+     *
+     * @param bound the upper bound of a capture variable
+     * @return the inference variable that {@code bound} is or has as a direct component, or null
+     */
+    private static @Nullable UseOfVariable inferenceVariableBound(AbstractType bound) {
+        if (bound.isUseOfVariable()) {
+            return (UseOfVariable) bound;
+        } else if (bound.getTypeKind() == TypeKind.INTERSECTION) {
+            for (AbstractType intersectionBound : bound.getIntersectionBounds()) {
+                if (intersectionBound.isUseOfVariable()) {
+                    return (UseOfVariable) intersectionBound;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Returns the result of reducing this constraint, assuming it is a subtyping constraint where
      * {@code T} is a type variable. See JLS 18.2.3.
      *
@@ -371,18 +400,37 @@ public class Typing extends TypeConstraint {
     private ReductionResult reduceSubtypeTypeVariable() {
         if (S.getTypeKind() == TypeKind.INTERSECTION) {
             return ConstraintSet.TRUE;
-        } else if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
+        }
+        boolean isCaptureS =
+                S.getTypeKind() == TypeKind.TYPEVAR
+                        && TypesUtils.isCapturedTypeVariable(S.getJavaType());
+        if (isCaptureS && T.getTypeKind() == TypeKind.TYPEVAR) {
+            UseOfVariable alpha = inferenceVariableBound(S.getTypeVarUpperBound());
+            if (alpha != null) {
+                // S is the capture of "? extends alpha" for an inference variable alpha, possibly
+                // with the bound of the type parameter, so it suffices that alpha <: T. Reducing to
+                // S <: the lower bound of T instead, as JLS 18.2.3 does, gives the bound
+                // alpha <: that lower bound, which is false for alpha = T if T is the capture of
+                // "? super X". For a T without a lower bound, the final case below would reduce
+                // an intersection bound of S to TRUE and lose alpha <: T. No other bound of S can
+                // be a subtype of such a T: a bound of a type parameter that is a class type is
+                // not, and one that is a type variable is a supertype of alpha, as javac requires
+                // for the wildcard to be within the bound.
+                return subtypeNoCapture(alpha, T);
+            }
+        }
+        if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
             return subtypeSameCapture(S, T.getTypeVarLowerBound());
         } else if (T.getTypeKind() == TypeKind.WILDCARD && T.isLowerBoundedWildcard()) {
             return subtypeSameCapture(S, T.getWildcardLowerBound());
-        } else if (S.getTypeKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable(S.getJavaType())) {
-            // JLS 18.2.3 lists only the three cases above and otherwise reduces to false, which is
-            // wrong for a capture variable: by the definition of capture conversion, a captured
-            // type variable is always a subtype of its own upper bound, whichever kind of wildcard
-            // -- "? extends X", "? super X", or unbounded -- it was captured from.  It therefore
-            // suffices for that upper bound to be a subtype of T.  This is a sound step, not an
-            // equivalence: it can turn a true constraint into a false one, never the reverse.
+        } else if (isCaptureS) {
+            // JLS 18.2.3 lists only the intersection and lower-bound cases above and otherwise
+            // reduces to false, which is wrong for a capture variable: by the definition of
+            // capture conversion, a captured type variable is always a subtype of its own upper
+            // bound, whichever kind of wildcard -- "? extends X", "? super X", or unbounded -- it
+            // was captured from.  It therefore suffices for that upper bound to be a subtype of
+            // T.  This is a sound step, not an equivalence: it can turn a true constraint into a
+            // false one, never the reverse.
             return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             return ConstraintSet.FALSE;

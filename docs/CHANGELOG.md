@@ -509,6 +509,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
+lambda or method reference that returns a nested upper-bounded wildcard, as
+`Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
+variables inside such a lambda are inferred as that capture, as javac does.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -632,6 +637,7 @@ eisop#2870
 eisop#2871
 eisop#2873
 eisop#2874
+eisop#2875
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
