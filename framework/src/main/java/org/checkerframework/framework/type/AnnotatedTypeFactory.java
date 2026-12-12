@@ -8139,11 +8139,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * Scanner that returns true if the underlying type of any part of an {@link
      * AnnotatedTypeMirror} is the passed type variable.
      */
-    // Type variables can be compared with ==.
-    @SuppressWarnings({"interning:not.interned", "TypeEquals"})
     private final SimpleAnnotatedTypeScanner<Boolean, TypeVariable> captureScanner =
             new SimpleAnnotatedTypeScanner<>(
-                    (type, other) -> type.getUnderlyingType() == other, Boolean::logicalOr, false);
+                    (type, other) -> {
+                        // Type variables can be compared with ==.
+                        @SuppressWarnings({"interning:not.interned", "TypeEquals"})
+                        boolean same = type.getUnderlyingType() == other;
+                        return same;
+                    },
+                    Boolean::logicalOr,
+                    false);
 
     /**
      * Whether to throw if, after recomputing the captured type variable's upper bound in javac's
@@ -8274,7 +8279,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
          * @param capturedTypeVarToAnnotatedTypeVar mapping from a TypeVariable (which is a captured
          *     type variable) to an AnnotatedTypeVariable
          */
-        @SuppressWarnings("interning:not.interned") // a copy is not the capture object itself
         public void substitute(
                 AnnotatedTypeVariable type,
                 Map<TypeVariable, AnnotatedTypeVariable> capturedTypeVarToAnnotatedTypeVar) {
@@ -8292,7 +8296,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 AnnotatedTypeVariable copy = (AnnotatedTypeVariable) upperBound;
                 AnnotatedTypeVariable capture =
                         capturedTypeVarToAnnotatedTypeVar.get(copy.getUnderlyingType());
-                if (capture == null || capture == copy) {
+                @SuppressWarnings("interning:not.interned") // a copy is not the capture itself
+                boolean isCopy = capture != null && capture != copy;
+                if (!isCopy) {
                     break;
                 }
                 visit(copy.getLowerBound(), mapping);
