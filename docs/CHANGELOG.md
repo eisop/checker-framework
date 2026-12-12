@@ -500,7 +500,8 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 
 Type argument inference no longer crashes for `id(new Box(m))`, `id(rawBox.gm(m))`, and
 `rawBox.new Inner(id(m))`, where the constructors and the method `gm` of the raw type `Box` and its
-inner class `Inner` are generic.
+inner class `Inner` are generic. It also no longer crashes for a diamond creation of an inner class
+with an explicit enclosing instance as an argument, as `just(this.new Inner<>())`.
 
 The least upper bound of a conditional expression no longer crashes when javac considers its
 operands members of a raw type but their type arguments are known, as for
@@ -604,6 +605,7 @@ eisop#2743
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2754
 eisop#2755
 eisop#2756
 eisop#2757
