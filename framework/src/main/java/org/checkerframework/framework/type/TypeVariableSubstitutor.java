@@ -216,7 +216,10 @@ public class TypeVariableSubstitutor {
                 Element typeVarElem = original.getUnderlyingType().asElement();
                 AnnotatedTypeMirror argument = elementToArgMap.get(typeVarElem);
                 if (argument != null) {
-                    if (copyArgument) {
+                    if (copyArgument || !original.getAnnotationsField().isEmpty()) {
+                        // A use with a primary annotation, as @Nullable E in F extends @Nullable E,
+                        // is substituted by a copy of the argument with that annotation, even if
+                        // type arguments are not copied otherwise.
                         return substituteTypeVariable(argument, original, typeArgumentsInferred);
                     } else {
                         return argument;

@@ -509,6 +509,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The type of `this` in a field initializer or initializer block keeps the annotations written on the
+uses of type variables in the bounds of the type parameters of the class, as `@Nullable E` in
+`F extends @Nullable E`. It lost them, so `Object label = this.content;` for a field `F content` was
+accepted, and an override of `toString()` in such a class got a false `override.receiver.invalid`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -594,6 +599,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2722
 eisop#2730
 eisop#2733
 eisop#2735
