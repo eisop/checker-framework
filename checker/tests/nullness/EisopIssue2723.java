@@ -51,4 +51,15 @@ public class EisopIssue2723 {
         // :: error: (dereference.of.nullable)
         pair.first.hashCode();
     }
+
+    // An inner class with a type parameter bounded by uses of a type variable of the outer class.
+    static class Outer<T extends Object> {
+        class Inner<U extends Pair<T, @Nullable T>> {
+            int hashFirst(U u) {
+                return u.first.hashCode();
+            }
+        }
+
+        void use(Inner<Pair<T, @Nullable T>> ok) {}
+    }
 }

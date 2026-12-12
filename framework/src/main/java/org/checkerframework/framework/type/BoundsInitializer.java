@@ -109,8 +109,10 @@ public class BoundsInitializer {
         private final AnnotatedTypeFactory atypeFactory;
 
         /**
-         * A map from a Java type variable to its {@link AnnotatedTypeVariable}. Used to set up
-         * recursive type variables.
+         * A map from a Java type variable to the {@link AnnotatedTypeVariable} of the use whose
+         * bounds are being initialized. Used to set up recursive type variables: a reference to the
+         * type variable within its own bounds is that use. An entry lives only while the bounds of
+         * that use are initialized.
          */
         private final Map<TypeVariable, AnnotatedTypeVariable> typeVarToAtm = new HashMap<>();
 
@@ -150,7 +152,8 @@ public class BoundsInitializer {
          * Sets the upper and lower bounds of {@code annotatedTypeVariable} to {@code
          * AnnotatedTypeMirror} that match the upper and lower bounds of the underlying type of
          * {@code annotatedTypeVariable} by visiting each bound. This method should only be called
-         * once per {@link TypeVariable}.
+         * once per use of a type variable; each use, as each T in {@code Pair<T, @Nullable T>}, is
+         * a separate {@link AnnotatedTypeVariable}.
          *
          * @param annotatedTypeVariable an annotated type variable
          */
