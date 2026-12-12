@@ -20,7 +20,9 @@ public class EisopIssue2896 {
         @Untainted Object y = p.y;
     }
 
-    interface I<T> {}
+    interface I<T> {
+        T get();
+    }
 
     // Cyclic bounds: the capture for X is bounded by a copy of the capture for Y, so the capture
     // for Y is annotated first, whatever the declaration order.
@@ -52,5 +54,8 @@ public class EisopIssue2896 {
     void untaintedCycle(Cyc<?, ? extends @Untainted Object> p) {
         @Untainted Object x = p.x;
         @Untainted Object y = p.y;
+        // The capture for X nested in the bound of the capture for X is the annotated one.
+        @Untainted Object xx = p.x.get();
+        @Untainted Object yx = p.y.get();
     }
 }

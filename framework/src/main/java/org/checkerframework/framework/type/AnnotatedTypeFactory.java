@@ -7911,7 +7911,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * itself.
      *
      * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
-     * replaced with the capture itself after annotation, so it gets that capture's annotations
+     * replaced with the capture itself after annotation, also in the bound of such a copy (see
+     * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
      * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
      * type parameter comes first, so that where possible the captures that a bound refers to have
      * their annotations when the bound is computed. Only when nested references are cyclic, as in
@@ -8135,63 +8136,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the list of type variables such that a type variable in the list only references type
-     * variables at a lower index than itself.
-     *
-     * @param collection a collection of type variables
-     * @return the type variables ordered so that each type variable only references earlier type
-     *     variables
-     */
-    public List<AnnotatedTypeVariable> order(Collection<AnnotatedTypeVariable> collection) {
-        List<AnnotatedTypeVariable> list = new ArrayList<>(collection);
-        List<AnnotatedTypeVariable> ordered = new ArrayList<>();
-        while (!list.isEmpty()) {
-            AnnotatedTypeVariable free = doesNotContainOthers(list);
-            list.remove(free);
-            ordered.add(free);
-        }
-        return ordered;
-    }
-
-    /**
-     * Returns the first TypeVariable in {@code collection} that does not lexically contain any
-     * other type in the collection. Or if all the TypeVariables contain another, then it returns
-     * the first TypeVariable in {@code collection}.
-     *
-     * @param collection a collection of type variables
-     * @return the first TypeVariable in {@code collection} that does not contain any other type in
-     *     the collection, except possibly itself
-     */
-    @SuppressWarnings("interning:not.interned") // must be the same object from collection
-    private AnnotatedTypeVariable doesNotContainOthers(
-            Collection<? extends AnnotatedTypeVariable> collection) {
-        AnnotatedTypeVariable first = null;
-        for (AnnotatedTypeVariable candidate : collection) {
-            if (first == null) {
-                first = candidate;
-            }
-            boolean doesNotContain = true;
-            for (AnnotatedTypeVariable other : collection) {
-                if (candidate != other
-                        && captureScanner.visit(candidate, other.getUnderlyingType())) {
-                    doesNotContain = false;
-                    break;
-                }
-            }
-            if (doesNotContain) {
-                return candidate;
-            }
-        }
-        return first;
-    }
-
-    /**
      * Scanner that returns true if the underlying type of any part of an {@link
-     * AnnotatedTypeMirror} is the passed captured type variable.
-     *
-     * <p>The second argument to visit must be a captured type variable.
+     * AnnotatedTypeMirror} is the passed type variable.
      */
-    // Captured type vars can be compared with ==.
+    // Type variables can be compared with ==.
     @SuppressWarnings({"interning:not.interned", "TypeEquals"})
     private final SimpleAnnotatedTypeScanner<Boolean, TypeVariable> captureScanner =
             new SimpleAnnotatedTypeScanner<>(
@@ -8326,6 +8274,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
          * @param capturedTypeVarToAnnotatedTypeVar mapping from a TypeVariable (which is a captured
          *     type variable) to an AnnotatedTypeVariable
          */
+        @SuppressWarnings("interning:not.interned") // a copy is not the capture object itself
         public void substitute(
                 AnnotatedTypeVariable type,
                 Map<TypeVariable, AnnotatedTypeVariable> capturedTypeVarToAnnotatedTypeVar) {
@@ -8333,7 +8282,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> mapping =
                     new IdentityHashMap<>();
             visit(type.getLowerBound(), mapping);
-            visit(type.getUpperBound(), mapping);
+            AnnotatedTypeMirror upperBound = type.getUpperBound();
+            visit(upperBound, mapping);
+            // An upper bound that is itself a captured type variable is not replaced, because it
+            // is a copy that carries the annotations of the use in the declared bound. The bounds
+            // of the copy were copied when other captures were not annotated yet, so substitute
+            // the captures in them, too.
+            while (upperBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable copy = (AnnotatedTypeVariable) upperBound;
+                AnnotatedTypeVariable capture =
+                        capturedTypeVarToAnnotatedTypeVar.get(copy.getUnderlyingType());
+                if (capture == null || capture == copy) {
+                    break;
+                }
+                visit(copy.getLowerBound(), mapping);
+                upperBound = copy.getUpperBound();
+                visit(upperBound, mapping);
+            }
             this.capturedTypeVarToAnnotatedTypeVar = null;
         }
 

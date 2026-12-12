@@ -1,6 +1,7 @@
 // A type parameter bounded by another type parameter, with wildcard arguments over the capture of a
 // lower-bounded wildcard: the capture for Y is bounded by the capture for X.
 
+import java.util.List;
 import java.util.function.Function;
 
 public class EisopIssue2896 {
@@ -50,4 +51,15 @@ public class EisopIssue2896 {
     static class ReversedCPair<X extends Comparable<Y>, Y extends X> {}
 
     void cyclicReversed(ReversedCPair<? extends String, ?> p) {}
+
+    interface I<T> {}
+
+    // The bound of the capture for X is a copy of the capture for Y, whose bound refers to the
+    // capture for Z, which is bounded by a copy of the capture for X.
+    static class Tri<X extends Y, Y extends I<Z>, Z extends X> {}
+
+    void cyclicThree(List<Tri<?, ?, ?>> p) {
+        Tri<?, ?, ?> t = p.get(0);
+        p.add(t);
+    }
 }

@@ -39,7 +39,13 @@ public class EisopIssue2896 {
         p.y.toString();
     }
 
-    interface I<T extends @Nullable Object> {}
+    interface I<T extends @Nullable Object> {
+        T get();
+    }
+
+    static <T extends @Nullable Object> T get(@Nullable I<T> i) {
+        throw new Error();
+    }
 
     // Cyclic bounds: the capture for X is bounded by a copy of the capture for Y, so the capture
     // for Y is annotated first, whatever the declaration order.
@@ -89,5 +95,20 @@ public class EisopIssue2896 {
     void nonNullCycleReversed(ReversedCyc<? extends @NonNull Object, ?> p) {
         p.x.toString();
         p.y.toString();
+    }
+
+    // The capture for Y nested in the bound of the capture for X is the annotated one.
+    void nestedNullable(Cyc<?, ?> p) {
+        // :: error: (dereference.of.nullable)
+        get(p.x).toString();
+        // :: error: (dereference.of.nullable)
+        get(p.y).toString();
+    }
+
+    void nestedNullableReversed(ReversedCyc<?, ?> p) {
+        // :: error: (dereference.of.nullable)
+        get(p.x).toString();
+        // :: error: (dereference.of.nullable)
+        get(p.y).toString();
     }
 }

@@ -513,10 +513,9 @@ such as `t == "a"` where `t` has type `T extends String`.
 Capture conversion annotates the capture for a type parameter after the capture for the type
 parameter that is its declared bound, as the capture for `X` before that for `Y` for
 `Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
-cyclic. In the other order the bound of the
-capture for `Y` was unannotated, and the Checker Framework crashed with a `NullPointerException`
-when it compared such types. Type argument inference no longer crashes for such captures over the
-capture of a `? super` wildcard.
+cyclic. In the other order the bound of the capture for `Y` was unannotated, and the Checker
+Framework crashed with a `NullPointerException` when it compared such types. Type argument
+inference no longer crashes for such captures over the capture of a `? super` wildcard.
 
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
@@ -585,6 +584,8 @@ every JDK version N, not just for a fixed list of versions.
 
 Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
 `SystemUtil.jreVersion` with N instead.
+
+Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
 ### Closed issues
 
