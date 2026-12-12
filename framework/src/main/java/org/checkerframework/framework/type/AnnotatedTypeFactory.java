@@ -2598,6 +2598,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
+     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
+     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
+     * is known only for a tree in the compilation unit being checked, this also works for the
+     * header of a class in another compilation unit. The result is not cached.
+     *
+     * @param tree a type tree in the header of a class
+     * @param scope the class that encloses that class, or null for a top-level class
+     * @return the annotated type of {@code tree}
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
+            Tree tree, @Nullable TypeElement scope) {
+        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
+        addComputedTypeAnnotations(tree, type);
+        return type;
+    }
+
+    /**
      * Returns the set of qualifiers that are the upper bounds for a use of the type.
      *
      * <p>For a specific type system, the type declaration bound is retrieved in the following
