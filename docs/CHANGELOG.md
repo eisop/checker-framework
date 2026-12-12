@@ -530,7 +530,9 @@ for `Box<T extends @NonNull Object>`, which was accepted; this also reports othe
 there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The explicit
 type arguments of a method reference are now checked against the bounds of the type parameters of
 the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the type before `::`,
-as `List<Box<@Nullable String>>::size`, is validated.
+as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
+`Outer<Box<@Nullable String>>.Inner`, is validated with its enclosing type arguments also as an
+explicit type argument and before `::`.
 
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as

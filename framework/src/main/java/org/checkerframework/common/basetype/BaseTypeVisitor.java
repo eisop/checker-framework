@@ -3133,17 +3133,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
         validateExplicitTypeArguments(tree.getTypeArguments());
+        // A type before ::, as List<Box<@Nullable String>> in List<Box<@Nullable String>>::size or
+        // Outer<@Nullable String>.Inner in Outer<@Nullable String>.Inner::m, is a written type,
+        // too. A simple name, as Box in Box::m, has no written annotations or type arguments.
         ExpressionTree qualifier = tree.getQualifierExpression();
-        switch (qualifier.getKind()) {
-            case PARAMETERIZED_TYPE:
-            case ARRAY_TYPE:
-            case ANNOTATED_TYPE:
-                // A type before ::, as List<Box<@Nullable String>> in
-                // List<Box<@Nullable String>>::size, is a written type, too.
-                validateTypeOf(qualifier);
-                break;
-            default:
-                break;
+        if (!(qualifier instanceof IdentifierTree) && TreeUtils.isTypeTree(qualifier)) {
+            validateTypeOf(qualifier);
         }
         checkMethodReferencePreconditions(tree);
         this.checkMethodReferenceAsOverride(tree, p);
@@ -7036,6 +7031,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             case ANNOTATED_TYPE:
             case TYPE_PARAMETER:
                 type = atypeFactory.getAnnotatedTypeFromTypeTree(tree);
+                break;
+            case MEMBER_SELECT:
+                // A qualified type, as Outer<@Anno String>.Inner, is a written type, whose
+                // enclosing type arguments the type of the expression does not have.
+                type =
+                        TreeUtils.isTypeTree(tree)
+                                ? atypeFactory.getAnnotatedTypeFromTypeTree(tree)
+                                : atypeFactory.getAnnotatedType(tree);
                 break;
             case METHOD:
                 type = atypeFactory.getMethodReturnType((MethodTree) tree);
