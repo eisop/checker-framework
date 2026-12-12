@@ -1,6 +1,9 @@
-// A simple name in the header of a class is looked up without the members that the class inherits,
-// and a private member class is not inherited: in both cases, the enclosing type of Inner is
-// EisopIssue2746Header<T>, so a null argument for T is rejected.
+// A simple name in the header of a class is looked up outside the class: the enclosing type of
+// Inner
+// in the bound of X is EisopIssue2746Header<T>, so a null argument for T is rejected. As in javac,
+// a
+// private member class named in a subclass has the subclass as enclosing instance, so its enclosing
+// type is EisopIssue2746Header<@Nullable T>.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -37,7 +40,23 @@ public class EisopIssue2746Header<T extends @Nullable Object> {
             inner.set(null);
         }
 
-        void notInherited(Hidden hidden) {
+        void privateMember(Hidden hidden) {
+            hidden.set(null);
+        }
+
+        void privateMemberCreated() {
+            Hidden hidden = new Hidden();
+            hidden.set(null);
+        }
+    }
+
+    class NonNullSub extends EisopIssue2746Header<String> {
+        NonNullSub() {
+            super("");
+        }
+
+        void privateMemberCreated() {
+            Hidden hidden = new Hidden();
             // :: error: (argument.type.incompatible)
             hidden.set(null);
         }

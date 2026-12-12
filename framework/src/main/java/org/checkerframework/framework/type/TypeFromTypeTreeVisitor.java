@@ -79,12 +79,12 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * The member-select trees for which {@link #restoreWrittenEnclosingType} is viewing the
-     * qualifier as the class that declares the member, with the factories that do so. The visitor
-     * is shared by all factories, and a factory can visit the tree of another.
+     * The classes that {@link #restoreWrittenEnclosingType} is viewing as the class that declares a
+     * member class, with the factories that do so. The visitor is shared by all factories, and a
+     * factory can visit the tree of another.
      */
-    private final IdentityHashMap<MemberSelectTree, List<AnnotatedTypeFactory>>
-            viewingAsDeclaringClass = new IdentityHashMap<>();
+    private final IdentityHashMap<TypeElement, List<AnnotatedTypeFactory>> viewingAsDeclaringClass =
+            new IdentityHashMap<>();
 
     /** Creates a TypeFromTypeTreeVisitor. */
     public TypeFromTypeTreeVisitor() {}
@@ -482,18 +482,25 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                     .asElement()
                     .equals(declaringEnclosing.getUnderlyingType().asElement())) {
                 // The tree names an inherited member class through a subclass of the class that
-                // declares it. Viewing the subclass as the declaring class needs the supertypes of
-                // the subclass, whose header can contain this very tree, as `Sub.Inner` in `class
-                // Sub extends Base<Sub.Inner>`. In that nested visit, keep javac's enclosing type:
-                // the annotations of the supertype that the outer visit needs are those written in
-                // the header, not those of the nested occurrence.
-                List<AnnotatedTypeFactory> factories = viewingAsDeclaringClass.get(tree);
+                // declares it. A member class selected from a raw type is raw, as javac's type of
+                // the tree is; keep it.
+                if (TypesUtils.isRawOrMemberOfRaw(writtenEnclosing.getUnderlyingType())) {
+                    return;
+                }
+                // Viewing the subclass as the declaring class needs the supertypes of the
+                // subclass, whose header can name a member class through the subclass again, as
+                // `Sub.Inner` in `class Sub extends Base<Sub.Inner>`. In such a nested visit, keep
+                // javac's enclosing type: the annotations of the supertype that the outer visit
+                // needs are those written in the header, not those of the nested occurrence.
+                TypeElement subclass =
+                        (TypeElement) writtenEnclosing.getUnderlyingType().asElement();
+                List<AnnotatedTypeFactory> factories = viewingAsDeclaringClass.get(subclass);
                 if (factories != null && factories.contains(f)) {
                     return;
                 }
                 if (factories == null) {
                     factories = new ArrayList<>(1);
-                    viewingAsDeclaringClass.put(tree, factories);
+                    viewingAsDeclaringClass.put(subclass, factories);
                 }
                 factories.add(f);
                 try {
@@ -502,7 +509,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 } finally {
                     factories.remove(factories.size() - 1);
                     if (factories.isEmpty()) {
-                        viewingAsDeclaringClass.remove(tree);
+                        viewingAsDeclaringClass.remove(subclass);
                     }
                 }
             }

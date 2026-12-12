@@ -119,4 +119,38 @@ public class EisopIssue2746 {
     static class QualifiedBase<T> {
         class Inner {}
     }
+
+    // A member class selected from a raw generic subclass is raw.
+    static class RawBase<V> {
+        class Inner {}
+    }
+
+    static class RawSub<X> extends RawBase<String> {
+        <Z extends RawSub.Inner> void method(Z z) {}
+
+        class N<Y extends RawSub.Inner> {}
+    }
+
+    static class RawUse {
+        <Z extends RawSub.Inner> void method(Z z) {}
+
+        void parameter(RawSub.Inner inner) {}
+    }
+
+    // Several names of a member class through the subclass in one type argument of its header.
+    interface Two<A, B> {}
+
+    static class ManyQualified
+            extends RecursiveMemberBase<
+                    Two<
+                            ManyQualified.Inner,
+                            Two<
+                                    ManyQualified.Inner,
+                                    Two<
+                                            ManyQualified.Inner,
+                                            Two<
+                                                    ManyQualified.Inner,
+                                                    Two<
+                                                            ManyQualified.Inner,
+                                                            ManyQualified.Inner>>>>>> {}
 }

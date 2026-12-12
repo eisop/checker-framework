@@ -681,11 +681,13 @@ public class ElementUtils {
 
     /**
      * Returns the class in which a simple name of the member class {@code memberClass}, used in the
-     * body of {@code scope}, is found: the innermost class among {@code scope} and its lexically
-     * enclosing classes that declares {@code memberClass} or inherits it from a superclass. A
-     * private member class is not inherited, and a member class without an access modifier only by
-     * a class in the same package. For a name in the header of a class, pass the class that
-     * encloses it, as the members of a class are not in scope in its header.
+     * body of {@code scope}, is found, as javac determines it: the innermost class among {@code
+     * scope} and its lexically enclosing classes that is the class that declares {@code
+     * memberClass} or a subclass of it. Like javac, this also applies to a private member class or
+     * one without an access modifier, which a subclass does not inherit: the enclosing instance of
+     * such a member class is still that of the innermost such class. For a name in the header of a
+     * class, pass the class that encloses it, as the members of a class are not in scope in its
+     * header.
      *
      * @param scope the class in whose body the simple name is used
      * @param memberClass a member class
@@ -695,18 +697,9 @@ public class ElementUtils {
     public static @Nullable TypeElement findClassWithMember(
             TypeElement scope, TypeElement memberClass) {
         Element declaring = memberClass.getEnclosingElement();
-        Set<Modifier> modifiers = memberClass.getModifiers();
-        boolean inheritable = !modifiers.contains(Modifier.PRIVATE);
-        boolean packageOnly =
-                !modifiers.contains(Modifier.PUBLIC) && !modifiers.contains(Modifier.PROTECTED);
         for (TypeElement outer = scope; outer != null; outer = strictEnclosingTypeElement(outer)) {
             if (outer.equals(declaring)) {
                 return outer;
-            }
-            if (!inheritable
-                    || (packageOnly
-                            && !enclosingPackage(outer).equals(enclosingPackage(declaring)))) {
-                continue;
             }
             for (TypeElement sup = getSuperClass(outer); sup != null; sup = getSuperClass(sup)) {
                 if (sup.equals(declaring)) {
