@@ -509,6 +509,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The bounds of a wildcard written in the target type of a cast are now checked against each other, as
+for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
+includes the bound of the type parameter as the implicit upper bound, as for
+`(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -594,6 +599,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2725
 eisop#2730
 eisop#2733
 eisop#2735
@@ -646,6 +652,7 @@ eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875
+eisop#2877
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
