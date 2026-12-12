@@ -509,9 +509,9 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
-Type argument inference no longer crashes for a lambda that returns a nested upper-bounded
-wildcard, as `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super`
-wildcard.
+Type argument inference no longer crashes for a lambda or method reference that returns a nested
+upper-bounded wildcard, as `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of
+a `? super` wildcard.
 
 ### Implementation details
 

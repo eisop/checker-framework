@@ -372,28 +372,30 @@ public class Typing extends TypeConstraint {
         if (S.getTypeKind() == TypeKind.INTERSECTION) {
             return ConstraintSet.TRUE;
         }
-        if (T.getTypeKind() == TypeKind.TYPEVAR
-                && S.getTypeKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable(S.getJavaType())
+        boolean isCaptureS =
+                S.getTypeKind() == TypeKind.TYPEVAR
+                        && TypesUtils.isCapturedTypeVariable(S.getJavaType());
+        if (isCaptureS
+                && T.getTypeKind() == TypeKind.TYPEVAR
                 && S.getTypeVarUpperBound().isUseOfVariable()) {
             // The upper bound of the capture S is an inference variable alpha, as for the capture
-            // of "? extends alpha". Reduce to alpha <: T, which is sound. Reducing to S <: the
-            // lower bound of T instead, as JLS 18.2.3 does, gives the bound alpha <: that lower
-            // bound, which is false for alpha = T if T is the capture of "? super X".
+            // of "? extends alpha", so S <: T exactly if alpha <: T. Reducing to S <: the lower
+            // bound of T instead, as JLS 18.2.3 does, gives the bound alpha <: that lower bound,
+            // which is false for alpha = T if T is the capture of "? super X".
             return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         }
         if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
             return subtypeSameCapture(S, T.getTypeVarLowerBound());
         } else if (T.getTypeKind() == TypeKind.WILDCARD && T.isLowerBoundedWildcard()) {
             return subtypeSameCapture(S, T.getWildcardLowerBound());
-        } else if (S.getTypeKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable(S.getJavaType())) {
-            // JLS 18.2.3 lists only the three cases above and otherwise reduces to false, which is
-            // wrong for a capture variable: by the definition of capture conversion, a captured
-            // type variable is always a subtype of its own upper bound, whichever kind of wildcard
-            // -- "? extends X", "? super X", or unbounded -- it was captured from.  It therefore
-            // suffices for that upper bound to be a subtype of T.  This is a sound step, not an
-            // equivalence: it can turn a true constraint into a false one, never the reverse.
+        } else if (isCaptureS) {
+            // JLS 18.2.3 lists only the intersection and lower-bound cases above and otherwise
+            // reduces to false, which is wrong for a capture variable: by the definition of
+            // capture conversion, a captured type variable is always a subtype of its own upper
+            // bound, whichever kind of wildcard -- "? extends X", "? super X", or unbounded -- it
+            // was captured from.  It therefore suffices for that upper bound to be a subtype of
+            // T.  This is a sound step, not an equivalence: it can turn a true constraint into a
+            // false one, never the reverse.
             return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             return ConstraintSet.FALSE;
