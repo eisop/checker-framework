@@ -509,6 +509,14 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The explicit type arguments of a method or constructor invocation or of a method reference are now
+validated like other written types, as `Box<@Nullable String>` in `this.<Box<@Nullable String>>m()`
+for `Box<T extends @NonNull Object>`, which was accepted; this also reports other invalid types
+there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The explicit
+type arguments of a method reference are now checked against the bounds of the type parameters of
+the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the type before `::`,
+as `List<Box<@Nullable String>>::size`, is validated.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -594,6 +602,7 @@ eisop#2693
 eisop#2695
 eisop#2720
 eisop#2721
+eisop#2724
 eisop#2730
 eisop#2733
 eisop#2735
@@ -640,6 +649,7 @@ eisop#2837
 eisop#2849
 eisop#2852
 eisop#2853
+eisop#2860
 eisop#2864
 eisop#2870
 eisop#2871

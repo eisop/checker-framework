@@ -2491,6 +2491,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return super.visitMethodInvocation(tree, p);
         }
 
+        validateExplicitTypeArguments(tree.getTypeArguments());
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
@@ -3028,6 +3029,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     @Override
     public Void visitNewClass(NewClassTree tree, Void p) {
+        validateExplicitTypeArguments(tree.getTypeArguments());
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
@@ -3130,6 +3132,19 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
+        validateExplicitTypeArguments(tree.getTypeArguments());
+        ExpressionTree qualifier = tree.getQualifierExpression();
+        switch (qualifier.getKind()) {
+            case PARAMETERIZED_TYPE:
+            case ARRAY_TYPE:
+            case ANNOTATED_TYPE:
+                // A type before ::, as List<Box<@Nullable String>> in
+                // List<Box<@Nullable String>>::size, is a written type, too.
+                validateTypeOf(qualifier);
+                break;
+            default:
+                break;
+        }
         checkMethodReferencePreconditions(tree);
         this.checkMethodReferenceAsOverride(tree, p);
         return super.visitMemberReference(tree, p);
@@ -5519,6 +5534,19 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean isErasedGenericMethod =
                 !compileTimeDeclaration.getTypeParameters().isEmpty()
                         && preInference.executableType.getTypeVariables().isEmpty();
+        List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
+        if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty() && !isErasedGenericMethod) {
+            // As for an invocation, check the explicit type arguments against the bounds of the
+            // type parameters of the method or constructor.
+            List<AnnotatedTypeVariable> typeVars = preInference.executableType.getTypeVariables();
+            checkTypeArguments(
+                    memberReferenceTree,
+                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
+                    preInference.typeArgs,
+                    explicitTypeArgs,
+                    ElementUtils.getSimpleDescription(compileTimeDeclaration),
+                    typeVars);
+        }
         // If the type arguments of the type before :: come from the function type, then the
         // compile-time declaration is not generic, and there is nothing to infer.
         boolean inferTypeArgs =
@@ -6964,6 +6992,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotationMirrorSet bounds =
                 atypeFactory.getTypeDeclarationBounds(type.getUnderlyingType());
         return typeHierarchy.isSubtypeShallowEffective(type, bounds);
+    }
+
+    /**
+     * Validates the explicit type arguments of a method or constructor invocation or of a method
+     * reference, as {@code G<@Nullable String>} in {@code this.<G<@Nullable String>>m()}, like
+     * other written types. That they are within the bounds of the type parameters of the method or
+     * constructor is checked separately.
+     *
+     * <p>This is done even if {@link #shouldSkipUses} skips the invoked method: the type arguments
+     * are written in the code being checked, as is the type of a cast in an argument.
+     *
+     * @param typeArgs the explicit type arguments, possibly empty, or null for a method reference
+     *     without them
+     */
+    private void validateExplicitTypeArguments(@Nullable List<? extends Tree> typeArgs) {
+        if (typeArgs == null) {
+            return;
+        }
+        for (Tree typeArg : typeArgs) {
+            validateTypeOf(typeArg);
+        }
     }
 
     /**
