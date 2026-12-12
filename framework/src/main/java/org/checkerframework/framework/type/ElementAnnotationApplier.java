@@ -240,20 +240,35 @@ public final class ElementAnnotationApplier {
             case CONSTRUCTOR:
                 return TreeUtils.containsInnerClassNamedThroughSubclass(
                         getReturnTypeTree((ExecutableElement) element, atypeFactory),
-                        ElementUtils.enclosingTypeElement(element));
+                        lookupScope(element));
             case PARAMETER:
                 Tree decl = atypeFactory.declarationFromElement(element);
                 return decl instanceof VariableTree
                         && TreeUtils.containsInnerClassNamedThroughSubclass(
-                                ((VariableTree) decl).getType(),
-                                ElementUtils.enclosingTypeElement(element));
+                                ((VariableTree) decl).getType(), lookupScope(element));
             case TYPE_PARAMETER:
                 return boundContainsInnerClassNamedThroughSubclass(
                         getTypeParameterTree((TypeParameterElement) element, atypeFactory),
-                        ElementUtils.enclosingTypeElement(element));
+                        lookupScope(element));
             default:
                 return false;
         }
+    }
+
+    /**
+     * Returns the class in whose body the simple names in the type of the declaration of {@code
+     * element} are looked up: the class that encloses it, or for a type parameter of a class, the
+     * class that encloses that class, as the members of a class are not in scope in its header.
+     *
+     * @param element a method, parameter, variable, or type parameter
+     * @return the class in whose body the simple names in its type are looked up, or null
+     */
+    private static @Nullable TypeElement lookupScope(Element element) {
+        Element enclosing = element.getEnclosingElement();
+        if (element.getKind() == ElementKind.TYPE_PARAMETER && enclosing instanceof TypeElement) {
+            return ElementUtils.strictEnclosingTypeElement(enclosing);
+        }
+        return ElementUtils.enclosingTypeElement(element);
     }
 
     /**
@@ -270,8 +285,8 @@ public final class ElementAnnotationApplier {
     private static void useBoundsFromTree(
             AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
         TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
-        if (!boundContainsInnerClassNamedThroughSubclass(
-                tree, ElementUtils.enclosingTypeElement(element))) {
+        TypeElement scope = lookupScope(element);
+        if (!boundContainsInnerClassNamedThroughSubclass(tree, scope)) {
             return;
         }
         Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
@@ -282,7 +297,7 @@ public final class ElementAnnotationApplier {
         }
         try {
             AnnotatedTypeVariable fromTree =
-                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree);
+                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree, scope);
             typeFactory.replaceAnnotations(fromTree.getUpperBound(), type.getUpperBound());
         } finally {
             inProgress.remove(tree);

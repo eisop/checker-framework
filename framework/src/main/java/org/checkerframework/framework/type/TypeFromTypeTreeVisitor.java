@@ -22,6 +22,7 @@ import com.sun.tools.javac.code.Type.WildcardType;
 import com.sun.tools.javac.tree.JCTree.JCWildcard;
 
 import org.checkerframework.checker.interning.qual.FindDistinct;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
@@ -30,7 +31,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcard
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
-import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
@@ -50,7 +50,6 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
-import javax.lang.model.util.Types;
 
 /**
  * Converts type trees into AnnotatedTypeMirrors.
@@ -58,6 +57,25 @@ import javax.lang.model.util.Types;
  * @see org.checkerframework.framework.type.TypeFromTree
  */
 class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
+
+    /**
+     * The class in whose body the simple names of the type tree being visited are looked up, or
+     * null to determine it from the path of the tree. Set by {@link TypeFromTree#fromTypeTree(
+     * AnnotatedTypeFactory, Tree, TypeElement)}.
+     */
+    private @Nullable TypeElement scope;
+
+    /**
+     * Sets the class in whose body the simple names of the type tree to visit are looked up.
+     *
+     * @param scope the class, or null to determine it from the path of the tree
+     * @return the previous value
+     */
+    /*package-private*/ @Nullable TypeElement setScope(@Nullable TypeElement scope) {
+        TypeElement previous = this.scope;
+        this.scope = scope;
+        return previous;
+    }
 
     /** Creates a TypeFromTypeTreeVisitor. */
     public TypeFromTypeTreeVisitor() {}
@@ -320,7 +338,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             // none of which are declarations.  But `cls.getTypeParameters()` returns a list
             // of type parameter declarations (`TypeParameterTree`), so this call
             // will return a declaration ATV.  So change it to a use.
-            return visitTypeParameter(cls.getTypeParameters().get(idx), f).asUse();
+            // The bounds of a type parameter of a class are in the header of the class.
+            TypeElement outerScope = setScope(ElementUtils.strictEnclosingTypeElement(typeElt));
+            try {
+                return visitTypeParameter(cls.getTypeParameters().get(idx), f).asUse();
+            } finally {
+                setScope(outerScope);
+            }
         } else if (elt instanceof ExecutableElement) {
             ExecutableElement exElt = (ExecutableElement) elt;
             List<? extends TypeParameterElement> typeParameters = exElt.getTypeParameters();
@@ -335,8 +359,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             }
             // This works the same as the case above.  Even though `meth` itself is not a
             // type declaration tree, the elements of `meth.getTypeParameters()` still are.
-            AnnotatedTypeVariable result =
-                    visitTypeParameter(meth.getTypeParameters().get(idx), f).shallowCopy();
+            AnnotatedTypeVariable result;
+            TypeElement outerScope = setScope(ElementUtils.enclosingTypeElement(exElt));
+            try {
+                result = visitTypeParameter(meth.getTypeParameters().get(idx), f).shallowCopy();
+            } finally {
+                setScope(outerScope);
+            }
             result.setDeclaration(false);
             return result;
         } else if (TypesUtils.isCapturedTypeVariable(typeVar)) {
@@ -453,16 +482,17 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
 
     /**
      * Replaces the enclosing type of {@code type}, the type of a member class named by a simple
-     * name, with the type of the class through which the name was found, viewed as the class that
+     * name, with the type of the class in which the name is found, viewed as the class that
      * declares the member. For {@code Inner} named in {@code class Sub extends Outer<@Anno
      * String>}, the enclosing type of javac's type {@code Outer<String>.Inner} has the defaulted
      * annotations of the type arguments, whereas {@code Sub} viewed as {@code Outer} is {@code
      * Outer<@Anno String>}.
      *
-     * <p>javac finds a simple name of a member class in the innermost lexically enclosing class of
-     * which it is a member, and the enclosing type is that class viewed as the class that declares
-     * the member. The enclosing type is only replaced if that view is the same Java type, which it
-     * is not for a raw type.
+     * <p>The class in which the name is found is determined by {@link
+     * ElementUtils#findClassWithMember} from the scope of the tree: {@link #scope} if set, or else
+     * the innermost class whose body contains the tree. The enclosing type is only replaced if that
+     * class is not the declaring class and its view as the declaring class is the same Java type as
+     * javac's enclosing type, which it is not for a raw type.
      *
      * @param type the type of {@code tree}, side-effected in place
      * @param tree a tree whose type names a member class by a simple name
@@ -479,31 +509,52 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             // Without type arguments, there are no annotations of type arguments to recover.
             return;
         }
-        TreePath path = f.getPath(tree);
-        ClassTree classTree = path == null ? null : TreePathUtil.enclosingClass(path);
-        if (classTree == null) {
+        TypeElement lookupScope = scope != null ? scope : scopeFromPath(tree, f);
+        if (lookupScope == null) {
+            return;
+        }
+        TypeElement memberClass = (TypeElement) declaredType.getUnderlyingType().asElement();
+        TypeElement found = ElementUtils.findClassWithMember(lookupScope, memberClass);
+        if (found == null || found.equals(memberClass.getEnclosingElement())) {
             return;
         }
         DeclaredType enclosingJavaType = enclosing.getUnderlyingType();
-        Types types = f.getProcessingEnv().getTypeUtils();
-        for (TypeElement outer = TreeUtils.elementFromDeclaration(classTree);
-                outer != null;
-                outer = ElementUtils.strictEnclosingTypeElement(outer)) {
-            if (outer.equals(enclosingJavaType.asElement())) {
-                // The member is named in the class that declares it, or in a class nested in it:
-                // the type arguments are the type variables of that class, without annotations.
-                return;
-            }
-            if (TypesUtils.isErasedSubtype(outer.asType(), enclosingJavaType, types)) {
-                TypeMirror outerAsSuper =
-                        TypesUtils.asSuper(outer.asType(), enclosingJavaType, f.getProcessingEnv());
-                if (outerAsSuper != null && types.isSameType(outerAsSuper, enclosingJavaType)) {
-                    declaredType.setEnclosingType(
-                            AnnotatedTypes.asSuper(f, f.getAnnotatedType(outer), enclosing));
-                }
-                return;
-            }
+        TypeMirror foundAsSuper =
+                TypesUtils.asSuper(found.asType(), enclosingJavaType, f.getProcessingEnv());
+        if (foundAsSuper != null
+                && f.getProcessingEnv()
+                        .getTypeUtils()
+                        .isSameType(foundAsSuper, enclosingJavaType)) {
+            declaredType.setEnclosingType(
+                    AnnotatedTypes.asSuper(f, f.getAnnotatedType(found), enclosing));
         }
+    }
+
+    /**
+     * Returns the class in whose body the simple names in {@code tree} are looked up: the innermost
+     * class whose body contains {@code tree}, or, for a tree in the header of a class, the class
+     * that encloses that class. Returns null if the path of {@code tree} is not known.
+     *
+     * @param tree a type tree
+     * @param f the annotated type factory
+     * @return the class in whose body the simple names in {@code tree} are looked up, or null
+     */
+    private static @Nullable TypeElement scopeFromPath(Tree tree, AnnotatedTypeFactory f) {
+        TreePath path = f.getPath(tree);
+        Tree child = tree;
+        for (TreePath p = path == null ? null : path.getParentPath();
+                p != null;
+                p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof ClassTree) {
+                TypeElement classElt = TreeUtils.elementFromDeclaration((ClassTree) leaf);
+                return ((ClassTree) leaf).getMembers().contains(child)
+                        ? classElt
+                        : ElementUtils.strictEnclosingTypeElement(classElt);
+            }
+            child = leaf;
+        }
+        return null;
     }
 
     /**

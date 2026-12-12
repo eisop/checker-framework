@@ -594,6 +594,9 @@ Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`
 
 Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
+New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
+class is found.
+
 ### Closed issues
 
 eisop#2390

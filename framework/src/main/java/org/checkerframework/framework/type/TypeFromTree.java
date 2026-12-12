@@ -4,10 +4,12 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.Tree;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.javacutil.BugInCF;
 
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 
 /**
@@ -76,12 +78,30 @@ class TypeFromTree {
      * @return an AnnotatedTypeMirror representing the input type tree
      */
     public static AnnotatedTypeMirror fromTypeTree(AnnotatedTypeFactory typeFactory, Tree tree) {
+        return fromTypeTree(typeFactory, tree, null);
+    }
+
+    /**
+     * Returns an AnnotatedTypeMirror representing the input type tree of a declaration.
+     *
+     * @param typeFactory type factory
+     * @param tree must be a type tree
+     * @param scope the class in whose body the simple names in {@code tree} are looked up (for a
+     *     class header, the class that encloses it), or null to determine it from the path of
+     *     {@code tree}
+     * @return an AnnotatedTypeMirror representing the input type tree
+     */
+    public static AnnotatedTypeMirror fromTypeTree(
+            AnnotatedTypeFactory typeFactory, Tree tree, @Nullable TypeElement scope) {
         abortIfTreeIsNull(typeFactory, tree);
         AnnotatedTypeMirror type;
+        @Nullable TypeElement outerScope = typeTreeVisitor.setScope(scope);
         try {
             type = typeTreeVisitor.visit(tree, typeFactory);
         } catch (Exception e) {
             throw BugInCF.addLocation(tree, e);
+        } finally {
+            typeTreeVisitor.setScope(outerScope);
         }
         abortIfTypeIsExecutable(typeFactory, tree, type);
         return type;

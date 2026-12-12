@@ -87,4 +87,21 @@ public class EisopIssue2746 {
             return d.dv.length();
         }
     }
+
+    // A simple name in the header of a class that is a subclass of the declaring class.
+    interface Marker<Q> {}
+
+    static class Header<V> {
+        class Inner {}
+
+        class Nested extends Header<V> implements Marker<Inner> {}
+    }
+
+    static class HeaderSub extends Header<String> {
+        class Nested2 extends Header<String> implements Marker<Inner> {}
+
+        class Nested3 extends HeaderBase<Inner> {}
+    }
+
+    static class HeaderBase<Q> extends Header<String> {}
 }

@@ -66,7 +66,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         } else {
             // (variableTree.getType() does not include the annotation before the type, so those
             // are added to the type below).
-            result = TypeFromTree.fromTypeTree(f, variableTree.getType());
+            result =
+                    TypeFromTree.fromTypeTree(
+                            f, variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
         }
 
         // Handle any annotations in variableTree.getModifiers().
@@ -197,7 +199,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         Tree returnTypeTree = ElementAnnotationApplier.getReturnTypeTree(elt, f);
         TypeElement scope = ElementUtils.enclosingTypeElement(elt);
         if (TreeUtils.containsInnerClassNamedThroughSubclass(returnTypeTree, scope)) {
-            AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree);
+            AnnotatedTypeMirror returnType = TypeFromTree.fromTypeTree(f, returnTypeTree, scope);
             // The type annotations written before the return type are in the modifiers of the
             // method or, for a generated record accessor, of the record component. The
             // declaration annotations are those of the method element, which for an accessor are

@@ -115,7 +115,6 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -3026,8 +3025,8 @@ public final class TreeUtils {
      * superclass.
      *
      * @param typeTree a type tree, or null
-     * @param scope the class in which the names in {@code typeTree} are looked up, or null if
-     *     unknown
+     * @param scope the class in whose body the names in {@code typeTree} are looked up (for a class
+     *     header, the class that encloses it), or null if unknown
      * @return true if {@code typeTree} names an inner member class through a subclass of the class
      *     that declares it
      */
@@ -3100,12 +3099,11 @@ public final class TreeUtils {
     }
 
     /**
-     * Returns true if {@code type}, the type of a simple name, is an inner member class type that
-     * the name finds in a subclass of the class that declares it, whose enclosing type therefore
-     * need not carry the annotations of the superclass: if the type arguments of its enclosing type
-     * are not the type parameters of the declaring class, as {@code Outer<String>.Inner}, or if the
-     * innermost class among {@code scope} and its lexically enclosing classes that is a subclass of
-     * the declaring class is not that class itself, as for {@code Inner} in a class nested in
+     * Returns true if {@code type}, the type of a simple name used in {@code scope}, is an inner
+     * member class type with a parameterized enclosing type that the name finds in a subclass of
+     * the class that declares it (see {@link ElementUtils#findClassWithMember}). javac's enclosing
+     * type of such a type lacks the annotations of the type arguments of the superclass, also when
+     * they are the type variables of the declaring class, as for {@code Inner} in a class nested in
      * {@code Outer<T>} that extends {@code Outer<@Anno T>}.
      *
      * @param type the type of a simple name, or null
@@ -3115,7 +3113,7 @@ public final class TreeUtils {
      */
     private static boolean namesInheritedMemberClass(
             @Nullable TypeMirror type, @Nullable TypeElement scope) {
-        if (type == null || type.getKind() != TypeKind.DECLARED) {
+        if (scope == null || type == null || type.getKind() != TypeKind.DECLARED) {
             return false;
         }
         TypeMirror enclosing = ((DeclaredType) type).getEnclosingType();
@@ -3123,37 +3121,9 @@ public final class TreeUtils {
                 || !TypesUtils.isParameterizedType(enclosing)) {
             return false;
         }
-        for (TypeMirror t = enclosing;
-                t.getKind() == TypeKind.DECLARED;
-                t = ((DeclaredType) t).getEnclosingType()) {
-            DeclaredType enclosingType = (DeclaredType) t;
-            List<? extends TypeMirror> args = enclosingType.getTypeArguments();
-            List<? extends TypeParameterElement> params =
-                    ((TypeElement) enclosingType.asElement()).getTypeParameters();
-            for (int i = 0; i < args.size(); i++) {
-                TypeMirror arg = args.get(i);
-                if (arg.getKind() != TypeKind.TYPEVAR
-                        || !((TypeVariable) arg).asElement().equals(params.get(i))) {
-                    return true;
-                }
-            }
-        }
-        TypeElement declaring = (TypeElement) ((DeclaredType) enclosing).asElement();
-        for (TypeElement outer = scope;
-                outer != null;
-                outer = ElementUtils.strictEnclosingTypeElement(outer)) {
-            if (outer.equals(declaring)) {
-                return false;
-            }
-            for (TypeElement sup = ElementUtils.getSuperClass(outer);
-                    sup != null;
-                    sup = ElementUtils.getSuperClass(sup)) {
-                if (sup.equals(declaring)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        TypeElement memberClass = (TypeElement) ((DeclaredType) type).asElement();
+        TypeElement found = ElementUtils.findClassWithMember(scope, memberClass);
+        return found != null && !found.equals(memberClass.getEnclosingElement());
     }
 
     /**
