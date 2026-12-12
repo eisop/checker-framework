@@ -1,5 +1,5 @@
-// A method reference to a method with a precondition is rejected, as the equivalent lambda is: the
-// precondition need not hold when the function is invoked.
+// A method reference to a method with a precondition is rejected: the precondition need not hold
+// when the function is invoked. Here the equivalent lambda is rejected, too.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.nullness.qual.RequiresNonNull;
@@ -36,8 +36,9 @@ public class EisopIssue2864 {
         // :: error: (contracts.precondition.methodref.invalid)
         Consumer<EisopIssue2864> staticRef = EisopIssue2864::reqParam;
         Runnable ok = this::noPrecondition;
-        // The precondition of the functional interface method does not make that of the referenced
-        // method hold.
+        // The precondition of the functional interface method implies that of the referenced
+        // method, but that is not checked yet: every precondition of a referenced method is
+        // reported.
         // :: error: (contracts.precondition.methodref.invalid)
         RequiresFld interfacePrecondition = EisopIssue2864::reqParam;
     }

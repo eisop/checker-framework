@@ -514,11 +514,12 @@ lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
 variables inside such a lambda are inferred as that capture, as javac does.
 
-A method reference to a method with a precondition, such as `@RequiresNonNull`, is now reported as
-`contracts.precondition.methodref.invalid`, as the equivalent lambda is reported: the precondition
-need not hold when the function is invoked. This is also reported if the functional interface
-method has a precondition that implies it. The Lock Checker reports a method reference to a
-`@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
+A method reference to a method with a precondition, such as `@RequiresNonNull`, is now
+conservatively reported as `contracts.precondition.methodref.invalid`, because the precondition
+need not hold when the function is invoked. Every such method reference is reported, also where
+the analysis of the equivalent lambda establishes the precondition, or where the functional
+interface method has a precondition that implies it. The Lock Checker reports a method reference to
+a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
 ### Implementation details
 
