@@ -1,6 +1,7 @@
 // Type argument inference for a lambda or method reference that returns a nested upper-bounded
 // wildcard, where the type argument is the capture of a lower-bounded wildcard.
 
+import java.io.Serializable;
 import java.util.function.Function;
 
 public class EisopIssue2875 {
@@ -31,5 +32,43 @@ public class EisopIssue2875 {
 
     static void methodReference(Cell<? super Integer> c) {
         storeExt2(c).apply(EisopIssue2875::extBox2);
+    }
+
+    static <Q> void typeVariable(Cell<? super Q> c) {
+        storeExt2(c).apply(x -> extBox2(x));
+    }
+
+    // The capture of "? extends B" has the bound of the type parameter as another upper bound.
+    interface SerializableBox<T extends Serializable> {
+        T get();
+    }
+
+    interface ComparableBox<T extends Comparable<T>> {
+        T get();
+    }
+
+    static <B> Box<? extends SerializableBox<? extends B>> extSerializable(Cell<B> c) {
+        throw new Error();
+    }
+
+    static <B>
+            Function<Function<Cell<B>, Box<? extends SerializableBox<? extends B>>>, Cell<B>>
+                    storeSerializable(Cell<B> c) {
+        return f -> c;
+    }
+
+    static <B> Box<? extends ComparableBox<? extends B>> extComparable(Cell<B> c) {
+        throw new Error();
+    }
+
+    static <B>
+            Function<Function<Cell<B>, Box<? extends ComparableBox<? extends B>>>, Cell<B>>
+                    storeComparable(Cell<B> c) {
+        return f -> c;
+    }
+
+    static void boundedTypeParameter(Cell<? super Integer> c) {
+        storeSerializable(c).apply(x -> extSerializable(x));
+        storeComparable(c).apply(x -> extComparable(x));
     }
 }

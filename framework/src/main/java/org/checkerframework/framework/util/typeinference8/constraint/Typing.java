@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.constraint;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.InferenceType;
@@ -363,6 +364,28 @@ public class Typing extends TypeConstraint {
     }
 
     /**
+     * Returns the inference variable that the upper bound {@code bound} of a capture variable is or
+     * contains, or null if there is none: {@code bound} itself, as for the capture of {@code ?
+     * extends alpha}, or one of the bounds of an intersection, as for the capture of {@code ?
+     * extends alpha} for a type parameter with a bound.
+     *
+     * @param bound the upper bound of a capture variable
+     * @return the inference variable that {@code bound} is or contains, or null if there is none
+     */
+    private static @Nullable AbstractType inferenceVariableBound(AbstractType bound) {
+        if (bound.isUseOfVariable()) {
+            return bound;
+        } else if (bound.getTypeKind() == TypeKind.INTERSECTION) {
+            for (AbstractType intersectionBound : bound.getIntersectionBounds()) {
+                if (intersectionBound.isUseOfVariable()) {
+                    return intersectionBound;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Returns the result of reducing this constraint, assuming it is a subtyping constraint where
      * {@code T} is a type variable. See JLS 18.2.3.
      *
@@ -375,14 +398,16 @@ public class Typing extends TypeConstraint {
         boolean isCaptureS =
                 S.getTypeKind() == TypeKind.TYPEVAR
                         && TypesUtils.isCapturedTypeVariable(S.getJavaType());
-        if (isCaptureS
-                && T.getTypeKind() == TypeKind.TYPEVAR
-                && S.getTypeVarUpperBound().isUseOfVariable()) {
-            // The upper bound of the capture S is an inference variable alpha, as for the capture
-            // of "? extends alpha", so S <: T exactly if alpha <: T. Reducing to S <: the lower
-            // bound of T instead, as JLS 18.2.3 does, gives the bound alpha <: that lower bound,
-            // which is false for alpha = T if T is the capture of "? super X".
-            return subtypeNoCapture(S.getTypeVarUpperBound(), T);
+        if (isCaptureS && T.getTypeKind() == TypeKind.TYPEVAR) {
+            AbstractType alpha = inferenceVariableBound(S.getTypeVarUpperBound());
+            if (alpha != null) {
+                // S is the capture of "? extends alpha" for an inference variable alpha, possibly
+                // with the bound of the type parameter, so it suffices that alpha <: T. Reducing to
+                // S <: the lower bound of T instead, as JLS 18.2.3
+                // does, gives the bound alpha <: that lower bound, which is false for alpha = T if
+                // T is the capture of "? super X".
+                return subtypeNoCapture(alpha, T);
+            }
         }
         if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
             return subtypeSameCapture(S, T.getTypeVarLowerBound());
