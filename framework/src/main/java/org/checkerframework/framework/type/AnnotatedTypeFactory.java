@@ -8228,8 +8228,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // type, so recompute the glb in the order that javac uses.
         AnnotatedTypeMirror upperBound =
                 AnnotatedTypes.annotatedGLB(this, typeVarUpperBound, wildcard.getExtendsBound());
-        TypeMirror javacUpperBound = capturedTypeVar.getUpperBound().getUnderlyingType();
-        if (!types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
+        // Read javac's bound from the type variable: getUpperBound() would build an annotated type
+        // for it, which fails if it is an error type, as it can be for the result of
+        // Types#capture on a type that javac did not attribute as such (see
+        // orderByDeclaredBounds).
+        TypeMirror javacUpperBound = capturedTypeVar.getUnderlyingType().getUpperBound();
+        if (javacUpperBound.getKind() != TypeKind.ERROR
+                && !types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
             upperBound =
                     AnnotatedTypes.annotatedGLB(
                             this, wildcard.getExtendsBound(), typeVarUpperBound);
