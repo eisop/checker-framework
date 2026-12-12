@@ -1,5 +1,6 @@
 // A generic member class named through a simple-name qualifier, as Inner.Deep<Integer> or
-// GSub.Inner<Integer>: its enclosing type is Outer<String>, not the raw Outer.
+// GSub.Inner<Integer>, has the enclosing type that javac computes, as Outer<String>.Inner or
+// G<String>, not the raw Outer or G.
 
 public class EisopIssue2746 {
     static class Outer<V> {

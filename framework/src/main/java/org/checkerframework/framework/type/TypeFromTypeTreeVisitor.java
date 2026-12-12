@@ -449,15 +449,14 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
 
     /**
      * Returns true if {@code enclosingTree}, the qualifier of a qualified type, can carry written
-     * annotations on the type arguments of an enclosing type: an enclosing type written with
-     * explicit type arguments (a {@link ParameterizedTypeTree}), or a further-qualified name that
-     * may contain one (a {@link MemberSelectTree}, also with an annotation on its simple name,
-     * which is an {@link AnnotatedTypeTree}). A simple-name qualifier (an {@code IdentifierTree})
-     * has none.
+     * annotations on an enclosing type or its type arguments: an enclosing type written with
+     * explicit type arguments (a {@link ParameterizedTypeTree}), a further-qualified name that may
+     * contain one (a {@link MemberSelectTree}), or an annotated name (an {@link
+     * AnnotatedTypeTree}). A simple-name qualifier (an {@code IdentifierTree}) has none.
      *
      * @param enclosingTree the qualifier of a qualified type
-     * @return true if {@code enclosingTree} can carry written annotations on enclosing type
-     *     arguments
+     * @return true if {@code enclosingTree} can carry written annotations on an enclosing type or
+     *     its type arguments
      */
     private static boolean mayHaveWrittenEnclosingType(ExpressionTree enclosingTree) {
         return enclosingTree instanceof ParameterizedTypeTree
