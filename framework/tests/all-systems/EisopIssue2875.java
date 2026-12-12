@@ -71,4 +71,19 @@ public class EisopIssue2875 {
         storeSerializable(c).apply(x -> extSerializable(x));
         storeComparable(c).apply(x -> extComparable(x));
     }
+
+    // The bound of the type parameter, Serializable, is a subtype of the lower bound of the
+    // capture.
+    static void boundedTypeParameterSuperBound(Cell<? super Serializable> c) {
+        storeSerializable(c).apply(x -> extSerializable(x));
+    }
+
+    // A type variable without a lower bound: the capture of "? extends B" for a type parameter with
+    // a bound has an intersection as its upper bound.
+    static <Q> void ordinaryTypeVariable(Cell<Q> c) {
+        storeExt2(c).apply(x -> extBox2(x));
+        storeSerializable(c).apply(x -> extSerializable(x));
+        storeComparable(c).apply(x -> extComparable(x));
+        storeSerializable(c).apply(EisopIssue2875::extSerializable);
+    }
 }
