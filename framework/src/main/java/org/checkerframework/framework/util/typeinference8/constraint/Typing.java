@@ -418,6 +418,15 @@ public class Typing extends TypeConstraint {
                 // for the wildcard to be within the bound.
                 return subtypeNoCapture(alpha, T);
             }
+            AbstractType sBound = S.getTypeVarUpperBound();
+            if (sBound.getTypeKind() == TypeKind.TYPEVAR
+                    && TypesUtils.isCapturedTypeVariable(sBound.getJavaType())
+                    && !sBound.isProper()) {
+                // The upper bound of S is another capture that is not proper, as the capture of
+                // "? extends alpha" for "Y extends X" is bounded by the capture for X. S <: T if
+                // that capture is a subtype of T, which this case then reduces through its bound.
+                return subtypeNoCapture(sBound, T);
+            }
         }
         if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
             return subtypeSameCapture(S, T.getTypeVarLowerBound());

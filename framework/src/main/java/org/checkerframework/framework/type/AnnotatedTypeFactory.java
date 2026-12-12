@@ -7877,7 +7877,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Set the annotations of each captured type variable.
         List<AnnotatedTypeVariable> orderToCapture =
-                order(capturedTypeVarToAnnotatedTypeVar.values());
+                orderByDeclaredBounds(typeDeclaration, uncapturedType, capturedType);
         for (AnnotatedTypeVariable capturedTypeArg : orderToCapture) {
             int i =
                     capturedTypeMirror
@@ -7898,6 +7898,65 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         capturedType.setTypeArguments(newTypeArgs);
         capturedType.addAnnotations(uncapturedType.getAnnotationsField());
         return capturedType;
+    }
+
+    /**
+     * Returns the captured type variables among the type arguments of {@code capturedType}, ordered
+     * so that the capture for a type parameter comes after the captures for the type parameters
+     * that its declared upper bound refers to, and in declaration order otherwise. For {@code
+     * Pair<X, Y extends X>}, the capture for {@code X} comes first, because the upper bound of the
+     * capture for {@code Y} is computed from it, which must have its annotations by then.
+     *
+     * <p>The order is taken from the declared bounds rather than from the bounds of the captured
+     * type variables: for the result of {@link Types#capture} on a type that javac did not
+     * attribute as such, the upper bound of a captured type variable can be an error type, which
+     * refers to no other captured type variable.
+     *
+     * @param typeDeclaration the declared type of the generic class, with its type parameters as
+     *     type arguments
+     * @param uncapturedType the type that is captured
+     * @param capturedType the result of capture conversion, whose captured type variables are not
+     *     annotated yet
+     * @return the captured type variables of {@code capturedType} in the order to annotate them
+     */
+    private List<AnnotatedTypeVariable> orderByDeclaredBounds(
+            AnnotatedDeclaredType typeDeclaration,
+            AnnotatedDeclaredType uncapturedType,
+            AnnotatedDeclaredType capturedType) {
+        List<AnnotatedTypeMirror> typeParams = typeDeclaration.getTypeArguments();
+        List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < typeParams.size(); i++) {
+            if (uncapturedType.getTypeArguments().get(i).getKind() == TypeKind.WILDCARD
+                    && TypesUtils.isCapturedTypeVariable(
+                            capturedType.getTypeArguments().get(i).getUnderlyingType())) {
+                todo.add(i);
+            }
+        }
+        List<AnnotatedTypeVariable> ordered = new ArrayList<>(todo.size());
+        while (!todo.isEmpty()) {
+            // If every remaining one refers to another, the bounds are cyclic; take the first.
+            int pick = todo.get(0);
+            for (int i : todo) {
+                AnnotatedTypeMirror bound =
+                        ((AnnotatedTypeVariable) typeParams.get(i)).getUpperBound();
+                boolean refersToOther = false;
+                for (int j : todo) {
+                    if (j != i
+                            && captureScanner.visit(
+                                    bound, (TypeVariable) typeParams.get(j).getUnderlyingType())) {
+                        refersToOther = true;
+                        break;
+                    }
+                }
+                if (!refersToOther) {
+                    pick = i;
+                    break;
+                }
+            }
+            todo.remove(Integer.valueOf(pick));
+            ordered.add((AnnotatedTypeVariable) capturedType.getTypeArguments().get(pick));
+        }
+        return ordered;
     }
 
     /**
