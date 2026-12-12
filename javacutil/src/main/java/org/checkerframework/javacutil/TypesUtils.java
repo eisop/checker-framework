@@ -922,6 +922,37 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns true if {@code type} is a member class type with an enclosing type, at any depth,
+     * whose type arguments are not the type parameters of its class, as {@code Outer<String>.Inner}
+     * but not {@code Outer<V>.Inner} for the type parameter {@code V} of {@code Outer}.
+     *
+     * @param type a type, or null
+     * @return true if an enclosing type of {@code type} has type arguments other than the type
+     *     parameters of its class
+     */
+    public static boolean hasInstantiatedEnclosingType(@Nullable TypeMirror type) {
+        if (type == null || type.getKind() != TypeKind.DECLARED) {
+            return false;
+        }
+        for (TypeMirror enclosing = ((DeclaredType) type).getEnclosingType();
+                enclosing.getKind() == TypeKind.DECLARED;
+                enclosing = ((DeclaredType) enclosing).getEnclosingType()) {
+            DeclaredType enclosingType = (DeclaredType) enclosing;
+            List<? extends TypeMirror> args = enclosingType.getTypeArguments();
+            List<? extends TypeParameterElement> params =
+                    ((TypeElement) enclosingType.asElement()).getTypeParameters();
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror arg = args.get(i);
+                if (arg.getKind() != TypeKind.TYPEVAR
+                        || !((TypeVariable) arg).asElement().equals(params.get(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns true if the erased type of {@code subtype} is a subtype of the erased type of {@code
      * supertype}.
      *

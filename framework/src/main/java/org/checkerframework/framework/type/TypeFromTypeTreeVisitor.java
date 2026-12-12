@@ -14,6 +14,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.WildcardTree;
+import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import com.sun.tools.javac.code.Symbol.TypeVariableSymbol;
 import com.sun.tools.javac.code.Type.TypeVar;
@@ -28,6 +29,8 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVari
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
@@ -43,8 +46,11 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * Converts type trees into AnnotatedTypeMirrors.
@@ -141,12 +147,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (nameTree instanceof AnnotatedTypeTree) {
             nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
         }
-        // A simple-name qualifier, as Inner in Inner.Deep<Integer>, has no written annotations.
-        // javac erases the type of a generic member class named without type arguments, so the
-        // visit of Inner.Deep has the raw enclosing type Outer: keep the enclosing type of
-        // f.type(tree), as Outer<String>.Inner.
         if (nameTree instanceof MemberSelectTree
-                && mayHaveWrittenEnclosingType(((MemberSelectTree) nameTree).getExpression())
                 && result instanceof AnnotatedDeclaredType
                 && atype instanceof AnnotatedDeclaredType) {
             AnnotatedDeclaredType writtenEnclosing =
@@ -154,6 +155,9 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             if (writtenEnclosing != null) {
                 ((AnnotatedDeclaredType) result).setEnclosingType(writtenEnclosing);
             }
+        }
+        if (nameTree instanceof IdentifierTree) {
+            adaptEnclosingTypeOfSimpleName(result, tree, f);
         }
         // new ArrayList<>() type is AnnotatedExecutableType for some reason
 
@@ -373,6 +377,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (type.getKind() == TypeKind.TYPEVAR) {
             return getTypeVariableFromDeclaration((AnnotatedTypeVariable) type, f);
         }
+        adaptEnclosingTypeOfSimpleName(type, tree, f);
         refineEnclosingTypeVariableBounds(type, f);
 
         return type;
@@ -405,7 +410,10 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      * rebuilds the enclosing type from its own subtree (a {@link ParameterizedTypeTree}, a nested
      * {@link MemberSelectTree}, or an {@link AnnotatedTypeTree} around one of them), which visits
      * the written type-argument trees and so preserves their annotations, and transplants it onto
-     * {@code type}.
+     * {@code type}. A simple-name qualifier, as {@code Inner} in {@code Inner.Deep<Integer>}, gets
+     * the enclosing type of the class through which it was found (see {@link
+     * #adaptEnclosingTypeOfSimpleName}); javac erases the type of {@code Inner.Deep} itself, as it
+     * does for a generic class named without type arguments.
      *
      * <p>The tree may name a member class through a subclass of the class that declares it, as
      * {@code Outer<String>.Sub<@Anno String>.Inner} for an {@code Inner} that is declared in the
@@ -427,11 +435,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (declaredType.getEnclosingType() == null) {
             return;
         }
-        ExpressionTree enclosingTree = tree.getExpression();
-        if (!mayHaveWrittenEnclosingType(enclosingTree)) {
-            return;
-        }
-        AnnotatedTypeMirror enclosing = visit(enclosingTree, f);
+        AnnotatedTypeMirror enclosing = visit(tree.getExpression(), f);
         if (enclosing != null && enclosing.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType writtenEnclosing = (AnnotatedDeclaredType) enclosing;
             AnnotatedDeclaredType declaringEnclosing = declaredType.getEnclosingType();
@@ -448,20 +452,60 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Returns true if {@code enclosingTree}, the qualifier of a qualified type, can carry written
-     * annotations on an enclosing type or its type arguments: an enclosing type written with
-     * explicit type arguments (a {@link ParameterizedTypeTree}), a further-qualified name that may
-     * contain one (a {@link MemberSelectTree}), or an annotated name (an {@link
-     * AnnotatedTypeTree}). A simple-name qualifier (an {@code IdentifierTree}) has none.
+     * Replaces the enclosing type of {@code type}, the type of a member class named by a simple
+     * name, with the type of the class through which the name was found, viewed as the class that
+     * declares the member. For {@code Inner} named in {@code class Sub extends Outer<@Anno
+     * String>}, the enclosing type of javac's type {@code Outer<String>.Inner} has the defaulted
+     * annotations of the type arguments, whereas {@code Sub} viewed as {@code Outer} is {@code
+     * Outer<@Anno String>}.
      *
-     * @param enclosingTree the qualifier of a qualified type
-     * @return true if {@code enclosingTree} can carry written annotations on an enclosing type or
-     *     its type arguments
+     * <p>javac finds a simple name of a member class in the innermost lexically enclosing class of
+     * which it is a member, and the enclosing type is that class viewed as the class that declares
+     * the member. The enclosing type is only replaced if that view is the same Java type, which it
+     * is not for a raw type.
+     *
+     * @param type the type of {@code tree}, side-effected in place
+     * @param tree a tree whose type names a member class by a simple name
+     * @param f the annotated type factory
      */
-    private static boolean mayHaveWrittenEnclosingType(ExpressionTree enclosingTree) {
-        return enclosingTree instanceof ParameterizedTypeTree
-                || enclosingTree instanceof MemberSelectTree
-                || enclosingTree instanceof AnnotatedTypeTree;
+    private void adaptEnclosingTypeOfSimpleName(
+            AnnotatedTypeMirror type, Tree tree, AnnotatedTypeFactory f) {
+        if (type.getKind() != TypeKind.DECLARED) {
+            return;
+        }
+        AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) type;
+        AnnotatedDeclaredType enclosing = declaredType.getEnclosingType();
+        if (enclosing == null
+                || !TypesUtils.hasInstantiatedEnclosingType(declaredType.getUnderlyingType())) {
+            // Without type arguments, or with the type parameters of the class that declares the
+            // member, there are no annotations of type arguments to recover.
+            return;
+        }
+        TreePath path = f.getPath(tree);
+        ClassTree classTree = path == null ? null : TreePathUtil.enclosingClass(path);
+        if (classTree == null) {
+            return;
+        }
+        DeclaredType enclosingJavaType = enclosing.getUnderlyingType();
+        Types types = f.getProcessingEnv().getTypeUtils();
+        for (TypeElement outer = TreeUtils.elementFromDeclaration(classTree);
+                outer != null;
+                outer = ElementUtils.strictEnclosingTypeElement(outer)) {
+            if (outer.equals(enclosingJavaType.asElement())) {
+                // The member is named in the class that declares it, or in a class nested in it:
+                // the type arguments are the type variables of that class, without annotations.
+                return;
+            }
+            if (TypesUtils.isErasedSubtype(outer.asType(), enclosingJavaType, types)) {
+                TypeMirror outerAsSuper =
+                        TypesUtils.asSuper(outer.asType(), enclosingJavaType, f.getProcessingEnv());
+                if (outerAsSuper != null && types.isSameType(outerAsSuper, enclosingJavaType)) {
+                    declaredType.setEnclosingType(
+                            AnnotatedTypes.asSuper(f, f.getAnnotatedType(outer), enclosing));
+                }
+                return;
+            }
+        }
     }
 
     /**

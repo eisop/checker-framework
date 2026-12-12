@@ -3019,6 +3019,11 @@ public final class TreeUtils {
      * type, which the type of the declaring class does not have. A static member class has no
      * enclosing type, so naming it through a subclass does not change these positions.
      *
+     * <p>Also returns true for the simple name of an inner member class that is found in a subclass
+     * of the class that declares it, as {@code Inner} in a subclass of {@code Outer<String>}:
+     * javac's type {@code Outer<String>.Inner} lacks the annotations of the type arguments of the
+     * superclass.
+     *
      * @param typeTree a type tree, or null
      * @return true if {@code typeTree} names an inner member class through a subclass of the class
      *     that declares it
@@ -3041,7 +3046,9 @@ public final class TreeUtils {
                 return containsInnerClassNamedThroughSubclass(qualifierTree);
             case PARAMETERIZED_TYPE:
                 ParameterizedTypeTree parameterized = (ParameterizedTypeTree) typeTree;
-                if (containsInnerClassNamedThroughSubclass(parameterized.getType())) {
+                if (parameterized.getType() instanceof IdentifierTree
+                        ? TypesUtils.hasInstantiatedEnclosingType(typeOf(parameterized))
+                        : containsInnerClassNamedThroughSubclass(parameterized.getType())) {
                     return true;
                 }
                 for (Tree typeArg : parameterized.getTypeArguments()) {
@@ -3072,8 +3079,10 @@ public final class TreeUtils {
                     }
                 }
                 return false;
+            case IDENTIFIER:
+                return TypesUtils.hasInstantiatedEnclosingType(typeOf(typeTree));
             default:
-                // An identifier, a primitive type, or an unbounded wildcard.
+                // A primitive type or an unbounded wildcard.
                 return false;
         }
     }
