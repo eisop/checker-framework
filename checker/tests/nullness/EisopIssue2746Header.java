@@ -1,9 +1,7 @@
 // A simple name in the header of a class is looked up outside the class: the enclosing type of
-// Inner
-// in the bound of X is EisopIssue2746Header<T>, so a null argument for T is rejected. As in javac,
-// a
-// private member class named in a subclass has the subclass as enclosing instance, so its enclosing
-// type is EisopIssue2746Header<@Nullable T>.
+// Inner in the bound of X is EisopIssue2746Header<T>, so a null argument for T is rejected. As in
+// javac, a private member class named in a subclass has the subclass as enclosing instance, so its
+// enclosing type is EisopIssue2746Header<@Nullable T>.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 

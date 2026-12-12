@@ -82,7 +82,8 @@ class TypeFromTree {
     }
 
     /**
-     * Returns an AnnotatedTypeMirror representing the input type tree of a declaration.
+     * Returns an AnnotatedTypeMirror representing the input type tree of a declaration or of a
+     * class header, with the simple names in it looked up in {@code scope}.
      *
      * @param typeFactory type factory
      * @param tree must be a type tree
