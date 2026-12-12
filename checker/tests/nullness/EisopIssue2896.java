@@ -38,4 +38,56 @@ public class EisopIssue2896 {
         p.x.toString();
         p.y.toString();
     }
+
+    interface I<T extends @Nullable Object> {}
+
+    // Cyclic bounds: the capture for X is bounded by a copy of the capture for Y, so the capture
+    // for Y is annotated first, whatever the declaration order.
+    static class Cyc<X extends Y, Y extends @Nullable I<X>> {
+        X x;
+        Y y;
+
+        Cyc(X x, Y y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    static class ReversedCyc<Y extends @Nullable I<X>, X extends Y> {
+        X x;
+        Y y;
+
+        ReversedCyc(X x, Y y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    <C extends I<C>> void cyclic(Cyc<? extends C, ? extends C> p) {}
+
+    <C extends I<C>> void cyclicReversed(ReversedCyc<? extends C, ? extends C> p) {}
+
+    void nullableCycle(Cyc<?, ?> p) {
+        // :: error: (dereference.of.nullable)
+        p.x.toString();
+        // :: error: (dereference.of.nullable)
+        p.y.toString();
+    }
+
+    void nonNullCycle(Cyc<?, ? extends @NonNull Object> p) {
+        p.x.toString();
+        p.y.toString();
+    }
+
+    void nullableCycleReversed(ReversedCyc<?, ?> p) {
+        // :: error: (dereference.of.nullable)
+        p.x.toString();
+        // :: error: (dereference.of.nullable)
+        p.y.toString();
+    }
+
+    void nonNullCycleReversed(ReversedCyc<? extends @NonNull Object, ?> p) {
+        p.x.toString();
+        p.y.toString();
+    }
 }

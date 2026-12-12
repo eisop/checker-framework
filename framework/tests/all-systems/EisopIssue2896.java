@@ -40,4 +40,14 @@ public class EisopIssue2896 {
     static <Q> void typeVariable(Cell<Q> c) {
         storePair(c).apply(x -> extPair(x));
     }
+
+    // Cyclic bounds where the wildcard bound breaks the cycle: the capture for X is bounded by
+    // String only, and the capture for Y by it, whatever the declaration order.
+    static class CPair<Y extends X, X extends Comparable<Y>> {}
+
+    void cyclic(CPair<?, ? extends String> p) {}
+
+    static class ReversedCPair<X extends Comparable<Y>, Y extends X> {}
+
+    void cyclicReversed(ReversedCPair<? extends String, ?> p) {}
 }

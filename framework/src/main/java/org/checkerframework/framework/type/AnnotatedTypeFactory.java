@@ -7901,11 +7901,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the captured type variables among the type arguments of {@code capturedType}, ordered
-     * so that the capture for a type parameter comes after the captures for the type parameters
-     * that its declared upper bound refers to, and in declaration order otherwise. For {@code
-     * Pair<X, Y extends X>}, the capture for {@code X} comes first, because the upper bound of the
-     * capture for {@code Y} is computed from it, which must have its annotations by then.
+     * Returns the captured type variables among the type arguments of {@code capturedType} in the
+     * order in which {@link #annotateCapturedTypeVar} must annotate them.
+     *
+     * <p>A capture comes after the capture for a type parameter that is its declared upper bound:
+     * for {@code Pair<X, Y extends X>}, the upper bound of the capture for {@code Y} is a copy of
+     * the capture for {@code X}, so the capture for {@code X} must have its annotations by then.
+     * Such direct dependencies are acyclic, because JLS 4.4 forbids a type variable to depend on
+     * itself.
+     *
+     * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
+     * replaced with the capture itself after annotation, so it gets that capture's annotations
+     * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
+     * type parameter comes first, so that where possible the captures that a bound refers to have
+     * their annotations when the bound is computed. Only when nested references are cyclic, as in
+     * {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it refers
+     * to in a nested position; the earliest declared one without a remaining direct dependency is
+     * picked.
      *
      * <p>The order is taken from the declared bounds rather than from the bounds of the captured
      * type variables: for the result of {@link Types#capture} on a type that javac did not
@@ -7934,24 +7946,37 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         List<AnnotatedTypeVariable> ordered = new ArrayList<>(todo.size());
         while (!todo.isEmpty()) {
-            // If every remaining one refers to another, the bounds are cyclic; take the first.
-            int pick = todo.get(0);
+            // The first one whose bound refers to no other remaining one, or else the first one
+            // whose bound is not another remaining one. One of the latter always exists, because
+            // direct dependencies are acyclic.
+            int pick = -1;
             for (int i : todo) {
                 AnnotatedTypeMirror bound =
                         ((AnnotatedTypeVariable) typeParams.get(i)).getUpperBound();
                 boolean refersToOther = false;
+                boolean isOther = false;
                 for (int j : todo) {
-                    if (j != i
-                            && captureScanner.visit(
-                                    bound, (TypeVariable) typeParams.get(j).getUnderlyingType())) {
+                    TypeVariable other = (TypeVariable) typeParams.get(j).getUnderlyingType();
+                    if (j != i && captureScanner.visit(bound, other)) {
                         refersToOther = true;
-                        break;
+                        if (bound.getKind() == TypeKind.TYPEVAR
+                                && types.isSameType(bound.getUnderlyingType(), other)) {
+                            isOther = true;
+                            break;
+                        }
                     }
                 }
                 if (!refersToOther) {
                     pick = i;
                     break;
                 }
+                if (!isOther && pick == -1) {
+                    pick = i;
+                }
+            }
+            if (pick == -1) {
+                // Only for cyclic type parameter bounds, which javac rejects.
+                pick = todo.get(0);
             }
             todo.remove(Integer.valueOf(pick));
             ordered.add((AnnotatedTypeVariable) capturedType.getTypeArguments().get(pick));

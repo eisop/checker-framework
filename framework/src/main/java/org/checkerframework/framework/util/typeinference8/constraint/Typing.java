@@ -405,7 +405,8 @@ public class Typing extends TypeConstraint {
                 S.getTypeKind() == TypeKind.TYPEVAR
                         && TypesUtils.isCapturedTypeVariable(S.getJavaType());
         if (isCaptureS && T.getTypeKind() == TypeKind.TYPEVAR) {
-            UseOfVariable alpha = inferenceVariableBound(S.getTypeVarUpperBound());
+            AbstractType sBound = S.getTypeVarUpperBound();
+            UseOfVariable alpha = inferenceVariableBound(sBound);
             if (alpha != null) {
                 // S is the capture of "? extends alpha" for an inference variable alpha, possibly
                 // with the bound of the type parameter, so it suffices that alpha <: T. Reducing to
@@ -418,7 +419,6 @@ public class Typing extends TypeConstraint {
                 // for the wildcard to be within the bound.
                 return subtypeNoCapture(alpha, T);
             }
-            AbstractType sBound = S.getTypeVarUpperBound();
             if (sBound.getTypeKind() == TypeKind.TYPEVAR
                     && TypesUtils.isCapturedTypeVariable(sBound.getJavaType())
                     && !sBound.isProper()) {

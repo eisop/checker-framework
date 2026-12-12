@@ -509,9 +509,10 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
-Capture conversion annotates the capture for a type parameter after the captures that the declared
-bound of the type parameter refers to, as the capture for `X` before that for `Y` for
-`Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`. In the other order the bound of the
+Capture conversion annotates the capture for a type parameter after the capture for the type
+parameter that is its declared bound, as the capture for `X` before that for `Y` for
+`Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
+cyclic. In the other order the bound of the
 capture for `Y` was unannotated, and the Checker Framework crashed with a `NullPointerException`
 when it compared such types. Type argument inference no longer crashes for such captures over the
 capture of a `? super` wildcard.
