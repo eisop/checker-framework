@@ -469,13 +469,19 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 Tree argTree = typeArgTree.getTypeArguments().get(i);
                 Tree wildcardTree = withoutAnnotations(argTree);
                 if (TypesUtils.isCapturedTypeVariable(typeArg.getUnderlyingType())
-                        && wildcardTree instanceof WildcardTree
-                        && ((WildcardTree) wildcardTree).getBound() != null) {
+                        && wildcardTree instanceof WildcardTree) {
                     // The type of a cast is capture converted, so the type argument for a wildcard
                     // tree is a captured type variable, whose bounds do not correspond to the
-                    // written bound. Validate the written bound as the type of its own tree.
-                    Tree boundTree = ((WildcardTree) wildcardTree).getBound();
-                    scan(atypeFactory.getAnnotatedTypeFromTypeTree(boundTree), boundTree);
+                    // written ones. Validate the written wildcard as the type of its own tree,
+                    // which checks its bounds against each other and the type arguments written
+                    // in its bound. Standardize its dependent-type expressions first, as for the
+                    // type of a cast, so that "map" and "this.map" are the same.
+                    AnnotatedTypeMirror wildcardType =
+                            atypeFactory.getAnnotatedTypeFromTypeTree(argTree);
+                    visitor.getTypeFactory()
+                            .getDependentTypesHelper()
+                            .atExpression(wildcardType, (ExpressionTree) wildcardTree);
+                    scan(wildcardType, argTree);
                 } else {
                     scan(typeArg, argTree);
                 }
