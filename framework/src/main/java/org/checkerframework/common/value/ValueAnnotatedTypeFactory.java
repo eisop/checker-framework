@@ -851,7 +851,8 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
      */
     /*package-private*/ AnnotationMirror createArrayLengthResultAnnotation(
             AnnotatedTypeMirror type) {
-        AnnotationMirror arrayAnno = type.getAnnotationInHierarchy(UNKNOWNVAL);
+        // A type variable has no primary annotation; use that of its upper bound.
+        AnnotationMirror arrayAnno = type.getEffectiveAnnotationInHierarchy(UNKNOWNVAL);
         switch (AnnotationUtils.annotationName(arrayAnno)) {
             case ARRAYLEN_NAME:
                 // array.length, where array : @ArrayLen(x)

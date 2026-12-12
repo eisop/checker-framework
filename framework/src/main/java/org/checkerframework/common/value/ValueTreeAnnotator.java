@@ -109,10 +109,12 @@ class ValueTreeAnnotator extends TreeAnnotator {
                     dimensions.subList(1, dimensions.size()),
                     (AnnotatedTypeMirror.AnnotatedArrayType) type.getComponentType());
         }
+        // A dimension of a type-variable type, as X extends Integer, has no primary annotation;
+        // use that of its upper bound.
         AnnotationMirror dimType =
                 atypeFactory
                         .getAnnotatedType(dimensions.get(0))
-                        .getAnnotationInHierarchy(atypeFactory.UNKNOWNVAL);
+                        .getEffectiveAnnotationInHierarchy(atypeFactory.UNKNOWNVAL);
 
         if (AnnotationUtils.areSameByName(dimType, atypeFactory.BOTTOMVAL)) {
             type.replaceAnnotation(atypeFactory.BOTTOMVAL);

@@ -509,6 +509,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The Value and Index Checkers no longer crash on `x.length()` for `X extends String`, on `new int[x]`
+for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Character`, where `x` has a
+type-variable type without a Value qualifier. The result of `x.length()` and the length of
+`new int[x]` use the qualifier of the upper bound of the type variable.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -646,6 +651,7 @@ eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875
+eisop#2900
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
