@@ -498,6 +498,17 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 `Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
 `class NullBoxImpl<T> implements Box<@Nullable T>`.
 
+Type argument inference no longer crashes for `id(new Box(m))`, `id(rawBox.gm(m))`, and
+`rawBox.new Inner(id(m))`, where the constructors and the method `gm` of the raw type `Box` and its
+inner class `Inner` are generic.
+
+The least upper bound of a conditional expression no longer crashes when javac considers its
+operands members of a raw type but their type arguments are known, as for
+`c ? u.new One() : u.new One().self()` with `<U extends Outer<Number>>` and an inner class `One`.
+
+The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
+such as `t == "a"` where `t` has type `T extends String`.
+
 Type argument inference no longer crashes for a lambda that returns a nested upper-bounded
 wildcard, as `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super`
 wildcard.
@@ -532,6 +543,9 @@ assignment.
 `AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
 
 New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
+New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the annotated type of an
+element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
@@ -617,6 +631,9 @@ eisop#2833
 eisop#2837
 eisop#2849
 eisop#2852
+eisop#2853
+eisop#2870
+eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875

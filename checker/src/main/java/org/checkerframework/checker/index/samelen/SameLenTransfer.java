@@ -236,9 +236,19 @@ public class SameLenTransfer extends CFTransfer {
         if (cfValue == null) {
             return UNKNOWN;
         }
-        return atypeFactory
-                .getQualifierHierarchy()
-                .findAnnotationInHierarchy(cfValue.getAnnotations(), UNKNOWN);
+        AnnotationMirror anno =
+                atypeFactory
+                        .getQualifierHierarchy()
+                        .findAnnotationInHierarchy(cfValue.getAnnotations(), UNKNOWN);
+        if (anno == null) {
+            // The value of a type variable has no primary annotation unless it was refined; use
+            // the annotation of its upper bound.
+            anno =
+                    atypeFactory
+                            .getAnnotatedType(n.getTree())
+                            .getEffectiveAnnotationInHierarchy(UNKNOWN);
+        }
+        return anno;
     }
 
     /** Implements the transfer rules for both equal nodes and not-equals nodes. */
