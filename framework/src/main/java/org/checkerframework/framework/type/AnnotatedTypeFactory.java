@@ -7877,7 +7877,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Set the annotations of each captured type variable.
         List<AnnotatedTypeVariable> orderToCapture =
-                order(capturedTypeVarToAnnotatedTypeVar.values());
+                orderByDeclaredBounds(typeDeclaration, uncapturedType, capturedType);
         for (AnnotatedTypeVariable capturedTypeArg : orderToCapture) {
             int i =
                     capturedTypeMirror
@@ -7898,6 +7898,91 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         capturedType.setTypeArguments(newTypeArgs);
         capturedType.addAnnotations(uncapturedType.getAnnotationsField());
         return capturedType;
+    }
+
+    /**
+     * Returns the captured type variables among the type arguments of {@code capturedType} in the
+     * order in which {@link #annotateCapturedTypeVar} must annotate them.
+     *
+     * <p>A capture comes after the capture for a type parameter that is its declared upper bound:
+     * for {@code Pair<X, Y extends X>}, the upper bound of the capture for {@code Y} is a copy of
+     * the capture for {@code X}, so the capture for {@code X} must have its annotations by then.
+     * Such direct dependencies are acyclic, because JLS 4.4 forbids a type variable to depend on
+     * itself.
+     *
+     * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
+     * replaced with the capture itself after annotation, also in the bound of such a copy (see
+     * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
+     * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
+     * type parameter comes first, so that where possible the captures that a bound refers to have
+     * their annotations when the bound is computed. Only when nested references are cyclic, as in
+     * {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it refers
+     * to in a nested position; the earliest declared one without a remaining direct dependency is
+     * picked.
+     *
+     * <p>The order is taken from the declared bounds rather than from the bounds of the captured
+     * type variables: for the result of {@link Types#capture} on a type that javac did not
+     * attribute as such, the upper bound of a captured type variable can be an error type, which
+     * refers to no other captured type variable.
+     *
+     * @param typeDeclaration the declared type of the generic class, with its type parameters as
+     *     type arguments
+     * @param uncapturedType the type that is captured
+     * @param capturedType the result of capture conversion, whose captured type variables are not
+     *     annotated yet
+     * @return the captured type variables of {@code capturedType} in the order to annotate them
+     */
+    private List<AnnotatedTypeVariable> orderByDeclaredBounds(
+            AnnotatedDeclaredType typeDeclaration,
+            AnnotatedDeclaredType uncapturedType,
+            AnnotatedDeclaredType capturedType) {
+        List<AnnotatedTypeMirror> typeParams = typeDeclaration.getTypeArguments();
+        List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < typeParams.size(); i++) {
+            if (uncapturedType.getTypeArguments().get(i).getKind() == TypeKind.WILDCARD
+                    && TypesUtils.isCapturedTypeVariable(
+                            capturedType.getTypeArguments().get(i).getUnderlyingType())) {
+                todo.add(i);
+            }
+        }
+        List<AnnotatedTypeVariable> ordered = new ArrayList<>(todo.size());
+        while (!todo.isEmpty()) {
+            // The first one whose bound refers to no other remaining one, or else the first one
+            // whose bound is not another remaining one. One of the latter always exists, because
+            // direct dependencies are acyclic.
+            int pick = -1;
+            for (int i : todo) {
+                AnnotatedTypeMirror bound =
+                        ((AnnotatedTypeVariable) typeParams.get(i)).getUpperBound();
+                boolean refersToOther = false;
+                boolean isOther = false;
+                for (int j : todo) {
+                    TypeVariable other = (TypeVariable) typeParams.get(j).getUnderlyingType();
+                    if (j != i && captureScanner.visit(bound, other)) {
+                        refersToOther = true;
+                        if (bound.getKind() == TypeKind.TYPEVAR
+                                && types.isSameType(bound.getUnderlyingType(), other)) {
+                            isOther = true;
+                            break;
+                        }
+                    }
+                }
+                if (!refersToOther) {
+                    pick = i;
+                    break;
+                }
+                if (!isOther && pick == -1) {
+                    pick = i;
+                }
+            }
+            if (pick == -1) {
+                // Only for cyclic type parameter bounds, which javac rejects.
+                pick = todo.get(0);
+            }
+            todo.remove(Integer.valueOf(pick));
+            ordered.add((AnnotatedTypeVariable) capturedType.getTypeArguments().get(pick));
+        }
+        return ordered;
     }
 
     /**
@@ -8051,67 +8136,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the list of type variables such that a type variable in the list only references type
-     * variables at a lower index than itself.
-     *
-     * @param collection a collection of type variables
-     * @return the type variables ordered so that each type variable only references earlier type
-     *     variables
-     */
-    public List<AnnotatedTypeVariable> order(Collection<AnnotatedTypeVariable> collection) {
-        List<AnnotatedTypeVariable> list = new ArrayList<>(collection);
-        List<AnnotatedTypeVariable> ordered = new ArrayList<>();
-        while (!list.isEmpty()) {
-            AnnotatedTypeVariable free = doesNotContainOthers(list);
-            list.remove(free);
-            ordered.add(free);
-        }
-        return ordered;
-    }
-
-    /**
-     * Returns the first TypeVariable in {@code collection} that does not lexically contain any
-     * other type in the collection. Or if all the TypeVariables contain another, then it returns
-     * the first TypeVariable in {@code collection}.
-     *
-     * @param collection a collection of type variables
-     * @return the first TypeVariable in {@code collection} that does not contain any other type in
-     *     the collection, except possibly itself
-     */
-    @SuppressWarnings("interning:not.interned") // must be the same object from collection
-    private AnnotatedTypeVariable doesNotContainOthers(
-            Collection<? extends AnnotatedTypeVariable> collection) {
-        AnnotatedTypeVariable first = null;
-        for (AnnotatedTypeVariable candidate : collection) {
-            if (first == null) {
-                first = candidate;
-            }
-            boolean doesNotContain = true;
-            for (AnnotatedTypeVariable other : collection) {
-                if (candidate != other
-                        && captureScanner.visit(candidate, other.getUnderlyingType())) {
-                    doesNotContain = false;
-                    break;
-                }
-            }
-            if (doesNotContain) {
-                return candidate;
-            }
-        }
-        return first;
-    }
-
-    /**
      * Scanner that returns true if the underlying type of any part of an {@link
-     * AnnotatedTypeMirror} is the passed captured type variable.
-     *
-     * <p>The second argument to visit must be a captured type variable.
+     * AnnotatedTypeMirror} is the passed type variable.
      */
-    // Captured type vars can be compared with ==.
-    @SuppressWarnings({"interning:not.interned", "TypeEquals"})
     private final SimpleAnnotatedTypeScanner<Boolean, TypeVariable> captureScanner =
             new SimpleAnnotatedTypeScanner<>(
-                    (type, other) -> type.getUnderlyingType() == other, Boolean::logicalOr, false);
+                    (type, other) -> {
+                        // Type variables can be compared with ==.
+                        @SuppressWarnings({"interning:not.interned", "TypeEquals"})
+                        boolean same = type.getUnderlyingType() == other;
+                        return same;
+                    },
+                    Boolean::logicalOr,
+                    false);
 
     /**
      * Whether to throw if, after recomputing the captured type variable's upper bound in javac's
@@ -8169,8 +8206,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // type, so recompute the glb in the order that javac uses.
         AnnotatedTypeMirror upperBound =
                 AnnotatedTypes.annotatedGLB(this, typeVarUpperBound, wildcard.getExtendsBound());
-        TypeMirror javacUpperBound = capturedTypeVar.getUpperBound().getUnderlyingType();
-        if (!types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
+        // Read javac's bound from the type variable: getUpperBound() would build an annotated type
+        // for it, which fails if it is an error type, as it can be for the result of
+        // Types#capture on a type that javac did not attribute as such (see
+        // orderByDeclaredBounds).
+        TypeMirror javacUpperBound = capturedTypeVar.getUnderlyingType().getUpperBound();
+        if (javacUpperBound.getKind() != TypeKind.ERROR
+                && !types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
             upperBound =
                     AnnotatedTypes.annotatedGLB(
                             this, wildcard.getExtendsBound(), typeVarUpperBound);
@@ -8244,7 +8286,25 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> mapping =
                     new IdentityHashMap<>();
             visit(type.getLowerBound(), mapping);
-            visit(type.getUpperBound(), mapping);
+            AnnotatedTypeMirror upperBound = type.getUpperBound();
+            visit(upperBound, mapping);
+            // An upper bound that is itself a captured type variable is not replaced, because it
+            // is a copy that carries the annotations of the use in the declared bound. The bounds
+            // of the copy were copied when other captures were not annotated yet, so substitute
+            // the captures in them, too.
+            while (upperBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable copy = (AnnotatedTypeVariable) upperBound;
+                AnnotatedTypeVariable capture =
+                        capturedTypeVarToAnnotatedTypeVar.get(copy.getUnderlyingType());
+                @SuppressWarnings("interning:not.interned") // a copy is not the capture itself
+                boolean isCopy = capture != null && capture != copy;
+                if (!isCopy) {
+                    break;
+                }
+                visit(copy.getLowerBound(), mapping);
+                upperBound = copy.getUpperBound();
+                visit(upperBound, mapping);
+            }
             this.capturedTypeVarToAnnotatedTypeVar = null;
         }
 
