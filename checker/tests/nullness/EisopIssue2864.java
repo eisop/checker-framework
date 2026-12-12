@@ -6,6 +6,11 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
 
 import java.util.function.Consumer;
 
+interface RequiresFld {
+    @RequiresNonNull("#1.fld")
+    void run(EisopIssue2864 o);
+}
+
 public class EisopIssue2864 {
     @Nullable Object fld;
 
@@ -31,5 +36,9 @@ public class EisopIssue2864 {
         // :: error: (contracts.precondition.methodref.invalid)
         Consumer<EisopIssue2864> staticRef = EisopIssue2864::reqParam;
         Runnable ok = this::noPrecondition;
+        // The precondition of the functional interface method does not make that of the referenced
+        // method hold.
+        // :: error: (contracts.precondition.methodref.invalid)
+        RequiresFld interfacePrecondition = EisopIssue2864::reqParam;
     }
 }

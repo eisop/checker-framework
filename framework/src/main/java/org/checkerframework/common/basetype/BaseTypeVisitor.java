@@ -5824,21 +5824,19 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         /**
-         * Checks that the method a method reference refers to has no precondition, unless the
-         * functional interface method has preconditions. A precondition need not hold when the
-         * function is invoked, as for the equivalent lambda.
+         * Checks that the method a method reference refers to has no precondition: it need not hold
+         * when the function is invoked, as for the equivalent lambda. This is conservative, as the
+         * precondition may hold at every invocation.
          *
-         * <p>Contracts are not otherwise checked for a method reference: the parse context always
-         * expects instance methods, but method references can be static. If the functional
-         * interface method has preconditions, nothing is checked.
+         * <p>TODO: Allow a precondition that a precondition of the functional interface method
+         * implies, which is checked at every invocation of the function. That needs the
+         * precondition translated into the terms of the functional interface method: for an unbound
+         * method reference, {@code this} is {@code #1} and {@code #i} is {@code #(i+1)}.
          *
          * @param contractsUtils the contracts of methods
-         * @return true if the method reference has no precondition that is reported
+         * @return true if the referenced method has no precondition
          */
         private boolean checkMethodReferencePreconditions(ContractsFromMethod contractsUtils) {
-            if (!contractsUtils.getPreconditions(overridden.getElement()).isEmpty()) {
-                return true;
-            }
             boolean result = true;
             for (Precondition precondition :
                     contractsUtils.getPreconditions(overrider.getElement())) {
@@ -5846,11 +5844,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 checker.reportError(
                         overriderTree,
                         "contracts.precondition.methodref.invalid",
-                        precondition.expressionString,
                         overrider.getElement().getSimpleName(),
-                        overriddenType.getUnderlyingType().asElement(),
-                        "no information",
-                        overrider.getElement().getEnclosingElement(),
+                        precondition.expressionString,
                         precondition.annotation);
             }
             return result;
@@ -5867,6 +5862,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             String msgKey = isMethodReference ? "methodref" : "override";
             ContractsFromMethod contractsUtils = atypeFactory.getContractsFromMethod();
             if (isMethodReference) {
+                // TODO: Check postconditions against those of the functional interface method.
+                // The parse context always expects instance methods, but method references can be
+                // static.
                 return checkMethodReferencePreconditions(contractsUtils);
             }
 

@@ -516,7 +516,8 @@ variables inside such a lambda are inferred as that capture, as javac does.
 
 A method reference to a method with a precondition, such as `@RequiresNonNull`, is now reported as
 `contracts.precondition.methodref.invalid`, as the equivalent lambda is reported: the precondition
-need not hold when the function is invoked. The Lock Checker reports a method reference to a
+need not hold when the function is invoked. This is also reported if the functional interface
+method has a precondition that implies it. The Lock Checker reports a method reference to a
 `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
 ### Implementation details
