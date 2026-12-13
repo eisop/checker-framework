@@ -536,10 +536,11 @@ explicit type argument, before `::`, and in `instanceof`. For a constructor refe
 `@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
 qualifiers of the constructor, as for a `new` expression.
 
-The type of `this` in a field initializer or initializer block keeps the annotations written on the
-uses of type variables in the bounds of the type parameters of the class, as `@Nullable E` in
-`F extends @Nullable E`. It lost them, so `Object label = this.content;` for a field `F content` was
-accepted, and an override of `toString()` in such a class got a false `override.receiver.invalid`.
+The type of `this` in a field initializer or initializer block, and of `Outer.this` in an inner,
+anonymous or local class, keeps the annotations written on the uses of type variables in the bounds
+of the type parameters of the class, as `@Nullable E` in `F extends @Nullable E`. It lost them, so
+`Object label = this.content;` for a field `F content` was accepted, and an override of `toString()`
+in such a class got a false `override.receiver.invalid`.
 
 The bounds of a wildcard written in the target type of a cast are now checked against each other, as
 for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That

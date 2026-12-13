@@ -36,6 +36,25 @@ public class EisopIssue2722 {
         }
     }
 
+    static class Holder<X extends @Nullable Object> {
+        X x;
+
+        Holder(X x) {
+            this.x = x;
+        }
+    }
+
+    // An annotated use of a type variable in a wildcard bound.
+    static class WildcardBound<S extends Object, T extends Holder<? extends @Nullable S>>
+            extends Box<T> {
+        WildcardBound(T t) {
+            super(t);
+        }
+
+        // :: error: (dereference.of.nullable)
+        int hash = this.content.x.hashCode();
+    }
+
     // No false override.receiver.invalid for the implicit receiver of an override.
     static class FalseOverride<E extends Object, F extends @Nullable E> {
         @Override
@@ -44,7 +63,7 @@ public class EisopIssue2722 {
         }
     }
 
-    // The type of the enclosing instance in an inner class.
+    // The type of the enclosing instance in inner, anonymous and local classes.
     static class Outer<E extends Object, F extends @Nullable E> {
         F f;
 
@@ -57,6 +76,21 @@ public class EisopIssue2722 {
                 // :: error: (return.type.incompatible)
                 return Outer.this.f;
             }
+        }
+
+        Object anonymous() {
+            return new Object() {
+                // :: error: (assignment.type.incompatible)
+                Object o = Outer.this.f;
+            };
+        }
+
+        Object local() {
+            class Local {
+                // :: error: (assignment.type.incompatible)
+                Object o = Outer.this.f;
+            }
+            return new Local();
         }
     }
 }
