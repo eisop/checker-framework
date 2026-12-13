@@ -1,10 +1,10 @@
 // Operands of a type-variable type with a primary Value annotation, or bounded by a boxed primitive
-// type, have the values of their annotation and are checked against Value annotations.
+// type, have the values of their annotation, of the class of the bound, and are checked against
+// Value annotations.
 
+import org.checkerframework.common.value.qual.BoolVal;
 import org.checkerframework.common.value.qual.IntRange;
 import org.checkerframework.common.value.qual.IntVal;
-
-import java.util.List;
 
 public class EisopIssue2913 {
     <X extends Integer> @IntVal(3) int unbox(@IntVal(3) X x) {
@@ -19,10 +19,9 @@ public class EisopIssue2913 {
         return x + 1;
     }
 
-    int capture(List<? extends @IntVal(3) Integer> l) {
-        Integer x = l.get(0);
-        int r = x;
-        return r;
+    <X extends Character> boolean isDigit(@IntVal(97) X x) {
+        @BoolVal(false) boolean d = Character.isDigit(x);
+        return d;
     }
 
     <X extends Integer> void operations(@IntVal(3) X x) {

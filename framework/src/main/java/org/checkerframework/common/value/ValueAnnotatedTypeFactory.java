@@ -646,7 +646,9 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     /**
      * Determine the primitive integral TypeKind for the given integral type.
      *
-     * @param type the type to convert, must be an integral type, boxed or primitive
+     * @param type the type to convert, must be an integral type, boxed or primitive, or a type
+     *     variable, wildcard, or intersection type with such a bound (see {@link
+     *     TypesUtils#boxedPrimitiveBound})
      * @return one of INT, SHORT, BYTE, CHAR, or LONG
      */
     private static TypeKind toPrimitiveIntegralTypeKind(TypeMirror type) {
