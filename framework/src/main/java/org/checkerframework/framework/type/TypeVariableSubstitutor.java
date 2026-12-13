@@ -1,5 +1,6 @@
 package org.checkerframework.framework.type;
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNoType;
@@ -195,20 +196,22 @@ public class TypeVariableSubstitutor {
 
         /**
          * The qualified copies of type arguments made by this visitor, by type argument and then by
-         * the annotations of the use.
+         * the annotations of the use. Created on first use: only a visitor that does not copy type
+         * arguments makes qualified copies.
          */
-        private final IdentityHashMap<
+        private @MonotonicNonNull IdentityHashMap<
                         AnnotatedTypeMirror, Map<AnnotationMirrorSet, AnnotatedTypeMirror>>
-                qualifiedUses = new IdentityHashMap<>();
+                qualifiedUses = null;
 
         /**
          * The qualified copies of type variables and wildcards whose bounds are not set yet, mapped
          * to the type argument they are a copy of. Their bounds are copied from the type argument
          * only in {@link #completeQualifiedUses}, because the bounds of the type argument may be
          * set after it is substituted (see {@link #substituteInBoundsWithoutCopyingTypeArguments}).
+         * Created on first use.
          */
-        private final IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> incomplete =
-                new IdentityHashMap<>();
+        private @MonotonicNonNull IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror>
+                incomplete = null;
 
         /**
          * Whether the type arguments in {@code elementToArgMap} were inferred by the type checker,
@@ -320,6 +323,9 @@ public class TypeVariableSubstitutor {
          */
         private AnnotatedTypeMirror qualifiedUse(
                 AnnotatedTypeMirror argument, AnnotationMirrorSet annos) {
+            if (qualifiedUses == null) {
+                qualifiedUses = new IdentityHashMap<>();
+            }
             Map<AnnotationMirrorSet, AnnotatedTypeMirror> byAnnos =
                     qualifiedUses.computeIfAbsent(argument, k -> new HashMap<>(2));
             AnnotatedTypeMirror use = byAnnos.get(annos);
@@ -327,11 +333,10 @@ public class TypeVariableSubstitutor {
                 return use;
             }
             if (argument.getKind() == TypeKind.TYPEVAR || argument.getKind() == TypeKind.WILDCARD) {
+                // The substitute for a use is a use, also if the argument is a declaration.
                 use =
                         AnnotatedTypeMirror.createType(
-                                argument.getUnderlyingType(),
-                                argument.atypeFactory,
-                                argument.isDeclaration());
+                                argument.getUnderlyingType(), argument.atypeFactory, false);
                 if (argument.getKind() == TypeKind.WILDCARD) {
                     AnnotatedWildcardType wildcard = (AnnotatedWildcardType) argument;
                     AnnotatedWildcardType copy = (AnnotatedWildcardType) use;
@@ -342,6 +347,9 @@ public class TypeVariableSubstitutor {
                 }
                 use.addAnnotations(argument.getAnnotationsField());
                 use.replaceAnnotations(annos);
+                if (incomplete == null) {
+                    incomplete = new IdentityHashMap<>();
+                }
                 incomplete.put(use, argument);
             } else {
                 use = new QualifiedCopier().visit(argument);
@@ -356,6 +364,9 @@ public class TypeVariableSubstitutor {
          * visitor.
          */
         /*package-private*/ void completeQualifiedUses() {
+            if (incomplete == null) {
+                return;
+            }
             while (!incomplete.isEmpty()) {
                 complete(incomplete.keySet().iterator().next());
             }
@@ -369,6 +380,9 @@ public class TypeVariableSubstitutor {
          * @param use a qualified copy of a type variable or wildcard
          */
         private void complete(AnnotatedTypeMirror use) {
+            if (incomplete == null) {
+                return;
+            }
             AnnotatedTypeMirror argument = incomplete.remove(use);
             if (argument == null) {
                 return;

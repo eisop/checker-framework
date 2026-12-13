@@ -474,7 +474,8 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
         /**
          * Returns true if {@code visiting} contains a use of the same type variable as {@code
          * type}. Distinct uses of one type variable, as {@code @Nullable T} in the bound of {@code
-         * T}, have the same bounds, so printing them again would only repeat those bounds.
+         * T}, have the same bounds up to their primary annotations, which are printed on the use,
+         * so printing the bounds again would only repeat them.
          *
          * @param type a type variable
          * @param visiting the types whose components are being printed
