@@ -1,6 +1,12 @@
 package org.checkerframework.framework.type;
 
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNoType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -67,9 +73,16 @@ public class TypeVariableSubstitutor {
 
     /**
      * Given a mapping from type variable to its type argument, replace each instance of a type
-     * variable with the given type argument itself, not a copy. A use with a primary annotation, as
-     * {@code @Nullable T}, is replaced with a shallow copy of the type argument with that
-     * annotation, which shares the components of the type argument.
+     * variable with the given type argument itself, not a copy.
+     *
+     * <p>A use with a primary annotation, as {@code @Nullable T}, is replaced with a qualified copy
+     * of the type argument that has the annotation of the use. Only the parts of the type argument
+     * that a primary annotation is propagated to are copied: a type variable or wildcard and,
+     * transitively, the bounds of those, and the alternatives of a union or intersection. The
+     * components of a declared or array type, such as type arguments, are shared with the type
+     * argument, as the type argument itself is shared by an unannotated use. So the type argument
+     * is not changed, uses with different annotations get distinct copies, and uses with the same
+     * annotations share one copy.
      *
      * @see #substituteTypeVariable(AnnotatedTypeMirror,
      *     org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable, boolean)
@@ -80,7 +93,29 @@ public class TypeVariableSubstitutor {
     public AnnotatedTypeMirror substituteWithoutCopyingTypeArguments(
             Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArgument,
             AnnotatedTypeMirror type) {
-        return new Visitor(typeVarToTypeArgument, false, false).visit(type);
+        Visitor visitor = new Visitor(typeVarToTypeArgument, false, false);
+        AnnotatedTypeMirror result = visitor.visit(type);
+        visitor.completeQualifiedUses();
+        return result;
+    }
+
+    /**
+     * Sets the upper bound of each of {@code typeVars} to its upper bound with the type variables
+     * substituted as by {@link #substituteWithoutCopyingTypeArguments}. The type arguments in
+     * {@code typeVarToTypeArgument} may be among {@code typeVars}: the qualified copy of such a
+     * type argument gets the bounds of the type argument once all of the upper bounds are set.
+     *
+     * @param typeVarToTypeArgument a mapping from type variable to its type argument
+     * @param typeVars the type variables whose upper bounds to substitute
+     */
+    /*package-private*/ void substituteUpperBoundsWithoutCopyingTypeArguments(
+            Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArgument,
+            List<AnnotatedTypeVariable> typeVars) {
+        Visitor visitor = new Visitor(typeVarToTypeArgument, false, false);
+        for (AnnotatedTypeVariable typeVar : typeVars) {
+            typeVar.setUpperBound(visitor.visit(typeVar.getUpperBound()));
+        }
+        visitor.completeQualifiedUses();
     }
 
     /**
@@ -134,10 +169,27 @@ public class TypeVariableSubstitutor {
 
         /**
          * True if a copy of type argument should be substituted. If false, the type argument itself
-         * is substituted, or for a use with a primary annotation a shallow copy of it with that
-         * annotation.
+         * is substituted, or for a use with a primary annotation a qualified copy of it (see {@link
+         * #substituteWithoutCopyingTypeArguments}).
          */
         private final boolean copyArgument;
+
+        /**
+         * The qualified copies of type arguments made by this visitor, by type argument and then by
+         * the annotations of the use.
+         */
+        private final IdentityHashMap<
+                        AnnotatedTypeMirror, Map<AnnotationMirrorSet, AnnotatedTypeMirror>>
+                qualifiedUses = new IdentityHashMap<>();
+
+        /**
+         * The qualified copies of type variables whose bounds are not set yet, mapped to the type
+         * argument they are a copy of. Their bounds are copied from the type argument only in
+         * {@link #completeQualifiedUses}, because the bounds of the type argument may be set after
+         * it is substituted, as in {@link AnnotatedDeclaredType#asUse}.
+         */
+        private final IdentityHashMap<AnnotatedTypeVariable, AnnotatedTypeVariable> incomplete =
+                new IdentityHashMap<>();
 
         /**
          * Whether the type arguments in {@code elementToArgMap} were inferred by the type checker,
@@ -226,12 +278,8 @@ public class TypeVariableSubstitutor {
                         return substituteTypeVariable(argument, original, typeArgumentsInferred);
                     } else if (!original.getAnnotationsField().isEmpty()) {
                         // A use with a primary annotation, as @Nullable E in F extends @Nullable E,
-                        // keeps that annotation. A shallow copy shares the components of the
-                        // argument, as the argument itself is shared otherwise, which keeps a
-                        // recursive type finite.
-                        AnnotatedTypeMirror substitute = argument.shallowCopy();
-                        substitute.replaceAnnotations(original.getAnnotationsField());
-                        return substitute;
+                        // keeps that annotation.
+                        return qualifiedUse(argument, original.getAnnotationsField());
                     } else {
                         return argument;
                     }
@@ -239,6 +287,131 @@ public class TypeVariableSubstitutor {
             }
 
             return super.visitTypeVariable(original, originalToCopy);
+        }
+
+        /**
+         * Returns the qualified copy of {@code argument} with the annotations {@code annos}, as
+         * described in {@link #substituteWithoutCopyingTypeArguments}. The copy of a type variable
+         * gets its bounds only in {@link #completeQualifiedUses}.
+         *
+         * @param argument a type argument
+         * @param annos the primary annotations of a use of the type variable that {@code argument}
+         *     replaces
+         * @return a copy of {@code argument} with the annotations {@code annos}
+         */
+        private AnnotatedTypeMirror qualifiedUse(
+                AnnotatedTypeMirror argument, AnnotationMirrorSet annos) {
+            Map<AnnotationMirrorSet, AnnotatedTypeMirror> byAnnos =
+                    qualifiedUses.computeIfAbsent(argument, k -> new HashMap<>(2));
+            AnnotatedTypeMirror use = byAnnos.get(annos);
+            if (use != null) {
+                return use;
+            }
+            if (argument.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable typeVar =
+                        (AnnotatedTypeVariable)
+                                AnnotatedTypeMirror.createType(
+                                        argument.getUnderlyingType(),
+                                        argument.atypeFactory,
+                                        argument.isDeclaration());
+                typeVar.addAnnotations(argument.getAnnotationsField());
+                typeVar.replaceAnnotations(annos);
+                incomplete.put(typeVar, (AnnotatedTypeVariable) argument);
+                use = typeVar;
+            } else {
+                use = new QualifiedCopier().visit(argument);
+                use.replaceAnnotations(annos);
+            }
+            byAnnos.put(new AnnotationMirrorSet(annos), use);
+            return use;
+        }
+
+        /** Sets the bounds of the qualified copies of type variables made by this visitor. */
+        /*package-private*/ void completeQualifiedUses() {
+            while (!incomplete.isEmpty()) {
+                complete(incomplete.keySet().iterator().next());
+            }
+        }
+
+        /**
+         * Sets the bounds of {@code typeVar} to qualified copies of the bounds of the type argument
+         * it is a copy of, if they are not set yet. Setting a bound applies the primary annotations
+         * of {@code typeVar} to the copy of the bound.
+         *
+         * @param typeVar a qualified copy of a type variable
+         */
+        private void complete(AnnotatedTypeVariable typeVar) {
+            AnnotatedTypeVariable argument = incomplete.remove(typeVar);
+            if (argument == null) {
+                return;
+            }
+            QualifiedCopier copier = new QualifiedCopier();
+            if (argument.getUpperBoundField() != null) {
+                typeVar.setUpperBound(copier.visit(argument.getUpperBoundField()));
+            }
+            if (argument.getLowerBoundField() != null) {
+                typeVar.setLowerBound(copier.visit(argument.getLowerBoundField()));
+            }
+        }
+
+        /**
+         * Copies the parts of a type that a primary annotation is propagated to, and shares the
+         * other parts with the original: see {@link #substituteWithoutCopyingTypeArguments}.
+         */
+        private class QualifiedCopier extends AnnotatedTypeCopier {
+
+            /** Creates a QualifiedCopier. */
+            QualifiedCopier() {
+                super(true);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitTypeVariable(
+                    AnnotatedTypeVariable original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                // The bound of a type argument can be a qualified copy of another type argument.
+                complete(original);
+                return super.visitTypeVariable(original, originalToCopy);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitDeclared(
+                    AnnotatedDeclaredType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                AnnotatedDeclaredType copy = original.shallowCopy(true);
+                if (original.isUnderlyingTypeRaw()) {
+                    copy.setIsUnderlyingTypeRaw();
+                }
+                return copy;
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitArray(
+                    AnnotatedArrayType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                return original.shallowCopy(true);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitPrimitive(
+                    AnnotatedPrimitiveType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                return original.shallowCopy(true);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitNull(
+                    AnnotatedNullType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                return original.shallowCopy(true);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitNoType(
+                    AnnotatedNoType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                return original.shallowCopy(true);
+            }
         }
     }
 }
