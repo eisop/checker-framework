@@ -553,6 +553,10 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+With `-implicit:none`, the checkers preserve the type arguments and qualifiers of supertypes
+declared by a superclass read from the source path. This fixes a crash when a generic method infers
+its return type from an interface implemented by that superclass.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -623,6 +627,7 @@ returns those annotations.
 
 ### Closed issues
 
+eisop#2292
 eisop#2390
 eisop#2392
 eisop#2393
