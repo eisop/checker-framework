@@ -553,6 +553,10 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+The Value Checker no longer crashes with "Invalid Range" for an `@IntRange` whose `from` is greater
+than its `to` on an unbounded wildcard, as `List<@IntRange(from = 10, to = 0) ?>`; it reports
+`from.greater.than.to`, as elsewhere.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the

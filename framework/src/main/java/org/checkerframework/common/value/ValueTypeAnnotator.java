@@ -94,6 +94,12 @@ class ValueTypeAnnotator extends TypeAnnotator {
             if (!TypeKindUtils.isIntegral(underlyingType.getKind())
                     && (underlyingType.getKind() != TypeKind.DECLARED
                             || !TypesUtils.isIntegralPrimitiveOrBoxed(underlyingType))) {
+                // There are no defaults to compute, but a range with `from > to` would crash a
+                // computation with it, such as the glb with the bound of a type parameter for the
+                // capture of `@IntRange(from = 10, to = 0) ?`.
+                if (typeFactory.getIntRangeFromValue(anno) > typeFactory.getIntRangeToValue(anno)) {
+                    atm.replaceAnnotation(typeFactory.BOTTOMVAL);
+                }
                 return;
             }
 
