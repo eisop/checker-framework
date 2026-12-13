@@ -1675,23 +1675,24 @@ public class InferenceFactory {
             map.put(typeVariableI, inst.getAnnotatedType());
         }
 
+        TypeVariableSubstitutor typeVarSubstitutor = typeFactory.getTypeVarSubstitutor();
+        // Substitute in the bounds of all the fresh type variables at once, so that the bounds
+        // of an annotated use of one of them are its final bounds, whatever the order.
+        List<AnnotatedTypeMirror> freshTypeVars = new ArrayList<>(typeArgsATM.size());
+        for (AnnotatedTypeMirror type : typeArgsATM) {
+            if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+                freshTypeVars.add(type);
+            }
+        }
+        typeVarSubstitutor.substituteInBoundsWithoutCopyingTypeArguments(map, freshTypeVars);
+
         Iterator<TypeMirror> iter = javaTypeArgs.iterator();
         // Instantiations that refer to another variable
         List<AbstractType> subsTypeArg = new ArrayList<>();
         for (AnnotatedTypeMirror type : typeArgsATM) {
-            TypeVariableSubstitutor typeVarSubstitutor = typeFactory.getTypeVarSubstitutor();
             AnnotatedTypeMirror subs;
             if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
-                AnnotatedTypeVariable capTypeVar = (AnnotatedTypeVariable) type;
-                AnnotatedTypeMirror upperBound =
-                        typeVarSubstitutor.substituteWithoutCopyingTypeArguments(
-                                map, capTypeVar.getUpperBound());
-                AnnotatedTypeMirror lowerBound =
-                        typeVarSubstitutor.substituteWithoutCopyingTypeArguments(
-                                map, capTypeVar.getLowerBound());
-                capTypeVar.setUpperBound(upperBound);
-                capTypeVar.setLowerBound(lowerBound);
-                subs = capTypeVar;
+                subs = type;
             } else {
                 subs = typeVarSubstitutor.substituteWithoutCopyingTypeArguments(map, type);
             }
