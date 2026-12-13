@@ -510,6 +510,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The Value and Index Checkers no longer crash on `x.length()` for `X extends String`, on `new int[x]`
+for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Character`, where `x` has a
+type-variable type without a Value qualifier. The result of `x.length()` and the length of
+`new int[x]` use the qualifier of the upper bound of the type variable.
+
 Capture conversion annotates the capture for a type parameter after the capture for the type
 parameter that is its declared bound, as the capture for `X` before that for `Y` for
 `Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
@@ -535,6 +540,12 @@ as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
 explicit type argument, before `::`, and in `instanceof`. For a constructor reference, as
 `@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
 qualifiers of the constructor, as for a `new` expression.
+
+The type of `this` in a field initializer or initializer block, and of `Outer.this` in an inner,
+anonymous or local class, keeps the annotations written on the uses of type variables in the bounds
+of the type parameters of the class, as `@Nullable E` in `F extends @Nullable E`. It lost them, so
+`Object label = this.content;` for a field `F content` was accepted, and an override of `toString()`
+in such a class got a false `override.receiver.invalid`.
 
 The bounds of a wildcard written in the target type of a cast are now checked against each other, as
 for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
@@ -643,6 +654,7 @@ eisop#2695
 eisop#2708
 eisop#2720
 eisop#2721
+eisop#2722
 eisop#2724
 eisop#2725
 eisop#2730
@@ -703,6 +715,7 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2896
+eisop#2900
 eisop#2915
 eisop#2916
 
