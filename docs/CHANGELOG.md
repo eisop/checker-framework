@@ -553,6 +553,9 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+An invalid type in a cast or class instance creation that is the value of an assignment, argument,
+or `return` is reported once instead of twice, as is one in the type of an `instanceof` pattern.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
