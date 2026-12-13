@@ -5530,9 +5530,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 !compileTimeDeclaration.getTypeParameters().isEmpty()
                         && preInference.executableType.getTypeVariables().isEmpty();
         List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
-        if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty() && !isErasedGenericMethod) {
+        if (explicitTypeArgs != null
+                && !explicitTypeArgs.isEmpty()
+                && !isErasedGenericMethod
+                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
             // As for an invocation, check the explicit type arguments against the bounds of the
-            // type parameters of the method or constructor.
+            // type parameters of the method or constructor. For a raw type before ::, as C in
+            // C::<X>m, the type arguments of C come from the function type, which the bounds here
+            // do not have: they would refer to the type parameters of C.
             List<AnnotatedTypeVariable> typeVars = preInference.executableType.getTypeVariables();
             checkTypeArguments(
                     memberReferenceTree,

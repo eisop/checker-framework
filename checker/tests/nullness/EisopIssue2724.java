@@ -100,4 +100,15 @@ public class EisopIssue2724 {
             super.<Box<@Nullable String>>gm();
         }
     }
+
+    // For a raw type before ::, the type arguments of the class come from the function type.
+    static class Raw<T extends @Nullable Object> {
+        <U extends T> int bounded() {
+            return 0;
+        }
+    }
+
+    Function<Raw<@Nullable String>, Integer> rawQualifier = Raw::<@Nullable String>bounded;
+    Function<Raw<@Nullable String>, Integer> written =
+            Raw<@Nullable String>::<@Nullable String>bounded;
 }

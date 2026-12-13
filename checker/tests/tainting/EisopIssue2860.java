@@ -61,5 +61,7 @@ public class EisopIssue2860 {
         take(G<@Untainted String>.In::m);
         // :: error: (type.argument.type.incompatible)
         Supplier<Integer> s = in::<G<@Tainted String>>im;
+        // :: error: (type.argument.type.incompatible)
+        boolean b = in instanceof G<@Tainted String>.In;
     }
 }
