@@ -5529,24 +5529,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         boolean isErasedGenericMethod =
                 !compileTimeDeclaration.getTypeParameters().isEmpty()
                         && preInference.executableType.getTypeVariables().isEmpty();
-        List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
-        if (explicitTypeArgs != null
-                && !explicitTypeArgs.isEmpty()
-                && !isErasedGenericMethod
-                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
-            // As for an invocation, check the explicit type arguments against the bounds of the
-            // type parameters of the method or constructor. For a raw type before ::, as C in
-            // C::<X>m, the type arguments of C come from the function type, which the bounds here
-            // do not have: they would refer to the type parameters of C.
-            List<AnnotatedTypeVariable> typeVars = preInference.executableType.getTypeVariables();
-            checkTypeArguments(
-                    memberReferenceTree,
-                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
-                    preInference.typeArgs,
-                    explicitTypeArgs,
-                    ElementUtils.getSimpleDescription(compileTimeDeclaration),
-                    typeVars);
-        }
         // If the type arguments of the type before :: come from the function type, then the
         // compile-time declaration is not generic, and there is nothing to infer.
         boolean inferTypeArgs =
@@ -5595,6 +5577,26 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // Use the function type's parameters to resolve polymorphic qualifiers.
         QualifierPolymorphism poly = atypeFactory.getQualifierPolymorphism();
         poly.resolve(functionType, invocationType);
+
+        List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
+        if (explicitTypeArgs != null
+                && !explicitTypeArgs.isEmpty()
+                && !isErasedGenericMethod
+                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+            // As for an invocation, check the explicit type arguments against the bounds of the
+            // type parameters of the method or constructor, with polymorphic qualifiers resolved,
+            // as in a bound that is a use of a class with a qualifier parameter. For a raw type
+            // before ::, as C in C::<X>m, the type arguments of C come from the function type,
+            // which the bounds here do not have: they would refer to the type parameters of C.
+            List<AnnotatedTypeVariable> typeVars = invocationType.getTypeVariables();
+            checkTypeArguments(
+                    memberReferenceTree,
+                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
+                    preInference.typeArgs,
+                    explicitTypeArgs,
+                    ElementUtils.getSimpleDescription(compileTimeDeclaration),
+                    typeVars);
+        }
 
         AnnotatedTypeMirror invocationReturnType;
         if (compileTimeDeclaration.getKind() == ElementKind.CONSTRUCTOR) {
