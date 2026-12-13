@@ -553,6 +553,9 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+An explicit type argument that is not a valid type, as one with conflicting annotations, is no
+longer also reported as outside the bound of its type parameter.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -701,6 +704,7 @@ eisop#2877
 eisop#2896
 eisop#2915
 eisop#2916
+eisop#2922
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

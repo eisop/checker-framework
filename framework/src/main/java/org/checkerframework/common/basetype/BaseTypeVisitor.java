@@ -461,6 +461,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     public void setRoot(CompilationUnitTree newRoot) {
         atypeFactory.setRoot(newRoot);
         super.setRoot(newRoot);
+        invalidExplicitTypeArguments.clear();
         testJointJavacJavaParserVisitor();
         testAnnotationInsertion();
     }
@@ -4861,6 +4862,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
             Tree typeArgTree =
                     (typeargTrees == null || typeargTrees.isEmpty()) ? null : typeargTrees.get(i);
+            if (typeArgTree != null && invalidExplicitTypeArguments.contains(typeArgTree)) {
+                continue;
+            }
             if (!shouldCheckTypeArgument(
                     toptree, bounds, typeArg, typeArgTree, typeOrMethodName, paramName)) {
                 continue;
@@ -7013,9 +7017,20 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return;
         }
         for (Tree typeArg : typeArgs) {
-            validateTypeOf(typeArg);
+            if (!validateTypeOf(typeArg)) {
+                invalidExplicitTypeArguments.add(typeArg);
+            }
         }
     }
+
+    /**
+     * The explicit type arguments of the invocations and method references in the current
+     * compilation unit that are not valid types. {@link #checkTypeArguments} does not compare them
+     * with the bounds of their type parameters: the error that they are invalid is the actual
+     * problem.
+     */
+    private final Set<Tree> invalidExplicitTypeArguments =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * Returns true if the tree expressed by the passed type tree is a valid type, and emits an
