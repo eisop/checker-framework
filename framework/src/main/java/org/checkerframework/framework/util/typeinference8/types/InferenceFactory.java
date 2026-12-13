@@ -1047,7 +1047,7 @@ public class InferenceFactory {
                         .executableType;
 
         if (target != null) {
-            resolvePolyQualifiers(compileTimeType, target);
+            resolvePolyQualifiers(memRef, compileTimeType, target);
         }
 
         // For an unbound method reference, the first parameter of the function type is a subtype
@@ -1080,16 +1080,23 @@ public class InferenceFactory {
      * constraints are built keeps a polymorphic qualifier from reaching the solver as a concrete
      * qualifier, which would make an otherwise-satisfiable inference problem unsatisfiable.
      *
+     * <p>As there, the polymorphic qualifiers are instantiated from the parameter types of the
+     * function type and, for a constructor reference, from the annotations written on the
+     * constructed type, as {@code @A} in {@code @A C::new}.
+     *
      * <p>Resolution is skipped unless every parameter type of the function type is a proper type:
      * an inference variable does not yet have a qualifier with which to instantiate a polymorphic
      * qualifier.
      *
+     * @param memRef the method reference
      * @param compileTimeType the type of the compile-time declaration of a method reference; it is
      *     side-effected
      * @param target the target type of the method reference
      */
     private void resolvePolyQualifiers(
-            AnnotatedExecutableType compileTimeType, AbstractType target) {
+            MemberReferenceTree memRef,
+            AnnotatedExecutableType compileTimeType,
+            AbstractType target) {
         if (!(typeFactory instanceof GenericAnnotatedTypeFactory)) {
             return;
         }
@@ -1108,7 +1115,7 @@ public class InferenceFactory {
                 return;
             }
         }
-        poly.resolve(target.getFunctionType().first, compileTimeType);
+        poly.resolve(memRef, target.getFunctionType().first, compileTimeType);
     }
 
     /**

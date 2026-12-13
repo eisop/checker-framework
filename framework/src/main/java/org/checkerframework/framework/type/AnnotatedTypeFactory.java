@@ -5149,6 +5149,18 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns the annotations written on the constructed type of the constructor reference {@code
+     * memberReferenceTree}, as {@code @A} in {@code @A C::new}, without defaults.
+     *
+     * @param memberReferenceTree a constructor reference
+     * @return the annotations written on its constructed type
+     */
+    public AnnotationMirrorSet getExplicitConstructorReferenceAnnos(
+            MemberReferenceTree memberReferenceTree) {
+        return fromTypeTree(memberReferenceTree.getQualifierExpression()).getAnnotations();
+    }
+
+    /**
      * Returns the annotations explicitly written on a NewClassTree.
      *
      * <p>{@code new @HERE Class()}
