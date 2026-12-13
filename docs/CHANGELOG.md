@@ -553,6 +553,10 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+Type argument inference no longer crashes for a diamond or generic method invocation whose argument
+is an erased generic method invocation, as `rb.gm(id("x"))` for a raw `rb`, when the diamond is
+itself an argument of a generic method.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -698,6 +702,7 @@ eisop#2873
 eisop#2874
 eisop#2875
 eisop#2877
+eisop#2893
 eisop#2896
 eisop#2915
 eisop#2916
