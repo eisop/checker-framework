@@ -546,7 +546,40 @@ public class InferenceFactory {
         JavacProcessingEnvironment javacEnv = (JavacProcessingEnvironment) processingEnv;
         Types types = Types.instance(javacEnv.getContext());
 
+        // A type variable is a subtype of its upper bound, but javac's Types#isSubtype compares
+        // with the lower bound of a captured type variable instead.  So for a type variable whose
+        // upper bound is a captured type variable with a lower bound, such as the capture of
+        // `? super Integer`, Types#lub yields an intersection of the two type variables.
+        if (hasUpperBound(t1, t2, types)) {
+            return t2;
+        }
+        if (hasUpperBound(t2, t1, types)) {
+            return t1;
+        }
         return types.lub(t1, t2);
+    }
+
+    /**
+     * Returns true if {@code type} is a type variable that has the type variable {@code bound} as
+     * its upper bound, directly or through the upper bounds of other type variables.
+     *
+     * @param type a type
+     * @param bound a type
+     * @param types the javac types utilities
+     * @return true if {@code type} is a type variable that is bounded by the type variable {@code
+     *     bound}
+     */
+    private static boolean hasUpperBound(Type type, Type bound, Types types) {
+        if (bound.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        while (type.getKind() == TypeKind.TYPEVAR) {
+            type = type.getUpperBound();
+            if (types.isSameType(type, bound)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

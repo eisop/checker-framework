@@ -532,6 +532,11 @@ public class Resolution {
         for (AbstractType variable : variables) {
             if (glb == null) {
                 glb = variable;
+            } else if (hasUpperBound(((UseOfVariable) variable).getVariable(), glb, as, context)) {
+                // The variable is a subtype of the bounds so far, so it is their glb. javac's glb
+                // of the type parameter that the variable stands for and those bounds does not
+                // exist: the type parameter does not have the bounds of the variable.
+                glb = variable;
             } else if (TypesUtils.greatestLowerBound(
                                     glb.getJavaType(), variable.getJavaType(), context.env)
                             .getKind()
@@ -540,6 +545,56 @@ public class Resolution {
             }
         }
         return glb;
+    }
+
+    /**
+     * Returns the upper bounds of {@code ai}, with the upper bound of the wildcard that it captures
+     * if it is a capture variable: the fresh type variable of a capture variable has the upper
+     * bound of the wildcard that it captures, as a captured type variable does (JLS 5.1.10).
+     *
+     * @param ai a variable
+     * @param as the variables that are resolved together with {@code ai}
+     * @return the upper bounds of {@code ai}
+     */
+    private static Set<AbstractType> upperBoundsWithWildcard(Variable ai, Set<Variable> as) {
+        Set<AbstractType> upperBounds = ai.getBounds().upperBounds();
+        AbstractType wildcard =
+                ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
+        if (wildcard != null && wildcard.isUpperBoundedWildcard()) {
+            AbstractType wildcardBound = wildcard.getWildcardUpperBound().applyInstantiations();
+            if (as.containsAll(wildcardBound.getInferenceVariables())) {
+                upperBounds.add(wildcardBound);
+            }
+        }
+        return upperBounds;
+    }
+
+    /**
+     * Returns true if the Java type of {@code bound} is the Java type of one of the proper upper
+     * bounds of {@code variable}.
+     *
+     * @param variable a variable
+     * @param bound a type
+     * @param as the variables that are resolved together with {@code variable}
+     * @param context the context
+     * @return true if the Java type of {@code bound} is that of an upper bound of {@code variable}
+     */
+    private static boolean hasUpperBound(
+            Variable variable,
+            AbstractType bound,
+            Set<Variable> as,
+            Java8InferenceContext context) {
+        if (!bound.isProper()) {
+            return false;
+        }
+        for (AbstractType upperBound : upperBoundsWithWildcard(variable, as)) {
+            if (upperBound.isProper()
+                    && context.modelTypes.isSameType(
+                            upperBound.getJavaType(), bound.getJavaType())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -584,18 +639,8 @@ public class Resolution {
                 lowerBoundAnnos = Collections.emptySet();
             }
 
-            Set<AbstractType> upperBounds = ai.getBounds().upperBounds();
-            AbstractType wildcard =
-                    ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
-            if (wildcard != null && wildcard.isUpperBoundedWildcard()) {
-                // The fresh type variable of a capture variable has the upper bound of the
-                // wildcard that it captures, as a captured type variable does (JLS 5.1.10).
-                AbstractType wildcardBound = wildcard.getWildcardUpperBound().applyInstantiations();
-                if (as.containsAll(wildcardBound.getInferenceVariables())) {
-                    upperBounds.add(wildcardBound);
-                }
-            }
-            AbstractType upperBound = glbOfUpperBounds(upperBounds, as, context);
+            AbstractType upperBound =
+                    glbOfUpperBounds(upperBoundsWithWildcard(ai, as), as, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
                     ai.getBounds().qualifierBounds.get(BoundKind.UPPER);

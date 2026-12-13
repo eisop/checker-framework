@@ -553,6 +553,10 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+Type argument inference no longer crashes for a wildcard type argument `? extends B` of a type
+parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
+of `? super Integer`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
