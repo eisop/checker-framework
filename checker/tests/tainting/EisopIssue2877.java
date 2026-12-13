@@ -1,6 +1,5 @@
-// The bounds of a wildcard written in the target type of a cast are checked, once. (In an
-// assignment
-// context, a cast type is validated a second time by the assignment check.)
+// The bounds of a wildcard written in the target type of a cast are checked once. In an
+// assignment context, the assignment check validates a cast type a second time.
 
 import org.checkerframework.checker.tainting.qual.Tainted;
 import org.checkerframework.checker.tainting.qual.Untainted;
