@@ -680,6 +680,37 @@ public class ElementUtils {
     }
 
     /**
+     * Returns the class in which a simple name of the member class {@code memberClass}, used in the
+     * body of {@code scope}, is found, as javac determines it: the innermost class among {@code
+     * scope} and its lexically enclosing classes that is the class that declares {@code
+     * memberClass} or a subclass of it. Like javac, this also applies to a private member class or
+     * one without an access modifier, which a subclass does not inherit: the enclosing instance of
+     * such a member class is still that of the innermost such class. For a name in the header of a
+     * class, pass the class that encloses it, as the members of a class are not in scope in its
+     * header.
+     *
+     * @param scope the class in whose body the simple name is used
+     * @param memberClass a member class
+     * @return the class in which a simple name of {@code memberClass} is found, or null if there is
+     *     none
+     */
+    public static @Nullable TypeElement findClassWithMember(
+            TypeElement scope, TypeElement memberClass) {
+        Element declaring = memberClass.getEnclosingElement();
+        for (TypeElement outer = scope; outer != null; outer = strictEnclosingTypeElement(outer)) {
+            if (outer.equals(declaring)) {
+                return outer;
+            }
+            for (TypeElement sup = getSuperClass(outer); sup != null; sup = getSuperClass(sup)) {
+                if (sup.equals(declaring)) {
+                    return outer;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Returns a type's superclass, or null if it does not have a superclass (it is object or an
      * interface, or the superclass is not on the classpath).
      *

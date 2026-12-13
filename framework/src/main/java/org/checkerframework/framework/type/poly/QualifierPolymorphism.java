@@ -1,5 +1,6 @@
 package org.checkerframework.framework.type.poly;
 
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 
@@ -50,6 +51,26 @@ public interface QualifierPolymorphism {
      */
     void resolve(
             AnnotatedExecutableType functionalInterface, AnnotatedExecutableType memberReference);
+
+    /**
+     * Resolves polymorphism annotations for the given type of the member reference {@code tree}.
+     * For a constructor reference, as {@code @A C::new}, the annotations written on the constructed
+     * type also instantiate the polymorphic qualifiers, as they do for a {@code new} expression;
+     * see {@link #resolve(NewClassTree, AnnotatedExecutableType)}.
+     *
+     * <p>The default implementation ignores {@code tree} and calls {@link
+     * #resolve(AnnotatedExecutableType, AnnotatedExecutableType)}.
+     *
+     * @param tree a member reference
+     * @param functionalInterface the function type of {@code memberReference}
+     * @param memberReference the type of {@code tree}; is side-effected by this method
+     */
+    default void resolve(
+            MemberReferenceTree tree,
+            AnnotatedExecutableType functionalInterface,
+            AnnotatedExecutableType memberReference) {
+        resolve(functionalInterface, memberReference);
+    }
 
     /**
      * Resolves polymorphism annotations for the given field type.
