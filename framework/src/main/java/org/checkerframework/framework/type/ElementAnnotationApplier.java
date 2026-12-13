@@ -239,18 +239,36 @@ public final class ElementAnnotationApplier {
             case METHOD:
             case CONSTRUCTOR:
                 return TreeUtils.containsInnerClassNamedThroughSubclass(
-                        getReturnTypeTree((ExecutableElement) element, atypeFactory));
+                        getReturnTypeTree((ExecutableElement) element, atypeFactory),
+                        lookupScope(element));
             case PARAMETER:
                 Tree decl = atypeFactory.declarationFromElement(element);
                 return decl instanceof VariableTree
                         && TreeUtils.containsInnerClassNamedThroughSubclass(
-                                ((VariableTree) decl).getType());
+                                ((VariableTree) decl).getType(), lookupScope(element));
             case TYPE_PARAMETER:
                 return boundContainsInnerClassNamedThroughSubclass(
-                        getTypeParameterTree((TypeParameterElement) element, atypeFactory));
+                        getTypeParameterTree((TypeParameterElement) element, atypeFactory),
+                        lookupScope(element));
             default:
                 return false;
         }
+    }
+
+    /**
+     * Returns the class in whose body the simple names in the type of the declaration of {@code
+     * element} are looked up: the class that encloses it, or for a type parameter of a class, the
+     * class that encloses that class, as the members of a class are not in scope in its header.
+     *
+     * @param element a method, parameter, variable, or type parameter
+     * @return the class in whose body the simple names in its type are looked up, or null
+     */
+    private static @Nullable TypeElement lookupScope(Element element) {
+        Element enclosing = element.getEnclosingElement();
+        if (element.getKind() == ElementKind.TYPE_PARAMETER && enclosing instanceof TypeElement) {
+            return ElementUtils.strictEnclosingTypeElement(enclosing);
+        }
+        return ElementUtils.enclosingTypeElement(element);
     }
 
     /**
@@ -267,7 +285,8 @@ public final class ElementAnnotationApplier {
     private static void useBoundsFromTree(
             AnnotatedTypeVariable type, Element element, AnnotatedTypeFactory typeFactory) {
         TypeParameterTree tree = getTypeParameterTree((TypeParameterElement) element, typeFactory);
-        if (!boundContainsInnerClassNamedThroughSubclass(tree)) {
+        TypeElement scope = lookupScope(element);
+        if (!boundContainsInnerClassNamedThroughSubclass(tree, scope)) {
             return;
         }
         Set<TypeParameterTree> inProgress = boundsFromTreeInProgress.get();
@@ -278,7 +297,7 @@ public final class ElementAnnotationApplier {
         }
         try {
             AnnotatedTypeVariable fromTree =
-                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree);
+                    (AnnotatedTypeVariable) TypeFromTree.fromTypeTree(typeFactory, tree, scope);
             typeFactory.replaceAnnotations(fromTree.getUpperBound(), type.getUpperBound());
         } finally {
             inProgress.remove(tree);
@@ -297,17 +316,18 @@ public final class ElementAnnotationApplier {
      * subclass of the class that declares it.
      *
      * @param tree a type parameter, or null
+     * @param scope the class in which the names in the bounds are looked up, or null if unknown
      * @return true if a bound of {@code tree} names a member class through a subclass of the class
      *     that declares it
      * @see TreeUtils#containsInnerClassNamedThroughSubclass
      */
     private static boolean boundContainsInnerClassNamedThroughSubclass(
-            @Nullable TypeParameterTree tree) {
+            @Nullable TypeParameterTree tree, @Nullable TypeElement scope) {
         if (tree == null) {
             return false;
         }
         for (Tree bound : tree.getBounds()) {
-            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound)) {
+            if (TreeUtils.containsInnerClassNamedThroughSubclass(bound, scope)) {
                 return true;
             }
         }
