@@ -541,6 +541,11 @@ for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
+The annotations written in the explicit type arguments of a method or constructor invocation are now
+checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
+`anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
+`new <@GuardSatisfied Object>C()`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -699,6 +704,7 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2896
+eisop#2904
 eisop#2915
 eisop#2916
 
