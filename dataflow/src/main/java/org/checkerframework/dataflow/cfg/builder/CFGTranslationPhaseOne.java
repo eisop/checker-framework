@@ -3517,6 +3517,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return null;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the iterator of an enhanced
+     * {@code for} loop over an {@code Iterable}.
+     *
+     * @param iteratorCall the call of {@code iterator()} on the loop's expression
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary iterator variable
+     */
     protected VariableTree createEnhancedForLoopIteratorVariable(
             MethodInvocationTree iteratorCall, VariableElement variableElement) {
         TypeMirror iteratorType = TreeUtils.typeOf(iteratorCall);
@@ -3531,6 +3539,16 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return iteratorVariable;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the array of an enhanced {@code
+     * for} loop over an array. Its type is the type of {@code expression} or, for a type variable
+     * or wildcard such as the capture of {@code ? extends int[]}, its upper bound.
+     *
+     * @param expression the loop's expression, whose type is an array type or has one as its upper
+     *     bound
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary array variable
+     */
     protected VariableTree createEnhancedForLoopArrayVariable(
             ExpressionTree expression, VariableElement variableElement) {
         // Take the upper bound of a type variable or wildcard, as the capture of ? extends int[].
