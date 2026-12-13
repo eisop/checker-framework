@@ -16,6 +16,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.ElementAnnotationApplier;
@@ -268,9 +269,25 @@ public class ElementAnnotationUtil {
          * Apply the annotations to wildcard according to the rules outlined in the comment at the
          * beginning of this class.
          */
-        void apply() {
+        void apply(List<AnnotatedTypeVariable[]> distinctUses) {
             AnnotatedTypeMirror extendsBound = wildcard.getExtendsBound();
             AnnotatedTypeMirror superBound = wildcard.getSuperBound();
+            // An annotation on a bound that is a reference to a type variable applies to that
+            // reference only; see replaceByDistinctUse.
+            if (!upperBoundAnnos.isEmpty()
+                    && extendsBound.getKind() == TypeKind.TYPEVAR
+                    && extendsBound.getAnnotations().isEmpty()) {
+                extendsBound =
+                        replaceByDistinctUse(
+                                wildcard, (AnnotatedTypeVariable) extendsBound, distinctUses);
+            }
+            if (!lowerBoundAnnos.isEmpty()
+                    && superBound.getKind() == TypeKind.TYPEVAR
+                    && superBound.getAnnotations().isEmpty()) {
+                superBound =
+                        replaceByDistinctUse(
+                                wildcard, (AnnotatedTypeVariable) superBound, distinctUses);
+            }
 
             for (AnnotationMirror extAnno : upperBoundAnnos) {
                 extendsBound.addAnnotation(extAnno);
@@ -313,19 +330,123 @@ public class ElementAnnotationUtil {
         // default Object[64].
         IdentityHashMap<AnnotatedWildcardType, WildcardBoundAnnos> wildcardToAnnos =
                 new IdentityHashMap<>(4);
+        // The distinct uses of type variables that this method created, each with the reference
+        // that it replaced.
+        List<AnnotatedTypeVariable[]> distinctUses = new ArrayList<>(2);
         for (TypeCompound anno : annos) {
-            AnnotatedTypeMirror target =
-                    getTypeAtLocation(type, anno.position.location, anno, false);
+            List<TypePathEntry> location = anno.position.location;
+            AnnotatedTypeMirror target = getTypeAtLocation(type, location, anno, false);
             if (target.getKind() == TypeKind.WILDCARD) {
                 addWildcardToBoundMap((AnnotatedWildcardType) target, anno, wildcardToAnnos);
             } else {
+                if (target.getKind() == TypeKind.TYPEVAR
+                        && !location.isEmpty()
+                        && target.getAnnotations().isEmpty()) {
+                    AnnotatedTypeMirror parent =
+                            getTypeAtLocation(type, location.subList(0, location.size() - 1));
+                    target =
+                            replaceByDistinctUse(
+                                    parent, (AnnotatedTypeVariable) target, distinctUses);
+                }
                 target.addAnnotation(anno);
             }
         }
 
         for (WildcardBoundAnnos wildcardAnnos : wildcardToAnnos.values()) {
-            wildcardAnnos.apply();
+            wildcardAnnos.apply(distinctUses);
         }
+
+        // Only now give each distinct use its bounds, so that they contain the other distinct
+        // uses.
+        for (AnnotatedTypeVariable[] useAndReference : distinctUses) {
+            AnnotatedTypeVariable use = useAndReference[0];
+            AnnotatedTypeVariable reference = useAndReference[1];
+            if (reference.getLowerBoundField() != null) {
+                use.setLowerBound(reference.getLowerBoundField().shallowCopy());
+            }
+            if (reference.getUpperBoundField() != null) {
+                use.setUpperBound(reference.getUpperBoundField().shallowCopy());
+            }
+        }
+    }
+
+    /**
+     * Replaces the type variable {@code reference}, which is a component of {@code parent}, by a
+     * distinct use of the same type variable and returns that use. An annotation written on a
+     * reference to a type variable applies to that reference only, but the reference can be the
+     * same object as other references to the type variable. In particular, a reference to a type
+     * variable within its own bounds is the type variable itself, as in {@code T extends
+     * Comparable<@Nullable T>}.
+     *
+     * <p>The bounds of the use are set by {@link #annotateViaTypeAnnoPosition} once all annotations
+     * are applied: they are shallow copies of the bounds of {@code reference}, so the type stays
+     * finite and the annotations of the use do not change the bounds of {@code reference}.
+     *
+     * @param parent a type with the component {@code reference}
+     * @param reference a reference to a type variable without primary annotations
+     * @param distinctUses the uses created so far with the references they replaced; side-effected
+     *     by this method
+     * @return the distinct use that replaced {@code reference}, or {@code reference} if {@code
+     *     parent} is not a type whose component can be replaced
+     */
+    @SuppressWarnings("interning:not.interned") // looking for the reference itself
+    private static AnnotatedTypeVariable replaceByDistinctUse(
+            AnnotatedTypeMirror parent,
+            AnnotatedTypeVariable reference,
+            List<AnnotatedTypeVariable[]> distinctUses) {
+        // The bounds of the copy are replaced once all annotations are applied.
+        AnnotatedTypeVariable use = reference.deepCopy(false);
+        switch (parent.getKind()) {
+            case DECLARED:
+                AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) parent;
+                List<AnnotatedTypeMirror> typeArgs =
+                        new ArrayList<>(declaredType.getTypeArguments());
+                int index = indexOfSame(typeArgs, reference);
+                if (index == -1) {
+                    return reference;
+                }
+                typeArgs.set(index, use);
+                declaredType.setTypeArguments(typeArgs);
+                break;
+            case WILDCARD:
+                AnnotatedWildcardType wildcard = (AnnotatedWildcardType) parent;
+                if (wildcard.getSuperBound() == reference) {
+                    wildcard.setSuperBound(use);
+                } else if (wildcard.getExtendsBound() == reference) {
+                    wildcard.setExtendsBound(use);
+                } else {
+                    return reference;
+                }
+                break;
+            case ARRAY:
+                AnnotatedArrayType arrayType = (AnnotatedArrayType) parent;
+                if (arrayType.getComponentType() != reference) {
+                    return reference;
+                }
+                arrayType.setComponentType(use);
+                break;
+            default:
+                return reference;
+        }
+        distinctUses.add(new AnnotatedTypeVariable[] {use, reference});
+        return use;
+    }
+
+    /**
+     * Returns the index of {@code type} itself in {@code types}.
+     *
+     * @param types a list of types
+     * @param type a type
+     * @return the index of {@code type} itself in {@code types}, or -1
+     */
+    @SuppressWarnings("interning:not.interned") // looking for the object itself
+    private static int indexOfSame(List<AnnotatedTypeMirror> types, AnnotatedTypeMirror type) {
+        for (int i = 0; i < types.size(); i++) {
+            if (types.get(i) == type) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

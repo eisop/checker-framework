@@ -558,6 +558,9 @@ An annotation on a use of a type variable in the bound of a type parameter, as `
 capture of a wildcard type argument for `U` keeps it. This removes false positives and reports
 errors that were missed, such as a dereference of `c.get().second` for a `Cap<?, ?> c`.
 
+An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -704,6 +707,7 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2896
+eisop#2910
 eisop#2911
 eisop#2915
 eisop#2916

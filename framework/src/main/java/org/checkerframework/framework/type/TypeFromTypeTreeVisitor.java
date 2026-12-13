@@ -96,6 +96,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
     private final Map<TypeParameterTree, AnnotatedTypeVariable> visitedTypeParameter =
             new HashMap<>();
 
+    /**
+     * The annotated references to a type variable within its own bounds, each with the type
+     * variable whose bounds are being visited. Such a reference is a distinct type variable, which
+     * gets its bounds once the bounds of the type variable are set.
+     */
+    private final List<AnnotatedTypeVariable[]> annotatedRecursiveUses = new ArrayList<>(2);
+
     @Override
     public AnnotatedTypeMirror visitAnnotatedType(AnnotatedTypeTree tree, AnnotatedTypeFactory f) {
         AnnotatedTypeMirror type = visit(tree.getUnderlyingType(), f);
@@ -138,6 +145,21 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                                 + underlyingTree.getKind());
             }
         } else {
+            if (type.getKind() == TypeKind.TYPEVAR
+                    && !annos.isEmpty()
+                    && visitedTypeParameter.containsValue(type)) {
+                // An annotation on a reference to a type variable within its own bounds, as in
+                // `T extends Comparable<@Nullable T>`, applies to that reference only, but the
+                // reference is the type variable itself, whose bounds are being visited. Use a
+                // distinct type variable, which gets its bounds in visitTypeParameter.
+                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) type;
+                AnnotatedTypeVariable use =
+                        (AnnotatedTypeVariable)
+                                AnnotatedTypeMirror.createType(
+                                        typeVar.getUnderlyingType(), f, false);
+                annotatedRecursiveUses.add(new AnnotatedTypeVariable[] {use, typeVar});
+                type = use;
+            }
             type.addAnnotations(annos);
         }
 
@@ -289,6 +311,22 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 // @DefaultQualifierForUse) even in a hierarchy that bound doesn't conflict in.
                 // QualifierDefaults calls AnnotatedIntersectionType#summarizeBounds instead, after
                 // each bound has been defaulted on its own.
+        }
+
+        if (!annotatedRecursiveUses.isEmpty()) {
+            for (Iterator<AnnotatedTypeVariable[]> it = annotatedRecursiveUses.iterator();
+                    it.hasNext(); ) {
+                AnnotatedTypeVariable[] useAndTypeVar = it.next();
+                @SuppressWarnings("interning:not.interned") // looking for the type variable itself
+                boolean isUseOfResult = useAndTypeVar[1] == result;
+                if (isUseOfResult) {
+                    // Shallow copies keep the type finite, and the annotations of the use do not
+                    // change the bounds of the type variable.
+                    useAndTypeVar[0].setLowerBound(result.getLowerBound().shallowCopy());
+                    useAndTypeVar[0].setUpperBound(result.getUpperBound().shallowCopy());
+                    it.remove();
+                }
+            }
         }
 
         return result;
