@@ -322,10 +322,21 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
         reset();
     }
 
+    /**
+     * For the constructor reference being resolved by {@link #resolve(MemberReferenceTree,
+     * AnnotatedExecutableType, AnnotatedExecutableType)}, its constructed type with only the
+     * annotations written on it, which {@link #resolve(AnnotatedExecutableType,
+     * AnnotatedExecutableType)} reads and clears; otherwise null.
+     */
+    private @Nullable AnnotatedTypeMirror constructedTypeOfReference = null;
+
     @Override
     public void resolve(
             AnnotatedExecutableType functionalInterface, AnnotatedExecutableType memberReference) {
-        resolveMemberReference(functionalInterface, memberReference, null);
+        // Clear the constructed type, so that a nested call without a tree does not use it.
+        AnnotatedTypeMirror constructedType = constructedTypeOfReference;
+        constructedTypeOfReference = null;
+        resolveMemberReference(functionalInterface, memberReference, constructedType);
     }
 
     @Override
@@ -343,7 +354,15 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
             constructedType.replaceAnnotations(
                     atypeFactory.getExplicitConstructorReferenceAnnos(tree));
         }
-        resolveMemberReference(functionalInterface, memberReference, constructedType);
+        // Call the two-argument method, which a subclass may override, with the constructed type
+        // available to the implementation here.
+        AnnotatedTypeMirror outer = constructedTypeOfReference;
+        constructedTypeOfReference = constructedType;
+        try {
+            resolve(functionalInterface, memberReference);
+        } finally {
+            constructedTypeOfReference = outer;
+        }
     }
 
     /**

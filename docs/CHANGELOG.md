@@ -611,8 +611,9 @@ class is found.
 
 New method `QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType,
 AnnotatedExecutableType)` resolves polymorphic qualifiers of a member reference with the
-annotations written on the constructed type of a constructor reference; its default implementation
-calls the existing overload. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
+annotations written on the constructed type of a constructor reference. Its default implementation,
+and that of `AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override
+of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
 returns those annotations.
 
 ### Closed issues
