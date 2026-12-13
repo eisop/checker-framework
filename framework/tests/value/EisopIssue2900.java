@@ -1,5 +1,6 @@
-// A method call, array creation, or comparison with an operand of a type-variable type uses the
-// qualifier of the upper bound of the type variable.
+// String.length() and array creation use the qualifier of the upper bound of an operand of a
+// type-variable type that has no primary Value qualifier. Comparisons with such an operand do not
+// crash; they treat its value as unknown.
 
 import org.checkerframework.common.value.qual.ArrayLen;
 import org.checkerframework.common.value.qual.BottomVal;
