@@ -1,3 +1,4 @@
+// @below-java17-jdk-skip-test
 // An array access through a captured type variable bounded by an array type.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
