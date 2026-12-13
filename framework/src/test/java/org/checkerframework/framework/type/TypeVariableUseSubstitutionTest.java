@@ -81,6 +81,13 @@ public class TypeVariableUseSubstitutionTest {
         // A type argument with a recursive bound, and uses of a type variable with different
         // annotations.
         sb.append("class Other<U extends Box<U>> {}\n");
+        // Type variables whose bounds refer to each other, with an annotated use, and two type
+        // variables that stand in for fresh type variables of inference.
+        sb.append("class Holder<T> {}\n");
+        sb.append("class Input<A extends B, B extends Holder<@H1S1 A>> {\n");
+        sb.append("  Holder<@H1S1 B> qualifiedB;\n");
+        sb.append("}\n");
+        sb.append("class Fresh<X, Y> {}\n");
         sb.append("class Uses<T> {\n");
         sb.append("  Pair<@H1S1 T, @H1S2 T> annotated;\n");
         sb.append("  Pair<? extends @H1S2 Object, ?> wildcards;\n");
@@ -194,9 +201,20 @@ public class TypeVariableUseSubstitutionTest {
      * @return the annotated type of the field
      */
     private static AnnotatedDeclaredType fieldType(String fieldName) {
+        return fieldType("Uses", fieldName);
+    }
+
+    /**
+     * Returns the annotated type of the field named {@code fieldName} in class {@code className}.
+     *
+     * @param className the name of a class in {@link #source()}
+     * @param fieldName the name of a field of the class
+     * @return the annotated type of the field
+     */
+    private static AnnotatedDeclaredType fieldType(String className, String fieldName) {
         JavacTask t = task;
         Assert.assertNotNull(t);
-        TypeElement uses = t.getElements().getTypeElement("Uses");
+        TypeElement uses = t.getElements().getTypeElement(className);
         for (Element member : uses.getEnclosedElements()) {
             if (member.getKind() == ElementKind.FIELD
                     && member.getSimpleName().contentEquals(fieldName)) {
@@ -392,5 +410,73 @@ public class TypeVariableUseSubstitutionTest {
         AnnotatedTypeMirror firstExtends = ((AnnotatedWildcardType) first).getExtendsBound();
         Assert.assertNotSame(extendsBound, firstExtends);
         Assert.assertTrue(first.getUnderlyingType().toString(), firstExtends.hasAnnotation(s1));
+    }
+
+    /**
+     * Substituting in the bounds of type variables that stand in for fresh type variables, as
+     * inference does, gives the same result in either order: the qualified copy for {@code @H1S1 A}
+     * in the bound of {@code B} refers to the fresh type variable for {@code B}, not to {@code B}.
+     */
+    @Test
+    public void freshTypeVariablesInEitherOrder() {
+        checkFreshTypeVariables(false);
+        checkFreshTypeVariables(true);
+    }
+
+    /**
+     * Substitutes fresh type variables {@code X} and {@code Y} for the type parameters {@code A}
+     * and {@code B} of {@code Input} in the bounds of {@code X} and {@code Y}, and checks the
+     * result.
+     *
+     * @param reversed whether to pass {@code Y} before {@code X}
+     */
+    private static void checkFreshTypeVariables(boolean reversed) {
+        AnnotationMirror s1 = qualifier("H1S1");
+        List<AnnotatedTypeMirror> input = classType("Input").getTypeArguments();
+        AnnotatedTypeVariable a = (AnnotatedTypeVariable) input.get(0);
+        AnnotatedTypeVariable b = (AnnotatedTypeVariable) input.get(1);
+        List<AnnotatedTypeMirror> fresh = classType("Fresh").asUse().getTypeArguments();
+        AnnotatedTypeVariable x = (AnnotatedTypeVariable) fresh.get(0);
+        AnnotatedTypeVariable y = (AnnotatedTypeVariable) fresh.get(1);
+        // As in inference, a fresh type variable starts with the bounds of its type parameter.
+        x.setUpperBound(a.getUpperBound().deepCopy());
+        y.setUpperBound(b.getUpperBound().deepCopy());
+
+        Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>();
+        mapping.put(a.getUnderlyingType(), x);
+        mapping.put(b.getUnderlyingType(), y);
+        List<AnnotatedTypeMirror> freshTypeVars =
+                reversed ? Arrays.asList(y, x) : Arrays.asList(x, y);
+        TypeVariableSubstitutor substitutor = factory().getTypeVarSubstitutor();
+        substitutor.substituteInBoundsWithoutCopyingTypeArguments(mapping, freshTypeVars);
+
+        String order = reversed ? "Y, X: " : "X, Y: ";
+        // The bound of X is Y or, if the use of B in the bound of A is annotated, a qualified
+        // copy of Y.
+        Assert.assertSame(order, y.getUnderlyingType(), x.getUpperBound().getUnderlyingType());
+        AnnotatedTypeVariable qualifiedX =
+                (AnnotatedTypeVariable)
+                        ((AnnotatedDeclaredType) y.getUpperBound()).getTypeArguments().get(0);
+        Assert.assertNotSame(order, x, qualifiedX);
+        Assert.assertSame(order, x.getUnderlyingType(), qualifiedX.getUnderlyingType());
+        Assert.assertTrue(order, qualifiedX.hasAnnotation(s1));
+        AnnotatedTypeMirror qualifiedXBound = qualifiedX.getUpperBound();
+        Assert.assertEquals(order, TypeKind.TYPEVAR, qualifiedXBound.getKind());
+        Assert.assertSame(
+                order + "the bound of @H1S1 X refers to B",
+                y.getUnderlyingType(),
+                qualifiedXBound.getUnderlyingType());
+        Assert.assertTrue(order, qualifiedXBound.hasAnnotation(s1));
+
+        AnnotatedDeclaredType qualifiedBField =
+                (AnnotatedDeclaredType)
+                        substitutor.substituteWithoutCopyingTypeArguments(
+                                mapping, fieldType("Input", "qualifiedB"));
+        AnnotatedTypeMirror qualifiedY = qualifiedBField.getTypeArguments().get(0);
+        Assert.assertSame(order, y.getUnderlyingType(), qualifiedY.getUnderlyingType());
+        Assert.assertTrue(order, qualifiedY.hasAnnotation(s1));
+        Assert.assertTrue(
+                order + "@H1S1 X <: @H1S1 Y",
+                factory().getTypeHierarchy().isSubtype(qualifiedX, qualifiedY));
     }
 }

@@ -1230,15 +1230,13 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             // The code below does this.
             List<AnnotatedTypeMirror> resultTypeArgs = result.getTypeArguments();
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(resultTypeArgs.size());
-            List<AnnotatedTypeVariable> typeVars = new ArrayList<>(resultTypeArgs.size());
             for (AnnotatedTypeMirror typeArg : resultTypeArgs) {
                 AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
                 mapping.put(typeVar.getUnderlyingType(), typeVar);
-                typeVars.add(typeVar);
             }
             atypeFactory
                     .getTypeVarSubstitutor()
-                    .substituteUpperBoundsWithoutCopyingTypeArguments(mapping, typeVars);
+                    .substituteInBoundsWithoutCopyingTypeArguments(mapping, resultTypeArgs);
 
             return result;
         }
@@ -1307,13 +1305,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                     typeArgs.add(atmWild);
                     typeParameterToWildcard.put(typeParameterVar, atmWild);
                 }
-                TypeVariableSubstitutor suber = atypeFactory.getTypeVarSubstitutor();
-                for (AnnotatedTypeMirror atm : typeArgs) {
-                    AnnotatedWildcardType wildcardType = (AnnotatedWildcardType) atm;
-                    wildcardType.setExtendsBound(
-                            suber.substituteWithoutCopyingTypeArguments(
-                                    typeParameterToWildcard, wildcardType.getExtendsBound()));
-                }
+                atypeFactory
+                        .getTypeVarSubstitutor()
+                        .substituteInBoundsWithoutCopyingTypeArguments(
+                                typeParameterToWildcard, typeArgs);
             } else if (isDeclaration()) {
                 for (TypeMirror javaTypeArg : javaTypeArgs) {
                     AnnotatedTypeMirror typeArg =
@@ -2242,7 +2237,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             mapping.put(getUnderlyingType(), result);
             atypeFactory
                     .getTypeVarSubstitutor()
-                    .substituteUpperBoundsWithoutCopyingTypeArguments(
+                    .substituteInBoundsWithoutCopyingTypeArguments(
                             mapping, Collections.singletonList(result));
 
             return result;

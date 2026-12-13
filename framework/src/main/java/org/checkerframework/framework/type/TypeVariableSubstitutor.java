@@ -6,6 +6,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNoType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -100,20 +101,38 @@ public class TypeVariableSubstitutor {
     }
 
     /**
-     * Sets the upper bound of each of {@code typeVars} to its upper bound with the type variables
-     * substituted as by {@link #substituteWithoutCopyingTypeArguments}. The type arguments in
-     * {@code typeVarToTypeArgument} may be among {@code typeVars}: the qualified copy of such a
-     * type argument gets the bounds of the type argument once all of the upper bounds are set.
+     * Replaces, in place, the bounds of each of {@code types} that is a type variable or wildcard
+     * with those bounds with the type variables substituted as by {@link
+     * #substituteWithoutCopyingTypeArguments}. Other types in {@code types} are not changed.
+     *
+     * <p>Use this method, rather than {@link #substituteWithoutCopyingTypeArguments} for each
+     * bound, when the type arguments in {@code typeVarToTypeArgument} are among {@code types}, as
+     * for the type variables of a declaration or fresh type variables in inference: the qualified
+     * copy of such a type argument for an annotated use gets the bounds of the type argument only
+     * after all of the bounds are substituted and set, so it does not depend on the order of {@code
+     * types}.
      *
      * @param typeVarToTypeArgument a mapping from type variable to its type argument
-     * @param typeVars the type variables whose upper bounds to substitute
+     * @param types the types whose bounds to substitute
      */
-    /*package-private*/ void substituteUpperBoundsWithoutCopyingTypeArguments(
+    public void substituteInBoundsWithoutCopyingTypeArguments(
             Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArgument,
-            List<AnnotatedTypeVariable> typeVars) {
+            List<? extends AnnotatedTypeMirror> types) {
         Visitor visitor = new Visitor(typeVarToTypeArgument, false, false);
-        for (AnnotatedTypeVariable typeVar : typeVars) {
-            typeVar.setUpperBound(visitor.visit(typeVar.getUpperBound()));
+        for (AnnotatedTypeMirror type : types) {
+            if (type.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) type;
+                AnnotatedTypeMirror upperBound = visitor.visit(typeVar.getUpperBound());
+                AnnotatedTypeMirror lowerBound = visitor.visit(typeVar.getLowerBound());
+                typeVar.setUpperBound(upperBound);
+                typeVar.setLowerBound(lowerBound);
+            } else if (type.getKind() == TypeKind.WILDCARD) {
+                AnnotatedWildcardType wildcard = (AnnotatedWildcardType) type;
+                AnnotatedTypeMirror extendsBound = visitor.visit(wildcard.getExtendsBound());
+                AnnotatedTypeMirror superBound = visitor.visit(wildcard.getSuperBound());
+                wildcard.setExtendsBound(extendsBound);
+                wildcard.setSuperBound(superBound);
+            }
         }
         visitor.completeQualifiedUses();
     }
@@ -183,12 +202,12 @@ public class TypeVariableSubstitutor {
                 qualifiedUses = new IdentityHashMap<>();
 
         /**
-         * The qualified copies of type variables whose bounds are not set yet, mapped to the type
-         * argument they are a copy of. Their bounds are copied from the type argument only in
-         * {@link #completeQualifiedUses}, because the bounds of the type argument may be set after
-         * it is substituted, as in {@link AnnotatedDeclaredType#asUse}.
+         * The qualified copies of type variables and wildcards whose bounds are not set yet, mapped
+         * to the type argument they are a copy of. Their bounds are copied from the type argument
+         * only in {@link #completeQualifiedUses}, because the bounds of the type argument may be
+         * set after it is substituted (see {@link #substituteInBoundsWithoutCopyingTypeArguments}).
          */
-        private final IdentityHashMap<AnnotatedTypeVariable, AnnotatedTypeVariable> incomplete =
+        private final IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> incomplete =
                 new IdentityHashMap<>();
 
         /**
@@ -292,7 +311,7 @@ public class TypeVariableSubstitutor {
         /**
          * Returns the qualified copy of {@code argument} with the annotations {@code annos}, as
          * described in {@link #substituteWithoutCopyingTypeArguments}. The copy of a type variable
-         * gets its bounds only in {@link #completeQualifiedUses}.
+         * or wildcard gets its bounds only in {@link #completeQualifiedUses}.
          *
          * @param argument a type argument
          * @param annos the primary annotations of a use of the type variable that {@code argument}
@@ -307,17 +326,23 @@ public class TypeVariableSubstitutor {
             if (use != null) {
                 return use;
             }
-            if (argument.getKind() == TypeKind.TYPEVAR) {
-                AnnotatedTypeVariable typeVar =
-                        (AnnotatedTypeVariable)
-                                AnnotatedTypeMirror.createType(
-                                        argument.getUnderlyingType(),
-                                        argument.atypeFactory,
-                                        argument.isDeclaration());
-                typeVar.addAnnotations(argument.getAnnotationsField());
-                typeVar.replaceAnnotations(annos);
-                incomplete.put(typeVar, (AnnotatedTypeVariable) argument);
-                use = typeVar;
+            if (argument.getKind() == TypeKind.TYPEVAR || argument.getKind() == TypeKind.WILDCARD) {
+                use =
+                        AnnotatedTypeMirror.createType(
+                                argument.getUnderlyingType(),
+                                argument.atypeFactory,
+                                argument.isDeclaration());
+                if (argument.getKind() == TypeKind.WILDCARD) {
+                    AnnotatedWildcardType wildcard = (AnnotatedWildcardType) argument;
+                    AnnotatedWildcardType copy = (AnnotatedWildcardType) use;
+                    copy.setTypeVariable(wildcard.getTypeVariable());
+                    if (wildcard.isTypeArgOfRawType()) {
+                        copy.setTypeArgOfRawType();
+                    }
+                }
+                use.addAnnotations(argument.getAnnotationsField());
+                use.replaceAnnotations(annos);
+                incomplete.put(use, argument);
             } else {
                 use = new QualifiedCopier().visit(argument);
                 use.replaceAnnotations(annos);
@@ -326,7 +351,10 @@ public class TypeVariableSubstitutor {
             return use;
         }
 
-        /** Sets the bounds of the qualified copies of type variables made by this visitor. */
+        /**
+         * Sets the bounds of the qualified copies of type variables and wildcards made by this
+         * visitor.
+         */
         /*package-private*/ void completeQualifiedUses() {
             while (!incomplete.isEmpty()) {
                 complete(incomplete.keySet().iterator().next());
@@ -334,23 +362,38 @@ public class TypeVariableSubstitutor {
         }
 
         /**
-         * Sets the bounds of {@code typeVar} to qualified copies of the bounds of the type argument
-         * it is a copy of, if they are not set yet. Setting a bound applies the primary annotations
-         * of {@code typeVar} to the copy of the bound.
+         * Sets the bounds of {@code use} to qualified copies of the bounds of the type argument it
+         * is a copy of, if they are not set yet. Setting a bound applies the primary annotations of
+         * {@code use} to the copy of the bound.
          *
-         * @param typeVar a qualified copy of a type variable
+         * @param use a qualified copy of a type variable or wildcard
          */
-        private void complete(AnnotatedTypeVariable typeVar) {
-            AnnotatedTypeVariable argument = incomplete.remove(typeVar);
+        private void complete(AnnotatedTypeMirror use) {
+            AnnotatedTypeMirror argument = incomplete.remove(use);
             if (argument == null) {
                 return;
             }
             QualifiedCopier copier = new QualifiedCopier();
-            if (argument.getUpperBoundField() != null) {
-                typeVar.setUpperBound(copier.visit(argument.getUpperBoundField()));
-            }
-            if (argument.getLowerBoundField() != null) {
-                typeVar.setLowerBound(copier.visit(argument.getLowerBoundField()));
+            if (argument.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable typeVarArgument = (AnnotatedTypeVariable) argument;
+                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) use;
+                if (typeVarArgument.getUpperBoundField() != null) {
+                    typeVar.setUpperBound(copier.visit(typeVarArgument.getUpperBoundField()));
+                }
+                if (typeVarArgument.getLowerBoundField() != null) {
+                    typeVar.setLowerBound(copier.visit(typeVarArgument.getLowerBoundField()));
+                }
+            } else {
+                AnnotatedWildcardType wildcardArgument = (AnnotatedWildcardType) argument;
+                AnnotatedWildcardType wildcard = (AnnotatedWildcardType) use;
+                if (wildcardArgument.getExtendsBoundField() != null) {
+                    wildcard.setExtendsBound(
+                            copier.visit(wildcardArgument.getExtendsBoundField()).asUse());
+                }
+                if (wildcardArgument.getSuperBoundField() != null) {
+                    wildcard.setSuperBound(
+                            copier.visit(wildcardArgument.getSuperBoundField()).asUse());
+                }
             }
         }
 
@@ -372,6 +415,14 @@ public class TypeVariableSubstitutor {
                 // The bound of a type argument can be a qualified copy of another type argument.
                 complete(original);
                 return super.visitTypeVariable(original, originalToCopy);
+            }
+
+            @Override
+            public AnnotatedTypeMirror visitWildcard(
+                    AnnotatedWildcardType original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                complete(original);
+                return super.visitWildcard(original, originalToCopy);
             }
 
             @Override
