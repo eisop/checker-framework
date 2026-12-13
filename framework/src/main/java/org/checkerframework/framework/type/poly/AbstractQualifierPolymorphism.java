@@ -103,6 +103,15 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
     protected final SimpleAnnotatedTypeScanner<Boolean, Void> hasPolyScanner;
 
     /**
+     * For the constructor reference being resolved by {@link #resolve(MemberReferenceTree,
+     * AnnotatedExecutableType, AnnotatedExecutableType)}, its constructed type with only the
+     * annotations written on it; otherwise null. The first call of {@link
+     * #resolve(AnnotatedExecutableType, AnnotatedExecutableType)} during that resolution reads and
+     * clears it, so an override of that method must call it for the constructor reference first.
+     */
+    private @Nullable AnnotatedTypeMirror constructedTypeOfReference = null;
+
+    /**
      * Creates an {@link AbstractQualifierPolymorphism} instance that uses the given checker for
      * querying type qualifiers and the given factory for getting annotated types. Subclasses need
      * to add polymorphic qualifiers to {@code this.polyQuals}.
@@ -322,14 +331,6 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
         reset();
     }
 
-    /**
-     * For the constructor reference being resolved by {@link #resolve(MemberReferenceTree,
-     * AnnotatedExecutableType, AnnotatedExecutableType)}, its constructed type with only the
-     * annotations written on it, which {@link #resolve(AnnotatedExecutableType,
-     * AnnotatedExecutableType)} reads and clears; otherwise null.
-     */
-    private @Nullable AnnotatedTypeMirror constructedTypeOfReference = null;
-
     @Override
     public void resolve(
             AnnotatedExecutableType functionalInterface, AnnotatedExecutableType memberReference) {
@@ -346,7 +347,9 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
             AnnotatedExecutableType memberReference) {
         AnnotatedTypeMirror constructedType = null;
         if (tree.getMode() == MemberReferenceTree.ReferenceMode.NEW
-                && memberReference.getReturnType().getKind() == TypeKind.DECLARED) {
+                && memberReference.getReturnType().getKind() == TypeKind.DECLARED
+                && !polyQuals.isEmpty()
+                && hasPolymorphicQualifiers(memberReference)) {
             // As for a new expression, the annotations written on the constructed type, as @A in
             // @A C::new, instantiate the polymorphic qualifiers of the constructor.
             constructedType = memberReference.getReturnType().deepCopy();
