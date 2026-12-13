@@ -510,6 +510,11 @@ operands members of a raw type but their type arguments are known, as for
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
 
+The Value and Index Checkers no longer crash on `x.length()` for `X extends String`, on `new int[x]`
+for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Character`, where `x` has a
+type-variable type without a Value qualifier. The result of `x.length()` and the length of
+`new int[x]` use the qualifier of the upper bound of the type variable.
+
 Capture conversion annotates the capture for a type parameter after the capture for the type
 parameter that is its declared bound, as the capture for `X` before that for `Y` for
 `Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
@@ -712,6 +717,7 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2896
+eisop#2900
 eisop#2913
 eisop#2915
 eisop#2916
