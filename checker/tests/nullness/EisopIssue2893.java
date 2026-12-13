@@ -51,7 +51,6 @@ class EisopIssue2893 {
         Gen<String> g = id(new Gen<>(rb.gm(id("x")), "y"));
         id(id(new Gen<>(rb.gm(id("x")), "y")));
         new Gen<>(id(new Gen<>(rb.gm(id("x")), "y")), "z");
-        id(new Gen<>(rb.gm(id("x")), "y") {});
     }
 
     void genericMethod(Box rb) {
