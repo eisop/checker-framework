@@ -1,4 +1,4 @@
-// An @IntRange on a type-variable type is treated as on its bound.
+// An @IntRange on a type-variable type is validated and defaulted using the Java type of its bound.
 
 import org.checkerframework.common.value.qual.IntRange;
 
