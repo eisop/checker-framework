@@ -1,10 +1,12 @@
 package org.checkerframework.framework.type.poly;
 
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -323,6 +325,39 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
     @Override
     public void resolve(
             AnnotatedExecutableType functionalInterface, AnnotatedExecutableType memberReference) {
+        resolveMemberReference(functionalInterface, memberReference, null);
+    }
+
+    @Override
+    public void resolve(
+            MemberReferenceTree tree,
+            AnnotatedExecutableType functionalInterface,
+            AnnotatedExecutableType memberReference) {
+        AnnotatedTypeMirror constructedType = null;
+        if (tree.getMode() == MemberReferenceTree.ReferenceMode.NEW
+                && memberReference.getReturnType().getKind() == TypeKind.DECLARED) {
+            // As for a new expression, the annotations written on the constructed type, as @A in
+            // @A C::new, instantiate the polymorphic qualifiers of the constructor.
+            constructedType = memberReference.getReturnType().deepCopy();
+            constructedType.clearAnnotations();
+            constructedType.replaceAnnotations(
+                    atypeFactory.getExplicitConstructorReferenceAnnos(tree));
+        }
+        resolveMemberReference(functionalInterface, memberReference, constructedType);
+    }
+
+    /**
+     * Resolves polymorphism annotations for the given type of a member reference.
+     *
+     * @param functionalInterface the function type of {@code memberReference}
+     * @param memberReference the type of a member reference; is side-effected by this method
+     * @param constructedType for a constructor reference, the constructed type with only the
+     *     annotations written on it; otherwise null
+     */
+    private void resolveMemberReference(
+            AnnotatedExecutableType functionalInterface,
+            AnnotatedExecutableType memberReference,
+            @Nullable AnnotatedTypeMirror constructedType) {
         if (hasPolymorphicQualifiers(functionalInterface.getReturnType())) {
             // functional interface has a polymorphic qualifier, so they should not be resolved
             // on memberReference.
@@ -362,6 +397,12 @@ public abstract class AbstractQualifierPolymorphism implements QualifierPolymorp
 
         instantiationMapping =
                 collector.reduce(instantiationMapping, collector.visit(args, parameters));
+        if (constructedType != null) {
+            instantiationMapping =
+                    collector.reduce(
+                            instantiationMapping,
+                            mapQualifierToPoly(constructedType, memberReference.getReturnType()));
+        }
 
         if (instantiationMapping != null && !instantiationMapping.isEmpty()) {
             replacer.visit(memberReference, instantiationMapping);

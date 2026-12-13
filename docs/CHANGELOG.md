@@ -532,7 +532,9 @@ type arguments of a method reference are now checked against the bounds of the t
 the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the type before `::`,
 as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
 `Outer<Box<@Nullable String>>.Inner`, is validated with its enclosing type arguments also as an
-explicit type argument, before `::`, and in `instanceof`.
+explicit type argument, before `::`, and in `instanceof`. For a constructor reference, as
+`@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
+qualifiers of the constructor, as for a `new` expression.
 
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
@@ -606,6 +608,12 @@ Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
 New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
 class is found.
+
+New method `QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType,
+AnnotatedExecutableType)` resolves polymorphic qualifiers of a member reference with the
+annotations written on the constructed type of a constructor reference; its default implementation
+calls the existing overload. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
+returns those annotations.
 
 ### Closed issues
 

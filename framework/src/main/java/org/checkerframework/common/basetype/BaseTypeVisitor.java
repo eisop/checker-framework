@@ -5576,7 +5576,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         // Use the function type's parameters to resolve polymorphic qualifiers.
         QualifierPolymorphism poly = atypeFactory.getQualifierPolymorphism();
-        poly.resolve(functionType, invocationType);
+        poly.resolve(memberReferenceTree, functionType, invocationType);
 
         List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
         if (explicitTypeArgs != null
