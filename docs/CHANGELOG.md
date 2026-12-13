@@ -553,6 +553,10 @@ the analysis of the equivalent lambda establishes the precondition, or where the
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
 
+The explicit type arguments of a method reference with a raw type before `::`, as
+`C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
+to no type variable.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -701,6 +705,7 @@ eisop#2877
 eisop#2896
 eisop#2915
 eisop#2916
+eisop#2921
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

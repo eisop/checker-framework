@@ -109,6 +109,7 @@ import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.JavaParserUtil;
 import org.checkerframework.framework.util.StringToJavaExpression;
 import org.checkerframework.framework.util.typeinference8.InferenceResult;
+import org.checkerframework.framework.util.typeinference8.types.ContainsInferenceVariable;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -5579,21 +5580,42 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         poly.resolve(memberReferenceTree, functionType, invocationType);
 
         List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
-        if (explicitTypeArgs != null
-                && !explicitTypeArgs.isEmpty()
-                && !isErasedGenericMethod
-                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+        if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty() && !isErasedGenericMethod) {
             // As for an invocation, check the explicit type arguments against the bounds of the
             // type parameters of the method or constructor, with polymorphic qualifiers resolved,
-            // as in a bound that is a use of a class with a qualifier parameter. For a raw type
-            // before ::, as C in C::<X>m, the type arguments of C come from the function type,
-            // which the bounds here do not have: they would refer to the type parameters of C.
+            // as in a bound that is a use of a class with a qualifier parameter.
             List<AnnotatedTypeVariable> typeVars = invocationType.getTypeVariables();
+            List<? extends AnnotatedTypeMirror> typeArgs = preInference.typeArgs;
+            List<? extends ExpressionTree> typeArgTrees = explicitTypeArgs;
+            if (TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+                // For a raw type before ::, as C in C::<X>m, the type arguments of C come from
+                // the function type, which the bounds here do not have: they would refer to the
+                // type parameters of C. So check only the type arguments whose bounds refer to no
+                // type variable.
+                List<TypeVariable> inScope = typeVariablesInScope(compileTimeDeclaration);
+                List<AnnotatedTypeVariable> checkedTypeVars = new ArrayList<>();
+                List<AnnotatedTypeMirror> checkedTypeArgs = new ArrayList<>();
+                List<ExpressionTree> checkedTypeArgTrees = new ArrayList<>();
+                for (int i = 0; i < typeVars.size(); i++) {
+                    TypeVariable typeVar = typeVars.get(i).getUnderlyingType();
+                    if (!ContainsInferenceVariable.hasAnyTypeVariable(
+                                    inScope, typeVar.getUpperBound())
+                            && !ContainsInferenceVariable.hasAnyTypeVariable(
+                                    inScope, typeVar.getLowerBound())) {
+                        checkedTypeVars.add(typeVars.get(i));
+                        checkedTypeArgs.add(typeArgs.get(i));
+                        checkedTypeArgTrees.add(explicitTypeArgs.get(i));
+                    }
+                }
+                typeVars = checkedTypeVars;
+                typeArgs = checkedTypeArgs;
+                typeArgTrees = checkedTypeArgTrees;
+            }
             checkTypeArguments(
                     memberReferenceTree,
                     CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
-                    preInference.typeArgs,
-                    explicitTypeArgs,
+                    typeArgs,
+                    typeArgTrees,
                     ElementUtils.getSimpleDescription(compileTimeDeclaration),
                     typeVars);
         }
@@ -6994,6 +7016,31 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotationMirrorSet bounds =
                 atypeFactory.getTypeDeclarationBounds(type.getUnderlyingType());
         return typeHierarchy.isSubtypeShallowEffective(type, bounds);
+    }
+
+    /**
+     * Returns the type variables that are in scope in the declaration of {@code element}: its own
+     * type parameters and those of the methods and classes that enclose it.
+     *
+     * @param element a method or constructor
+     * @return the type variables in scope in the declaration of {@code element}
+     */
+    private static List<TypeVariable> typeVariablesInScope(Element element) {
+        List<TypeVariable> typeVars = new ArrayList<>();
+        for (Element e = element; e != null; e = e.getEnclosingElement()) {
+            List<? extends TypeParameterElement> typeParams;
+            if (e instanceof ExecutableElement) {
+                typeParams = ((ExecutableElement) e).getTypeParameters();
+            } else if (e instanceof TypeElement) {
+                typeParams = ((TypeElement) e).getTypeParameters();
+            } else {
+                continue;
+            }
+            for (TypeParameterElement typeParam : typeParams) {
+                typeVars.add((TypeVariable) typeParam.asType());
+            }
+        }
+        return typeVars;
     }
 
     /**
