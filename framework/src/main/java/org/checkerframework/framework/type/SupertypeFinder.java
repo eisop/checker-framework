@@ -575,11 +575,16 @@ final class SupertypeFinder {
         private List<AnnotatedDeclaredType> supertypesFromTree(
                 AnnotatedDeclaredType type, ClassTree classTree) {
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
+            // The simple names in the header of a class are looked up in the class that encloses
+            // it.
+            TypeElement headerScope =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TreeUtils.elementFromDeclaration(classTree));
             if (classTree.getExtendsClause() != null) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
-                                atypeFactory.getAnnotatedTypeFromTypeTree(
-                                        classTree.getExtendsClause());
+                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
+                                        classTree.getExtendsClause(), headerScope);
                 supertypes.add(adt);
             } else if (!ElementUtils.isObject(TreeUtils.elementFromDeclaration(classTree))) {
                 if (classTree.getKind().name().contentEquals("RECORD")) {
@@ -592,7 +597,8 @@ final class SupertypeFinder {
             for (Tree implemented : classTree.getImplementsClause()) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
-                                atypeFactory.getAnnotatedTypeFromTypeTree(implemented);
+                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
+                                        implemented, headerScope);
                 supertypes.add(adt);
             }
 
