@@ -536,6 +536,11 @@ explicit type argument, before `::`, and in `instanceof`. For a constructor refe
 `@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
 qualifiers of the constructor, as for a `new` expression.
 
+The bounds of a wildcard written in the target type of a cast are now checked against each other, as
+for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
+includes the bound of the type parameter as the implicit upper bound, as for
+`(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -634,6 +639,7 @@ eisop#2695
 eisop#2720
 eisop#2721
 eisop#2724
+eisop#2725
 eisop#2730
 eisop#2733
 eisop#2735
@@ -690,6 +696,7 @@ eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875
+eisop#2877
 eisop#2896
 eisop#2915
 eisop#2916
