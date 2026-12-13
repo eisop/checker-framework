@@ -1159,7 +1159,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         boolean boxed = TypesUtils.isBoxedPrimitive(boxedType);
         TypeMirror unboxedType = boxed ? types.unboxedType(boxedType) : type;
 
-        boolean bool = TypesUtils.isBooleanType(type);
+        boolean bool = TypesUtils.isBooleanType(boxedType);
         boolean numeric = TypesUtils.isNumeric(unboxedType);
 
         return new TreeInfo() {
@@ -1256,6 +1256,18 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             type = types.unboxedType(type);
         }
         return TypesUtils.isNumeric(type);
+    }
+
+    /**
+     * Returns true if the argument type is boolean or {@code Boolean}, possibly through the bound
+     * of a type variable, wildcard, or intersection type, as {@code X} for {@code <X extends
+     * Boolean>}.
+     *
+     * @param type a type
+     * @return true if {@code type} is boolean, possibly boxed or through a bound
+     */
+    private static boolean isBooleanOrBoxed(TypeMirror type) {
+        return TypesUtils.isBooleanType(TypesUtils.boxedPrimitiveBound(type));
     }
 
     /**
@@ -2303,8 +2315,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     TypeMirror promotedType = binaryPromotedType(leftType, rightType);
                     targetRHS = binaryNumericPromotion(targetLHS, promotedType);
                     value = binaryNumericPromotion(value, promotedType);
-                } else if (TypesUtils.isBooleanType(leftType)
-                        && TypesUtils.isBooleanType(rightType)) {
+                } else if (isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType)) {
                     targetRHS = unbox(targetLHS);
                     value = unbox(value);
                 } else {
@@ -2516,9 +2527,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     // see JLS 15.22
                     TypeMirror leftType = TreeUtils.typeOf(leftTree);
                     TypeMirror rightType = TreeUtils.typeOf(rightTree);
-                    boolean isBooleanOp =
-                            TypesUtils.isBooleanType(leftType)
-                                    && TypesUtils.isBooleanType(rightType);
+                    boolean isBooleanOp = isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType);
 
                     Node left;
                     Node right;
@@ -3524,7 +3533,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
     protected VariableTree createEnhancedForLoopArrayVariable(
             ExpressionTree expression, VariableElement variableElement) {
-        TypeMirror arrayType = TreeUtils.typeOf(expression);
+        // Take the upper bound of a type variable or wildcard, as the capture of ? extends int[].
+        TypeMirror arrayType = TypesUtils.upperBound(TreeUtils.typeOf(expression));
 
         // Declare and initialize a temporary array variable
         VariableTree arrayVariable =

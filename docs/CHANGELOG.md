@@ -517,10 +517,12 @@ type-variable type without a Value qualifier. The result of `x.length()` and the
 
 They also no longer crash on an operand of a type-variable type with a primary Value annotation, as
 `x + 1` or `new int[x]` for `@IntVal(3) X x` and `<X extends Integer>`: its values are converted
-through the boxed primitive bound of the type variable, as javac unboxes such an operand. The
-Nullness Checker no longer crashes on a conditional expression of a boxed type with an operand of a
-type-variable type, as `b ? x : null` for `X extends Integer`, or on an array access through a
-captured type variable bounded by an array type.
+through the boxed primitive bound of the type variable, as javac unboxes such an operand, and the
+Index Checker no longer crashes on an invalid `@IntRange` on such an operand. No checker crashes
+anymore on a conditional expression of a boxed type with an operand of a type-variable type, as
+`b ? x : null` for `X extends Integer`, on a logical operator such as `r &= x` for
+`X extends Boolean`, or on an array access or enhanced `for` loop through a captured type variable
+bounded by an array type.
 
 Capture conversion annotates the capture for a type parameter after the capture for the type
 parameter that is its declared bound, as the capture for `X` before that for `Y` for
@@ -722,6 +724,9 @@ eisop#2900
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2939
+eisop#2940
+eisop#2941
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
