@@ -448,7 +448,7 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 sb.append(((TypeVariable) type.underlyingType).asElement().getSimpleName());
             }
 
-            if (!visiting.contains(type)) {
+            if (!visiting.contains(type) && !isVisitingSameTypeVariable(type, visiting)) {
                 if (type.isDeclaration() && currentPrintInvisibleSetting) {
                     sb.append("/*DECL*/ ");
                 }
@@ -469,6 +469,30 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 }
             }
             return sb.toString();
+        }
+
+        /**
+         * Returns true if {@code visiting} contains a use of the same type variable as {@code
+         * type}. Distinct uses of one type variable, as {@code @Nullable T} in the bound of {@code
+         * T}, have the same bounds, so printing them again would only repeat those bounds.
+         *
+         * @param type a type variable
+         * @param visiting the types whose components are being printed
+         * @return true if {@code visiting} contains a use of the same type variable as {@code type}
+         */
+        private boolean isVisitingSameTypeVariable(
+                AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
+            Element element = type.getUnderlyingType().asElement();
+            for (AnnotatedTypeMirror other : visiting) {
+                if (other instanceof AnnotatedTypeVariable
+                        && ((AnnotatedTypeVariable) other)
+                                .getUnderlyingType()
+                                .asElement()
+                                .equals(element)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @SideEffectFree
