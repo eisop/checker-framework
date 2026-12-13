@@ -1686,9 +1686,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         TypeMirror boxedNodeType = TypesUtils.boxedPrimitiveBound(nodeType);
         boolean isBoxedPrimitive = TypesUtils.isBoxedPrimitive(boxedNodeType);
         TypeMirror unboxedNodeType = isBoxedPrimitive ? types.unboxedType(boxedNodeType) : nodeType;
-        TypeMirror unboxedDestType =
-                TypesUtils.isBoxedPrimitive(destType) ? types.unboxedType(destType) : destType;
-        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(unboxedDestType)) {
+        // A numeric conditional expression has a primitive type (JLS 15.25.2). A conditional
+        // expression of a boxed type, as b ? x : null for x of type X extends Integer, is a
+        // reference conditional expression, whose operands are not converted.
+        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(destType)) {
             if (unboxedNodeType.getKind() == TypeKind.BYTE
                     && destType.getKind() == TypeKind.SHORT) {
                 if (isBoxedPrimitive) {

@@ -31,6 +31,7 @@ import com.sun.source.util.TreePath;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -310,6 +311,19 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
     @Override
     public AnnotatedTypeMirror visitArrayAccess(ArrayAccessTree tree, AnnotatedTypeFactory f) {
         AnnotatedTypeMirror type = f.getAnnotatedType(tree.getExpression());
+        // The array can have a type variable type whose bound is an array type, as the capture of
+        // ? extends int[].
+        while (type.getKind() == TypeKind.TYPEVAR) {
+            type = ((AnnotatedTypeVariable) type).getUpperBound();
+        }
+        if (type.getKind() == TypeKind.INTERSECTION) {
+            for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) type).getBounds()) {
+                if (bound.getKind() == TypeKind.ARRAY) {
+                    type = bound;
+                    break;
+                }
+            }
+        }
         if (type.getKind() == TypeKind.ARRAY) {
             AnnotatedTypeMirror t = ((AnnotatedArrayType) type).getComponentType();
             t = f.applyCaptureConversion(t);

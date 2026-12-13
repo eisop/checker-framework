@@ -2,6 +2,7 @@ package org.checkerframework.common.value.util;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.TypeKindUtils;
+import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.List;
@@ -43,7 +44,9 @@ public class NumberUtils {
         if (numbers == null) {
             return null;
         }
-        TypeKind typeKind = TypeKindUtils.primitiveOrBoxedToTypeKind(type);
+        // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
+        TypeKind typeKind =
+                TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
         if (typeKind == null) {
             throw new UnsupportedOperationException(type.toString());
         }
@@ -133,7 +136,9 @@ public class NumberUtils {
      * @return the intersection of the given range and the possible values of the given type
      */
     public static Range castRange(TypeMirror type, Range range) {
-        TypeKind typeKind = TypeKindUtils.primitiveOrBoxedToTypeKind(type);
+        // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
+        TypeKind typeKind =
+                TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
         if (typeKind == null) {
             throw new UnsupportedOperationException(type.toString());
         }
