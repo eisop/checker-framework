@@ -43,4 +43,20 @@ public class EisopIssue2722 {
             return "";
         }
     }
+
+    // The type of the enclosing instance in an inner class.
+    static class Outer<E extends Object, F extends @Nullable E> {
+        F f;
+
+        Outer(F f) {
+            this.f = f;
+        }
+
+        class Inner {
+            Object read() {
+                // :: error: (return.type.incompatible)
+                return Outer.this.f;
+            }
+        }
+    }
 }

@@ -31,4 +31,7 @@ public class EisopIssue2722 {
             label4 = this.content;
         }
     }
+
+    // An annotated use of a type variable in its own bound.
+    static class SelfBound<C extends SelfBound<@Untainted C>> {}
 }

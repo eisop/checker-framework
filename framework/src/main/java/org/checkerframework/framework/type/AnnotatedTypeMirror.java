@@ -1225,7 +1225,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             // MyClass<T extends List<T>>, then the type variable is a declaration, i.e. the first
             // T, but the reference to the type variable is a use, i.e. the second T.  When "this"
             // is converted to a use, then both type variables are uses and should be the same
-            // object.
+            // object; a reference with a primary annotation, as @Nullable T, is a shallow copy
+            // with that annotation instead.
             // The code below does this.
             List<AnnotatedTypeMirror> resultTypeArgs = result.getTypeArguments();
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(resultTypeArgs.size());

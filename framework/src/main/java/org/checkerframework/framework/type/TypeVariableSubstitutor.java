@@ -67,7 +67,9 @@ public class TypeVariableSubstitutor {
 
     /**
      * Given a mapping from type variable to its type argument, replace each instance of a type
-     * variable with the given type argument.
+     * variable with the given type argument itself, not a copy. A use with a primary annotation, as
+     * {@code @Nullable T}, is replaced with a shallow copy of the type argument with that
+     * annotation, which shares the components of the type argument.
      *
      * @see #substituteTypeVariable(AnnotatedTypeMirror,
      *     org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable, boolean)
@@ -130,7 +132,11 @@ public class TypeVariableSubstitutor {
          */
         private final List<TypeMirror> typeMirrors;
 
-        /** True if a copy of type argument should be substituted. */
+        /**
+         * True if a copy of type argument should be substituted. If false, the type argument itself
+         * is substituted, or for a use with a primary annotation a shallow copy of it with that
+         * annotation.
+         */
         private final boolean copyArgument;
 
         /**
@@ -216,11 +222,16 @@ public class TypeVariableSubstitutor {
                 Element typeVarElem = original.getUnderlyingType().asElement();
                 AnnotatedTypeMirror argument = elementToArgMap.get(typeVarElem);
                 if (argument != null) {
-                    if (copyArgument || !original.getAnnotationsField().isEmpty()) {
-                        // A use with a primary annotation, as @Nullable E in F extends @Nullable E,
-                        // is substituted by a copy of the argument with that annotation, even if
-                        // type arguments are not copied otherwise.
+                    if (copyArgument) {
                         return substituteTypeVariable(argument, original, typeArgumentsInferred);
+                    } else if (!original.getAnnotationsField().isEmpty()) {
+                        // A use with a primary annotation, as @Nullable E in F extends @Nullable E,
+                        // keeps that annotation. A shallow copy shares the components of the
+                        // argument, as the argument itself is shared otherwise, which keeps a
+                        // recursive type finite.
+                        AnnotatedTypeMirror substitute = argument.shallowCopy();
+                        substitute.replaceAnnotations(original.getAnnotationsField());
+                        return substitute;
                     } else {
                         return argument;
                     }
