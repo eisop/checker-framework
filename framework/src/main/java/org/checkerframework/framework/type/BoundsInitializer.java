@@ -13,8 +13,10 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -109,10 +111,13 @@ public class BoundsInitializer {
         private final AnnotatedTypeFactory atypeFactory;
 
         /**
-         * A map from a Java type variable to its {@link AnnotatedTypeVariable}. Used to set up
-         * recursive type variables.
+         * A map from a Java type variable to its {@link AnnotatedTypeVariable}, whose bounds the
+         * other uses of the type variable share. Used to set up recursive type variables.
          */
         private final Map<TypeVariable, AnnotatedTypeVariable> typeVarToAtm = new HashMap<>();
+
+        /** The type variables in {@link #typeVarToAtm} whose bounds are initialized. */
+        private final Set<TypeVariable> initializedTypeVars = new HashSet<>();
 
         /**
          * A map from a Java wildcard to its {@link AnnotatedWildcardType}. Used to set up recursive
@@ -260,11 +265,23 @@ public class BoundsInitializer {
             t = (TypeVariable) TypeAnnotationUtils.unannotatedType(t);
             AnnotatedTypeVariable annotatedTypeVariable = typeVarToAtm.get(t);
             if (annotatedTypeVariable != null) {
-                return annotatedTypeVariable;
+                if (!initializedTypeVars.contains(t)) {
+                    // A reference within the bounds of the type variable itself is the same
+                    // object, which makes the type recursive.
+                    return annotatedTypeVariable;
+                }
+                // Another reference is a distinct use, which can have its own annotations, as in
+                // `U extends Pair<T, @Nullable T>`. It shares the bounds, so that the bounds are
+                // created once per type variable.
+                AnnotatedTypeVariable use = (AnnotatedTypeVariable) createAnnotatedType(t);
+                use.setLowerBound(annotatedTypeVariable.getLowerBoundField());
+                use.setUpperBound(annotatedTypeVariable.getUpperBoundField());
+                return use;
             }
 
             annotatedTypeVariable = (AnnotatedTypeVariable) createAnnotatedType(t);
             initializeTypeVariable(annotatedTypeVariable);
+            initializedTypeVars.add(t);
 
             return annotatedTypeVariable;
         }

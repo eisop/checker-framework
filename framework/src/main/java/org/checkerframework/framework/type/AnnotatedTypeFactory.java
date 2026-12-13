@@ -7943,12 +7943,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
      * replaced with the capture itself after annotation, also in the bound of such a copy (see
      * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
-     * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
-     * type parameter comes first, so that where possible the captures that a bound refers to have
-     * their annotations when the bound is computed. Only when nested references are cyclic, as in
-     * {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it refers
-     * to in a nested position; the earliest declared one without a remaining direct dependency is
-     * picked.
+     * whatever the order. An annotated nested reference, as in {@code Y extends
+     * Comparable<@Nullable X>}, is a copy of the capture that keeps the annotations of the use,
+     * which requires that the capture has its annotations when the bound is computed; otherwise it
+     * is replaced with the capture, too. So a capture whose declared upper bound refers to no other
+     * remaining type parameter comes first, so that where possible the captures that a bound refers
+     * to have their annotations when the bound is computed. Only when nested references are cyclic,
+     * as in {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it
+     * refers to in a nested position; the earliest declared one without a remaining direct
+     * dependency is picked.
      *
      * <p>The order is taken from the declared bounds rather than from the bounds of the captured
      * type variables: for the result of {@link Types#capture} on a type that javac did not
@@ -8298,6 +8301,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         /** A mapping from a captured type variable to its AnnotatedTypeVariable. */
         private Map<TypeVariable, AnnotatedTypeVariable> capturedTypeVarToAnnotatedTypeVar;
 
+        /** The captured type variable whose bounds are being substituted. */
+        private AnnotatedTypeVariable substituted;
+
         /**
          * Substitutes references to captured type variable in {@code type} using {@code
          * capturedTypeVarToAnnotatedTypeVar}.
@@ -8313,6 +8319,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 AnnotatedTypeVariable type,
                 Map<TypeVariable, AnnotatedTypeVariable> capturedTypeVarToAnnotatedTypeVar) {
             this.capturedTypeVarToAnnotatedTypeVar = capturedTypeVarToAnnotatedTypeVar;
+            this.substituted = type;
             IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> mapping =
                     new IdentityHashMap<>();
             visit(type.getLowerBound(), mapping);
@@ -8336,18 +8343,59 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 visit(upperBound, mapping);
             }
             this.capturedTypeVarToAnnotatedTypeVar = null;
+            this.substituted = null;
         }
 
         @Override
         public AnnotatedTypeMirror visitTypeVariable(
                 AnnotatedTypeVariable original,
                 IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-            AnnotatedTypeMirror cap =
+            AnnotatedTypeVariable cap =
                     capturedTypeVarToAnnotatedTypeVar.get(original.getUnderlyingType());
-            if (cap != null) {
+            if (cap == null) {
+                return super.visitTypeVariable(original, originalToCopy);
+            }
+            if (!isAnnotatedUseOfAnnotatedCapture(original, cap)) {
                 return cap;
             }
-            return super.visitTypeVariable(original, originalToCopy);
+            // Keep the copy, which carries the annotations of the use, and substitute the
+            // captures in its bounds.
+            if (originalToCopy.put(original, original) == null) {
+                if (original.getUpperBoundField() != null) {
+                    original.setUpperBound(visit(original.getUpperBoundField(), originalToCopy));
+                }
+                if (original.getLowerBoundField() != null) {
+                    original.setLowerBound(visit(original.getLowerBoundField(), originalToCopy));
+                }
+            }
+            return original;
+        }
+
+        /**
+         * Returns true if {@code typeVar} is a copy of {@code capture} that was made after {@code
+         * capture} was annotated and whose primary annotations differ from those of {@code
+         * capture}. Such a copy is the substitute for an annotated use of a type parameter, as
+         * {@code @Nullable T} in {@code U extends List<@Nullable T>}; replacing it with the capture
+         * would lose the annotations of the use.
+         *
+         * <p>A copy of the capture whose bounds are being substituted, or of a capture that is not
+         * annotated yet, was made before that capture had its bounds, so it cannot be kept. That is
+         * only the case for a reference to a type parameter in its own bound and for cyclic nested
+         * references.
+         *
+         * @param typeVar a type variable whose underlying type is that of {@code capture}
+         * @param capture a captured type variable
+         * @return true if {@code typeVar} must be kept rather than replaced with {@code capture}
+         */
+        private boolean isAnnotatedUseOfAnnotatedCapture(
+                AnnotatedTypeVariable typeVar, AnnotatedTypeVariable capture) {
+            @SuppressWarnings("interning:not.interned") // reference comparisons of types
+            boolean isCopyOfOther = typeVar != capture && capture != substituted;
+            return isCopyOfOther
+                    && capture.getUpperBoundField() != null
+                    && !typeVar.getAnnotationsField().isEmpty()
+                    && !AnnotationUtils.areSame(
+                            typeVar.getAnnotationsField(), capture.getAnnotationsField());
         }
 
         @SuppressWarnings({

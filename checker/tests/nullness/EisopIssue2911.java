@@ -1,0 +1,131 @@
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+import java.util.List;
+
+// The capture of a wildcard keeps the annotation on a use of a type variable in the bound of the
+// type parameter, as @Nullable T in U extends Pair<T, @Nullable T>, and that annotation does not
+// apply to the other uses of the type variable in that bound.
+class EisopIssue2911 {
+    static class Pair<A extends @Nullable Object, B extends @Nullable Object> {
+        A first;
+        B second;
+
+        Pair(A a, B b) {
+            first = a;
+            second = b;
+        }
+    }
+
+    abstract static class Second<T extends Object, U extends Pair<T, @Nullable T>> {
+        abstract U get();
+    }
+
+    abstract static class First<T extends Object, U extends Pair<@Nullable T, T>> {
+        abstract U get();
+    }
+
+    // The type parameter that the bound refers to is declared later.
+    abstract static class Later<U extends Pair<T, @Nullable T>, T extends Object> {
+        abstract U get();
+    }
+
+    abstract static class NonNullUse<T extends @Nullable Object, U extends Pair<T, @NonNull T>> {
+        abstract U get();
+    }
+
+    abstract static class Nested<T extends Object, U extends List<Pair<T, @Nullable T>>> {
+        abstract U get();
+    }
+
+    abstract static class InWildcard<T extends Object, U extends List<? extends @Nullable T>> {
+        abstract U get();
+    }
+
+    abstract static class Direct<T extends Object, U extends @Nullable T> {
+        abstract U get();
+    }
+
+    void second(Second<?, ?> c) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+    }
+
+    void secondExtends(Second<? extends Object, ?> c, Second<? extends String, ?> d) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+        d.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        d.get().second.hashCode();
+    }
+
+    void secondSuper(Second<? super String, ?> c) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+    }
+
+    void secondBoth(
+            Second<?, ? extends Pair<?, ?>> c, Second<String, ?> d, Second<?, ? extends Object> e) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+        d.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        d.get().second.hashCode();
+        e.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        e.get().second.hashCode();
+    }
+
+    void first(First<?, ?> c) {
+        // :: error: (dereference.of.nullable)
+        c.get().first.hashCode();
+        c.get().second.hashCode();
+    }
+
+    void later(Later<?, ?> c) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+    }
+
+    void nonNullUse(NonNullUse<?, ?> c, NonNullUse<? extends @Nullable Object, ?> d) {
+        // :: error: (dereference.of.nullable)
+        c.get().first.hashCode();
+        c.get().second.hashCode();
+        // :: error: (dereference.of.nullable)
+        d.get().first.hashCode();
+        d.get().second.hashCode();
+    }
+
+    void nested(Nested<?, ?> c) {
+        c.get().get(0).first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().get(0).second.hashCode();
+    }
+
+    void inWildcard(InWildcard<?, ?> c) {
+        // :: error: (dereference.of.nullable)
+        c.get().get(0).hashCode();
+    }
+
+    void direct(Direct<?, ?> c) {
+        // :: error: (dereference.of.nullable)
+        c.get().hashCode();
+    }
+
+    // Without wildcards: the two uses of T in the bound of U are distinct.
+    void noWildcard(
+            Second<String, Pair<String, @Nullable String>> c,
+            // :: error: (type.argument.type.incompatible)
+            Second<String, Pair<String, String>> d,
+            // :: error: (type.argument.type.incompatible)
+            Second<String, Pair<@Nullable String, @Nullable String>> e) {
+        c.get().first.hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().second.hashCode();
+    }
+}
