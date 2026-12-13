@@ -63,7 +63,8 @@ public class ValueCheckerUtils {
             TypeMirror castTo,
             boolean isUnsigned,
             ValueAnnotatedTypeFactory atypeFactory) {
-        // A value of a type variable, as X for <X extends Character>, has the class of its bound.
+        // The values of a type-variable type, as X for <X extends Character>, are converted to the
+        // class of its boxed primitive bound.
         TypeMirror castToType = TypesUtils.boxedPrimitiveBound(castTo);
         Class<?> castType = TypesUtils.getClassFromType(castToType);
         List<?> values;

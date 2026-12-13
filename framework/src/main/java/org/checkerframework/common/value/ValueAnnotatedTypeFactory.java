@@ -347,8 +347,8 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     protected void applyInferredAnnotations(AnnotatedTypeMirror type, CFValue inferred) {
         // Inference can widen an IntRange beyond the values possible for the Java type. Change the
         // annotation here so it is no wider than is possible.
-        // A value of a type variable or wildcard, as X for <X extends Integer>, is a value of its
-        // boxed primitive bound.
+        // A value of a type-variable or wildcard type, as X for <X extends Integer>, is converted
+        // through its boxed primitive bound.
         TypeMirror t = TypesUtils.boxedPrimitiveBound(inferred.getUnderlyingType());
         AnnotationMirrorSet inferredAnnos = inferred.getAnnotations();
         AnnotationMirror intRange =

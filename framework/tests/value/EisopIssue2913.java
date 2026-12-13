@@ -1,6 +1,6 @@
-// Operands of a type-variable type with a primary Value annotation, or bounded by a boxed primitive
-// type, have the values of their annotation, of the class of the bound, and are checked against
-// Value annotations.
+// An operand of a type-variable type with a primary Value annotation has the values of that
+// annotation, converted through the boxed primitive bound of the type variable, and is checked
+// against Value annotations.
 
 import org.checkerframework.common.value.qual.BoolVal;
 import org.checkerframework.common.value.qual.IntRange;

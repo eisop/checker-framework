@@ -507,8 +507,8 @@ public class ValueVisitor extends BaseTypeVisitor<ValueAnnotatedTypeFactory> {
             return false;
         }
 
-        // A value of a type variable or wildcard, as X for <X extends Integer>, is a value of its
-        // boxed primitive bound.
+        // A value of a type-variable or wildcard type, as X for <X extends Integer>, is converted
+        // through its boxed primitive bound.
         TypeMirror numericType = TypesUtils.boxedPrimitiveBound(type.getUnderlyingType());
         if (AnnotationUtils.areSameByName(anno, ValueAnnotatedTypeFactory.INTRANGE_NAME)) {
             if (TypesUtils.isIntegralPrimitiveOrBoxed(numericType)) {
