@@ -19,6 +19,11 @@ public class PolyResolverTest extends CheckerFrameworkPerDirectoryTest {
         super(testFiles, PolyResolverChecker.class, "polyresolver");
     }
 
+    /**
+     * Returns the directories of the test files.
+     *
+     * @return the directories of the test files
+     */
     @Parameters
     public static String[] getTestDirs() {
         return new String[] {"polyresolver"};
