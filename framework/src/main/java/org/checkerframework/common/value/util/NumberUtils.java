@@ -21,8 +21,8 @@ public class NumberUtils {
     /**
      * Converts a {@code List<A>} to a {@code List<B>}, where A and B are numeric types.
      *
-     * @param type the type to cast to; for a type variable, wildcard, or intersection type, the
-     *     boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
+     * @param type the type to cast to; a type variable, wildcard, or intersection type stands for
+     *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param numbers the numbers to cast to the given type
      * @return a list of numbers of the given type
      */
@@ -34,8 +34,8 @@ public class NumberUtils {
     /**
      * Converts a {@code List<A>} to a {@code List<B>}, where A and B are numeric types.
      *
-     * @param type the type to cast to; for a type variable, wildcard, or intersection type, the
-     *     boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
+     * @param type the type to cast to; a type variable, wildcard, or intersection type stands for
+     *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param isUnsigned if true, treat {@code type} as unsigned
      * @param numbers the numbers to cast to the given type
      * @return a list of numbers of the given type
@@ -133,8 +133,8 @@ public class NumberUtils {
      * Returns a range that restricts the given range to the given type. That is, return the range
      * resulting from casting a value with the given range.
      *
-     * @param type the type for the cast; the result will be within it. For a type variable,
-     *     wildcard, or intersection type, the boxed primitive type among its bounds (see {@link
+     * @param type the type for the cast; the result will be within it. A type variable, wildcard,
+     *     or intersection type stands for the boxed primitive type among its bounds (see {@link
      *     TypesUtils#boxedPrimitiveBound})
      * @param range the original range; the result will be within it
      * @return the intersection of the given range and the possible values of the given type

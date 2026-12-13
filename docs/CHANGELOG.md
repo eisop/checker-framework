@@ -515,6 +515,13 @@ for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Charact
 type-variable type without a Value qualifier. The result of `x.length()` and the length of
 `new int[x]` use the qualifier of the upper bound of the type variable.
 
+They also no longer crash on an operand of a type-variable type with a primary Value annotation, as
+`x + 1` or `new int[x]` for `@IntVal(3) X x` and `<X extends Integer>`: its values are converted
+through the boxed primitive bound of the type variable, as javac unboxes such an operand. The
+Nullness Checker no longer crashes on a conditional expression of a boxed type with an operand of a
+type-variable type, as `b ? x : null` for `X extends Integer`, or on an array access through a
+captured type variable bounded by an array type.
+
 Capture conversion annotates the capture for a type parameter after the capture for the type
 parameter that is its declared bound, as the capture for `X` before that for `Y` for
 `Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
@@ -551,12 +558,6 @@ The bounds of a wildcard written in the target type of a cast are now checked ag
 for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
-
-The Value and Index Checkers no longer crash on an operand of a type-variable type with a primary
-Value annotation, as `x + 1` or `new int[x]` for `@IntVal(3) X x` and `<X extends Integer>`: such a
-type has the values of its bound. The Nullness Checker no longer crashes on a conditional expression
-of a boxed type with an operand of a type-variable type, as `b ? x : null` for `X extends Integer`,
-or on an array access through a captured type variable bounded by an array type.
 
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as

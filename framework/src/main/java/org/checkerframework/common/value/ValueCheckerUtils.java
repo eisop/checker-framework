@@ -51,8 +51,8 @@ public class ValueCheckerUtils {
      * Returns a list of the values of an annotation, and then cast the values to a given type.
      *
      * @param anno the annotation that contains values
-     * @param castTo the unannotated type that is casted to; for a type variable, wildcard, or
-     *     intersection type, the boxed primitive type among its bounds (see {@link
+     * @param castTo the unannotated type that is casted to; a type variable, wildcard, or
+     *     intersection type stands for the boxed primitive type among its bounds (see {@link
      *     TypesUtils#boxedPrimitiveBound})
      * @param isUnsigned true if the type being casted to is unsigned
      * @param atypeFactory the type factory
@@ -63,7 +63,7 @@ public class ValueCheckerUtils {
             TypeMirror castTo,
             boolean isUnsigned,
             ValueAnnotatedTypeFactory atypeFactory) {
-        // Values of a type-variable type, as X extends Character, have the class of its bound.
+        // A value of a type variable, as X for <X extends Character>, has the class of its bound.
         TypeMirror castToType = TypesUtils.boxedPrimitiveBound(castTo);
         Class<?> castType = TypesUtils.getClassFromType(castToType);
         List<?> values;
