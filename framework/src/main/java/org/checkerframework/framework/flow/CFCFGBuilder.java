@@ -23,6 +23,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.Collection;
 
@@ -216,10 +217,10 @@ public class CFCFGBuilder extends CFGBuilder {
             // also triggered when the type from the element is not an array, which can occur
             // if the declaration of the local is a generic, such as in
             // framework/tests/all-systems/java8inference/Issue1775.java.
-            // Getting the type from the expression itself guarantees the result will be an array.
+            // The type of the expression is an array type or, as for the capture of
+            // ? extends int[], a type variable or wildcard whose upper bound is an array type.
             if (type == null || type.getKind() != TypeKind.ARRAY) {
-                TypeMirror expressionType = TreeUtils.typeOf(expression);
-                type = expressionType;
+                type = TypesUtils.upperBound(TreeUtils.typeOf(expression));
             }
 
             assert (type instanceof ArrayType) : "array types must be represented by ArrayType";

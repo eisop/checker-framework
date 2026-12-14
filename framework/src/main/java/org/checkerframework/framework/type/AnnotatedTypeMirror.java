@@ -1225,7 +1225,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             // MyClass<T extends List<T>>, then the type variable is a declaration, i.e. the first
             // T, but the reference to the type variable is a use, i.e. the second T.  When "this"
             // is converted to a use, then both type variables are uses and should be the same
-            // object.
+            // object; a reference with a primary annotation, as @Nullable T, is a qualified copy
+            // with that annotation instead, which shares the components of the type variable.
             // The code below does this.
             List<AnnotatedTypeMirror> resultTypeArgs = result.getTypeArguments();
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(resultTypeArgs.size());
@@ -1233,15 +1234,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
                 mapping.put(typeVar.getUnderlyingType(), typeVar);
             }
-            for (AnnotatedTypeMirror typeArg : resultTypeArgs) {
-                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
-                AnnotatedTypeMirror upperBound =
-                        atypeFactory
-                                .getTypeVarSubstitutor()
-                                .substituteWithoutCopyingTypeArguments(
-                                        mapping, typeVar.getUpperBound());
-                typeVar.setUpperBound(upperBound);
-            }
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(mapping, resultTypeArgs);
 
             return result;
         }
@@ -1310,13 +1305,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                     typeArgs.add(atmWild);
                     typeParameterToWildcard.put(typeParameterVar, atmWild);
                 }
-                TypeVariableSubstitutor suber = atypeFactory.getTypeVarSubstitutor();
-                for (AnnotatedTypeMirror atm : typeArgs) {
-                    AnnotatedWildcardType wildcardType = (AnnotatedWildcardType) atm;
-                    wildcardType.setExtendsBound(
-                            suber.substituteWithoutCopyingTypeArguments(
-                                    typeParameterToWildcard, wildcardType.getExtendsBound()));
-                }
+                atypeFactory
+                        .getTypeVarSubstitutor()
+                        .substituteInBoundsWithoutCopyingTypeArguments(
+                                typeParameterToWildcard, typeArgs);
             } else if (isDeclaration()) {
                 for (TypeMirror javaTypeArg : javaTypeArgs) {
                     AnnotatedTypeMirror typeArg =
@@ -2243,11 +2235,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             result.declaration = false;
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(4);
             mapping.put(getUnderlyingType(), result);
-            AnnotatedTypeMirror upperBound =
-                    atypeFactory
-                            .getTypeVarSubstitutor()
-                            .substituteWithoutCopyingTypeArguments(mapping, result.getUpperBound());
-            result.setUpperBound(upperBound);
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(
+                            mapping, Collections.singletonList(result));
 
             return result;
         }

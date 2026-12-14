@@ -500,7 +500,8 @@ now checked with its inferred type arguments, as a diamond is. Its result was th
 
 Type argument inference no longer crashes for `id(new Box(m))`, `id(rawBox.gm(m))`, and
 `rawBox.new Inner(id(m))`, where the constructors and the method `gm` of the raw type `Box` and its
-inner class `Inner` are generic.
+inner class `Inner` are generic. It also no longer crashes for a diamond creation of an inner class
+with an explicit enclosing instance as an argument, as `just(this.new Inner<>())`.
 
 The least upper bound of a conditional expression no longer crashes when javac considers its
 operands members of a raw type but their type arguments are known, as for
@@ -508,6 +509,57 @@ operands members of a raw type but their type arguments are known, as for
 
 The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
 such as `t == "a"` where `t` has type `T extends String`.
+
+The Value and Index Checkers no longer crash on `x.length()` for `X extends String`, on `new int[x]`
+for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Character`, where `x` has a
+type-variable type without a Value qualifier. The result of `x.length()` and the length of
+`new int[x]` use the qualifier of the upper bound of the type variable.
+
+They also no longer crash on an operand of a type-variable type with a primary Value annotation, as
+`x + 1` or `new int[x]` for `@IntVal(3) X x` and `<X extends Integer>`: its values are converted
+through the boxed primitive bound of the type variable, as javac unboxes such an operand, and the
+Index Checker no longer crashes on an invalid `@IntRange` on such an operand. No checker crashes
+anymore on a conditional expression of a boxed type with an operand of a type-variable type, as
+`b ? x : null` for `X extends Integer`, on a logical operator such as `r &= x` for
+`X extends Boolean`, or on an array access or enhanced `for` loop through a captured type variable
+bounded by an array type.
+
+Capture conversion annotates the capture for a type parameter after the capture for the type
+parameter that is its declared bound, as the capture for `X` before that for `Y` for
+`Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
+cyclic. In the other order the bound of the capture for `Y` was unannotated, and the Checker
+Framework crashed with a `NullPointerException` when it compared such types. Type argument
+inference no longer crashes for such captures over the capture of a `? super` wildcard.
+
+The type of an inner member class named in a subclass of the class that declares it, as `Inner`,
+`Inner.Deep<Integer>`, or `Sub.Inner` in `class Sub extends Outer<@Nullable String>`, now has the
+enclosing type `Outer<@Nullable String>`, with the annotations of the superclass, instead of
+`Outer<String>` with defaulted annotations or, for a generic member class such as `Deep`, the raw
+`Outer`. The Value and Index Checkers crashed on members of such a type, and other checkers missed
+errors or reported false positives for them.
+
+The explicit type arguments of a method or constructor invocation or of a method reference are now
+validated like other written types, as `Box<@Nullable String>` in `this.<Box<@Nullable String>>m()`
+for `Box<T extends @NonNull Object>`, which was accepted; this also reports other invalid types
+there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The explicit
+type arguments of a method reference are now checked against the bounds of the type parameters of
+the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the type before `::`,
+as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
+`Outer<Box<@Nullable String>>.Inner`, is validated with its enclosing type arguments also as an
+explicit type argument, before `::`, and in `instanceof`. For a constructor reference, as
+`@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
+qualifiers of the constructor, as for a `new` expression.
+
+The type of `this` in a field initializer or initializer block, and of `Outer.this` in an inner,
+anonymous or local class, keeps the annotations written on the uses of type variables in the bounds
+of the type parameters of the class, as `@Nullable E` in `F extends @Nullable E`. It lost them, so
+`Object label = this.content;` for a field `F content` was accepted, and an override of `toString()`
+in such a class got a false `override.receiver.invalid`.
+
+The bounds of a wildcard written in the target type of a cast are now checked against each other, as
+for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
+includes the bound of the type parameter as the implicit upper bound, as for
+`(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
 The least upper bound of a conditional expression whose operands javac considers members of a raw
 type no longer crashes when the type argument of the lub is a type variable with an intersection
@@ -524,6 +576,11 @@ need not hold when the function is invoked. Every such method reference is repor
 the analysis of the equivalent lambda establishes the precondition, or where the functional
 interface method has a precondition that implies it. The Lock Checker reports a method reference to
 a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
+
+The Value and Index Checkers no longer crash with "Invalid Range" for an `@IntRange` whose `from` is
+greater than its `to` on a non-integral type, as an unbounded wildcard in
+`List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
+`from.greater.than.to`, as elsewhere.
 
 ### Implementation details
 
@@ -581,6 +638,18 @@ every JDK version N, not just for a fixed list of versions.
 Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
 `SystemUtil.jreVersion` with N instead.
 
+Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
+
+New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
+class is found.
+
+New method `QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType,
+AnnotatedExecutableType)` resolves polymorphic qualifiers of a member reference with the
+annotations written on the constructed type of a constructor reference. Its default implementation,
+and that of `AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override
+of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
+returns those annotations.
+
 ### Closed issues
 
 eisop#2390
@@ -596,8 +665,12 @@ eisop#2691
 eisop#2692
 eisop#2693
 eisop#2695
+eisop#2708
 eisop#2720
 eisop#2721
+eisop#2722
+eisop#2724
+eisop#2725
 eisop#2730
 eisop#2733
 eisop#2735
@@ -605,9 +678,12 @@ eisop#2736
 eisop#2737
 eisop#2738
 eisop#2743
+eisop#2745
+eisop#2746
 eisop#2748
 eisop#2749
 eisop#2751
+eisop#2754
 eisop#2755
 eisop#2756
 eisop#2757
@@ -644,13 +720,23 @@ eisop#2837
 eisop#2849
 eisop#2852
 eisop#2853
+eisop#2860
 eisop#2864
 eisop#2870
 eisop#2871
 eisop#2873
 eisop#2874
 eisop#2875
+eisop#2877
 eisop#2894
+eisop#2896
+eisop#2900
+eisop#2913
+eisop#2915
+eisop#2916
+eisop#2939
+eisop#2940
+eisop#2941
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
