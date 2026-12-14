@@ -18,6 +18,8 @@ public class EisopIssue2921<T> {
 
     <U extends T, V extends U> void transitive() {}
 
+    <U extends T, V extends @NonNull U> void annotatedTransitive() {}
+
     // :: error: (type.argument.type.incompatible)
     Consumer<EisopIssue2921<String>> raw = EisopIssue2921::<@Nullable String>unused;
 
@@ -55,4 +57,19 @@ public class EisopIssue2921<T> {
     Consumer<EisopIssue2921<String>> rawTransitiveBad =
             // :: error: (type.argument.type.incompatible)
             EisopIssue2921::<String, @Nullable String>transitive;
+
+    // The same with an annotated use of the method's type parameter in the bound.
+    Consumer<EisopIssue2921<String>> rawAnnotatedTransitive =
+            EisopIssue2921::<String, String>annotatedTransitive;
+
+    Consumer<EisopIssue2921<String>> rawAnnotatedTransitiveBad =
+            // :: error: (type.argument.type.incompatible)
+            EisopIssue2921::<String, @Nullable String>annotatedTransitive;
+
+    Consumer<EisopIssue2921<String>> writtenAnnotatedTransitive =
+            EisopIssue2921<String>::<String, String>annotatedTransitive;
+
+    Consumer<EisopIssue2921<String>> writtenAnnotatedTransitiveBad =
+            // :: error: (type.argument.type.incompatible)
+            EisopIssue2921<String>::<String, @Nullable String>annotatedTransitive;
 }
