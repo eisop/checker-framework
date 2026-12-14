@@ -2,6 +2,7 @@ package org.checkerframework.common.value.util;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.TypeKindUtils;
+import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.List;
@@ -20,7 +21,8 @@ public class NumberUtils {
     /**
      * Converts a {@code List<A>} to a {@code List<B>}, where A and B are numeric types.
      *
-     * @param type the type to cast to
+     * @param type the type to cast to; a type variable, wildcard, or intersection type stands for
+     *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param numbers the numbers to cast to the given type
      * @return a list of numbers of the given type
      */
@@ -32,7 +34,8 @@ public class NumberUtils {
     /**
      * Converts a {@code List<A>} to a {@code List<B>}, where A and B are numeric types.
      *
-     * @param type the type to cast to
+     * @param type the type to cast to; a type variable, wildcard, or intersection type stands for
+     *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param isUnsigned if true, treat {@code type} as unsigned
      * @param numbers the numbers to cast to the given type
      * @return a list of numbers of the given type
@@ -43,7 +46,9 @@ public class NumberUtils {
         if (numbers == null) {
             return null;
         }
-        TypeKind typeKind = TypeKindUtils.primitiveOrBoxedToTypeKind(type);
+        // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
+        TypeKind typeKind =
+                TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
         if (typeKind == null) {
             throw new UnsupportedOperationException(type.toString());
         }
@@ -128,12 +133,16 @@ public class NumberUtils {
      * Returns a range that restricts the given range to the given type. That is, return the range
      * resulting from casting a value with the given range.
      *
-     * @param type the type for the cast; the result will be within it
+     * @param type the type for the cast; the result will be within it. A type variable, wildcard,
+     *     or intersection type stands for the boxed primitive type among its bounds (see {@link
+     *     TypesUtils#boxedPrimitiveBound})
      * @param range the original range; the result will be within it
      * @return the intersection of the given range and the possible values of the given type
      */
     public static Range castRange(TypeMirror type, Range range) {
-        TypeKind typeKind = TypeKindUtils.primitiveOrBoxedToTypeKind(type);
+        // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
+        TypeKind typeKind =
+                TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
         if (typeKind == null) {
             throw new UnsupportedOperationException(type.toString());
         }

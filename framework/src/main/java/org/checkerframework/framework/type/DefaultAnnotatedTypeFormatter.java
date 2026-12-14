@@ -420,6 +420,13 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
         public String visitTypeVariable(
                 AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
             StringBuilder sb = new StringBuilder();
+            if (!type.isDeclaration()) {
+                // The qualifier of a qualified use, as in "@Nullable T". The verbose form also
+                // shows its effect on the bounds.
+                sb.append(
+                        annoFormatter.formatAnnotationString(
+                                type.getAnnotationsField(), currentPrintInvisibleSetting));
+            }
             if (TypesUtils.isCapturedTypeVariable(type.underlyingType)) {
                 // underlyingType.toString() has this form: "capture#826 of ? extends
                 // java.lang.Object".
@@ -436,10 +443,12 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 sb.append("capture#0")
                         .append(getCaptureConversionId((TypeVariable) type.underlyingType));
             } else {
-                sb.append(type.underlyingType);
+                // Not underlyingType.toString(), which includes the type annotations that javac
+                // knows, fully qualified; the annotations of this type are printed above.
+                sb.append(((TypeVariable) type.underlyingType).asElement().getSimpleName());
             }
 
-            if (!visiting.contains(type)) {
+            if (!visiting.contains(type) && !isVisitingSameTypeVariable(type, visiting)) {
                 if (type.isDeclaration() && currentPrintInvisibleSetting) {
                     sb.append("/*DECL*/ ");
                 }
@@ -460,6 +469,31 @@ public class DefaultAnnotatedTypeFormatter implements AnnotatedTypeFormatter {
                 }
             }
             return sb.toString();
+        }
+
+        /**
+         * Returns true if {@code visiting} contains a use of the same type variable as {@code
+         * type}. Distinct uses of one type variable, as {@code @Nullable T} in the bound of {@code
+         * T}, have the same bounds up to their primary annotations, which are printed on the use,
+         * so printing the bounds again would only repeat them.
+         *
+         * @param type a type variable
+         * @param visiting the types whose components are being printed
+         * @return true if {@code visiting} contains a use of the same type variable as {@code type}
+         */
+        private boolean isVisitingSameTypeVariable(
+                AnnotatedTypeVariable type, Set<AnnotatedTypeMirror> visiting) {
+            Element element = type.getUnderlyingType().asElement();
+            for (AnnotatedTypeMirror other : visiting) {
+                if (other instanceof AnnotatedTypeVariable
+                        && ((AnnotatedTypeVariable) other)
+                                .getUnderlyingType()
+                                .asElement()
+                                .equals(element)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @SideEffectFree

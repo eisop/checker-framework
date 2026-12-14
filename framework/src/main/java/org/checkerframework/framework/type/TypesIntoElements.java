@@ -65,7 +65,13 @@ public final class TypesIntoElements {
         Symbol.ClassSymbol csym = (Symbol.ClassSymbol) TreeUtils.elementFromDeclaration(tree);
         Types types = processingEnv.getTypeUtils();
 
-        storeTypeParameters(processingEnv, types, atypeFactory, tree.getTypeParameters(), csym);
+        // The types of unchecked code are not stored: they are not the result of type-checking,
+        // and stored into the element they would look written, both to a client of the class
+        // file and to the type factories of this compilation, which read the written qualifiers
+        // of an element with AnnotatedTypeFactory#fromElement.
+        if (!atypeFactory.hasUncheckedDefaults(csym)) {
+            storeTypeParameters(processingEnv, types, atypeFactory, tree.getTypeParameters(), csym);
+        }
 
         /* TODO: storing extends/implements types results in
          * a strange error e.g. from the Nullness Checker.
@@ -89,15 +95,30 @@ public final class TypesIntoElements {
 
         for (Tree mem : tree.getMembers()) {
             if (mem instanceof MethodTree) {
-                storeMethod(processingEnv, types, atypeFactory, (MethodTree) mem);
+                if (!atypeFactory.hasUncheckedDefaults(
+                        TreeUtils.elementFromDeclaration((MethodTree) mem))) {
+                    storeMethod(processingEnv, types, atypeFactory, (MethodTree) mem);
+                }
             } else if (mem instanceof VariableTree) {
-                storeVariable(processingEnv, types, atypeFactory, (VariableTree) mem);
+                if (!atypeFactory.hasUncheckedDefaults(
+                        TreeUtils.elementFromDeclaration((VariableTree) mem))) {
+                    storeVariable(processingEnv, types, atypeFactory, (VariableTree) mem);
+                }
             } else {
                 // System.out.println("Unhandled member tree: " + mem);
             }
         }
     }
 
+    /**
+     * Stores the annotated types of the return type, receiver, parameters, throws clauses, and type
+     * parameters of {@code meth} into its symbol.
+     *
+     * @param processingEnv the processing environment
+     * @param types the type utilities
+     * @param atypeFactory the type factory
+     * @param meth the method to store the types of
+     */
     private static void storeMethod(
             ProcessingEnvironment processingEnv,
             Types types,

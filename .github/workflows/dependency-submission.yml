@@ -33,10 +33,14 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: '21'
           distribution: 'zulu'
+
+      # After setup-java, which writes its own ~/.m2/settings.xml.
+      - name: Use Google's mirror of Maven Central
+        uses: ./.github/actions/maven-central-mirror
 
       - name: Generate and submit dependency graph
         uses: gradle/actions/dependency-submission@v6

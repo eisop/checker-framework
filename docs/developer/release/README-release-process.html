@@ -110,34 +110,21 @@ Answering 'no' to a prompt does not exit the script unless otherwise indicated.
     to <a href="https://github.com/eisop/checker-framework/security/dependabot">https://github.com/eisop/checker-framework/security/dependabot</a>
     and if there are any reports, try to update the responsible packages.
   </li>
-  <li>
-    <b>Update stubparser.</b> If there has been
-    a <a href="https://github.com/javaparser/javaparser/releases">JavaParser
-    release</a> since the last Checker Framework
-    release, <a href="https://github.com/eisop/stubparser#updating-from-upstream-javaparser">update
-    Stubparser from JavaParser</a>.
-    Do this on your own computer; it doesn't have to be done in the Release Docker image.
-  </li>
   <li>On your own computer, update the Checker Framework source code <em>in the <code>master</code> branch</em>:
     <ul>
       <li>
-        <b>Update the AWS Java SDK BOM dependency.</b> In file <code>checker/build.gradle</code>,
-        edit the <code>com.amazonaws:aws-java-sdk-bom</code> dependency to be the latest version
-        number at
-        <a href="https://mvnrepository.com/artifact/com.amazonaws/aws-java-sdk">https://mvnrepository.com/artifact/com.amazonaws/aws-java-sdk</a>.
-        (The next time Dependabot opens a pull request for that dependency, you
-        might need to respond <code>@dependabot ignore this dependency</code> to
-        prevent such pull requests for the next month.)
-      </li>
-      <li>
         <b>Update the Checker Framework change log</b>, which also covers the Annotation File Utilities, by following the instructions
         at <a href="#content_guidelines">content guidelines</a>.
+        Leave the date in the heading of the release's section,
+        <code>## Version VERSION (DATE)</code>, as it is: release_build sets it to the release
+        date, the date in UTC, as in the rest of the documentation.
       </li>
       <li> <b>Update the Checker Framework version number</b>
         in <code>checker-framework/release.gradle</code>,
         in the <code>ext</code> block: set <code>releaseVersion</code> to the version
         being released, such as <code>1.2.3-eisop4</code>, without <code>-SNAPSHOT</code>.
-        (Usually it already is: it is set to the next release after each release.)
+        (Usually it already is: release_push opens a pull request that sets it to the next
+        release after each release.)
         The build's version is <code>releaseVersion</code> when Gradle is run
         with <code>-Prelease=true</code>, as the release scripts do,
         and <code>releaseVersion</code> followed by <code>-SNAPSHOT</code> otherwise.
@@ -164,7 +151,6 @@ CFValue
 BaseTypeVisitor
 BaseTypeChecker
 SourceChecker
-MultigraphQualifierHierarchy
 AbstractQualifierPolymorphism
 AnnotationUtils
 TreeAnnotator
@@ -181,87 +167,102 @@ TreeAnnotator
       </li>
     </ul>
   <li>
-      <strong>Log into the <a href="#release_docker">Release Docker image</a></strong> and ensure you are using <b>JDK 8</b> (so that <code>javac.jar</code> is copied to the distribution)<br/>
-      <code>TODO<br/></code>
+      <strong>Use JDK 21 or later.</strong>  <code>release_vars.py</code> sets
+      <code>JAVA_HOME</code> to <code>$JAVA_21_HOME</code>, by default
+      <code>/usr/lib/jvm/java-21-openjdk/</code>.  The <code>framework-errorprone</code>
+      subproject (the Checker Framework as an Error Prone plugin) is part of the build only on
+      JDK 21 or later (it is gated in <code>settings.gradle</code>), so release_build checks the
+      JDK's version.
   </li>
   <li>
-      <strong>Note: JDK version for the Maven-publish step.</strong>
-      The <code>framework-errorprone</code> subproject (the Checker Framework as an
-      Error Prone plugin) is part of the build only when the build JDK is 21 or newer
-      (it is gated in <code>settings.gradle</code>).  The Maven-publish step
-      (<code>./gradlew publish</code>, below) therefore
-      must run on <b>JDK 21 or later</b>; otherwise that artifact is silently excluded
-      and not published.  No per-artifact change is needed, since <code>publish</code>
-      picks up every subproject that has a publishing block.
+      <strong>Check your setup on the machine that runs the release.</strong>
+      Do this even if you have released before, especially on a new machine.  It needs, as in the
+      <a href="#pre_release_checklist">Pre-release Checklist</a>:
+      <ul>
+        <li><code>signing.gnupg.keyName</code>, <code>SONATYPE_NEXUS_USERNAME</code>, and
+          <code>SONATYPE_NEXUS_PASSWORD</code> in <code>~/.gradle/gradle.properties</code>,
+          and the secret key in gpg, with its current public key on
+          <code>keyserver.ubuntu.com</code>;</li>
+        <li>permission to push to <code>git@github.com:eisop/checker-framework.git</code>,
+          and <code>git config user.name</code> and <code>user.email</code>;</li>
+        <li>JDK 21 or later at <code>$JAVA_21_HOME</code>;</li>
+        <li><code>gh</code>, logged in with <code>gh auth login</code>, which posts the GitHub release
+          and publishes the web site.</li>
+      </ul>
+      release_build checks all of these in its step 2, before the build, and stops if one is
+      missing; gpg may ask for your passphrase there.
   </li>
   <li>
       <strong>In a user-specific temporary directory, clone/update the Checker Framework repository (it contains the release scripts).</strong><br/>
       <!-- This isn't a <pre> block because that formats differently than commands. -->
       <code>mkdir -p /tmp/$USER/cf-release<br/></code>
-      <code>chown -R :types_www /tmp/$USER/cf-release<br/></code>
-      <code>chmod -R g+rw /tmp/$USER/cf-release<br/></code>
       <code>cd /tmp/$USER/cf-release<br/></code>
       <code>test -d checker-framework && (cd checker-framework && git pull --ff-only --quiet) || git clone --quiet https://github.com/eisop/checker-framework.git<br/></code>
       <code>cd checker-framework/docs/developer/release<br/></code>
+      To use another directory, set the environment variable <code>CF_RELEASE_DIR</code> to it
+      before running the release scripts.
   </li>
-  <li><strong>Run release_build</strong> to create the release artifacts and place them in the development website<br/>
+  <li><strong>Run release_build</strong> to build the release in a clone, commit it, and tag it.
+      It does not push anything; nothing is on GitHub yet.<br/>
       <code>git pull && python3 release_build.py</code><br/><br/>
-      For verbose debugging output, use the <code>--debug</code> option.<br/><br/>
+      <code>--dry-run</code> builds the clone of the release scripts unattended, without
+      credentials: it answers every question with its default and skips the checks of the
+      signing key, the Maven Central token, and access to GitHub.  CI runs it, followed by
+      <code>release_push.py --dry-run</code>; see <code>checker/bin-devel/test-release.sh</code>.
+      <br/><br/>
       <strong>Note:</strong> release_build deploys the release to your local Maven repository
       (for the Maven sanity check in release_push) with <code>-Prelease=true</code>, which signs
       the artifacts.  Set up your signing key, as for the Maven Central publish step below,
-      before running it.
+      before running it.<br/><br/>
+      If release_build fails, fix the problem and run it again.  It resets
+      <code>build/checker-framework</code> to master, discarding the release commit and tag of the
+      failed run, and it retries the downloads, which it does before committing the release.
+      If the clone holds anything else that the reset would discard, such as a fix you made by
+      hand, a commit, or a stash, it lists it and asks first.  Both scripts stop if another user
+      could change <code>/tmp/$USER/cf-release</code>.
   </li>
   <li>
-      <strong>Run release_push</strong> to run a few tests and move release artifacts from the development website to the live site<br/>
+      <strong>Run release_push</strong> to test the release, push it to GitHub, and guide you through
+      the manual steps<br/>
       <code>python3 release_push.py release</code><br/><br/>
       <p>
         The &quot;<strong>release</strong>&quot; argument states that you intend
         to do an actual release.  If you just want to test the script, leave out &quot;release&quot;
-        and the script will run but not update anything.
+        and the script will run its checks and prompts but will not push or post anything.
       </p>
-
-      If you get an obscure error about permissions, try running the release_push script several times
-      in a row. This will sometimes update the repository permissions such that the script can proceed
-      further each time.
+      <p>
+        Before anything is public, the script uploads the Maven artifacts to Maven Central and
+        waits until they are validated.  Pushing master and the tag to GitHub (step 6) is the
+        first irreversible step; answering &quot;no&quot; there stops the script.  Afterwards the
+        script asks before it publishes the Maven artifacts on Maven Central, before it posts the
+        GitHub release with the two zip files attached, from which the web site is generated, and
+        before it starts publishing the web site.  If the script stops, for any reason, run it
+        again: it skips the steps that are done.
+        See <a href="#release_scripts">Release Scripts</a> for all steps.
+      </p>
   </li>
   <li>
-      <strong>Publish to Maven Central.</strong>  The release scripts do not do this.  In a
-      checkout of the release commit, on JDK 21 or later, run<br/>
-      <code>./gradlew publish -Prelease=true --no-parallel</code><br/>
-      (<code>-Prelease=true</code> makes the version <code>releaseVersion</code> from
-      <code>release.gradle</code> rather than a <code>-SNAPSHOT</code> version, and signs the
-      artifacts.)<br/><br/>
-      Then log in to
+      <strong>Publish to Maven Central.</strong>  release_push.py does this in steps 5 and 7: it checks
+      the artifacts that release_build.py published to the local Maven repository again, uploads
+      exactly those files, waits until the Central Portal has validated them, and asks before it
+      publishes them.  If you decline or a step fails, do it by hand, on the machine that ran
+      release_build.py: upload <code>/tmp/$USER/cf-release/central-bundle-VERSION.zip</code> at
       <a href="https://central.sonatype.com/publishing/deployments">https://central.sonatype.com/publishing/deployments</a>
-      and publish the deployment.  See
-      <a href="../maven-central-publishing.md">Maven Central publishing</a> for details.
-  </li>
-  <li> <strong>Update list of qualifiers in Project Lombok.</strong>
-    Follow the instructions in <a href="https://github.com/projectlombok/lombok/blob/master/src/core/lombok/core/handlers/HandlerUtil.java#L108">HandlerUtil.java</a>.
-    If the release did not add, remove, or rename any type qualifiers, no changes are required.
-    Those instructions do not work on macOS, so you may need to use the
-    <a href="#release_docker">Release Docker image</a> to make the changes.
-  </li>
-  <li> <strong>Make Daikon use the latest Checker Framework version.</strong>
-
-    Follow the  instructions in
-    <a href="https://github.com/eisop-codespecs/daikon/blob/master/java/lib/README">java/lib/README</a> to update the Checker Framework version number in Daikon.
+      with &quot;Publish Component&quot;, wait until the deployment is VALIDATED, and click Publish.
+      See <a href="../maven-central-publishing.md">Maven Central publishing</a>.
   </li>
 </ol>
 
   <h2 id="continuous-integration">Continuous integration tests</h2>
 
   <p>
-    The following continuous integration tests should all pass before you make changes that you need to test.  If not, notify the
-    relevant team members.  Refresh this page to see the latest status.
+    The CI workflow, <a href="https://github.com/eisop/checker-framework/actions/workflows/ci.yml">ci.yml</a>,
+    must pass on master before a release.  release_build checks that it passed on the commit
+    that it releases, and release_push checks it again before it runs the tests.  Its
+    <code>release</code> job runs the release scripts as a dry run (see
+    <code>checker/bin-devel/test-release.sh</code>), so a problem in them shows up in a pull
+    request.
   </p>
-
-  <ul>
-    <li>Checker Framework: <a href="https://dev.azure.com/eisop/checker-framework/_build/latest?definitionId=2&branchName=master"><img src="https://dev.azure.com/eisop/checker-framework/_apis/build/status/eisop.checker-framework?branchName=master" alt="Azure Pipelines eisop/checker-framework status"/></a></li>
-    <li>checker-framework.demos: <a href="https://travis-ci.org/eisop/checker-framework.demos/branches"><img src="https://travis-ci.org/eisop/checker-framework.demos.svg?branch=master" alt="Travis eisop/checker-framework.demos status"/></a></li>
-    <li>Daikon: <a href="https://dev.azure.com/eisop-codespecs/daikon/_build/latest?definitionId=1&branchName=master"><img src="https://dev.azure.com/codespecs/daikon/_apis/build/status/codespecs.daikon?branchName=master" alt="codespecs/daikon Azure Pipelines status"></a></li>
-  </ul>
 
   <h2 id="maven_local">Deploy to local Maven repository</h2>
   <p>
@@ -271,7 +272,7 @@ TreeAnnotator
 
   <p>
     Then, update your project's buildfile.  For Maven,
-    just <a href="https://checkerframework.org/manual/#maven-locally-built">update
+    just <a href="https://eisop.github.io/cf/manual/#maven-locally-built">update
     the Checker Framework version number</a>.  For Gradle,
     also <a href="https://github.com/kelloggm/checkerframework-gradle-plugin#specifying-a-checker-framework-version">add <code>repositories
     { mavenLocal() }</code></a>.
@@ -361,40 +362,34 @@ configurations.all({
   <table class="table">
     <tr>
       <td>1.</td>
-      <td><strong>Ensure you are a member of the types_www and pl_gang groups</strong><br/>
-        Run the command "groups" on the CSE file system (perhaps on tern).
-        If the group types_www or pl_gang do not appear in the list, email the appropriate
-        person to be added (currently Michael Ernst).
-      </td>
-    </tr>
-    <tr>
-      <td>2.</td>
       <td><strong>Set up a PGP signing key</strong><br/>
         Maven Central requires signed artifacts, but does not pin a key to a namespace: each
         maintainer signs with their own.  Have a GPG key whose public half is published to a
         keyserver Central queries (<code>keys.openpgp.org</code> or <code>keyserver.ubuntu.com</code>),
-        and name it in <code>~/.gradle/gradle.properties</code>:<br/>
+        and upload it again whenever you extend its expiry date: users who verify the signatures
+        fetch the key from there.  release_build checks the copy on <code>keyserver.ubuntu.com</code>.
+        Name the key in <code>~/.gradle/gradle.properties</code>:<br/>
         <pre>signing.gnupg.keyName=your_key_id_or_email</pre>
+        release_build asks gpg for the passphrase in its step 2, and signs the artifacts hours
+        later, at the end of its build.  So that gpg-agent still has the passphrase then, set
+        <code>default-cache-ttl 28800</code> and <code>max-cache-ttl 28800</code> in
+        <code>~/.gnupg/gpg-agent.conf</code> (then run <code>gpgconf --kill gpg-agent</code>), and
+        <code>export GPG_TTY=$(tty)</code> in the shell that runs the release.
         See <a href="../maven-central-publishing.md">Maven Central publishing</a>.<br/>
       </td>
     <tr>
-      <td>3.</td>
-      <td><strong>Sign up for a Sonatype Account</strong><br/>
-        You will likely want to do this a few days in advance.
-        Directions can be found <a href="http://central.sonatype.org/pages/ossrh-guide.html">here</a>.
-        Remember to be asked to be added to the io.github.eisop repository by creating
-        a ticket (see the note
-        <a href="https://central.sonatype.org/pages/ossrh-guide.html#create-a-ticket-with-sonatype">here</a>).
-        If after signing up for a Sonatype JIRA account you are not able to sign in to
-        <a href="https://issues.sonatype.org">https://issues.sonatype.org</a>
-        to create a ticket, there may be a configuration problem with your account. In that case, sign up for a
-        second Sonatype account, and use that account to file a ticket indicating that you cannot sign in
-        with your first account.
+      <td>2.</td>
+      <td><strong>Get publishing rights for <code>io.github.eisop</code> on Maven Central</strong><br/>
+        Create an account on the <a href="https://central.sonatype.com/">Central Portal</a>, and
+        ask a maintainer who already publishes to add you to the <code>io.github.eisop</code>
+        namespace; if that does not work, ask
+        <a href="https://central.sonatype.org/faq/what-happened-to-issues-sonatype-org/">Central
+        support</a>.  Do this a few days in advance.
       </td>
     </tr>
     <tr>
-      <td>4.</td>
-      <td><strong>Add your user token information to gradle/build.properties in your home directory.</strong><br/>
+      <td>3.</td>
+      <td><strong>Add your user token to <code>~/.gradle/gradle.properties</code>.</strong><br/>
         Follow the <a href="https://central.sonatype.org/publish/generate-token/">instructions</a> to generate a user token.
         Create a <code>~/.gradle/gradle.properties</code> file with the following:
         <pre>
@@ -404,32 +399,22 @@ SONATYPE_NEXUS_PASSWORD=your_tokenkey</pre>
       </td>
     </tr>
     <tr>
+      <td>4.</td>
+      <td><strong>Get push access to the Checker Framework</strong><br/>
+        You should be listed as a member of eisop as a committer on <a href="https://github.com/orgs/eisop/teams/committers">GitHub</a>:
+        release_push pushes the release commit and tag to master.
+      </td>
+    </tr>
+    <tr>
       <td>5.</td>
-      <td><strong>Get edit privileges for the Checker Framework</strong><br/>
-        Once a release has been completed, you will be prompted to update issues in the
-        issue tracker for each project that has been released.
-        You will need to be a "developer" for each project so that you have update privileges for
-        the issue trackers.
-        You should be listed as a member of eisop as a committer on <a href="https://github.com/orgs/eisop/teams/committers">GitHub</a>.
+      <td><strong>Add a GitHub SSH key on the machine that runs the release</strong><br/>
+      See <a href="https://help.github.com/articles/connecting-to-github-with-ssh/">GitHub docs</a>.
+      Also install <code>gh</code> and log in with <code>gh auth login</code>: release_push posts the
+      GitHub release and publishes the web site with it.
       </td>
     </tr>
     <tr>
       <td>6.</td>
-      <td><strong>Install html5validator</strong><br/>
-       If you are going to perform the release outside the <a href="#release_docker">Release Docker image</a>,
-       you may need to install html5validator.  If <code>html5validator --version</code> issues any errors,
-       try running <code>pip3 install --user html5validator</code>.  You may need to add <code>.local/bin</code>
-       to your path.
-      </td>
-    </tr>
-    <tr>
-      <td>7.</td>
-      <td><strong>Add GitHub SSH keys to your <a href="#release_docker">Release Docker image</a></strong><br/>
-      See <a href="https://help.github.com/articles/connecting-to-github-with-ssh/">GitHub docs</a>.
-      </td>
-    </tr>
-    <tr>
-      <td>8.</td>
       <td><strong>Configure git</strong><br/>
         <pre>
 git config --global user.name "Your Name"
@@ -437,10 +422,10 @@ git config --global user.email you@example.com</pre>
         or copy over your configuration file.</td>
     </tr>
     <tr>
-      <td>9.</td>
+      <td>7.</td>
       <td><strong>Clone the Checker Framework</strong><br/>
         <pre>
-mkdir /tmp/$USER/cf-release
+mkdir -p /tmp/$USER/cf-release
 cd /tmp/$USER/cf-release
 git clone git@github.com:eisop/checker-framework.git checker-framework</pre>
         If the directory already exists, the <code>git clone</code> command will
@@ -448,17 +433,18 @@ git clone git@github.com:eisop/checker-framework.git checker-framework</pre>
       </td>
     </tr>
     <tr>
-      <td>10.</td>
+      <td>8.</td>
       <td><strong>Run release_build.py once</strong><br/>
         To save time on release day addressing potential configuration issues, before your first
         release day, ensure that <code>release_build.py</code> is working correctly
         by following the initial steps of the <a href="#step_by_step">Step by Step</a> section.
         <code>release_build.py</code> still needs to be re-run on release day (even if no changes
         were pushed to any repositories since the last run of <code>release_build.py</code>) in
-        order for the release date to be correct in all documents.
+        order for the release date to be correct in all documents.  It discards the release commit
+        and tag of the earlier run.
         <pre>
-cd /tmp/$USER/cf-release/checker-framework
-docs/developer/release/release_build.py</pre>
+cd /tmp/$USER/cf-release/checker-framework/docs/developer/release
+python3 release_build.py</pre>
       </td>
     </tr>
   </table>
@@ -471,121 +457,134 @@ docs/developer/release/release_build.py</pre>
       <tr>
         <th colspan="2">Release Directory <span class="glyphicon glyphicon-folder-open" style="float:right;"></span></th>
         <th></th>
-        <th></th>
       </tr>
       <tr>
-        <td colspan="2" class="top_file">/tmp/$USER/cf-release</td>
-        <td>Contains repositories and scripts to perform a release</td>
-        <td></td>
-      </tr>
-      <tr>
-        <td></td>
-        <td colspan="2">build</td>
-        <td>Contains repositories for:
-          checker-framework, git-scripts, plume-bib, plume-scripts<br/>
-          These repositories are used to build the Checker Framework and its dependencies.
-        </td>
+        <td colspan="2" class="top_file">/tmp/$USER/cf-release (or <code>$CF_RELEASE_DIR</code>)</td>
+        <td>Contains the clones and files used to perform a release</td>
       </tr>
       <tr>
         <td></td>
-        <td colspan="2">interm</td>
-        <td>Contains repositories for:
-          checker-framework, git-scripts, plume-bib, plume-scripts<br/>
-          The repositories in build are clones of repositories in interm.  The repositories
-          in interm are clones of the GitHub repositories.  This is so that
-          we can test and push the release to the interm repositories then check the
-          release before we have made any irreversible changes.  Then, when the release
-          is validated, all we do is run &quot;git push&quot; on all of the repositories in interm.
-        </td>
-      </tr>
-      <tr>
-        <td></td>
-        <td colspan="2">sanity</td>
-        <td>Directory used by the release_push script to do sanity checks.
-        </td>
-      </tr>
-      <tr>
-        <td></td>
-        <td colspan="2">checker-framework/docs/developer/release</td>
+        <td>checker-framework/docs/developer/release</td>
         <td>The directory where the release scripts are run from.  Any changes made under this directory
           won't be automatically committed when the release is committed.
         </td>
       </tr>
-    </table>
-
-    <table class="table table-bordered file_layout_table">
-      <tr>
-        <th colspan="2">Live Website Directory <span class="glyphicon glyphicon-folder-open" style="float:right;"></span></th>
-        <th></th>
-        <th></th>
-      </tr>
-
-      <tr>
-        <td colspan="2" class="top_file">/cse/www2/types</td>
-        <td>The file system location of the website: <br/><a href="https://checkerframework.org/">https://checkerframework.org/</a>.</td>
-        <td></td>
-      </tr>
       <tr>
         <td></td>
-        <td colspan="2">m2-repo</td>
-        <td>The location of the in-house Maven repository.  It is accessed through URL: <br/>
-          <a href="https://checkerframework.org/m2-repo">https://checkerframework.org/m2-repo</a>
-        </td>
-      </tr>
-    </table>
-
-    <table class="table table-bordered file_layout_table">
-      <tr>
-        <th colspan="2">Staging (Development) Website Directory <span class="glyphicon glyphicon-folder-open" style="float:right;"></span></th>
-        <th></th>
-        <th></th>
-      </tr>
-
-      <tr>
-        <td colspan="2" class="top_file">/cse/www2/types/dev</td>
-        <td>The file system location of the development staging website: <br/><a href="https://checkerframework.org/dev/">https://checkerframework.org/dev</a>.</td>
-        <td></td>
-      </tr>
-      <tr>
-        <td></td>
-        <td colspan="2">&lt;project&gt;/current</td>
-        <td>The staging analogue to /cse/www2/types/&lt;project&gt;/current directory.  The latest release is copied from this directory
-          to the /cse/www2/types/&lt;project&gt;/current by the release_push script after a prompt.
+        <td>build/checker-framework</td>
+        <td>The clone in which release_build builds, commits, and tags the release.
+          release_push pushes master and the tag from it.
         </td>
       </tr>
       <tr>
         <td></td>
-        <td colspan="2">m2-repo</td>
-        <td>The location of the in-house staging version of the Maven repository.  It is accessed through URL: <br/>
-          <a href="https://checkerframework.org/dev/m2-repo">https://checkerframework.org/dev/m2-repo</a>
+        <td>build/jdk</td>
+        <td>A shallow clone of the annotated JDK, which the build reads.</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td>release-files</td>
+        <td>The two release zip files, <code>checker-framework-<em>VERSION</em>.zip</code> and
+          <code>annotation-file-utilities-<em>VERSION</em>.zip</code>.  release_push attaches them to the GitHub release.
         </td>
       </tr>
+      <tr>
+        <td></td>
+        <td>sanity</td>
+        <td>Directory used by the release_push script to do sanity checks.</td>
+      </tr>
     </table>
+
+    <p>
+      The site <a href="https://eisop.github.io/">https://eisop.github.io/</a>
+      is generated by the &quot;Publish website&quot; GitHub Actions workflow of the repository
+      <a href="https://github.com/eisop/eisop.github.io">eisop/eisop.github.io</a>,
+      daily at 20:00 UTC or when the workflow is dispatched manually, from the two zip files attached to the
+      GitHub release.
+      The development version of the site, <a href="https://eisop.github.io/cf/dev/">https://eisop.github.io/cf/dev/</a>,
+      is generated the same way from the zip files that the <code>nightly-zips</code> job of CI
+      (<code>.github/workflows/ci.yml</code>) attaches to the <code>nightly</code> prerelease after the daily
+      scheduled run of master passes.  It shows the manual and the zip files of the next release as they are
+      now; the prerelease is not a release, and GitHub's &quot;latest release&quot;, which the release scripts
+      read, excludes it.
+    </p>
 
     <h3 id="release_scripts">Release Scripts</h3>
-    <p>As mentioned above, in order to release the Checker Framework you must run two scripts,
-      release_build.py and release_push.py but there are supporting scripts and files in the
-      release directory.  Some of these files are described below.
+    <p>To release the Checker Framework you run two scripts, release_build.py and release_push.py.
+      Both are documented in code comments, and have supporting scripts and files in the
+      release directory.
     </p>
 
     <table class="table table-bordered">
       <tr>
         <td>release_build.py</td>
-        <td>Reverts the build/interm repositories to the state of their master repositories in GitHub.
-          It then builds the projects and all their artifacts and then stages a development
-          version of all websites to
-          <a href="https://checkerframework.org/dev/">https://checkerframework.org/dev/</a>
-          This script is thoroughly documented in code comments located in its <code>main()</code> function.
+        <td>Builds the release in <code>build/checker-framework</code>, commits it, and tags it, without pushing.
+          Steps:
+          <ol>
+            <li>Clone the repository and the annotated JDK, or reset existing clones to master,
+              after asking if that would discard work other than a release commit.</li>
+            <li>Check that the required tools are installed, that the JDK is 21 or later, that gpg
+              can sign with your key and the key on <code>keyserver.ubuntu.com</code> verifies the
+              signature, that Maven Central accepts your token, and that you can push to
+              GitHub.</li>
+            <li>Download the dependencies, trying up to three times.</li>
+            <li>Determine the versions: the latest GitHub release and <code>releaseVersion</code>,
+              which must be greater, and which master must have, too; its tag must not be on
+              GitHub yet.</li>
+            <li>Update the version numbers: <code>updateVersionNumbers</code>.  Set the date of the
+              release's changelog section, and reflow its &quot;Closed issues&quot; list into filled
+              lines.</li>
+            <li>Commit the release, and tag it with an annotated tag, signed with your key, that
+              records the commit of the annotated JDK.</li>
+            <li>Build: <code>buildAll</code>, the tutorial,
+              <code>./gradlew zip annotationFileUtilitiesZip -Prelease=true</code>; copy both zip files
+              to <code>release-files</code>; run <code>check-release-links.py --online</code> on the
+              unpacked zip; <code>publishToMavenLocal</code>, and check the artifacts there (see
+              <a href="../maven-central-publishing.md">Maven Central publishing</a>).  Every Gradle
+              command uses the annotated JDK of step 1, without updating it.</li>
+          </ol>
         </td>
       </tr>
       <tr>
         <td>release_push.py</td>
-        <td>Verifies the release at
-          <a href="https://checkerframework.org/dev/">https://checkerframework.org/dev/</a>
-          is correct through scripts and manual steps.  When the user is satisfied the website
-          is correct it deploys the website to the live website:
-          <a href="https://checkerframework.org/">https://checkerframework.org/</a>.
-          This script is thoroughly documented in code comments located in its <code>main()</code> function.
+        <td>Tests the release, publishes it, and guides you through the remaining steps.  Run it
+          on the machine that ran release_build.py.  It asks before each public or irreversible
+          step, with &quot;no&quot; as the default for the push, the publish on Maven Central, and
+          the GitHub release.  If it stops, run it again: it skips the steps that are done.
+          Steps:
+          <ol>
+            <li>Check that the new version is greater than the latest release, and that master on
+              GitHub has not moved since release_build.py (otherwise, run release_build.py
+              again).</li>
+            <li>Sanity tests: javac sanity check on the local release zip; Maven sanity check on <code>~/.m2</code>.</li>
+            <li>Run <code>allTests</code>.  If CI passed on the commit the release is based on, and
+              the release commit changes only files in <code>docs/</code>, the default answer is
+              to skip it.</li>
+            <li>Generate the web site from the release zip file with the generator of
+              <code>eisop/eisop.github.io</code>, in <code>/tmp/$USER/cf-release/website</code>, and
+              check that every internal link of its pages works; on a problem, you decide whether
+              to continue.</li>
+            <li>Check the Maven artifacts again, upload them to Maven Central, and wait until the
+              Central Portal has validated them.  Nothing is public yet; an unpublished deployment
+              can be dropped.  In test mode, the artifacts are only checked, and the script stops
+              here.</li>
+            <li>Push master and the tag to GitHub, atomically.  This is irreversible.</li>
+            <li>Publish the Maven artifacts on Maven Central.  This is irreversible.</li>
+            <li>Post the GitHub release, with both zip files attached and the changelog section as its
+              description, with <code>gh release create</code>; by hand if you decline or it
+              fails.  The daily update of the web site shows it.</li>
+            <li>Check that the files attached to the GitHub release are the ones that were built.</li>
+            <li>Publish the web site with the &quot;Publish website&quot; workflow, and wait until
+              <a href="https://eisop.github.io/cf/">https://eisop.github.io/cf/</a> shows the
+              release.</li>
+            <li>Wait until Maven Central has published the release, and write the announcement
+              e-mail, with the release's changelog section, to
+              <code>/tmp/$USER/cf-release/announcement-VERSION.txt</code>, for you to send.</li>
+            <li>Open a pull request, after you confirm, that sets <code>releaseVersion</code> to
+              the next release and adds its changelog section.  Renovate updates the Checker
+              Framework version in <code>docs/examples</code> once the release is on Maven
+              Central.</li>
+          </ol>
         </td>
       </tr>
       <tr>
@@ -598,11 +597,22 @@ docs/developer/release/release_build.py</pre>
         </td>
       </tr>
       <tr>
+        <td>javac-sanity-check.sh</td>
+        <td>Runs the Nullness Checker of an unpacked release on <code>NullnessExampleWithWarnings.java</code>
+          and checks the expected errors.  Called by sanity_checks.py and by
+          <code>checker/bin-devel/test-release.sh</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>checker/bin-devel/test-release.sh</td>
+        <td>Run in CI.  Runs the steps of the release build that need no credentials, so that a
+          problem is found by a pull request rather than during a release.
+        </td>
+      </tr>
+      <tr>
         <td>release_vars.py</td>
-        <td>Global variables used in release_push, release_build, and sanity_checks.  These should NOT
-          be used in release_utils as release_utils is supposed to consist of self-contained
-          reusable methods.  These variables are tailored for running the scripts in
-          the <a href="#release_docker">Release Docker image</a>.
+        <td>Global variables and the command runners used by the other scripts: the release
+          directory, the repositories, the version, and the Gradle options of the release.
         </td>
       </tr>
       <tr>
@@ -610,7 +620,7 @@ docs/developer/release/release_build.py</pre>
         <td>In the top-level directory of the repository.  It defines <code>releaseVersion</code>
           and the Gradle tasks that the release scripts call: <code>updateVersionNumbers</code>,
           which writes the new version and date into the documentation and fails if a file it
-          rewrites has moved; <code>copyToWebsite</code>; and <code>updateCopyMavenExample</code>.
+          rewrites has moved; and <code>updateCopyMavenExample</code>.
           The <code>zip</code> task, which creates the release zip file, is in
           <code>build.gradle</code>.
         </td>
@@ -618,12 +628,11 @@ docs/developer/release/release_build.py</pre>
     </table>
 
   <h2 id="changelog_guide">Changelog Guidelines</h2>
-  <p> Each developer is responsible for updating project changelogs to reflect changes they
-    have made each month.  The changelogs should be updated by "feature freeze" though at the
-    latest this should be done before "code freeze".  Before releasing, the person performing
-    the release will be asked to verify the changelogs.  Please check that
-    there aren't typos (i.e. missing release date/version information, spelling errors, etc...).
-    Also check that the changelog obeys the guidelines below.
+  <p> Each pull request adds its changelog entry, and the numbers of the issues it closes, to the
+    section of the next release; see <code>docs/developer/README-eisop.md</code>.  Before
+    releasing, check that there aren't typos or spelling errors, and that the changelog obeys the
+    guidelines below.  release_build sets the release date, and lists the issues closed since the
+    last release that the changelog does not name.
   </p>
 
     <h3 id="content_guidelines">Content Guidelines</h3>
@@ -644,13 +653,13 @@ docs/developer/release/release_build.py</pre>
           <li>
             Ensure the changelogs reflect version control commits since the last release, via the
             command line:<br/>
-            <code>cd $CHECKERFRAMEWORK && git log --name-status `git describe --abbrev=0 --tags`..</code><br/>
+            <code>cd $CHECKERFRAMEWORK && git log --name-status `git describe --abbrev=0 --tags --match 'checker-framework-*'`..</code><br/>
             or via <a href="https://github.com/eisop/checker-framework/commits/master">GitHub Checker Framework commit logs</a>.
           </li>
           <li>
             Ensure the changelogs reflect changes to the manual since the last release, via the
             command line:<br/>
-            <code>cd $CHECKERFRAMEWORK && git diff -w `git describe --abbrev=0 --tags` docs/manual</code>
+            <code>cd $CHECKERFRAMEWORK && git diff -w `git describe --abbrev=0 --tags --match 'checker-framework-*'` docs/manual</code>
           </li>
         </ul>
       </li>
@@ -665,12 +674,12 @@ docs/developer/release/release_build.py</pre>
           <li>
             Ensure the changelog reflects version control commits since the last release, via the
             command line:<br/>
-            <code>cd $CHECKERFRAMEWORK && git log --name-status `git describe --abbrev=0 --tags`.. -- annotation-file-utilities</code>
+            <code>cd $CHECKERFRAMEWORK && git log --name-status `git describe --abbrev=0 --tags --match 'checker-framework-*'`.. -- annotation-file-utilities</code>
           </li>
           <li>
             Ensure the changelog reflects changes to the manual since the last release, via the
             command line:<br/>
-            <code>cd $CHECKERFRAMEWORK && git diff -w `git describe --abbrev=0 --tags` docs/annotation-file-utilities/annotation-file-utilities.html</code>
+            <code>cd $CHECKERFRAMEWORK && git diff -w `git describe --abbrev=0 --tags --match 'checker-framework-*'` docs/annotation-file-utilities/annotation-file-utilities.html</code>
           </li>
         </ul>
       </li>
@@ -681,7 +690,7 @@ docs/developer/release/release_build.py</pre>
         don't care about.
       </li>
       <li>To be consistent, write in the past tense (e.g. &quot;Added option for verbose error messages&quot;).</li>
-      <li>Lines should not exceed 80 characters wide.</li>
+      <li>Lines should not exceed 100 characters.</li>
       <li>Break the different programs into their own sections.  See notes on release 1.7.0 and 1.5.0 for an
         example.  Tools should have their own section within the
         Checker Framework release notes (excluding issue fixes from the issue tracker).
@@ -692,61 +701,32 @@ docs/developer/release/release_build.py</pre>
     </ul>
 
   <h2 id="backing_out">Backing Out an Uncommitted Release</h2>
-  <p>At the time of this writing, one step of these scripts cannot be reverted:
-    the push from the interm repositories to the GitHub (release) repositories.
-    (Publishing to Maven Central is also irreversible, but it is not done by
-    these scripts; see <a href="../maven-central-publishing.md">Maven Central publishing</a>.)</p>
+  <p>Two steps cannot be reverted: the push of master and the tag to GitHub (release_push step 6),
+    and publishing to Maven Central (release_push step 7).</p>
   <p> If you have executed either of those and then realized there is a breaking error, you should do another
-    release.  The release script will allow you to do a point release like &quot;1.8.0.1&quot; when a version
-    &quot;1.8.0&quot; already exists.<br/>
-    <br/>
-    If you have NOT committed an irreversible step then you can
-    follow the steps below to point the live release to a previous release.  You can then redo the original
-    release.  Make sure to say &quot;yes&quot; when the release script asks you to delete the old directories.
+    release.
   </p>
   <h3 id="backing_out_steps">Manual Steps to Back Out a Release</h3>
   <ul>
-    <li><strong>Drop the deployment from Central</strong><br/>
-      If you have already run <code>./gradlew publish -Prelease=true</code> but have not released the
-      deployment, drop it (do NOT publish it) at
-      <a href="https://central.sonatype.com/publishing/deployments">https://central.sonatype.com/publishing/deployments</a>.
+    <li><strong>Before release_push step 6</strong><br/>
+      Nothing is on GitHub yet.  Delete the build clone (<code>build/checker-framework</code>),
+      or rerun release_build.py, which resets it.
     </li>
-    <!-- <li><strong>Drop the Maven Artifacts from our Maven repo *** currently unneeded ***</strong>
-      <p class="alert alert-warning"><strong>Note:</strong> The procedure below is NOT recommended
-        by the Maven developers guide.  However, if done carefully and quickly no harm will likely
-        come.  If people end up with out-of-date artifacts, recommend to them that they use the -U option
-        in Maven 3.  Never follow these instructions if the plugin release has been publicized or
-        existed for a while.
-      </p>
-
-      At the moment, we have decided to drop the user of our local Maven repository in favor of using
-      the Central Repository exclusively.  This may not be the case in the future.  If we do have a
-      local repository, you need to go into the repositories directory (usually an m2-repo directory) and
-      manually delete the versions of the Maven artifacts.  For instance, for the artifacts checker and compiler
-      using version 0.9.8, I would delete the directories:
-      <ul>
-        <li>.../m2-repo/io/github/eisop/checker/0.9.8</li>
-        <li>.../m2-repo/io/github/eisop/compiler/0.9.8</li>
-      </ul>
-      Furthermore, I would grep the files in the parents of these directories and ensure the version number
-      does not appear in any metadata.  If so, fix up the metadata.
-    </li> -->
+    <li><strong>After release_push step 6</strong><br/>
+      The release is on GitHub.  If release_push stopped, run it again: it skips the steps that
+      are done, and continues with the others.  To abandon the release, make another one.
+    </li>
+    <li><strong>Drop the deployment from Central</strong><br/>
+      If the artifacts were uploaded but the deployment was not published, drop it (do NOT publish it) at
+      <a href="https://central.sonatype.com/publishing/deployments">https://central.sonatype.com/publishing/deployments</a>.
+      A rerun of release_build drops it, because it rebuilds the artifacts.  After dropping it by
+      hand, delete <code>/tmp/$USER/cf-release/central-deployment-VERSION.txt</code>, which tells
+      release_push which deployment it uploaded.
+    </li>
   </ul>
 
-  <p class="alert alert-danger"><strong>Note:</strong> You may find yourself copying release directories for some
-    reason or other.  It is important to remember that the symlinks may be absolute.  You should check any
-    symlinks that may be affected by the move and ensure they point to the new location and not the old one.
-  </p>
-
-  <h2 id="release_docker">Release Docker image</h2>
-  <p>TODO: provide a docker image that can be used for reproducible releases.</p>
-  <p>TODO: remove remaining uses of "buffalo".</p>
-
   <h2 id="future_improvements">Future Improvements</h2>
-  <p>Below is a roughly priority-ordered list of future improvements.  In a perfect world we would do
-    all of these.  At the moment, I believe only the first 2 (Open JDK Javadoc Fixes,
-    and More Sanity Checks) should have any appreciable priority.
-  </p>
+  <p>Below is a roughly priority-ordered list of future improvements.</p>
 
     <h3 id="future_more_sanity_checks">More Sanity Checks</h3> <!-- omit from toc -->
     There are likely more sanity checks we might want to run during the release process.  One such example
@@ -761,28 +741,6 @@ docs/developer/release/release_build.py</pre>
     <ul>
       <li>Run tutorial sanity check automatically via command line.</li>
     </ul>
-    <h3 id="future_continuous_integration">Release in Continuous Integration</h3> <!-- omit from toc -->
-    If we could run the release_build script nightly, we could head off broken links and other
-    release related errors.
-    <h4>Tasks:</h4> <!-- omit from toc -->
-    <ul>
-      <li>Create a tern task to run the release_build script without prompting.</li>
-      <li>Observe the output of this task and identify possible errors.</li>
-      <li>Fix up all observed errors until the release_build script runs without error.</li>
-      <li>We probably want to move the link checking of the development site to the release_build script and
-        write it out to disk.  This will allow the developer releasing the framework to consult pre-made
-        link-checking results rather than waiting for the link checker to execute in the push script.
-      </li>
-    </ul>
-    <h3 id="future_auto-copy_release_scripts">Auto-copy Release Scripts</h3> <!-- omit from toc -->
-    The first step in running the release process, after the pre-release checklist, is to copy the
-    release scripts into the <code>cf-release</code> directory.  We could automate this.
-    <h4>Tasks:</h4> <!-- omit from toc -->
-    <ul>
-      <li>Create a read-only script in cf-release/scripts.</li>
-      <li>Edit the script so that it downloads all release scripts into the cf-release directory.</li>
-      <li>Update this document to reflect this new process.</li>
-    </ul>
     <h3 id="future_option_parsing">Option Parsing</h3> <!-- omit from toc -->
     There is currently some primitive option parsing written into the release scripts.  We should use
     Python's built-in option parsing library.  There are multiple built-in libraries.  Please use the latest one.
@@ -790,18 +748,6 @@ docs/developer/release/release_build.py</pre>
     <ul>
       <li>Look up the latest Python parsing library.</li>
       <li>Replace the option parsing in the release_build.py and release_push.py scripts with library calls.</li>
-    </ul>
-    <h3 id="future_option_projects">Optional Projects</h3> <!-- omit from toc -->
-    A user might want to test the release_build script only on a specific project.  Some work has gone into
-    the ability to select a project to build.  However, this currently doesn't take into consideration of dependencies.
-    It might be more hassle than it's worth to implement this feature.  We should either complete the implementation
-    or remove the partial implementation that already exists.  See <a href="#future_repl_mode">REPL Mode</a>.
-    <h4>Tasks:</h4> <!-- omit from toc -->
-    <ul>
-      <li>Improve option parsing to allow the user to select only certain projects to build.</li>
-      <li>Improve scripts to resolve dependencies between projects and only build the selected projects and
-        their dependencies.
-      </li>
     </ul>
     <h3 id="future_repl_mode">REPL Mode</h3> <!-- omit from toc -->
     The current script is built in an imperative style with little use of object orientation.  This improvement

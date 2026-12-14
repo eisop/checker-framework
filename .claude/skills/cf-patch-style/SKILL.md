@@ -52,6 +52,14 @@ really fired (a missed wakeup is possible; if it is late, look anyway).
 - A job that hits its time limit and is cancelled with no failed step is
   usually a hang or a runner problem. Re-run it once
   (`gh run rerun <run> --failed`) before investigating.
+- A macOS job cancelled with the annotation "The job was not acquired by Runner
+  of type hosted even after multiple attempts" never ran: GitHub had no macOS
+  runner. `gh pr checks` lists it as `fail`; tell it from a real failure by
+  `gh api repos/eisop/checker-framework/actions/jobs/<job id> -q '{runner_name,steps:(.steps|length)}'`,
+  which shows an empty runner name and zero steps. It is not a failure of the change. `gh run rerun <run> --failed` is
+  refused ("cannot be rerun") until every other job of the run has finished;
+  rerun it then. If it is cancelled again, tell the maintainer instead of
+  retrying in a loop: auto-merge stays blocked until the job passes.
 - To wait for CI, use a scheduled wakeup or a `Monitor` until-loop; the
   harness rejects a long `sleep` followed by a command.
 - A merged PR cannot be reopened. If one is merged or reverted by mistake,
@@ -66,6 +74,17 @@ whether the bug also happens without your change. An issue built from a
 reviewer's remark or from memory costs a round trip when the repro does not
 fail. For a performance issue, give a table of measured times for several
 input sizes, and mark the cause as a hypothesis unless a profile shows it.
+
+Verify every claim in the issue text the same way, not only the main
+reproducer. A sentence such as "the same program without the capture is
+rejected" is a second experiment: run it before filing, and quote its output.
+A claim that you could not check goes in as a hypothesis.
+
+The same applies to every example in a CHANGELOG entry or a PR description:
+an example of what a change fixes must fail on master and pass on the branch.
+A CHANGELOG entry once named `String::hashCode` as a newly accepted method
+reference, but master already accepted it; and an issue cited a
+`stream.map(Object::toString)` false positive that did not reproduce.
 
 ## Check what is already pushed before amending or rebasing — and avoid force-pushes
 
@@ -148,6 +167,44 @@ git diff --stat "<branch>" "$mc"        # empty  =>  content is in master
 
 Empty means the branch's content is in master and `git branch -D` is safe.
 
+## Merging master into a PR branch
+
+- **Check every file for conflict markers before committing the merge.** A
+  merge can stop with several conflicted files, and a shortened output shows
+  only some of them. List them with `git diff --name-only --diff-filter=U`
+  before resolving. After resolving and staging, run
+  `git diff --cached --check | grep 'conflict marker'`, which prints nothing
+  when all are resolved. `git add -A` stages unresolved files too; this once
+  committed markers in `docs/CHANGELOG.md`.
+- **A conflict in the closed-issues list of `docs/CHANGELOG.md`:** keep both
+  sides in ascending order; see "Changelog" below.
+- **A follow-up PR whose base PR was squash-merged** still contains the base
+  PR's unsquashed commits. Merge `origin/master` into it: the net diff against
+  master then shrinks to the follow-up's own change. Rewrite its description,
+  which usually says "builds on #N, merge that first", and check the PR's base;
+  if it still names the old branch, `gh pr edit <N> --base master`.
+
+## Pull request description: one closing keyword per issue
+
+GitHub links an issue to a PR only for a closing keyword directly in front of
+its number. "Fixes #2771 and #2772" closes #2771 only; #2772 stays open after
+the merge. Write one line per issue:
+
+```text
+Fixes #2771.
+Fixes #2772.
+```
+
+After creating or editing the description, check that GitHub linked every
+issue: `gh pr view <N> --json closingIssuesReferences -q '.closingIssuesReferences[].number'`.
+If the list is empty right after an edit, ask GraphQL, which can update sooner:
+
+```sh
+gh api graphql -f query='{repository(owner:"eisop",name:"checker-framework"){pullRequest(number:<N>){closingIssuesReferences(first:10){nodes{number}}}}}'
+```
+
+After the merge, check that each of those issues is closed.
+
 ## One logical change per commit
 
 Series of three or four narrow commits are preferred over a single
@@ -196,6 +253,16 @@ the comment that cited an older measurement favoring reallocation.
 
 Do not include marketing adjectives ("blazingly", "dramatically",
 "massively"). Numbers are more persuasive than prose.
+
+## Quote annotations in commit messages, PR titles and issues
+
+GitHub turns a bare `@Name` into a link to the profile of the user called
+`Name`, and may notify that user. A commit subject "Test a JCIP @GuardedBy
+method" links to the `GuardedBy` profile. Write every annotation in
+backticks, in the subject, the body, a PR title or description, an issue and
+a comment: "Test a JCIP `@GuardedBy` method". The same applies to other
+`@`-words, such as `@param` or `@types/node`. A pushed commit cannot be
+reworded without a force-push, so check the message before committing.
 
 ## Commit trailers
 
@@ -356,11 +423,35 @@ git checkout - && git branch -D verify
 
 ## Test requirements
 
+Before a push, run the basic checks locally: `spotlessApply`, a compile, and
+the focused tests for the changed code, including a check that a new test fails
+without the fix. Leave `alltests`, `typecheck`, the other JDKs, Javadoc lint,
+and the rest of the `misc` gate to CI: it runs them anyway, and running them
+locally first doubles the wait. Run one of them locally only when the
+maintainer asks, or to reproduce a CI failure.
+
 - `./gradlew assemble` — must succeed.
 - The relevant focused test(s) — e.g., `:checker:NullnessTest`.
-- `./gradlew alltests` — strongly preferred for any framework or
-  javacutil change. Subtle visitor and dataflow semantics often fail
-  only in obscure checkers. If it fails *only* on `:checker:jtregTests` /
+- **A file under `framework/tests/all-systems/` is checked by every checker**
+  whose JUnit class lists `"all-systems"`, more than 30 of them, and must produce
+  no diagnostic under any of them. Running only Nullness and Tainting is not
+  enough: test helpers that passed both failed CI under the Index Checker
+  (`ts[0]` on a variable-arity array, which may be empty) and the Lock Checker
+  (`override.receiver.invalid` for an override of `Supplier#get`). Run them all
+  in one invocation. Do this when you add or change a file in `all-systems/`,
+  not for every change:
+
+  ```bash
+  ct=(); for f in $(grep -l '"all-systems"' checker/src/test/java/org/checkerframework/checker/test/junit/*.java); do ct+=(--tests "*.$(basename "$f" .java)"); done
+  ft=(); for f in $(grep -l '"all-systems"' framework/src/test/java/org/checkerframework/framework/test/junit/*.java); do ft+=(--tests "*.$(basename "$f" .java)"); done
+  ./gradlew :checker:test "${ct[@]}" :framework:test "${ft[@]}"
+  ```
+
+  Keep helpers in such a file trivial: throw instead of indexing an array, and
+  prefer implementing `Function` over `Supplier` (as `Issue3598` does).
+- `./gradlew alltests` runs in CI; a framework or javacutil change often fails
+  only in an obscure checker there, so read a CI failure in such a job as a
+  real regression. When you run it locally and it fails *only* on `:checker:jtregTests` /
   `:checker:jtregJdk11Tests` with `No java executable at java`, that is an
   environment issue, **not a regression**: `JAVA_HOME` is unset. Set it
   (`JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java))))`) and
@@ -381,8 +472,8 @@ git checkout - && git branch -D verify
   the `misc` CI bullet below) — or CI's
   `shell-style-check`/`python-style-check` will fail.
 
-If `alltests` is impractical (e.g., no local JDK matrix), say so
-explicitly in the PR description rather than implying it passed.
+Say in the PR description which checks you ran locally, rather than implying
+that more passed.
 
 ## A green run on one JDK says nothing about the others
 
@@ -401,6 +492,13 @@ tried:
   reached. The dispatch silently did nothing on those versions.
 
 Both were invisible to `./gradlew test` on JDK 21.
+
+The same holds for test inputs that need an unchecked conversion. A Nullness
+test called `o.super(...)` with a raw `o` for a superclass `Outer<String>.Inner`;
+javac 21 and 26 accept that with an unchecked warning, and the early-access
+javac 28 rejects it. A javac error in one file fails the whole test directory,
+reported as hundreds of missing diagnostics. Keep test inputs free of such
+conversions unless the test is about them.
 
 **Run the other JDKs when the change touches anything version-sensitive** —
 `javacutil`, anything reading `com.sun.*` or `javax.lang.model`, the language
@@ -459,10 +557,11 @@ truncated report is a sample, not the population.
 
 ## CI checks that `assemble` and `alltests` do NOT run
 
-**Run the whole `misc` gate before proposing a push, not the part you
-suspect.** Checking one item off the list below and stopping is how a
-green local build still turns CI red. The checks are independent, so a
-clean result from one says nothing about the others:
+**When you run the `misc` gate locally** -- to reproduce a `misc` failure from
+CI, or when the maintainer asks -- **run all of it, not the part you
+suspect.** Checking one item off the list below and stopping is how a green
+local build still turns CI red. The checks are independent, so a clean result
+from one says nothing about the others:
 
 ```
 # the import rule -- the only check here that hard-exits
@@ -503,15 +602,17 @@ The `misc` CI job (`checker/bin-devel/test-misc.sh`) runs lint that a
 normal build skips. Two of its checks catch things that compile and test
 green but still fail CI:
 
-- **`./gradlew javadocDoclintAll`** runs `-Xdoclint:all` at the **PRIVATE**
+- **`./gradlew javadocDoclintAll`** is a task of the root project only;
+  `:checker:javadocDoclintAll` does not exist and fails at once, which can be
+  mistaken for a clean run. It runs `-Xdoclint:all` at the **PRIVATE**
   member level — stricter than `:framework:javadoc` (PUBLIC), so it
   validates javadoc on private methods/fields. The recurring footgun: a
   `{@link Foo#bar}` to a class in a **sibling package that the code does not
   import** (the code reaches it only through a return type, so no `import`
   is needed) resolves fine for the compiler but doclint reports
   `reference not found`. Fix: use the **fully-qualified** name in the
-  `{@link}`. Run `./gradlew javadocDoclintAll` locally before pushing any
-  javadoc-touching change to a private member.
+  `{@link}`. CI runs this task; run it locally only to reproduce such a
+  failure.
 - **`ci-lint-diff`** only flags warnings on lines the PR **changed**.
   Pre-existing warnings on untouched lines in the same file are fine — do
   not chase them, and do not let them make you think your change is at
@@ -529,6 +630,18 @@ green but still fail CI:
   `spotlessApply` and `spotlessCheck` untouched). Collapse a `//` comment to a
   single line yourself and let spotless re-wrap it; never hand-wrap `//`
   comments.
+- **The `typecheck` jobs run checkers, among them the Interning Checker, on the
+  framework's own code.** A new `==` or `!=` on a `Tree`, `TypeMirror`,
+  `Element`, or `AnnotatedTypeMirror` fails there with
+  `interning:not.interned`. Decide what the comparison should mean before
+  silencing it. Two types are the same type by `Types#isSameType` (or, for
+  annotated types, by `equals` or a structural comparison), not by `==`; there
+  the warning found a bug. When identity is what you mean, such as the same AST
+  node, look at how the surrounding code does it: a parameter that is only
+  compared by identity can be annotated `@FindDistinct`; otherwise use
+  `@SuppressWarnings("interning:not.interned")` on the smallest declaration,
+  with a comment that says why identity is right, as the existing ones do
+  (`// comparing AST nodes`).
 - **`shell-style-check` / `python-style-check` cover shell and Python, which
   Spotless does NOT.** `shell-style-check` runs **three** tools on every
   bash/`*.sh` script — `shfmt -i 2 -ci -bn -sr` (format), `shellcheck -x`
@@ -537,6 +650,12 @@ green but still fail CI:
   `*.py`. A patch that adds or edits such a file passes `assemble`/`alltests`
   but fails this CI job if any of those flag it (real example: new `.sh`/`.py`
   skill scripts).
+- **`markdown-style-check` runs `pymarkdownlnt` on every `*.md`**, including
+  `docs/CHANGELOG.md`. It reads text inside backticks too: a code span with a
+  parenthesized array followed by an index, a parenthesized `a` directly
+  followed by `[i]`, failed a changelog entry with MD011 "Reversed link syntax". Check a changed
+  Markdown file with
+  `uvx pymarkdownlnt --config .plume-scripts/.pymarkdown scan <f.md>`.
 - **shfmt is NOT enough — run shellcheck too.** `shfmt`/`make shell-style-fix`
   only *reformat*; they do not catch `shellcheck` lint such as **SC2034**
   (unused variable — e.g. a `for rep in 1 2` counter the body never reads; fix
@@ -556,7 +675,7 @@ green but still fail CI:
   downloads it to `./.checkbashisms` — a build artifact that is gitignored, not
   committed.
 
-## Javadoc on every method you touch (and its neighbors)
+## Javadoc on every member you touch (and its neighbors)
 
 `require-javadoc` + `ci-lint-diff` flag any **changed** line lacking
 documentation, so adding or moving a line next to an undocumented
@@ -571,13 +690,14 @@ rather than waiting for CI:
   which `require-javadoc` checks just like production code.
 - **Also document anything directly adjacent** to your change — the
   declaration immediately above or below an inserted line can land in the
-  diff hunk and get flagged even though you did not mean to touch it.
+  diff hunk and get flagged even though you did not mean to touch it. A new
+  documented field in `GuiEffectVisitor` failed `misc` because the two
+  undocumented fields above it and the constructor below it were in its hunk.
 - A brand-new file has *every* line counted as changed, so document all
   of its members, not just the one you care about.
 - Match the surrounding wording convention (e.g. existing `getTestDirs`
   Javadoc reads "the directories containing test code"); do not invent a
-  new phrasing. Run `./gradlew requireJavadoc` locally to confirm before
-  committing.
+  new phrasing.
 
 ## Verify what you committed, not what's in the working tree
 

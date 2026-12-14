@@ -13,16 +13,16 @@ public class SwitchExpressionInvariant {
             int fenum) {
 
         List<@NonNull String> list =
-                // :: error: (assignment.type.incompatible)
                 switch (fenum) {
                     // :: error: (switch.expression.type.incompatible)
                     case 1 -> nonnullStrings;
+                    // :: error: (assignment.type.incompatible)
                     default -> nullableStrings;
                 };
 
         List<@Nullable String> list2 =
                 switch (fenum) {
-                    // :: error: (switch.expression.type.incompatible)
+                    // :: error: (switch.expression.type.incompatible) :: error: (assignment.type.incompatible)
                     case 1 -> nonnullStrings;
                     default -> nullableStrings;
                 };

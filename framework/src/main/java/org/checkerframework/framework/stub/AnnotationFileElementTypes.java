@@ -11,6 +11,7 @@ import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.stub.AnnotationFileParser.AnnotationFileAnnotations;
 import org.checkerframework.framework.stub.AnnotationFileParser.RecordComponentStub;
 import org.checkerframework.framework.stub.AnnotationFileUtil.AnnotationFileType;
+import org.checkerframework.framework.stubifier.BinaryStubFileGenerator;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
@@ -28,7 +29,6 @@ import org.plumelib.util.SystemPlume;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -944,26 +944,6 @@ public class AnnotationFileElementTypes {
     }
 
     /**
-     * Reads all of {@code in}'s remaining bytes. Equivalent to {@code InputStream.readAllBytes()}
-     * (Java 9+), avoided because this project is meant to run under a Java 8 runtime. Duplicated in
-     * {@code org.checkerframework.framework.stubifier.BinaryStubFileGenerator}, which cannot be
-     * called from here (see the warning at the top of {@link BinaryStubData}).
-     *
-     * @param in the stream to read
-     * @return the bytes read
-     * @throws IOException if reading fails
-     */
-    private static byte[] readAllBytes(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            out.write(buffer, 0, n);
-        }
-        return out.toByteArray();
-    }
-
-    /**
      * Per-compilation cache of everything {@link #parseCommandLineStubLocation} computes for one
      * top-level {@code -Astubs} location: its bundle (if any), the resources found under it, its
      * root, and each file's resolved binary-or-text decision. Keyed by the location's resolved
@@ -1236,7 +1216,7 @@ public class AnnotationFileElementTypes {
             }
             byte[] sourceBytes;
             try (InputStream in = jarFile.getInputStream(astubEntry)) {
-                sourceBytes = readAllBytes(in);
+                sourceBytes = BinaryStubFileGenerator.readAllBytes(in);
             } catch (IOException e) {
                 noteCouldNotReadResource(resource);
                 return false;
@@ -2199,8 +2179,7 @@ public class AnnotationFileElementTypes {
      * overridden}'s own declaring class has been fully processed -- e.g., when the class is
      * declared later in the same stub file, or is a not-yet-loaded binary JDK class -- in which
      * case everything in {@code storedCandidate} other than the return type (parameter types,
-     * receiver type, declaration annotations) may be stale (see
-     * https://github.com/eisop/checker-framework/issues/1862). Recomputing the base type here is
+     * receiver type, declaration annotations) may be stale. Recomputing the base type here is
      * always safe: {@link #getFakeOverride}, this method's only caller, runs only once parsing has
      * finished (see its {@code isParsing()} check), so {@code overridden}'s own type is guaranteed
      * complete by now. The return type is deliberately re-applied from {@code storedCandidate}
@@ -2694,26 +2673,28 @@ public class AnnotationFileElementTypes {
      * factoryClass}, or null if there is none.
      *
      * <p>If the jar (or directory) that {@code factoryClass} was loaded from contains an annotated
-     * JDK, that one is used. Otherwise this returns the first annotated JDK that the class loader
-     * finds. {@link Class#getResource} alone is not enough: it searches the whole processor path in
-     * order, and {@code CheckerMain} puts checker.jar ahead of the jars of a downstream checker, so
-     * a checker that packages its own annotated JDK, such as the JSpecify reference checker, would
-     * get checker.jar's instead.
+     * JDK, that one is used. Otherwise, if the jar (or directory) that {@code frameworkClass} was
+     * loaded from contains one, that one is used. Otherwise this returns the first annotated JDK
+     * that the class loader finds. {@link Class#getResource} alone is not enough: it searches the
+     * whole processor path in order, and {@code CheckerMain} puts checker.jar ahead of the jars of
+     * a downstream checker, so a checker that packages its own annotated JDK, such as the JSpecify
+     * reference checker, would get checker.jar's instead. Conversely, the checkers of the {@code
+     * checker} Maven artifact, whose jar has no annotated JDK, would get that of a downstream
+     * checker earlier on the processor path instead of the one in {@code framework-all}.
      *
      * @param factoryClass the class of the checker's type factory
+     * @param frameworkClass a class of the framework, whose jar contains its annotated JDK
      * @return the URL of the root directory of the annotated JDK, or null if there is none
      */
-    static @Nullable URL findAnnotatedJdk(Class<?> factoryClass) {
+    static @Nullable URL findAnnotatedJdk(Class<?> factoryClass, Class<?> frameworkClass) {
         ClassLoader loader = factoryClass.getClassLoader();
         if (loader == null) {
             return factoryClass.getResource("/" + ANNOTATED_JDK_PATH);
         }
-        String ownLocation = null;
-        CodeSource codeSource = factoryClass.getProtectionDomain().getCodeSource();
-        if (codeSource != null && codeSource.getLocation() != null) {
-            ownLocation = codeSource.getLocation().toExternalForm();
-        }
+        String ownLocation = location(factoryClass);
+        String frameworkLocation = location(frameworkClass);
         URL first = null;
+        URL framework = null;
         try {
             Enumeration<URL> candidates = loader.getResources(ANNOTATED_JDK_PATH);
             while (candidates.hasMoreElements()) {
@@ -2722,20 +2703,50 @@ public class AnnotationFileElementTypes {
                     first = candidate;
                 }
                 String text = candidate.toExternalForm();
-                // A jar's location is "file:/x.jar" and its entries are "jar:file:/x.jar!/...";
-                // a directory's location "file:/x/" is a prefix of its entries.  Only a location
-                // that ends with "/" is a directory, so that "file:/x.jar" does not match
-                // "file:/x.jar2/...".
-                if (ownLocation != null
-                        && (text.startsWith("jar:" + ownLocation + "!/")
-                                || (ownLocation.endsWith("/") && text.startsWith(ownLocation)))) {
+                if (isEntryOf(text, ownLocation)) {
                     return candidate;
+                }
+                if (framework == null && isEntryOf(text, frameworkLocation)) {
+                    framework = candidate;
                 }
             }
         } catch (IOException e) {
             throw new BugInCF("cannot search for the annotated JDK of " + factoryClass, e);
         }
-        return first;
+        return framework != null ? framework : first;
+    }
+
+    /**
+     * Returns the location of the jar or directory that {@code clazz} was loaded from, or null if
+     * it is unknown.
+     *
+     * @param clazz a class
+     * @return the location of the jar or directory of {@code clazz}, or null
+     */
+    private static @Nullable String location(Class<?> clazz) {
+        CodeSource codeSource = clazz.getProtectionDomain().getCodeSource();
+        if (codeSource == null || codeSource.getLocation() == null) {
+            return null;
+        }
+        return codeSource.getLocation().toExternalForm();
+    }
+
+    /**
+     * Returns true if the resource URL {@code text} is an entry of the jar or directory at {@code
+     * location}.
+     *
+     * @param text the URL of a resource, as a string
+     * @param location the location of a jar or directory, or null
+     * @return true if {@code text} is an entry of {@code location}
+     */
+    private static boolean isEntryOf(String text, @Nullable String location) {
+        // A jar's location is "file:/x.jar" and its entries are "jar:file:/x.jar!/...";
+        // a directory's location "file:/x/" is a prefix of its entries.  Only a location
+        // that ends with "/" is a directory, so that "file:/x.jar" does not match
+        // "file:/x.jar2/...".
+        return location != null
+                && (text.startsWith("jar:" + location + "!/")
+                        || (location.endsWith("/") && text.startsWith(location)));
     }
 
     /**
@@ -2744,7 +2755,8 @@ public class AnnotationFileElementTypes {
      * @return a JarURLConnection to "/annotated-jdk"
      */
     private JarURLConnection getJarURLConnectionToJdk() {
-        URL resourceURL = findAnnotatedJdk(atypeFactory.getClass());
+        URL resourceURL =
+                findAnnotatedJdk(atypeFactory.getClass(), AnnotationFileElementTypes.class);
         JarURLConnection connection;
         try {
             connection = (JarURLConnection) resourceURL.openConnection();
@@ -2759,6 +2771,36 @@ public class AnnotationFileElementTypes {
                     "cannot open a connection to the Jar file " + resourceURL.getFile(), e);
         }
         return connection;
+    }
+
+    /**
+     * Returns true if the annotated JDK rooted at {@code jdkResourceURL} contains its source files.
+     * A released jar of the Checker Framework contains only the binary stub file of the annotated
+     * JDK.
+     *
+     * @param jdkResourceURL the URL of the annotated JDK's root directory or jar entry
+     * @return true if the annotated JDK contains its source files
+     */
+    private boolean annotatedJdkHasSources(URL jdkResourceURL) {
+        if (jdkResourceURL.getProtocol().contentEquals("jar")) {
+            String prefix = ANNOTATED_JDK_PATH + "/src/";
+            try (JarFile jarFile = getJarURLConnectionToJdk().getJarFile()) {
+                return jarFile.stream()
+                        .anyMatch(entry ->
+                                entry.getName().startsWith(prefix)
+                                        && entry.getName().endsWith(".java"));
+            } catch (IOException e) {
+                throw new BugInCF("cannot read the annotated JDK in " + jdkResourceURL, e);
+            }
+        }
+        if (jdkResourceURL.getProtocol().contentEquals("file")) {
+            try {
+                return Files.isDirectory(Paths.get(jdkResourceURL.toURI()).resolve("src"));
+            } catch (URISyntaxException e) {
+                throw new BugInCF("cannot read the annotated JDK in " + jdkResourceURL, e);
+            }
+        }
+        return false;
     }
 
     /**
@@ -2786,7 +2828,8 @@ public class AnnotationFileElementTypes {
      * #binaryStubCacheChecked} bookkeeping in one {@code finally} block.
      */
     private void prepJdkStubsImpl() {
-        URL resourceURL = findAnnotatedJdk(atypeFactory.getClass());
+        URL resourceURL =
+                findAnnotatedJdk(atypeFactory.getClass(), AnnotationFileElementTypes.class);
         URL binURL = resourceURL == null ? null : binaryStubURL(resourceURL);
         // -AparseAllJdk means "parse every JDK source file". Reading the binary stub file as well
         // would apply the same annotations a second time -- the text is parsed eagerly below, and
@@ -2799,12 +2842,25 @@ public class AnnotationFileElementTypes {
         //
         // -AmergeStubsWithSource makes the text parser apply the annotations of the private
         // classes that the minimized annotated JDK keeps (AnnotationFileParser#skipNode), which
-        // the binary stub file omits, so it too needs the text path. It matters only when checking
-        // the JDK's own source, which is the only code that can use a private JDK class.
+        // the binary stub file omits, so it uses the text path when the source files are there.
+        // It matters only when checking the JDK's own source, which is the only code that can use
+        // a private JDK class. A released jar contains only the binary stub file, which
+        // -AmergeStubsWithSource then uses.
         SourceChecker checker = atypeFactory.getChecker();
+        boolean binaryStubDiffCheck = checker.hasOption("binaryStubDiffCheck");
+        boolean mergeStubsWithSource = checker.hasOption("mergeStubsWithSource");
+        boolean hasSources = true;
+        if (binURL != null && (parseAllJdkFiles || binaryStubDiffCheck || mergeStubsWithSource)) {
+            hasSources = annotatedJdkHasSources(resourceURL);
+            if (!hasSources && (parseAllJdkFiles || binaryStubDiffCheck)) {
+                throw new UserError(
+                        "%s needs the source files of the annotated JDK, but %s contains only its"
+                                + " binary stub file. Use a Checker Framework built from source.",
+                        parseAllJdkFiles ? "-AparseAllJdk" : "-AbinaryStubDiffCheck", resourceURL);
+            }
+        }
         boolean skipBinary =
-                (parseAllJdkFiles && !checker.hasOption("binaryStubDiffCheck"))
-                        || checker.hasOption("mergeStubsWithSource");
+                (parseAllJdkFiles && !binaryStubDiffCheck) || (mergeStubsWithSource && hasSources);
         if (skipBinary) {
             // No warning: this is a deliberate request for the text path, not a missing binary.
             binURL = null;

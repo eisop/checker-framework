@@ -41,8 +41,6 @@ public class GetClassTest {
     void methodReferences(Integer i, List<? extends Date> dates) {
         Supplier<Class<?>> a = i::getClass;
         Function<Integer, Class<?>> b = Integer::getClass;
-        // Type arguments don't match
-        @SuppressWarnings("fenum:methodref.return.invalid")
         Stream<? extends Class<?>> c = dates.stream().map(Date::getClass);
     }
 }

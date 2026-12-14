@@ -210,6 +210,9 @@ method itself rather than to some particular type.
 \item[\refqualclass{checker/lock/qual}{Holding}\small{(String[] locks)}]
   All the given lock expressions
   are held at the method call site.
+  A method reference to such a method is an error, because the resulting
+  function may be invoked when the locks are not held.  Write a lambda
+  expression that acquires the locks and calls the method instead.
 
 \item[\refqualclass{checker/lock/qual}{EnsuresLockHeld}\small{(String[] locks)}]
   The given lock
@@ -306,6 +309,14 @@ the following additional rules.
 
   \<@GuardSatisfied> may not be used on formal parameters, receivers, or
   return types of a method annotated with \<@MayReleaseLocks>.
+
+  A lambda expression, a method reference, and a local or anonymous class
+  may not capture a \<@GuardSatisfied> reference:  a local variable, a
+  formal parameter, or the receiver of the enclosing method (for
+  example, \<this::m> or \<() -> this.m()> in a method whose receiver is
+  \<@GuardSatisfied>).  The function may be invoked after the method
+  returns, when the locks that guard the value are no longer held.  The
+  Lock Checker reports a \<guardsatisfied.capture.disallowed> error.
 \end{description}
 
 \subsectionAndLabel{Dereferences}{lock-type-checking-rules-dereferences}

@@ -264,6 +264,13 @@ Similarly, an unannotated cast to a type variable does not change the
 qualifier of its operand, because Java checks the cast only against the
 erasure of the type variable.  For example, if \code{o} has type
 \code{@Nullable Object}, then \code{(T) o} has type \code{@Nullable T}.
+Returning \code{(T) o} from a method whose return type is \code{T} is
+therefore an error, which the Nullness Checker reports with the found type
+\code{@Nullable T} and the required type \code{T}.  If the method may
+return \code{null} for every type argument, declare its return type as
+\code{@Nullable T}; suppress the error only if the value is non-null
+whenever the type argument is.  See
+Section~\ref{faq-nullable-type-variable-use} for examples.
 
 
 \subsectionAndLabel{Receivers of generic classes}{generics-receiver}

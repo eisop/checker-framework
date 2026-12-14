@@ -1,6 +1,7 @@
 package org.checkerframework.framework.stubifier;
 
 import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ParserConfiguration.LanguageLevel;
 import com.github.javaparser.ast.AccessSpecifier;
 import com.github.javaparser.ast.CompilationUnit;
@@ -24,10 +25,18 @@ import com.github.javaparser.utils.SourceRoot;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Rewrites Java source files, in place, into minimal stub files, and also generates the compressed
@@ -61,15 +70,36 @@ import java.util.Optional;
  */
 public class JavaStubifier {
     /**
-     * The language level used to parse both the annotated JDK sources (by this class) and the
-     * built-in {@code .astub} files (by {@link BinaryStubFileGenerator}, which reuses this
-     * constant). Intentionally duplicates {@code JavaParserUtil.DEFAULT_LANGUAGE_LEVEL}, which the
-     * text parser uses at checker runtime: {@code JavaParserUtil} lives in framework main, which
-     * this stubifier source set cannot depend on (the dependency runs the other way — framework
-     * main depends on this source set's output — and framework.jar ships no stubifier classes), so
-     * the constant can't be unified further.
+     * The language level used to parse the annotated JDK sources (by this class), the built-in
+     * {@code .astub} files (by {@link BinaryStubFileGenerator}), and stub and Java files at checker
+     * runtime ({@code JavaParserUtil.DEFAULT_LANGUAGE_LEVEL} is this constant). This should be the
+     * highest version of Java that the Checker Framework can process.
      */
     public static final LanguageLevel DEFAULT_LANGUAGE_LEVEL = LanguageLevel.JAVA_21;
+
+    /**
+     * Returns a new configuration for parsing a stub file. Both {@link BinaryStubFileGenerator} and
+     * the text stub parser ({@code JavaParserUtil.parseStubUnit}) use it, so that a binary stub
+     * file is generated from the same parse that the text parser would produce.
+     *
+     * <p>A {@link ParserConfiguration} accumulates data each time it is used to parse, so callers
+     * create a new one for each parse.
+     *
+     * @param storeTokens whether JavaParser should retain {@link com.github.javaparser.JavaToken
+     *     JavaToken} objects on the parsed AST, which precise diagnostics for malformed stub files
+     *     need
+     * @return a new stub-file parser configuration
+     */
+    public static ParserConfiguration newStubParserConfiguration(boolean storeTokens) {
+        ParserConfiguration configuration = new ParserConfiguration();
+        configuration.setLanguageLevel(DEFAULT_LANGUAGE_LEVEL);
+        configuration.setStoreTokens(storeTokens);
+        configuration.setLexicalPreservationEnabled(false);
+        configuration.setAttributeComments(false);
+        configuration.setDetectOriginalLineSeparator(false);
+        configuration.setPreprocessUnicodeEscapes(true);
+        return configuration;
+    }
 
     /**
      * Command-line flag that makes an unloadable annotation a dropped-and-warned event rather than
@@ -88,6 +118,9 @@ public class JavaStubifier {
      * problems.
      */
     public static final String SKIP_UNLOADABLE_ANNOTATIONS_FLAG = "--skipUnloadableAnnotations";
+
+    /** Do not instantiate; this is a main class. */
+    private JavaStubifier() {}
 
     /**
      * Processes each provided command-line argument; see class documentation for details.
@@ -145,16 +178,21 @@ public class JavaStubifier {
         strategy.getParserConfiguration().setLanguageLevel(DEFAULT_LANGUAGE_LEVEL);
         ProjectRoot projectRoot = strategy.collect(root);
 
-        projectRoot
-                .getSourceRoots()
-                .forEach(
-                        sourceRoot -> {
-                            try {
-                                sourceRoot.parse("", mc);
-                            } catch (IOException e) {
-                                System.err.println("IOException: " + e);
-                            }
-                        });
+        // The writer records classes in the order it sees them, so process the source roots and
+        // the files in each in sorted order, not in file-system order: otherwise the output
+        // differs between checkouts of the same sources.
+        List<SourceRoot> sourceRoots = new ArrayList<>(projectRoot.getSourceRoots());
+        sourceRoots.sort(Comparator.comparing(SourceRoot::getRoot));
+        for (SourceRoot sourceRoot : sourceRoots) {
+            try {
+                Path sourceRootPath = sourceRoot.getRoot();
+                for (Path file : javaFilesIn(sourceRootPath)) {
+                    sourceRoot.parse("", sourceRootPath.relativize(file).toString(), mc);
+                }
+            } catch (IOException e) {
+                System.err.println("IOException: " + e);
+            }
+        }
 
         File outputFile = new File(dir, BinaryStubWriter.OUTPUT_FILENAME);
         try {
@@ -174,6 +212,48 @@ public class JavaStubifier {
             }
             throw new RuntimeException("Failed to write binary stub " + outputFile, e);
         }
+    }
+
+    /** A Java identifier: the name of a directory that {@link #javaFilesIn} enters. */
+    private static final Pattern JAVA_IDENTIFIER =
+            Pattern.compile("\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*");
+
+    /**
+     * Returns the Java files under {@code root}, sorted. Like {@code SourceRoot.parse}, it does not
+     * enter a hidden directory or one whose name is not a Java identifier.
+     *
+     * @param root a source root
+     * @return the Java files under {@code root}, sorted
+     * @throws IOException if the directory tree cannot be read
+     */
+    private static List<Path> javaFilesIn(Path root) throws IOException {
+        List<Path> files = new ArrayList<>();
+        Files.walkFileTree(
+                root,
+                new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs)
+                            throws IOException {
+                        if (!dir.equals(root)
+                                && (Files.isHidden(dir)
+                                        || !JAVA_IDENTIFIER
+                                                .matcher(dir.getFileName().toString())
+                                                .matches())) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        if (!attrs.isDirectory() && file.toString().endsWith(".java")) {
+                            files.add(file);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+        Collections.sort(files);
+        return files;
     }
 
     /**

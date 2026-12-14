@@ -119,7 +119,7 @@ configurations {
 \begin{Verbatim}
 dependencies {
     ... existing dependencies...
-    ext.checkerFrameworkVersion = "3.49.5-eisop1"
+    ext.checkerFrameworkVersion = "3.55.1-eisop1"
     implementation "io.github.eisop:checker-qual-android:${checkerFrameworkVersion}"
     // or if you use no annotations in source code the above line could be
     // compileOnly "io.github.eisop:checker-qual-android:${checkerFrameworkVersion}"
@@ -192,7 +192,7 @@ android {
 \begin{Verbatim}
 dependencies {
     ... existing dependencies...
-    ext.checkerFrameworkVersion = "3.49.5-eisop1"
+    ext.checkerFrameworkVersion = "3.55.1-eisop1"
     implementation "io.github.eisop:checker-qual-android:${checkerFrameworkVersion}"
     // or if you use no annotations in source code the above line could be
     // compileOnly "io.github.eisop:checker-qual-android:${checkerFrameworkVersion}"
@@ -354,13 +354,13 @@ file showing how to enable the Checker Framework:
 \begin{Verbatim}
 prebuilt_jar(
     name = 'checker-framework',
-    binary_jar = 'checker-3.49.5-eisop1.jar',
+    binary_jar = 'checker-3.55.1-eisop1.jar',
     visibility = [ 'PUBLIC' ]
 )
 
 prebuilt_jar(
     name = 'checker-qual',
-    binary_jar = 'checker-qual-3.49.5-eisop1.jar',
+    binary_jar = 'checker-qual-3.55.1-eisop1.jar',
     visibility = [ 'PUBLIC' ]
 )
 
@@ -438,7 +438,7 @@ other than \<\${HOME}/checker-framework-\ReleaseVersion{}/>.
     using the bash shell, a way to do this is to add the following to your
     \verb|~/.profile| (or alternately \verb|~/.bash_profile| or \verb|~/.bashrc|) file:
 \begin{Verbatim}
-  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.49.5-eisop1
+  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.55.1-eisop1
   export PATH=${CHECKERFRAMEWORK}/checker/bin:${PATH}
 \end{Verbatim}
 
@@ -459,7 +459,7 @@ other than \<\${HOME}/checker-framework-\ReleaseVersion{}/>.
     file:
 % No Windows example because this doesn't work under Windows.
 \begin{Verbatim}
-  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.49.5-eisop1
+  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.55.1-eisop1
   alias javacheck='$CHECKERFRAMEWORK/checker/bin/javac'
 \end{Verbatim}
 
@@ -481,11 +481,11 @@ other than \<\${HOME}/checker-framework-\ReleaseVersion{}/>.
 
 \begin{Verbatim}
   # Unix
-  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.49.5-eisop1
+  export CHECKERFRAMEWORK=${HOME}/checker-framework-3.55.1-eisop1
   alias javacheck='java -jar "$CHECKERFRAMEWORK/checker/dist/checker.jar"'
 
   # Windows
-  set CHECKERFRAMEWORK = C:\Program Files\checker-framework-3.49.5-eisop1\
+  set CHECKERFRAMEWORK = C:\Program Files\checker-framework-3.55.1-eisop1\
   doskey javacheck=java -jar "%CHECKERFRAMEWORK%\checker\dist\checker.jar" $*
 \end{Verbatim}
 
@@ -562,16 +562,16 @@ Alternately, you can get all of the jars mentioned in this section from Maven Ce
 
 \begin{itemize}
 \item \<javac.jar>: \url{https://central.sonatype.com/artifact/com.google.errorprone/javac/9%2B181-r4173-1/jar}
-\item \<checker-qual.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker-qual/\ReleaseVersion{}/checker-qual-\ReleaseVersion{}.jar}
-\item \<checker-util.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker-util/\ReleaseVersion{}/checker-util-\ReleaseVersion{}.jar}
-\item \<checker.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker/\ReleaseVersion{}/checker-\ReleaseVersion{}-all.jar}
+\item \<checker-qual.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker-qual/3.55.1-eisop1/checker-qual-3.55.1-eisop1.jar}
+\item \<checker-util.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker-util/3.55.1-eisop1/checker-util-3.55.1-eisop1.jar}
+\item \<checker.jar>: \url{https://repo1.maven.org/maven2/io/github/eisop/checker/3.55.1-eisop1/checker-3.55.1-eisop1-all.jar}
 \end{itemize}
 
 Note the \<-all> classifier on that last URL.  On Maven Central,
 \<checker-\emph{version}-all.jar> is the self-contained jar, and it is the one
 that corresponds to \<checker/dist/checker.jar> in the release zip.  The plain
-\<checker-\emph{version}.jar> artifact is \emph{not} self-contained: it omits the
-qualifier and utility classes, declaring \<checker-qual> and \<checker-util> as
+\<checker-\emph{version}.jar> artifact is \emph{not} self-contained: it contains only
+the checkers, declaring \<framework-all>, \<checker-qual>, and \<checker-util> as
 Maven dependencies instead, so on its own it does not work as a processor path.
 Build tools that read the Maven metadata resolve those dependencies for you; a
 manual download does not.
@@ -834,7 +834,9 @@ by name, so any Checker Framework checker on the path can be run.
 
 The plugin is published to Maven Central as \code{io.github.eisop:framework-errorprone},
 with the same version as the other Checker Framework artifacts; replace \<VERSION> below
-with that version (currently \ReleaseVersion{}).
+with that version (currently \ReleaseVersion{}).  The plugin's POM does not bring in Error
+Prone; the plugin runs with the \<error\_prone\_core> on the same path.  It is built and
+tested with Error Prone 2.53.0, the version in the example below.
 
 For example, with the
 \href{https://github.com/tbroyer/gradle-errorprone-plugin}{Gradle Error Prone plugin}, add
@@ -842,7 +844,7 @@ to your \<build.gradle> file:
 \begin{Verbatim}
 plugins {
     id 'java'
-    id 'net.ltgt.errorprone' version '5.1.0'
+    id 'net.ltgt.errorprone' version '5.2.0'
 }
 
 dependencies {
@@ -850,7 +852,7 @@ dependencies {
     compileOnly     "io.github.eisop:checker-qual:VERSION"
 
     // Error Prone, the eisopcf plugin, and the checkers to run.
-    errorprone      "com.google.errorprone:error_prone_core:2.50.0"
+    errorprone      "com.google.errorprone:error_prone_core:2.53.0"
     errorprone      "io.github.eisop:framework-errorprone:VERSION"
     errorprone      "io.github.eisop:checker:VERSION"
 }
@@ -1009,7 +1011,11 @@ Error Prone's own checks do.  In addition, a type system can supply its own fix 
 specific finding, which is offered ahead of the suppression fix.  For example, the Nullness
 Checker reports a nullness annotation on a primitive type (such as \<@Nullable int x>) and
 offers a fix that removes the annotation, so running Error Prone in patch mode rewrites
-\<@Nullable int x> to \<int x>.
+\<@Nullable int x> to \<int x>.  Likewise, for a nullness annotation on the outer type of a
+qualified inner class type, it offers a fix that moves the annotation onto the inner type,
+rewriting \<@Nullable Outer.Inner> to \<Outer.@Nullable Inner>.  Every checker, under
+\<-AcheckPurityAnnotations>, reports a method annotated with both \<@SideEffectFree> and
+\<@Deterministic> and offers a fix that replaces the two annotations by \<@Pure>.
 
 \subsectionAndLabel{Limitations}{error-prone-limitations}
 
@@ -1037,12 +1043,15 @@ add the following configuration to your \<build.gradle> file.
 \begin{Verbatim}
 plugins {
     // Checker Framework pluggable type-checking
-    id 'org.checkerframework' version '0.6.44'
+    id 'org.checkerframework' version '1.0.2'
 }
 
 apply plugin: 'org.checkerframework'
 
 checkerFramework {
+  // Use the EISOP Checker Framework version from the dependencies below,
+  // not the version the plugin would add by default.
+  version = "dependencies"
   checkers = [
     'org.checkerframework.checker.nullness.NullnessChecker',
   ]
@@ -1050,7 +1059,7 @@ checkerFramework {
 
 ext {
     versions = [
-        eisopVersion: '3.49.5-eisop1',
+        eisopVersion: '3.55.1-eisop1',
     ]
 }
 

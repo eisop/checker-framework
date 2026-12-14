@@ -54,6 +54,12 @@ public class CaptureBound {
      */
     private final List<CaptureVariable> captureVariables = new ArrayList<>();
 
+    /**
+     * The capture variables in this capture whose type argument on the right-hand side is a
+     * wildcard.
+     */
+    private final List<CaptureVariable> wildcardVariables = new ArrayList<>();
+
     /** Method invocation where variable is from. */
     private final ExpressionTree invocation;
 
@@ -71,18 +77,24 @@ public class CaptureBound {
         this.invocation = invocation;
         DeclaredType underlying = (DeclaredType) capturedType.getJavaType();
         TypeElement ele = TypesUtils.getTypeElement(underlying);
-        this.map = context.inferenceTypeFactory.createThetaForCapture(invocation, capturedType);
+        List<AbstractType> capturedTypeArgs = capturedType.getTypeArguments();
+        this.map =
+                context.inferenceTypeFactory.createThetaForCapture(
+                        invocation, capturedType, capturedTypeArgs);
 
         lhs = (InferenceType) context.inferenceTypeFactory.getTypeOfElement(ele, map);
 
         Iterator<Variable> alphas = this.map.values().iterator();
-        Iterator<AbstractType> args = capturedType.getTypeArguments().iterator();
+        Iterator<AbstractType> args = capturedTypeArgs.iterator();
         for (TypeParameterElement pEle : ele.getTypeParameters()) {
             AbstractType Bi = context.inferenceTypeFactory.getTypeOfBound(pEle, map);
             AbstractType Ai = args.next();
 
             CaptureVariable alphai = (CaptureVariable) alphas.next();
             captureVariables.add(alphai);
+            if (alphai.getCapturedWildcard() != null) {
+                wildcardVariables.add(alphai);
+            }
             alphai.initialBounds(map);
 
             tuples.add(CaptureTuple.of(alphai, Ai, Bi));
@@ -171,6 +183,17 @@ public class CaptureBound {
      */
     public List<? extends CaptureVariable> getAllVariablesOnLHS() {
         return captureVariables;
+    }
+
+    /**
+     * Returns the variables on the left-hand side of this capture whose corresponding type argument
+     * on the right-hand side is a wildcard. For any other variable {@code ai} on the left-hand
+     * side, this capture only implies the bound {@code ai = Ai}.
+     *
+     * @return the variables on the left-hand side of this capture that capture a wildcard
+     */
+    public List<CaptureVariable> getWildcardVariablesOnLHS() {
+        return wildcardVariables;
     }
 
     /**

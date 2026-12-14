@@ -28,18 +28,18 @@ public class ValueSwitchExprNeedsDataflow {
     void method1(int selector) {
 
         @IntVal(3) int value1 =
-                // :: error: (assignment.type.incompatible)
                 switch (selector) {
                     case 1:
                         yield 1 + 2;
                     default:
+                        // :: error: (assignment.type.incompatible)
                         yield 1 + 1;
                 };
 
         @IntVal(3) int value2 =
-                // :: error: (assignment.type.incompatible)
                 switch (selector) {
                     case 1 -> 1 + 2;
+                    // :: error: (assignment.type.incompatible)
                     default -> 1 + 1;
                 };
     }

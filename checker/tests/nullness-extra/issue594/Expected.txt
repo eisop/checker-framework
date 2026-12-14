@@ -1,6 +1,7 @@
 Issue594.java:17: error: [return.type.incompatible] incompatible types in return.
         return result;
                ^
-  type of expression: T [ extends @Nullable Object super @Nullable NullType ]
-  method return type: T [ extends @Nullable Object super @NonNull NullType ]
+  type of expression: @Nullable T extends @Nullable Object
+  method return type: T extends @Nullable Object
+  Note: @Nullable T is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
 1 error

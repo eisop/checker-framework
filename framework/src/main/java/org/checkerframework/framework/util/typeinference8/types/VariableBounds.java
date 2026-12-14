@@ -865,14 +865,24 @@ public class VariableBounds {
     /**
      * Returns the constraints generated when incorporating a capture bound. See JLS 18.3.2.
      *
+     * <p>Unlike JLS 18.3.2, an equal or lower bound that is a captured type variable does not make
+     * the bound false, and an upper bound that is a captured type variable implies a constraint
+     * only for a wildcard {@code ? extends U}, where {@code U} is an inference variable and the
+     * type parameter is bounded by {@code Object}; see {@link
+     * #isCapturedTypeVariable(AbstractType)}.
+     *
      * @param Ai the captured type argument
      * @param Bi the bound of the type variable
      * @return constraints generated when incorporating a capture bound
      */
     public ConstraintSet getWildcardConstraints(AbstractType Ai, AbstractType Bi) {
-        // EQUAL-bound check first: if any EQUAL bound is proper or an inference type,
-        // the bound is false and we return null without doing any work.
+        // EQUAL-bound check first: if any EQUAL bound is an inference type or a proper type other
+        // than a captured type variable, the bound is false and we return null without doing any
+        // work.
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.EQUAL)) {
+            if (isCapturedTypeVariable(bound)) {
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 // var = R implies the bound false
                 return null;
@@ -884,13 +894,21 @@ public class VariableBounds {
 
         // Only concerned with bounds against proper types or inference types.
         List<AbstractType> upperBoundsNonVar = new ArrayList<>();
+        List<AbstractType> upperBoundsCaptured = new ArrayList<>();
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.UPPER)) {
+            if (isCapturedTypeVariable(bound)) {
+                upperBoundsCaptured.add(bound);
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 upperBoundsNonVar.add(bound);
             }
         }
         List<AbstractType> lowerBoundsNonVar = new ArrayList<>();
         for (AbstractType bound : bounds.get(VariableBounds.BoundKind.LOWER)) {
+            if (isCapturedTypeVariable(bound)) {
+                continue;
+            }
             if (bound.isProper() || bound.isInferenceType()) {
                 lowerBoundsNonVar.add(bound);
             }
@@ -913,6 +931,13 @@ public class VariableBounds {
                 for (AbstractType r : upperBoundsNonVar) {
                     constraintSet.add(new Typing(source, T, r, TypeConstraint.Kind.SUBTYPE));
                 }
+                if (T.isUseOfVariable()) {
+                    // A captured type variable upper bound instantiates the variable in the
+                    // wildcard bound, as for `? extends U`.
+                    for (AbstractType r : upperBoundsCaptured) {
+                        constraintSet.add(new Typing(source, T, r, TypeConstraint.Kind.SUBTYPE));
+                    }
+                }
             } else if (T.isObject()) {
                 // If T is Object, then var <: R implies the constraint formula <Bi theta <: R>
                 for (AbstractType r : upperBoundsNonVar) {
@@ -934,5 +959,27 @@ public class VariableBounds {
             }
         }
         return constraintSet;
+    }
+
+    /**
+     * Returns true if {@code bound} is a captured type variable, which {@link
+     * #getWildcardConstraints} does not treat as a proper type that makes the bound false, and that
+     * as an upper bound implies a constraint only for an inference variable wildcard bound.
+     *
+     * <p>An invocation in the body of a lambda expression is inferred on its own, against a target
+     * type that comes from the inference of the enclosing invocation. That inference included this
+     * invocation and resolved the capture variable of its return type to a fresh captured type
+     * variable, which is then an equal, lower, or upper bound of the capture variable. This method
+     * does not check that the captured type variable comes from this invocation. An equal bound
+     * with another captured type variable, or such a lower bound for a wildcard that is not
+     * lower-bounded, would make javac reject the code. Skipping such an upper bound for a wildcard
+     * whose bound is not an inference variable, or such a lower bound for a wildcard {@code ? super
+     * T}, drops a subtype constraint whose Java types javac has checked.
+     *
+     * @param bound a bound of this capture variable
+     * @return true if {@code bound} is a captured type variable
+     */
+    private static boolean isCapturedTypeVariable(AbstractType bound) {
+        return bound.isProper() && TypesUtils.isCapturedTypeVariable(bound.getJavaType());
     }
 }

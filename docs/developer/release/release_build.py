@@ -1,207 +1,374 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """Release the Checker Framework."""
 
 # See README-release-process.html for more information
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
+import maven_central
+import release_utils
+from maven_central import (
+    check_central_token,
+    clear_local_artifacts,
+    drop_saved_deployment,
+    gradle_user_properties,
+    verify_local_artifacts,
+    verify_with_published_key,
+)
+from release_errors import ReleaseError
 from release_utils import (
-    check_repo,
+    changelog_section_span,
+    check_release_dir,
+    check_release_version,
     check_tools,
-    clone_from_scratch_or_update,
-    commit_tag_and_push,
+    clone_or_reset,
+    commit_and_tag,
     continue_or_exit,
-    create_empty_file,
-    current_distribution_by_website,
+    current_release_version,
     delete_directory_if_exists,
     delete_if_exists,
-    ensure_writeable,
+    execute_with_retries,
     has_command_line_option,
-    increment_version,
     print_step,
-    prompt_to_continue,
-    prompt_w_default,
-    prompt_yes_no,
-    set_umask,
 )
 from release_vars import (
+    ANNOTATED_JDK_REPO,
+    BUILD_DIR,
     CF_VERSION,
+    CHANGELOG,
     CHECKER_FRAMEWORK,
-    CHECKLINK,
-    CHECKLINK_REPO,
-    DEV_SITE_DIR,
-    INTERM_TO_BUILD_REPOS,
-    LIVE_SITE_URL,
-    LIVE_TO_INTERM_REPOS,
-    PLUME_BIB,
-    PLUME_BIB_REPO,
-    PLUME_SCRIPTS,
-    PLUME_SCRIPTS_REPO,
+    GITHUB_REPO,
+    HELPER_CLONES,
+    LIVE_CHECKER_REPO,
     RELEASE_BUILD_COMPLETED_FLAG_FILE,
+    RELEASE_FILES_DIR,
+    SCRIPTS_CLONE,
+    TMP_DIR,
     TOOLS,
     execute,
+    execute_output,
     execute_status,
+    gradle_release,
 )
 
-# Turned on by the --debug command-line option.
-debug = False
+# Turned on by the --dry-run command-line option.
+dry_run = False
 
 
 def print_usage() -> None:
     """Print usage information."""
-    print("Usage:    python3 release_build.py [options]")
-    print("\n  --debug  turns on debugging mode which produces verbose output")
-
-
-def clone_or_update_repos() -> None:
-    """Clone the relevant repos from scratch or update them if they exist.
-
-    The action taken depends on a user query.
-    """
-    message = """Before building the release, we clone or update the release repositories.
-However, if you have had to run the script multiple times today and no files
-have changed since the last attempt, you may skip this step.
-WARNING: IF THIS IS YOUR FIRST RUN OF THE RELEASE ON RELEASE DAY, DO NOT SKIP THIS STEP.
-The following repositories will be cloned or updated from their origins:
-"""
-    for live_to_interm in LIVE_TO_INTERM_REPOS:
-        message += str(live_to_interm[1]) + "\n"
-
-    for interm_to_build in INTERM_TO_BUILD_REPOS:
-        message += str(interm_to_build[1]) + "\n"
-
-    message += str(PLUME_SCRIPTS) + "\n"
-    message += str(CHECKLINK) + "\n"
-    message += str(PLUME_BIB) + "\n"
-
-    message += "Clone repositories from scratch (answer no to get a chance to update them instead)?"
-
-    clone_from_scratch = True
-
-    if not prompt_yes_no(message, True):
-        clone_from_scratch = False
-        if not prompt_yes_no("Update the repositories without cloning them from scratch?", True):
-            print("WARNING: Continuing without refreshing repositories.\n")
-            return
-
-    for live_to_interm in LIVE_TO_INTERM_REPOS:
-        clone_from_scratch_or_update(live_to_interm[0], live_to_interm[1], clone_from_scratch, True)
-
-    for interm_to_build in INTERM_TO_BUILD_REPOS:
-        clone_from_scratch_or_update(
-            interm_to_build[0], interm_to_build[1], clone_from_scratch, False
-        )
-
-    clone_from_scratch_or_update(PLUME_SCRIPTS_REPO, PLUME_SCRIPTS, clone_from_scratch, False)
-    clone_from_scratch_or_update(CHECKLINK_REPO, CHECKLINK, clone_from_scratch, False)
-    clone_from_scratch_or_update(PLUME_BIB_REPO, PLUME_BIB, clone_from_scratch, False)
-
-
-def get_new_version(project_name: str, curr_version: str) -> tuple[str, str]:
-    """Query the user for the new version number; returns old and new version numbers.
-
-    Returns:
-        the old and new version numbers
-    """
-    print("Current " + project_name + " version: " + curr_version)
-    suggested_version = increment_version(curr_version)
-
-    new_version = prompt_w_default(
-        "Enter new version", suggested_version, "^\\d+\\.\\d+(?:\\.\\d+){0,2}$"
+    print("Usage:    python3 release_build.py [--dry-run]")
+    print(
+        "\n  --dry-run  builds the current clone of the release scripts, unattended, without"
+        "\n             credentials: it skips the checks of the signing key, the Maven Central"
+        "\n             token, and access to GitHub, and checks links offline.  CI runs it."
     )
 
-    print("New version: " + new_version)
 
-    if curr_version == new_version:
-        curr_version = prompt_w_default(
-            "Enter current version", suggested_version, "^\\d+\\.\\d+(?:\\.\\d+){0,2}$"
+def clone_or_reset_repos() -> None:
+    """Clone the Checker Framework and the annotated JDK, or reset the existing clones.
+
+    The annotated JDK is cloned here, rather than by the build, so that a failure to download it
+    happens before the release is committed, and is retried.
+    """
+    # A dry run builds the clone that runs the scripts, at its master branch.
+    clone_or_reset(str(SCRIPTS_CLONE) if dry_run else LIVE_CHECKER_REPO, CHECKER_FRAMEWORK)
+    clone_or_reset(ANNOTATED_JDK_REPO, BUILD_DIR / "jdk", shallow=True)
+
+
+def download_dependencies() -> None:
+    """Download the dependencies of the build, before the release is committed."""
+    execute_with_retries(
+        ["./gradlew", "resolveDependencies", "getPlumeScripts", "getHtmlTools"], CHECKER_FRAMEWORK
+    )
+
+
+def check_public_key(gpg: str, signature: bytes) -> str | None:
+    """Check that the published public key verifies the given signature of "test".
+
+    Returns:
+        a description of the problem, or None if the published key verifies the signature
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        test = Path(tmp) / "test"
+        test.write_bytes(b"test")
+        Path(f"{test}.asc").write_bytes(signature)
+        problems = verify_with_published_key(gpg, [test])
+    return problems[0] if problems else None
+
+
+def check_jdk() -> str | None:
+    """Check that the JDK of the release is 21 or later.
+
+    A build on an older JDK would leave out framework-errorprone; see settings.gradle.
+
+    Returns:
+        a description of the problem, or None if the JDK is 21 or later
+    """
+    javac = Path(os.environ["JAVA_HOME"]) / "bin" / "javac"
+    if not javac.exists():
+        return f"{javac} does not exist; set JAVA_21_HOME to a JDK 21 or later."
+    javac_version = subprocess.run(
+        [str(javac), "-version"], capture_output=True, text=True, check=False
+    )
+    match = re.search(r"javac (\d+)", javac_version.stdout + javac_version.stderr)
+    if match is None or int(match.group(1)) < 21:
+        return f"{javac} is not a JDK 21 or later; set JAVA_21_HOME to one."
+    return None
+
+
+def check_prerequisites() -> None:
+    """Check what the release needs from the user's setup, before anything slow runs.
+
+    The checks cover the signing key and its published public key, the Maven Central token, the
+    JDK, the git identity, and permission to push to GitHub, and that gh, which posts the GitHub
+    release, is logged in.
+
+    Raises:
+        ReleaseError: If anything that the release needs is missing.
+    """
+    problems = []
+    properties = gradle_user_properties()
+
+    key = properties.get("signing.gnupg.keyName")
+    if not key:
+        problems.append(
+            "signing.gnupg.keyName is not set in ~/.gradle/gradle.properties; set it to your GPG"
+            " key, which signs the release."
         )
-        print("Current version: " + curr_version)
-
-    return (curr_version, new_version)
-
-
-def create_dev_website_release_version_dir(project_name: str | None, version: str) -> Path:
-    """Create the directory for the given version of the given project on the dev web site.
-
-    The directory is under the releases directory of the project on the dev web site.
-
-    Returns:
-        the created directory.
-    """
-    if project_name in {None, "checker-framework"}:
-        interm_dir = Path(DEV_SITE_DIR) / "releases" / version
     else:
-        interm_dir = Path(DEV_SITE_DIR) / project_name / "releases" / version
-    delete_directory_if_exists(interm_dir)
+        gpg = properties.get("signing.gnupg.executable", "gpg")
+        print(f"Signing a test message with {key}; gpg may ask for the passphrase.")
+        sign = subprocess.run(
+            [gpg, "--local-user", key, "--armor", "--detach-sign"],
+            input=b"test",
+            capture_output=True,
+            check=False,
+        )
+        if sign.returncode != 0:
+            problems.append(
+                f"{gpg} cannot sign with {key}: {sign.stderr.decode(errors='replace').strip()}"
+            )
+        else:
+            key_problem = check_public_key(gpg, sign.stdout)
+            if key_problem:
+                problems.append(key_problem)
 
-    execute(f"mkdir -p {interm_dir}")
-    return interm_dir
+    token_names = ("SONATYPE_NEXUS_USERNAME", "SONATYPE_NEXUS_PASSWORD")
+    problems.extend(
+        f"{name} is not set in ~/.gradle/gradle.properties; the publish to Maven Central needs"
+        " your Central user token."
+        for name in token_names
+        if not properties.get(name)
+    )
+    if all(properties.get(name) for name in token_names):
+        token_problem = check_central_token(*(properties[name] for name in token_names))
+        if token_problem:
+            problems.append(token_problem)
+
+    jdk_problem = check_jdk()
+    if jdk_problem:
+        problems.append(jdk_problem)
+
+    problems.extend(
+        f"git config {name} is not set; the release commit needs it."
+        for name in ("user.name", "user.email")
+        # git config fails for a name that is not set.
+        if not execute_output(["git", "config", name], CHECKER_FRAMEWORK, check=False).strip()
+    )
+
+    # A dry run still connects to GitHub and checks the permission to push.  Pushing the master
+    # that was just fetched never fails for another reason.
+    push_dry_run = ["git", "push", "--dry-run", "origin", "origin/master:refs/heads/master"]
+    if execute_status(push_dry_run, CHECKER_FRAMEWORK) != 0:
+        problems.append(f"You cannot push to {LIVE_CHECKER_REPO}; release_push pushes the release.")
+
+    if execute_status(["gh", "auth", "status", "--hostname", "github.com"]) != 0:
+        problems.append("gh is not logged in; run gh auth login.  release_push uses it.")
+
+    if problems:
+        msg = "The release cannot proceed:\n" + "\n".join(f"* {p}" for p in problems)
+        raise ReleaseError(msg)
 
 
-def create_dir_for_dev_website_release_version(cf_version: str) -> Path:
-    """Create the directory for the given version of the CF on the dev web site.
+def check_versions(old_cf_version: str, cf_version: str) -> None:
+    """Check that the given version can be released, after the given latest release.
 
-    For example, <DEV_SITE_DIR>/releases/<version>.  The Annotation File Utilities are part of the
-    Checker Framework release.
-
-    Returns:
-        the dev web site directory for the CF.
+    Raises:
+        ReleaseError: If the version is not greater than the latest release, if the build clone
+            has another version, or if the version's tag is already on GitHub.
     """
-    return create_dev_website_release_version_dir(None, cf_version)
+    # A version that is not greater would otherwise be noticed only by release_push.py, after the
+    # whole build.  Update releaseVersion in release.gradle and start over.  A dry run in CI
+    # between a release and the pull request that prepares the next one only warns.
+    try:
+        check_release_version(old_cf_version, cf_version)
+    except ReleaseError as e:
+        if not dry_run:
+            raise
+        print(f"Dry run: {e}")
+    # The version comes from the clone that runs the scripts; the release is built from master.
+    built_version = execute_output("./gradlew version -q -Prelease=true", CHECKER_FRAMEWORK).strip()
+    if built_version != cf_version:
+        msg = (
+            f"master would release {built_version}, but the release scripts are for {cf_version}."
+            f"  Update {SCRIPTS_CLONE} with git pull, and run release_build.py again."
+        )
+        raise ReleaseError(msg)
+    tag = f"checker-framework-{cf_version}"
+    if execute_output(["git", "ls-remote", "--tags", "origin", tag], CHECKER_FRAMEWORK).strip():
+        msg = f"{tag} is already on GitHub; continue the release with release_push.py."
+        raise ReleaseError(msg)
 
 
-# def update_project_dev_website_symlink(project_name, release_version):
-#     """Update the \"current\" symlink in the dev web site for the given project
-#     to point to the given release of the project on the dev web site."""
-#     project_dev_site = os.path.join(DEV_SITE_DIR, project_name)
-#     link_path = os.path.join(project_dev_site, "current")
-#
-#     dev_website_relative_dir = os.path.join("releases", release_version)
-#
-#     print ("Writing symlink: " + link_path + "\nto point to relative directory: "
-#             + dev_website_relative_dir)
-#     force_symlink(dev_website_relative_dir, link_path)
+def check_master(cf_version: str) -> None:
+    """Check master before it is released, and ask whether to continue on a problem.
 
-
-def update_project_dev_website(project_name: str, release_version: str) -> None:
-    """Update the dev web site for the given project from the given release on the dev web site."""
-    if project_name == "checker-framework":
-        project_dev_site = Path(DEV_SITE_DIR)
-    else:
-        project_dev_site = Path(DEV_SITE_DIR) / project_name
-    dev_website_relative_dir = project_dev_site / "releases" / release_version
-
-    print(f"Copying from: {dev_website_relative_dir}\n  to: {project_dev_site}")
-    shutil.copytree(dev_website_relative_dir, project_dev_site, dirs_exist_ok=True)
-
-
-def build_and_locally_deploy_maven() -> None:
-    """Run `./gradlew publishToMavenLocal -Prelease=true`.
-
-    The artifacts are signed, as for any release build; see gradle-mvn-push.gradle.
+    The checks are that CI passed on it, that the changelog names the issues closed since the
+    last release, and that there is no open Dependabot alert.
     """
-    execute("./gradlew publishToMavenLocal -Prelease=true", working_dir=CHECKER_FRAMEWORK)
+    commit = execute_output(["git", "rev-parse", "HEAD"], CHECKER_FRAMEWORK).strip()
+    runs = json.loads(
+        execute_output(
+            [
+                *["gh", "run", "list", "--repo", GITHUB_REPO, "--workflow", "ci.yml"],
+                *["--commit", commit, "--json", "conclusion,status,url"],
+            ]
+        )
+        or "[]"
+    )
+    if not any(run.get("conclusion") == "success" for run in runs):
+        states = [
+            f"{run.get('status')} {run.get('conclusion') or ''} {run.get('url')}" for run in runs
+        ]
+        continue_or_exit(f"CI has not passed on master, {commit}: {states or 'no run'}.", False)
+
+    since = execute_output(
+        ["gh", "api", f"repos/{GITHUB_REPO}/releases/latest", "--jq", ".published_at"]
+    ).strip()
+    closed = json.loads(
+        execute_output(
+            [
+                *["gh", "issue", "list", "--repo", GITHUB_REPO, "--state", "closed"],
+                *["--search", f"closed:>={since[:10]}", "--limit", "1000"],
+                *["--json", "number,stateReason,title"],
+            ]
+        )
+        or "[]"
+    )
+    text = CHANGELOG.read_text(encoding="utf-8")
+    start, end = changelog_section_span(text, cf_version)
+    section = text[start:end]
+    listed = {
+        int(n) for n in re.findall(r"eisop#(\d+)", section.rpartition("### Closed issues")[2])
+    }
+    missing = [
+        f"  eisop#{issue['number']}: {issue['title']}"
+        for issue in closed
+        if issue.get("stateReason") == "COMPLETED" and issue["number"] not in listed
+    ]
+    if missing:
+        print(f"Issues completed since {since[:10]} that the changelog does not list:")
+        print("\n".join(missing))
+        continue_or_exit(
+            "Add those that the release fixes to its Closed issues, in a pull request, and run"
+            " release_build.py again; or continue.",
+            False,
+        )
+
+    # The alerts can be read only with the security permissions of the repository.
+    alerts = execute_output(
+        [
+            "gh",
+            "api",
+            f"repos/{GITHUB_REPO}/dependabot/alerts?state=open&per_page=100",
+            "--jq",
+            "length",
+        ],
+        check=False,
+    ).strip()
+    dependabot = f"https://github.com/{GITHUB_REPO}/security/dependabot"
+    if not alerts.isdigit():
+        print(f"Could not read the Dependabot alerts; look at {dependabot}.")
+    elif alerts != "0":
+        continue_or_exit(f"There are {alerts} open Dependabot alerts: {dependabot}.", False)
 
 
-def build_checker_framework_release(
-    version: str, old_cf_version: str, checker_framework_interm_dir: Path
-) -> None:
-    """Build the release files for the Checker Framework project and run tests.
+def set_changelog_date(changelog: Path, version: str) -> None:
+    """Set the date of the changelog's section for the given version to the release date.
 
-    The release files include the manuals, the zip file of the Checker Framework, and the zip
-    file of the Annotation File Utilities.
+    The section's heading is "## Version VERSION (DATE)".  Until the release, DATE is usually a
+    placeholder such as "June ?, 2026".  The release date is today's date in UTC, as in the
+    documentation that updateVersionNumbers updates.
+
+    Raises:
+        ReleaseError: If the changelog has no section for the version.
     """
-    execute("./gradlew clean", working_dir=CHECKER_FRAMEWORK)
+    heading = re.compile("^(## Version " + re.escape(version) + r" \().*(\))$", re.MULTILINE)
+    text = changelog.read_text(encoding="utf-8")
+    if heading.search(text) is None:
+        msg = f"{changelog} has no section for version {version}."
+        raise ReleaseError(msg)
+    today = dt.datetime.now(dt.timezone.utc).date()
+    date = f"{today:%B} {today.day}, {today.year}"
+    changelog.write_text(heading.sub(rf"\g<1>{date}\g<2>", text, count=1), encoding="utf-8")
 
-    # update versions
-    execute("./gradlew updateVersionNumbers", working_dir=CHECKER_FRAMEWORK)
+
+def reflow_closed_issues(changelog: Path, version: str) -> None:
+    """Reflow the "### Closed issues" list of the changelog's section for the given version.
+
+    While a release is unreleased, its list has one issue per line, so that pull requests that add
+    issues do not conflict.  The release fills the list into lines of at most 100 characters.
+    """
+    text = changelog.read_text(encoding="utf-8")
+    start, end = changelog_section_span(text, version)
+    issues = re.compile(
+        r"^### Closed issues\n\n(.+?)(?=\n\n|\n*\Z)", re.MULTILINE | re.DOTALL
+    ).search(text, start, end)
+    if issues is None:
+        return
+    filled = textwrap.fill(
+        " ".join(issues.group(1).split()), width=100, break_long_words=False, break_on_hyphens=False
+    )
+    changelog.write_text(text[: issues.start(1)] + filled + text[issues.end(1) :], encoding="utf-8")
+
+
+def build_and_locally_deploy_maven(version: str) -> None:
+    """Publish the release to the local Maven repository, and check it there.
+
+    The artifacts are signed, as for any release build; see gradle-mvn-push.gradle.  release_push.py
+    uploads exactly these files to Maven Central.
+
+    Raises:
+        ReleaseError: If the artifacts are not ready for Maven Central.
+    """
+    # Only the files of this build may be uploaded, not those of an earlier one.
+    clear_local_artifacts(version)
+    execute(gradle_release("publishToMavenLocal"), working_dir=CHECKER_FRAMEWORK)
+    problems = verify_local_artifacts(version)
+    if problems:
+        msg = "The artifacts are not ready for Maven Central:\n" + "\n".join(
+            f"* {p}" for p in problems
+        )
+        raise ReleaseError(msg)
+    print(f"The artifacts of {version} are ready for Maven Central.")
+
+
+def update_version_numbers(old_cf_version: str) -> None:
+    """Update the version numbers and release dates in the documentation for the release."""
+    execute(gradle_release("clean"), working_dir=CHECKER_FRAMEWORK)
+    execute(gradle_release("updateVersionNumbers"), working_dir=CHECKER_FRAMEWORK)
 
     # Check that updating versions didn't overlook anything.
     print("Here are occurrences of the old version number, " + old_cf_version + ":")
@@ -212,181 +379,173 @@ def build_checker_framework_release(
         ' "updateVersionNumbers" in file release.gradle, and start over.'
     )
 
+
+def build_checker_framework_release(version: str) -> None:
+    """Build the release files for the Checker Framework project and run tests.
+
+    The release files are the zip file of the Checker Framework and the zip file of the
+    Annotation File Utilities.  They are put in RELEASE_FILES_DIR.
+
+    Raises:
+        ReleaseError: If the build changed a file that the release commit tracks.
+    """
     # Build the Checker Framework binaries and documents.  Tests are run by release_push.py.
-    # This also makes the manuals.
     # Every Gradle command that builds release artifacts passes -Prelease=true; otherwise the
     # build's version is a -SNAPSHOT version.
-    gradle_cmd = "./gradlew buildAll -Prelease=true"
-    execute(gradle_cmd, CHECKER_FRAMEWORK)
+    execute(gradle_release("buildAll"), CHECKER_FRAMEWORK)
 
     # make the checker framework tutorial
     checker_tutorial_dir = Path(CHECKER_FRAMEWORK) / "docs" / "tutorial"
     execute("make", checker_tutorial_dir)
 
-    # Create checker-framework-X.Y.Z.zip and annotation-file-utilities-X.Y.Z.zip and put them in
-    # checker_framework_interm_dir
-    # copy the remaining checker-framework website files to checker_framework_interm_dir
-    gradle_cmd = (
-        f"./gradlew copyToWebsite -Prelease=true -PcfWebsite={checker_framework_interm_dir}"
-    )
-    execute(gradle_cmd, CHECKER_FRAMEWORK)
+    # Create checker-framework-X.Y.Z.zip and annotation-file-utilities-X.Y.Z.zip, which also makes
+    # the manuals, and put them in RELEASE_FILES_DIR.
+    execute(gradle_release("zip", "annotationFileUtilitiesZip"), CHECKER_FRAMEWORK)
+    delete_directory_if_exists(RELEASE_FILES_DIR)
+    RELEASE_FILES_DIR.mkdir(parents=True)
+    for name in (f"checker-framework-{version}.zip", f"annotation-file-utilities-{version}.zip"):
+        shutil.copy2(Path(CHECKER_FRAMEWORK) / "build" / name, RELEASE_FILES_DIR)
 
-    # Check the links of the pages that the zip ships, including the external ones, before
-    # anything is pushed.  Fix a broken link and start over.
+    # Check the links of the pages that the zip ships, including the external ones, except in a
+    # dry run, before anything is pushed.  Fix a broken link and start over.
+    online = [] if dry_run else ["--online"]
     with tempfile.TemporaryDirectory() as unpack_dir:
+        execute(f"unzip -q {RELEASE_FILES_DIR}/checker-framework-{version}.zip -d {unpack_dir}")
         execute(
-            f"unzip -q {checker_framework_interm_dir}/checker-framework-{version}.zip"
-            f" -d {unpack_dir}"
-        )
-        execute(
-            f"python3 checker/bin-devel/check-release-links.py --online"
-            f" {unpack_dir}/checker-framework-{version}",
+            [
+                "python3",
+                "checker/bin-devel/check-release-links.py",
+                *online,
+                f"{unpack_dir}/checker-framework-{version}",
+            ],
             working_dir=CHECKER_FRAMEWORK,
         )
 
     # clean no longer necessary files left over from building the checker framework tutorial
-    checker_tutorial_dir = Path(CHECKER_FRAMEWORK) / "docs" / "tutorial"
     execute("make clean", checker_tutorial_dir)
 
-    build_and_locally_deploy_maven()
+    build_and_locally_deploy_maven(version)
 
-    update_project_dev_website("checker-framework", version)
-
-
-def commit_to_interm_projects(cf_version: str) -> None:
-    """Commit the changes for each project from its build repo to its intermediate repo.
-
-    This is in preparation for running the release_push
-    script, which does not read the build repos.
-    """
-    # Use project definition instead, see find project location find_project_locations
-
-    commit_tag_and_push(cf_version, CHECKER_FRAMEWORK, "checker-framework-")
+    # The jars record the release commit, so a file that the build changes would be missing from
+    # it.
+    # git status, unlike git diff-index, ignores a file that was rewritten with the same contents.
+    changed = execute_output(
+        ["git", "status", "--porcelain", "--untracked-files=no"], CHECKER_FRAMEWORK
+    )
+    if changed:
+        print(changed)
+        msg = "The build changed the files above, which the release commit does not contain."
+        if not dry_run:
+            raise ReleaseError(msg)
+        # docs/manual/contributors.tex lists the authors in the history, which a shallow clone,
+        # and the dry run's own commit, change.
+        print(f"Dry run: {msg}")
 
 
 def main(argv: list[str]) -> None:
     """Build the release artifacts for the Checker Framework, including the AFU.
 
-    Also place them in the development web site. It can also be used to review
-    the documentation and changelogs for the projects.
+    Also commit and tag the release in the build repository, without pushing it; release_push.py
+    pushes it.
     """
     # MANUAL Indicates a manual step
     # AUTO Indicates the step is fully automated.
 
-    delete_if_exists(RELEASE_BUILD_COMPLETED_FLAG_FILE)
+    check_release_dir(TMP_DIR)
 
-    set_umask()
-
-    global debug
-    debug = has_command_line_option(argv, "--debug")
-
-    # For each project, build what is necessary but don't push
+    global dry_run
+    dry_run = has_command_line_option(argv, "--dry-run")
+    if dry_run:
+        release_utils.answer_defaults = True
+        maven_central.verify_with_local_keyring = True
 
     print("Building a new release of the Checker Framework and the Annotation File Utilities!")
 
     print("\nPATH:\n" + os.environ["PATH"] + "\n")
 
-    print_step("Build Step 1: Clone the build and intermediate repositories.")  # MANUAL
+    # The release is built, committed, and tagged in a clone of the GitHub repository, but nothing
+    # is pushed until release_push.py.  This step resets the clone, so that the script can be run
+    # again after any failure before the push: a clone with an unpushed release commit and tag is
+    # indistinguishable from a fresh clone afterwards.  The annotated JDK is cloned or reset, too.
 
-    # Recall that there are 3 relevant sets of repositories for the release:
-    # * build repository - repository where the project is built for release
-    # * intermediate repository - repository to which release related changes are pushed
-    #   after the project is built
-    # * release repository - GitHub repositories, the central repository.
+    print_step("Build Step 1: Clone or reset the repositories.")  # AUTO
+    clone_or_reset_repos()
 
-    # Every time we run release_build, changes are committed to the intermediate repository from
-    # build but NOT to the release repositories. If we are running the build script multiple times
-    # without actually committing the release then these changes need to be cleaned before we run
-    # the release_build script again.  The "Clone/update repositories" step updates the repositories
-    # with respect to the live repositories on GitHub, but it is the "Verify repositories" step that
-    # ensures that they are clean, i.e. indistinguishable from a freshly cloned repository.
+    # The release script requires a number of common tools (Maven, make, etc...), a signing key,
+    # and permission to push.  This step checks them, to avoid wasting time in the event one is
+    # missing late in execution.
 
-    # check we are cloning LIVE -> INTERM, INTERM -> RELEASE
-    print_step("\nStep 1a: Clone/update repositories.")  # MANUAL
-    clone_or_update_repos()
+    print_step("Build Step 2: Check tools, the signing key, and access to GitHub.")  # AUTO
+    if dry_run:
+        check_tools([tool for tool in TOOLS if tool != "gh"])
+        jdk_problem = check_jdk()
+        if jdk_problem:
+            raise ReleaseError(jdk_problem)
+    else:
+        check_tools(TOOLS)
+        check_prerequisites()
 
-    # This step ensures the previous step worked. It checks to see if we have any modified files,
-    # untracked files, or outgoing changesets. If so, it fails.
+    # Downloading the dependencies now, with retries, keeps a network problem from failing the
+    # build after the release is committed.
 
-    print_step("Step 1b: Verify repositories.")  # MANUAL
-    for _live_repo, interm_repo in LIVE_TO_INTERM_REPOS:
-        check_repo(interm_repo, True, True)
-    for _interm_repo, build_repo in INTERM_TO_BUILD_REPOS:
-        check_repo(build_repo, True, False)
+    print_step("Build Step 3: Download the dependencies.")  # AUTO
+    download_dependencies()
 
-    # The release script requires a number of common tools (Ant, Maven, make, etc...). This step
-    # checks to make sure all tools are available on the command line in order to avoid wasting time
-    # in the event a tool is missing late in execution.
+    # The release script reads the current version of the Checker Framework from the latest GitHub
+    # release.  The new version is releaseVersion in release.gradle, and must be greater.
 
-    print_step("Build Step 2: Check tools.")  # AUTO
-    check_tools(TOOLS)
+    print_step("Build Step 4: Determine release versions.")  # AUTO
 
-    # Usually we increment the release by 0.0.1 per release unless there is a major change.  The
-    # release script will read the current version of the Checker Framework from the release
-    # website and then suggest the next release version 0.0.1 higher than the current version. You
-    # can also manually specify a version higher than the current version. Lower or equivalent
-    # versions are not possible and will be rejected when you try to push the release.
-
-    print_step("Build Step 3: Determine release versions.")  # MANUAL
-
-    old_cf_version = current_distribution_by_website(LIVE_SITE_URL)
+    old_cf_version = current_release_version()
     cf_version = CF_VERSION
     print("Version: " + cf_version + "\n")
+    check_versions(old_cf_version, cf_version)
+    if not dry_run:
+        check_master(cf_version)
+    # From here on, release_push.py needs this build.  It publishes the deployment that it
+    # uploaded, which this build replaces; a dry run changes nothing on Maven Central.
+    if not dry_run:
+        problem = drop_saved_deployment(cf_version)
+        if problem:
+            raise ReleaseError(problem)
+    delete_if_exists(RELEASE_BUILD_COMPLETED_FLAG_FILE)
 
-    if old_cf_version == cf_version:
-        print(
-            "It is *strongly discouraged* to not update the release version numbers for "
-            "the Checker Framework even if no changes were made to these in a month. "
-            "This would break so much in the release scripts that they would become unusable. "
-            "Update releaseVersion in checker-framework/release.gradle\n"
-        )
-        prompt_to_continue()
+    print_step("Build Step 5: Update the version numbers.")  # MANUAL
+    update_version_numbers(old_cf_version)
+    set_changelog_date(CHANGELOG, cf_version)
+    reflow_closed_issues(CHANGELOG, cf_version)
 
-    print_step("Build Step 4: Create directories for the current release on the dev site.")  # AUTO
+    # The files updated for the release, usually with the new release date and version, are
+    # committed, and the commit is tagged.  release_push.py pushes both.  The release is committed
+    # before it is built, so that the jars record the release commit.  If the build fails, run
+    # this script again; Step 1 discards the commit and the tag.
 
-    checker_framework_interm_dir = create_dir_for_dev_website_release_version(cf_version)
+    print_step("Build Step 6: Commit and tag the release.")  # AUTO
+    helpers = "".join(
+        f"{execute_output(['git', 'remote', 'get-url', 'origin'], clone).strip()}"
+        f" {execute_output(['git', 'rev-parse', 'HEAD'], clone).strip()}\n"
+        for clone in HELPER_CLONES
+    )
+    commit_and_tag(
+        cf_version,
+        CHECKER_FRAMEWORK,
+        f"checker-framework-{cf_version}",
+        f"Checker Framework {cf_version}\n\nBuilt with:\n{helpers}",
+        gradle_user_properties().get("signing.gnupg.keyName"),
+    )
 
-    # The Checker Framework and the Annotation File Utilities are built together. Furthermore,
-    # their manuals and websites are also built and placed in their relevant locations
-    # on the dev site.  This is the most time-consuming
-    # piece of the release. There are no prompts from this step forward; you
-    # might want to get a cup of coffee and do something else until it is done.
+    # The Checker Framework and the Annotation File Utilities are built together.  This is the most
+    # time-consuming piece of the release.  There are no more prompts; you might want to get a cup
+    # of coffee and do something else until it is done.
 
-    print_step("Build Step 5: Build projects and websites.")  # AUTO
+    print_step("Build Step 7: Build the Checker Framework and the Annotation File Utilities.")
+    build_checker_framework_release(cf_version)
 
-    print_step("Step 5a: Build Checker Framework and Annotation File Utilities.")
-    build_checker_framework_release(cf_version, old_cf_version, checker_framework_interm_dir)
-
-    print_step("Build Step 6: Overwrite .htaccess and CFLogo.png .")  # AUTO
-
-    # Not "cp -p" because that does not work across filesystems whereas rsync does
-    cf_logo = Path(CHECKER_FRAMEWORK) / "docs" / "logo" / "Logo" / "CFLogo.png"
-    execute(f"rsync --times {cf_logo} {checker_framework_interm_dir}")
-
-    # Each project has a set of files that are updated for release. Usually these updates include
-    # new release date and version information. All changed files are committed and pushed to the
-    # intermediate repositories. Keep this in mind if you have any changed files from steps 1d, 4,
-    # or 5. Edits to the scripts in the cf-release/scripts directory will never be checked in.
-
-    print_step("Build Step 7: Commit projects to intermediate repos.")  # AUTO
-    commit_to_interm_projects(cf_version)
-
-    # Adds read/write/execute group permissions to all of the new dev website directories.
-    # These directories need group read/execute permissions in order for them to be served.
-
-    print_step("\n\nBuild Step 8: Add group permissions to repos.")
-    for interm_repo, build_repo in INTERM_TO_BUILD_REPOS:
-        ensure_writeable(build_repo)
-        ensure_writeable(interm_repo)
-
-    # At the moment, this will lead to output error messages because some metadata in some of the
-    # dirs I think is owned by Mike or Werner.  We should identify these and have them fix it.
-    # But as long as the processes return a zero exit status, we should be ok.
-    print_step("\n\nBuild Step 9: Add group permissions to websites.")  # AUTO
-    ensure_writeable(DEV_SITE_DIR)
-
-    create_empty_file(RELEASE_BUILD_COMPLETED_FLAG_FILE)
+    RELEASE_BUILD_COMPLETED_FLAG_FILE.touch()
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except ReleaseError as e:
+        sys.exit(f"\nrelease_build.py stopped: {e}")

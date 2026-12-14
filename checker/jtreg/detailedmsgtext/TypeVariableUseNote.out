@@ -1,0 +1,5 @@
+TypeVariableUseNote.java:13:16: compiler.err.proc.messager: (return.type.incompatible) $$ 2 $$ @Nullable T extends @Nullable Object $$ T extends @Nullable Object $$ ( 525, 530 ) $$ incompatible types in return.
+type of expression: @Nullable T extends @Nullable Object
+method return type: T extends @Nullable Object
+Note: @Nullable T is @Nullable for every type argument of T, but T has the qualifier of its type argument. If the value may be @Nullable for every type argument, the required type, or the type argument that it comes from, must be @Nullable T.
+1 error

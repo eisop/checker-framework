@@ -343,10 +343,12 @@ public class DependentTypesHelper {
 
         // The annotations on `declaredMethodType` will be copied to `methodType`.
         AnnotatedExecutableType declaredMethodType =
-                (AnnotatedExecutableType) atypeFactory.getAnnotatedType(methodElt);
+                (AnnotatedExecutableType) atypeFactory.getFrozenAnnotatedType(methodElt);
         if (!hasDependentType(declaredMethodType)) {
             return;
         }
+        // convertAnnotatedTypeMirror modifies the type.
+        declaredMethodType = declaredMethodType.deepCopy();
 
         StringToJavaExpression stringToJavaExpr;
         if (tree instanceof MethodInvocationTree) {
@@ -1417,23 +1419,22 @@ public class DependentTypesHelper {
          * @param qh the qualifier hierarchy
          */
         private ErrorAnnoReplacer(QualifierHierarchy qh) {
-            super(
-                    (AnnotatedTypeMirror type, Void aVoid) -> {
-                        AnnotationMirrorSet replacementAnnos = null;
-                        for (AnnotationMirror am : type.getAnnotations()) {
-                            if (isExpressionAnno(am) && hasErrorElement(am)) {
-                                if (replacementAnnos == null) {
-                                    replacementAnnos = new AnnotationMirrorSet();
-                                }
-                                replacementAnnos.add(qh.getTopAnnotation(am));
-                            }
+            super((AnnotatedTypeMirror type, Void aVoid) -> {
+                AnnotationMirrorSet replacementAnnos = null;
+                for (AnnotationMirror am : type.getAnnotations()) {
+                    if (isExpressionAnno(am) && hasErrorElement(am)) {
+                        if (replacementAnnos == null) {
+                            replacementAnnos = new AnnotationMirrorSet();
                         }
+                        replacementAnnos.add(qh.getTopAnnotation(am));
+                    }
+                }
 
-                        if (replacementAnnos != null) {
-                            type.replaceAnnotations(replacementAnnos);
-                        }
-                        return null;
-                    });
+                if (replacementAnnos != null) {
+                    type.replaceAnnotations(replacementAnnos);
+                }
+                return null;
+            });
         }
     }
 

@@ -10,8 +10,8 @@ plugins {
 
 ext {
     versions = [
-        eisopVersion: "3.49.5-eisop1",
-        typetoolsQualVersion: "4.3.1",
+        eisopVersion: "3.55.1-eisop1",
+        typetoolsQualVersion: "4.5.0",
     ]
 }
 

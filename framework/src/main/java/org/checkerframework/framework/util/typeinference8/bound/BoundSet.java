@@ -289,13 +289,24 @@ public class BoundSet implements ReductionResult {
         //    variables.addAll(additionalVars);
         Dependencies dependencies = new Dependencies();
 
+        // The variables on the left-hand side of a capture bound that do not capture a wildcard.
+        Set<Variable> notWildcardCaptures = new HashSet<>();
         for (CaptureBound capture : captures) {
             List<? extends CaptureVariable> lhsVars = capture.getAllVariablesOnLHS();
             Set<Variable> rhsVars = capture.getAllVariablesOnRHS();
-            for (Variable var : lhsVars) {
+            List<CaptureVariable> wildcardVars = capture.getWildcardVariablesOnLHS();
+            notWildcardCaptures.addAll(lhsVars);
+            notWildcardCaptures.removeAll(wildcardVars);
+            for (Variable var : wildcardVars) {
                 // An inference variable alpha appearing on the left-hand side of a bound of the
                 // form G<..., alpha, ...> = capture(G<...>) depends on the resolution of every
                 // other inference variable mentioned in this bound (on both sides of the = sign).
+                // As in javac, which only creates an inference variable for a type argument that
+                // is a wildcard, this only applies to the variables that capture a wildcard. For
+                // any other alpha, the capture only implies alpha = Ai. If alpha depended on the
+                // whole bound, then resolving a variable that is merely related to alpha, such as
+                // the input variable of a lambda, would also resolve the variables in the other
+                // type arguments, before the constraints that bound them have been reduced.
                 dependencies.putOrAddAll(var, rhsVars);
                 dependencies.putOrAddAll(var, lhsVars);
             }
@@ -305,7 +316,7 @@ public class BoundSet implements ReductionResult {
         for (Variable alpha : allVariables) {
             Set<Variable> alphaDependencies = alpha.getBounds().getVariablesMentionedInBounds();
 
-            if (alpha.isCaptureVariable()) {
+            if (alpha.isCaptureVariable() && !notWildcardCaptures.contains(alpha)) {
                 // If alpha appears on the left-hand side of another bound of the form
                 // G<..., alpha, ...> = capture(G<...>), then beta depends on the resolution of
                 // alpha.

@@ -257,16 +257,16 @@ public class SignatureAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 char oldChar = ' '; // initial dummy value
                 char newChar = ' '; // initial dummy value
                 if (TreeUtils.isMethodInvocation(tree, replaceCharChar, processingEnv)) {
-                    ExpressionTree arg0 = tree.getArguments().get(0);
-                    ExpressionTree arg1 = tree.getArguments().get(1);
+                    ExpressionTree arg0 = TreeUtils.withoutParens(tree.getArguments().get(0));
+                    ExpressionTree arg1 = TreeUtils.withoutParens(tree.getArguments().get(1));
                     if (arg0.getKind() == Tree.Kind.CHAR_LITERAL
                             && arg1.getKind() == Tree.Kind.CHAR_LITERAL) {
                         oldChar = (char) ((LiteralTree) arg0).getValue();
                         newChar = (char) ((LiteralTree) arg1).getValue();
                     }
                 } else {
-                    ExpressionTree arg0 = tree.getArguments().get(0);
-                    ExpressionTree arg1 = tree.getArguments().get(1);
+                    ExpressionTree arg0 = TreeUtils.withoutParens(tree.getArguments().get(0));
+                    ExpressionTree arg1 = TreeUtils.withoutParens(tree.getArguments().get(1));
                     if (arg0.getKind() == Tree.Kind.STRING_LITERAL
                             && arg1.getKind() == Tree.Kind.STRING_LITERAL) {
                         String const0 = (String) ((LiteralTree) arg0).getValue();

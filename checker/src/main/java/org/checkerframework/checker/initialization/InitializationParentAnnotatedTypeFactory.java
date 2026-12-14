@@ -3,6 +3,7 @@ package org.checkerframework.checker.initialization;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -1013,24 +1014,69 @@ public abstract class InitializationParentAnnotatedTypeFactory
         @Override
         public Void visitNewClass(NewClassTree tree, AnnotatedTypeMirror p) {
             super.visitNewClass(tree, p);
-            boolean allInitialized = true;
-            Type type = ((JCTree) tree).type;
-            for (ExpressionTree a : tree.getArguments()) {
-                if (!TreeUtils.isStandaloneExpression(a)) {
-                    continue;
-                }
-                AnnotatedTypeMirror t = getAnnotatedType(a);
-                if (!(isInitialized(t) || isFbcBottom(t))) {
-                    allInitialized = false;
-                    break;
-                }
-            }
-            if (!allInitialized) {
+            if (!areArgumentsInitialized(tree)) {
+                Type type = ((JCTree) tree).type;
                 p.replaceAnnotation(createUnderInitializationAnnotation(type));
                 return null;
             }
             p.replaceAnnotation(INITIALIZED);
             return null;
+        }
+
+        /**
+         * Returns true if every argument of {@code tree} is initialized or {@code @FBCBottom}, as
+         * far as {@link #isArgumentInitialized} can tell. The initialization qualifier of {@code
+         * tree} is {@code @Initialized} exactly when this method returns true.
+         *
+         * @param tree a new class tree
+         * @return true if every argument of {@code tree} is initialized or {@code @FBCBottom}
+         */
+        private boolean areArgumentsInitialized(NewClassTree tree) {
+            for (ExpressionTree arg : tree.getArguments()) {
+                if (!isArgumentInitialized(arg)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Returns false if the given argument of a class instance creation is not initialized and
+         * not {@code @FBCBottom}.
+         *
+         * <p>A class instance creation, a conditional expression, and a switch expression are
+         * checked through their parts rather than through their type: the qualifier of a class
+         * instance creation depends only on its arguments, and the value of a conditional or switch
+         * expression is one of its result expressions. Such an argument may be a poly expression,
+         * whose type arguments are inferred together with the enclosing class instance creation;
+         * that inference asks for the constructor type of the enclosing class instance creation,
+         * which this tree annotator computes, so requesting the type of the argument here would
+         * recurse without end. This holds, for example, for a class instance creation with a
+         * diamond, as in {@code new C<>(args)} or {@code new C<>(args) {...}}. Any other poly
+         * expression argument, such as a generic method invocation or a lambda, is not checked, and
+         * this method returns true for it.
+         *
+         * @param argument an argument of a class instance creation, or a part of one
+         * @return false if {@code argument} is known not to be initialized or {@code @FBCBottom}
+         */
+        private boolean isArgumentInitialized(ExpressionTree argument) {
+            ExpressionTree arg = TreeUtils.withoutParens(argument);
+            if (arg instanceof NewClassTree) {
+                return areArgumentsInitialized((NewClassTree) arg);
+            }
+            if (arg instanceof ConditionalExpressionTree || TreeUtils.isSwitchExpression(arg)) {
+                for (ExpressionTree result : TreeUtils.getResultExpressions(arg)) {
+                    if (!isArgumentInitialized(result)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (!TreeUtils.isStandaloneExpression(arg)) {
+                return true;
+            }
+            AnnotatedTypeMirror t = getAnnotatedType(arg);
+            return isInitialized(t) || isFbcBottom(t);
         }
 
         @Override

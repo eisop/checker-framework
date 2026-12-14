@@ -53,6 +53,7 @@ import org.checkerframework.framework.flow.CFCFGBuilder;
 import org.checkerframework.framework.flow.CFStore;
 import org.checkerframework.framework.flow.CFTransfer;
 import org.checkerframework.framework.flow.CFValue;
+import org.checkerframework.framework.flow.FlowRefinementSources;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.DefaultFor;
 import org.checkerframework.framework.qual.DefaultQualifier;
@@ -88,6 +89,7 @@ import org.checkerframework.framework.util.defaults.QualifierDefaults;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesTreeAnnotator;
 import org.checkerframework.framework.util.typeinference8.DefaultTypeArgumentInference;
+import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -459,11 +461,7 @@ public abstract class GenericAnnotatedTypeFactory<
         this.inferredTypesApplier = new DefaultInferredTypesApplier(getQualifierHierarchy(), this);
     }
 
-    /**
-     * Returns the {@link QualifierDefaults} this factory applies.
-     *
-     * @return the {@link QualifierDefaults} this factory applies
-     */
+    @Override
     public QualifierDefaults getQualifierDefaults() {
         return defaults;
     }
@@ -506,6 +504,7 @@ public abstract class GenericAnnotatedTypeFactory<
         this.reachableNodes.clear();
         this.flowResult = null;
         this.finalLocalValuesByDeclarer.clear();
+        this.flowAnalysisSkippedMethods.clear();
         this.regularExitStores = new IdentityHashMap<>();
         this.exceptionalExitStores = new IdentityHashMap<>();
         this.returnStatementStores = new IdentityHashMap<>();
@@ -1430,9 +1429,13 @@ public abstract class GenericAnnotatedTypeFactory<
         try {
             if (fromExpressionTreeCache != null) {
                 // The analysis may refine the types of flow-dependent trees that were cached
-                // before it started.
+                // before it started, and the type arguments inferred from them.
                 fromExpressionTreeCache.clear();
             }
+            if (inferenceResultCache != null) {
+                inferenceResultCache.clear();
+            }
+            clearNodeValueInferenceResults();
             performFlowAnalysisForClassImpl(classTree);
         } finally {
             flowAnalysisDepth--;
@@ -1495,6 +1498,75 @@ public abstract class GenericAnnotatedTypeFactory<
         boolean isInferenceRoot =
                 DefaultTypeArgumentInference.outerInference(tree, path.getParentPath()) == tree;
         return isInferenceRoot;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The analysis computes the value of a node in {@link
+     * org.checkerframework.framework.flow.CFAbstractTransfer#getValueFromFactory}, which sets the
+     * analysis's current tree for the duration of the computation and clears the reused results
+     * before and after it.
+     */
+    @Override
+    protected boolean isComputingNodeValue() {
+        return analysis != null && analysis.isRunning() && analysis.getCurrentTree() != null;
+    }
+
+    /**
+     * Returns the type of {@code tree} for the dataflow value of its node, computed as if {@code
+     * tree} were not nested in another expression, or null if the value is computed from {@link
+     * #getAnnotatedType(Tree)} as usual.
+     *
+     * <p>This applies to a diamond that does not create an anonymous class, has no poly expression
+     * argument, and is inferred together with an enclosing invocation, such as {@code new Pair<>(a,
+     * b)} in {@code Arrays.asList(new Pair<>(a, b), ...)}. Its type arguments come from that
+     * invocation, but its primary annotations, which are all that a dataflow value keeps of its
+     * type, do not; inferring the enclosing invocation for each such argument would take time
+     * quadratic in the number of arguments. The underlying type of the result is not the one javac
+     * infers, so the caller uses only its primary annotations.
+     *
+     * <p>The primary annotations of such a diamond are the same with and without the enclosing
+     * inference: a test that compared them for every nested diamond in the Checker Framework's
+     * tests and in a large project found no difference (see performance-notes.md and
+     * framework/tests/standalone-diamond). That is not so for a generic method invocation, whose
+     * return type can be a type variable that only the enclosing inference determines, nor for a
+     * lambda, which has no type without its target, so neither may be a direct argument.
+     *
+     * @param tree a tree whose node's value is being computed
+     * @return the type of {@code tree} inferred without its enclosing invocation, or null
+     */
+    @SuppressWarnings("interning:not.interned") // comparing trees for identity
+    public @Nullable AnnotatedTypeMirror getStandaloneTypeForNodeValue(Tree tree) {
+        if (!(tree instanceof NewClassTree)
+                || !(typeArgumentInference instanceof DefaultTypeArgumentInference)
+                || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring()) {
+            return null;
+        }
+        NewClassTree newClassTree = (NewClassTree) tree;
+        if (!TreeUtils.isDiamondTree(newClassTree) || newClassTree.getClassBody() != null) {
+            return null;
+        }
+        // Inferring newClassTree on its own must not change the type of any other tree, so its
+        // inference problem must contain only newClassTree.  A poly expression joins the problem
+        // of an enclosing expression only through a chain of poly expressions: outerInference
+        // returns a standalone expression as its own root.  So a poly expression nested in a
+        // standalone argument, such as make() in new Box<>(encrypt(make())), has its root within
+        // that argument and is inferred the same either way, and it suffices to reject a poly
+        // expression as a direct argument.
+        for (ExpressionTree arg : newClassTree.getArguments()) {
+            if (InferenceFactory.isPolyExpression(arg)) {
+                return null;
+            }
+        }
+        TreePath path = getPath(newClassTree);
+        if (path == null
+                || DefaultTypeArgumentInference.outerInference(newClassTree, path.getParentPath())
+                        == newClassTree) {
+            return null;
+        }
+        return ((DefaultTypeArgumentInference) typeArgumentInference)
+                .inferStandalone(newClassTree, () -> getAnnotatedType(newClassTree));
     }
 
     /**
@@ -1700,8 +1772,15 @@ public abstract class GenericAnnotatedTypeFactory<
 
             TreePath preTreePath = getVisitorTreePath();
 
-            // Don't call AnnotatedTypeFactory#getPath, because it uses visitorTreePath.
-            setVisitorTreePath(TreePath.getPath(this.getRoot(), ct));
+            // Query the TreePathCacher directly, not AnnotatedTypeFactory#getPath, so that this
+            // does not depend on visitorTreePath. The lookup is a cache hit when the class was
+            // reached through the visitor (BaseTypeVisitor.visitClass records its path), is a
+            // member of a class analyzed earlier in this loop (recorded below), or is declared in
+            // a body analyzed earlier in this loop (the CFG builder records it). Searching the
+            // compilation unit instead would cost O(file) per class, which is quadratic over a
+            // file with many anonymous or local classes.
+            TreePath classPath = checker.getTreePathCacher().getPath(this.getRoot(), ct);
+            setVisitorTreePath(classPath);
 
             // start with the captured store as initialization store
             initializationStaticStore = capturedStore;
@@ -1730,6 +1809,11 @@ public abstract class GenericAnnotatedTypeFactory<
                         case ENUM:
                             // Visit inner and nested class trees.
                             // TODO: Use no store for them? What can be captured?
+                            if (classPath != null
+                                    && checker.getTreePathCacher().getCachedPath(m) == null) {
+                                // A member's path extends the class path by one step.
+                                checker.getTreePathCacher().addPath(m, new TreePath(classPath, m));
+                            }
                             classQueue.add(Pair.of((ClassTree) m, capturedStore));
                             break;
                         case METHOD:
@@ -1926,7 +2010,10 @@ public abstract class GenericAnnotatedTypeFactory<
             }
 
             if (!anyLambdaResultChanged
-                    || (firstIteration && containsAllVoidLambdas(lambdaToCFG.keySet()))) {
+                    || (firstIteration && containsAllVoidLambdas(lambdaToCFG.keySet()))
+                    // Without the analysis of the method, the result types of its lambdas do not
+                    // change.
+                    || flowAnalysisSkippedMethods.contains(methodTree)) {
                 classQueue.addAll(classQueueInMethod);
                 break; // Done with this method.
             } else {
@@ -1977,6 +2064,106 @@ public abstract class GenericAnnotatedTypeFactory<
             };
 
     /**
+     * The methods of the current compilation unit whose dataflow analysis was skipped, because
+     * {@link #isFlowAnalysisRedundant} returned true for them. Compared by reference.
+     */
+    private final Set<MethodTree> flowAnalysisSkippedMethods =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * Returns true if the dataflow analysis of {@code method} cannot refine any type: every value
+     * and every store that the analysis would compute contains no more information than the
+     * declared types and the values that {@link #addRedundantFlowAnalysisValues} supplies. The
+     * analysis of such a method, and of the lambdas in it, is skipped.
+     *
+     * <p>An override must return false if the transfer functions of the analysis have another
+     * effect, such as reporting an error. It must also return false for a method that has a
+     * postcondition: a skipped method has no exit stores, so its postconditions are not checked.
+     *
+     * <p>This method is only called for a method that is not a constructor, that has no captured
+     * store, and whose initial store has no values of final local variables of an enclosing method,
+     * and not with {@code -Acfgviz} or {@code -Aflowdotdir}.
+     *
+     * <p>{@link FlowRefinementSources} implements an override.
+     *
+     * @param method the method that is about to be analyzed
+     * @param fieldValues the abstract values of the fields of the class of {@code method}
+     * @return true if the dataflow analysis of {@code method} cannot refine any type
+     */
+    protected boolean isFlowAnalysisRedundant(
+            CFGMethod method, List<FieldInitialValue<Value>> fieldValues) {
+        return false;
+    }
+
+    /**
+     * Adds the values that the dataflow analysis of {@code cfg} computes to {@code nodeValues}, for
+     * a method or a lambda whose analysis is skipped because {@link #isFlowAnalysisRedundant}
+     * returned true. An override supplies the values that are more precise than the declared types,
+     * such as the values of local variables in a type system whose local variables have the top
+     * type by default.
+     *
+     * @param cfg the control flow graph whose analysis is skipped
+     * @param nodeValues the values of the nodes of {@code cfg}
+     */
+    protected void addRedundantFlowAnalysisValues(
+            ControlFlowGraph cfg, IdentityHashMap<Node, Value> nodeValues) {}
+
+    /**
+     * Returns true if the dataflow analysis of {@code ast} is skipped.
+     *
+     * @param ast the AST that is about to be analyzed
+     * @param fieldValues the abstract values of the fields of the class of {@code ast}
+     * @param isInitializationCode whether {@code ast} is a field initializer, an initializer block,
+     *     or a constructor
+     * @param capturedStore the store of the captured variables, if any
+     * @return true if the dataflow analysis of {@code ast} is skipped
+     */
+    private boolean skipFlowAnalysis(
+            UnderlyingAST ast,
+            List<FieldInitialValue<Value>> fieldValues,
+            boolean isInitializationCode,
+            @Nullable Store capturedStore) {
+        // The analysis of initialization code updates the initialization store, a captured store
+        // can have refined values, and the CFG visualizer shows the stores of the analysis.
+        if (isInitializationCode || capturedStore != null || handleCFGViz) {
+            return false;
+        }
+        /* NO-AFU
+        // Whole-program inference records the types that the transfer functions see.
+        if (getWholeProgramInference() != null) {
+          return false;
+        }
+        */
+        if (ast.getKind() == UnderlyingAST.Kind.LAMBDA) {
+            MethodTree enclosingMethod = ((CFGLambda) ast).getEnclosingMethod();
+            return enclosingMethod != null && flowAnalysisSkippedMethods.contains(enclosingMethod);
+        }
+        if (ast.getKind() != UnderlyingAST.Kind.METHOD) {
+            return false;
+        }
+        CFGMethod method = (CFGMethod) ast;
+        if (flowAnalysisSkippedMethods.contains(method.getMethod())) {
+            return true;
+        }
+        // The initial store of a method contains the values of the effectively final local
+        // variables of its enclosing methods.
+        if (!finalLocalValuesByDeclarer.isEmpty()) {
+            for (Element e = TreeUtils.elementFromDeclaration(method.getMethod());
+                    e != null;
+                    e = e.getEnclosingElement()) {
+                if (finalLocalValuesByDeclarer.containsKey(e)) {
+                    return false;
+                }
+            }
+        }
+        if (!isFlowAnalysisRedundant(method, fieldValues)) {
+            return false;
+        }
+        flowAnalysisSkippedMethods.add(method.getMethod());
+        return true;
+    }
+
+    /**
      * Returns true if {@code path}'s leaf is (by reference) the given {@code tree}.
      *
      * @param path a tree path
@@ -2016,14 +2203,16 @@ public abstract class GenericAnnotatedTypeFactory<
             boolean updateInitializationStore,
             boolean isStatic,
             @Nullable Store capturedStore) {
+        boolean builtCfg = cfg == null;
         if (cfg == null) {
             // Prime the cache with this method body's path, built in O(1) from the enclosing class
             // path, so the getPath(root, code) lookups below (in CFCFGBuilder.build, and when the
             // visitor path is set before performAnalysis) are cache hits rather than an O(members)
             // scan from the compilation-unit root -- which, once per body, is quadratic over a
-            // class with many methods. Only done for methods, whose body path is an unambiguous
-            // two-step extension of the class path (class -> method -> body); lambdas and
-            // initializers (rarer / nested) fall through to the normal lookup.
+            // class with many methods. A method body path is an unambiguous two-step extension of
+            // the class path (class -> method -> body). A lambda body path is a one-step extension
+            // of the lambda's path, which was recorded when the lambda was queued (below).
+            // Initializers (rarer) fall through to the normal lookup.
             if (ast.getKind() == UnderlyingAST.Kind.METHOD) {
                 UnderlyingAST.CFGMethod cfgMethod = (UnderlyingAST.CFGMethod) ast;
                 TreePath classPath = getVisitorTreePath();
@@ -2037,18 +2226,74 @@ public abstract class GenericAnnotatedTypeFactory<
                                     new TreePath(
                                             new TreePath(classPath, cfgMethod.getMethod()), body));
                 }
+            } else if (ast.getKind() == UnderlyingAST.Kind.LAMBDA) {
+                CFGLambda cfgLambda = (CFGLambda) ast;
+                TreePath lambdaPath =
+                        checker.getTreePathCacher().getCachedPath(cfgLambda.getLambdaTree());
+                Tree body = cfgLambda.getCode();
+                if (lambdaPath != null
+                        && body != null
+                        && checker.getTreePathCacher().getCachedPath(body) == null) {
+                    checker.getTreePathCacher().addPath(body, new TreePath(lambdaPath, body));
+                }
             }
             cfg = CFCFGBuilder.build(this.getRoot(), ast, checker, this, processingEnv);
             if (ignoreDeadCode) {
                 cfg.getAllNodes(this::isIgnoredExceptionType)
-                        .forEach(
-                                node -> {
-                                    if (node.getTree() != null) {
-                                        reachableNodes.add(node.getTree());
-                                    }
-                                });
+                        .forEach(node -> {
+                            if (node.getTree() != null) {
+                                reachableNodes.add(node.getTree());
+                            }
+                        });
             }
         }
+        if (skipFlowAnalysis(ast, fieldValues, isInitializationCode, capturedStore)) {
+            if (builtCfg) {
+                // Record which nodes belong to which tree; there are no stores.
+                IdentityHashMap<Node, Value> redundantValues = new IdentityHashMap<>();
+                addRedundantFlowAnalysisValues(cfg, redundantValues);
+                flowResult.combine(
+                        new AnalysisResult<Value, Store>(
+                                redundantValues,
+                                new IdentityHashMap<>(),
+                                cfg.getTreeLookup(),
+                                cfg.getPostfixNodeLookup(),
+                                Collections.emptyMap()));
+            }
+        } else {
+            performAnalysis(
+                    ast,
+                    fieldValues,
+                    cfg,
+                    isInitializationCode,
+                    updateInitializationStore,
+                    isStatic,
+                    capturedStore);
+        }
+        queueDeclaredClassesAndLambdas(classQueue, lambdaQueue, ast, cfg);
+        return cfg;
+    }
+
+    /**
+     * Runs the dataflow analysis on {@code cfg} and stores the result.
+     *
+     * @param ast the AST to analyze
+     * @param fieldValues the abstract values for all fields of the same class
+     * @param cfg the control flow graph of {@code ast}
+     * @param isInitializationCode are we analyzing a (static/non-static) initializer block of a
+     *     class
+     * @param updateInitializationStore should the initialization store be updated
+     * @param isStatic are we analyzing a static construct
+     * @param capturedStore the input Store to use for captured variables, e.g. in a lambda
+     */
+    private void performAnalysis(
+            UnderlyingAST ast,
+            List<FieldInitialValue<Value>> fieldValues,
+            ControlFlowGraph cfg,
+            boolean isInitializationCode,
+            boolean updateInitializationStore,
+            boolean isStatic,
+            @Nullable Store capturedStore) {
         if (isInitializationCode) {
             Store initStore = !isStatic ? initializationStore : initializationStaticStore;
             if (initStore != null) {
@@ -2137,16 +2382,47 @@ public abstract class GenericAnnotatedTypeFactory<
                 initializationStaticStore = newInitStore;
             }
         }
+    }
 
+    /**
+     * Adds the classes and the lambdas that are declared in {@code cfg} to the queues.
+     *
+     * @param classQueue the queue for encountered class trees and their initial stores
+     * @param lambdaQueue the queue for encountered lambda expression trees and their initial stores
+     * @param ast the AST that {@code cfg} was built for
+     * @param cfg the control flow graph of {@code ast}
+     */
+    private void queueDeclaredClassesAndLambdas(
+            Queue<Pair<ClassTree, @Nullable Store>> classQueue,
+            Queue<Pair<LambdaExpressionTree, @Nullable Store>> lambdaQueue,
+            UnderlyingAST ast,
+            ControlFlowGraph cfg) {
+        List<ClassTree> declaredClasses = cfg.getDeclaredClasses();
+        List<LambdaExpressionTree> declaredLambdas = cfg.getDeclaredLambdas();
+        if (!declaredClasses.isEmpty() || !declaredLambdas.isEmpty()) {
+            // Record the path of each class and lambda declared in this body, by a search that
+            // starts at the body, so that their analysis (performFlowAnalysisForClassImpl, and
+            // the lambda body lookup above) finds the paths in the cache instead of searching the
+            // compilation unit for them: that search costs O(file) per class or lambda, which is
+            // quadratic over a file with many anonymous classes, local classes, or lambdas.
+            TreePath bodyPath = checker.getTreePathCacher().getPath(this.getRoot(), ast.getCode());
+            if (bodyPath != null) {
+                for (ClassTree cls : declaredClasses) {
+                    checker.getTreePathCacher().getPath(bodyPath, cls);
+                }
+                for (LambdaExpressionTree lambda : declaredLambdas) {
+                    checker.getTreePathCacher().getPath(bodyPath, lambda);
+                }
+            }
+        }
         // add classes declared in CFG
-        for (ClassTree cls : cfg.getDeclaredClasses()) {
+        for (ClassTree cls : declaredClasses) {
             classQueue.add(Pair.of(cls, getStoreBefore(cls)));
         }
         // add lambdas declared in CFG
-        for (LambdaExpressionTree lambda : cfg.getDeclaredLambdas()) {
+        for (LambdaExpressionTree lambda : declaredLambdas) {
             lambdaQueue.add(Pair.of(lambda, getStoreBefore(lambda)));
         }
-        return cfg;
     }
 
     /**
@@ -2198,11 +2474,16 @@ public abstract class GenericAnnotatedTypeFactory<
      * to initialize additional state or to perform any analyzes that are easier to perform on the
      * CFG instead of the AST.
      *
+     * <p>This implementation type-checks the method invocations that the CFG synthesized for
+     * conversions, see {@link BaseTypeVisitor#checkSyntheticMethodInvocations}, and visualizes the
+     * CFG if requested.
+     *
      * @param cfg the CFG
      * @see #analyze(Queue, Queue, UnderlyingAST, List, ControlFlowGraph, boolean, boolean, boolean,
      *     CFAbstractStore)
      */
     protected void postAnalyze(ControlFlowGraph cfg) {
+        checker.getVisitor().checkSyntheticMethodInvocations(cfg);
         handleCFGViz(cfg);
     }
 
@@ -2239,9 +2520,11 @@ public abstract class GenericAnnotatedTypeFactory<
     public AnnotatedTypeMirror getAnnotatedTypeLhsNoTypeVarDefault(Tree lhsTree) {
         boolean old = this.shouldDefaultTypeVarLocals;
         shouldDefaultTypeVarLocals = false;
-        AnnotatedTypeMirror type = getAnnotatedTypeLhs(lhsTree);
-        this.shouldDefaultTypeVarLocals = old;
-        return type;
+        try {
+            return getAnnotatedTypeLhs(lhsTree);
+        } finally {
+            this.shouldDefaultTypeVarLocals = old;
+        }
     }
 
     /**
@@ -2325,6 +2608,28 @@ public abstract class GenericAnnotatedTypeFactory<
         shouldCache = false;
         computingAnnotatedTypeMirrorOfLhs = true;
 
+        try {
+            return getAnnotatedTypeLhsWithoutFlow(lhsTree, oldShouldCache);
+        } finally {
+            // In case computing the type crashed, restore the state: the next compilation unit
+            // uses this type factory, too.
+            useFlow = oldUseFlow;
+            shouldCache = oldShouldCache;
+            computingAnnotatedTypeMirrorOfLhs = oldComputingAnnotatedTypeMirrorOfLhs;
+        }
+    }
+
+    /**
+     * Computes the type of a left-hand side of an assignment, after {@link #getAnnotatedTypeLhs}
+     * has disabled flow-sensitive refinement and caching.
+     *
+     * @param lhsTree left-hand side of an assignment
+     * @param oldShouldCache the value of {@link #shouldCache} before {@link #getAnnotatedTypeLhs}
+     *     disabled caching; it is restored for a variable declared using {@code var}
+     * @return AnnotatedTypeMirror of {@code lhsTree}
+     */
+    private AnnotatedTypeMirror getAnnotatedTypeLhsWithoutFlow(
+            Tree lhsTree, boolean oldShouldCache) {
         AnnotatedTypeMirror res;
         switch (lhsTree.getKind()) {
             case VARIABLE:
@@ -2387,10 +2692,6 @@ public abstract class GenericAnnotatedTypeFactory<
                                     + lhsTree.getKind());
                 }
         }
-
-        useFlow = oldUseFlow;
-        shouldCache = oldShouldCache;
-        computingAnnotatedTypeMirrorOfLhs = oldComputingAnnotatedTypeMirrorOfLhs;
         return res;
     }
 
@@ -2407,9 +2708,11 @@ public abstract class GenericAnnotatedTypeFactory<
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithReceiverRefinement(Tree tree) {
         boolean oldUseFlow = useFlow;
         useFlow = everUseFlow;
-        AnnotatedTypeMirror result = getAnnotatedType(tree);
-        useFlow = oldUseFlow;
-        return result;
+        try {
+            return getAnnotatedType(tree);
+        } finally {
+            useFlow = oldUseFlow;
+        }
     }
 
     /**
@@ -2522,24 +2825,6 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Like {@link #addComputedTypeAnnotations(Tree, AnnotatedTypeMirror)}. Overriding
-     * implementations typically simply pass the boolean to calls to super.
-     *
-     * @param tree an AST node
-     * @param type the type obtained from tree
-     * @param iUseFlow whether to use information from dataflow analysis
-     * @deprecated use {@link #addComputedTypeAnnotations(Tree, AnnotatedTypeMirror)} or {@link
-     *     #addComputedTypeAnnotationsWithoutFlow(Tree, AnnotatedTypeMirror)} if you want to add
-     *     computed type annotations without using flow information
-     */
-    @Deprecated // 2024-07-07
-    @SuppressWarnings("unused")
-    protected void addComputedTypeAnnotations(
-            Tree tree, AnnotatedTypeMirror type, boolean iUseFlow) {
-        addComputedTypeAnnotationsWithoutFlow(tree, type);
-    }
-
-    /**
      * A helper method to add computed type annotations to a type without using flow information.
      *
      * <p>This method is final; override {@link #addComputedTypeAnnotations(Tree,
@@ -2553,8 +2838,11 @@ public abstract class GenericAnnotatedTypeFactory<
             Tree tree, AnnotatedTypeMirror type) {
         boolean oldUseflow = useFlow;
         useFlow = false;
-        addComputedTypeAnnotations(tree, type);
-        useFlow = oldUseflow;
+        try {
+            addComputedTypeAnnotations(tree, type);
+        } finally {
+            useFlow = oldUseflow;
+        }
     }
 
     /**
@@ -3021,6 +3309,9 @@ public abstract class GenericAnnotatedTypeFactory<
     protected @Nullable CFGVisualizer<Value, Store, TransferFunction> createCFGVisualizer() {
         if (checker.hasOption("flowdotdir")) {
             String flowdotdir = checker.getOption("flowdotdir");
+            if (flowdotdir == null) {
+                throw new UserError("Option -Aflowdotdir requires a value.");
+            }
             if (flowdotdir.isEmpty()) {
                 throw new UserError("Empty string provided for -Aflowdotdir command-line argument");
             }
@@ -3192,6 +3483,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * write type qualifiers on elements of the type.
      *
      * <p>Subclasses should override {@code #isRelevantImpl} instead of this method.
+     *
+     * <p>The relevant qualifiers of {@link FlowRefinementSources} are a different notion: they are
+     * the qualifiers from which the dataflow analysis can refine a type.
      *
      * @param tm a type
      * @return true if users can write type annotations from this type system directly on the given

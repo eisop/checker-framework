@@ -3,10 +3,16 @@ bazel_dep(name = "rules_jvm_external", version = "7.2")
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
 maven.install(
     artifacts = [
-        "io.github.eisop:checker-qual:3.49.1-eisop1",
-        "io.github.eisop:checker:3.49.1-eisop1",
+        "io.github.eisop:checker-qual:3.55.1-eisop1",
+        "io.github.eisop:checker:3.55.1-eisop1",
     ],
-    lock_file = "//:maven_install.json",
+    # Google's mirror of Maven Central comes first because Maven Central rate-limits GitHub's
+    # runners, which run this example in CI.  Maven Central alone works, too, and it provides what
+    # the mirror does not have yet.
+    repositories = [
+        "https://maven-central.storage-download.googleapis.com/maven2",
+        "https://repo1.maven.org/maven2",
+    ],
 )
 
 use_repo(maven, "maven")

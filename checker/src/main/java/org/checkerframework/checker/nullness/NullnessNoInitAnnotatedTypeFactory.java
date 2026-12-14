@@ -14,13 +14,11 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
-import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.SimpleTreeVisitor;
-import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.initialization.InitializationFieldAccessAnnotatedTypeFactory;
@@ -39,6 +37,7 @@ import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.util.NodeUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
+import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.DefaultQualifier;
 import org.checkerframework.framework.qual.TypeUseLocation;
@@ -65,7 +64,6 @@ import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtilsAfterJava11.DeconstructionPatternUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.lang.annotation.Annotation;
@@ -80,21 +78,12 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Name;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.ExecutableType;
-import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.util.ElementFilter;
 
 /** The annotated type factory for the nullness type-system. */
 public class NullnessNoInitAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
-                NullnessNoInitValue,
-                NullnessNoInitStore,
-                NullnessNoInitTransfer,
-                NullnessNoInitAnalysis> {
+                CFValue, NullnessNoInitStore, NullnessNoInitTransfer, NullnessNoInitAnalysis> {
 
     /** The @{@link NonNull} annotation. */
     protected final AnnotationMirror NONNULL = AnnotationBuilder.fromClass(elements, NonNull.class);
@@ -580,37 +569,6 @@ public class NullnessNoInitAnnotatedTypeFactory
                         Nullable.class, MonotonicNonNull.class, NonNull.class, PolyNull.class));
     }
 
-    /**
-     * For types of left-hand side of an assignment, this method replaces {@link PolyNull} with
-     * {@link Nullable} (or with {@link NonNull} if the org.checkerframework.dataflow analysis has
-     * determined that this is allowed soundly. For example:
-     *
-     * <pre> @PolyNull String foo(@PolyNull String param) {
-     *    if (param == null) {
-     *        //  @PolyNull is really @Nullable, so change
-     *        // the type of param to @Nullable.
-     *        param = null;
-     *    }
-     *    return param;
-     * }
-     * </pre>
-     *
-     * @param lhsType type to replace whose polymorphic qualifier will be replaced
-     * @param context tree used to get dataflow value
-     */
-    protected void replacePolyQualifier(AnnotatedTypeMirror lhsType, Tree context) {
-        if (lhsType.hasAnnotation(PolyNull.class)) {
-            NullnessNoInitValue inferred = getInferredValueFor(context);
-            if (inferred != null) {
-                if (inferred.isPolyNullNonNull()) {
-                    lhsType.replaceAnnotation(NONNULL);
-                } else if (inferred.isPolyNullNull()) {
-                    lhsType.replaceAnnotation(NULLABLE);
-                }
-            }
-        }
-    }
-
     @Override
     protected NullnessNoInitAnalysis createFlowAnalysis() {
         return new NullnessNoInitAnalysis(checker, this);
@@ -618,8 +576,7 @@ public class NullnessNoInitAnnotatedTypeFactory
 
     @Override
     public NullnessNoInitTransfer createFlowTransferFunction(
-            CFAbstractAnalysis<NullnessNoInitValue, NullnessNoInitStore, NullnessNoInitTransfer>
-                    analysis) {
+            CFAbstractAnalysis<CFValue, NullnessNoInitStore, NullnessNoInitTransfer> analysis) {
         return new NullnessNoInitTransfer((NullnessNoInitAnalysis) analysis);
     }
 
@@ -658,13 +615,6 @@ public class NullnessNoInitAnnotatedTypeFactory
         List<AnnotatedTypeMirror> typeArgs = returnAdt.getTypeArguments();
         AnnotatedTypeVariable classWildcardArg = (AnnotatedTypeVariable) typeArgs.get(0);
         classWildcardArg.getUpperBound().replaceAnnotation(NONNULL);
-    }
-
-    @Override
-    public AnnotatedTypeMirror getMethodReturnType(MethodTree m, ReturnTree r) {
-        AnnotatedTypeMirror result = super.getMethodReturnType(m, r);
-        replacePolyQualifier(result, r);
-        return result;
     }
 
     @Override
@@ -827,7 +777,9 @@ public class NullnessNoInitAnnotatedTypeFactory
          */
         private void addNullMatchingComponentAnnotation(
                 VariableTree bindingVariable, AnnotatedTypeMirror type) {
-            AnnotatedTypeMirror componentType = getNullMatchingComponentType(bindingVariable);
+            AnnotatedTypeMirror componentType =
+                    AnnotatedTypes.getNullMatchingComponentType(
+                            NullnessNoInitAnnotatedTypeFactory.this, bindingVariable);
             if (componentType == null) {
                 return;
             }
@@ -1080,88 +1032,6 @@ public class NullnessNoInitAnnotatedTypeFactory
     }
 
     /**
-     * If {@code bindingVariable} is the variable of a type pattern that is nested in a record
-     * pattern and that matches null, returns the type of the record component that the pattern is
-     * matched against. Otherwise, returns null.
-     *
-     * <p>A nested type pattern that is unconditional for the type of its record component, such as
-     * {@code String b} or {@code var b} for a component of type {@code String}, matches every value
-     * of the component, including null (JLS 14.30.1 and 14.30.2). A nested type pattern that is not
-     * unconditional, and a type pattern that is not nested in a record pattern, does not match
-     * null.
-     *
-     * @param bindingVariable the declaration of a variable
-     * @return the type of the record component that {@code bindingVariable} is bound to, if the
-     *     pattern that declares it matches null; otherwise null
-     */
-    public @Nullable AnnotatedTypeMirror getNullMatchingComponentType(
-            VariableTree bindingVariable) {
-        Element varElt = TreeUtils.elementFromDeclaration(bindingVariable);
-        if (varElt == null || !ElementUtils.isBindingVariable(varElt)) {
-            return null;
-        }
-        TreePath path = getPath(bindingVariable);
-        if (path == null || path.getParentPath() == null) {
-            return null;
-        }
-        TreePath bindingPatternPath = path.getParentPath();
-        Tree bindingPattern = bindingPatternPath.getLeaf();
-        TreePath recordPatternPath = bindingPatternPath.getParentPath();
-        if (!TreeUtils.isBindingPatternTree(bindingPattern)
-                || recordPatternPath == null
-                || !TreeUtils.isDeconstructionPatternTree(recordPatternPath.getLeaf())) {
-            return null;
-        }
-        Tree recordPattern = recordPatternPath.getLeaf();
-        int index = -1;
-        List<? extends Tree> nestedPatterns =
-                DeconstructionPatternUtils.getNestedPatterns(recordPattern);
-        for (int i = 0; i < nestedPatterns.size(); i++) {
-            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-            boolean found = nestedPatterns.get(i) == bindingPattern;
-            if (found) {
-                index = i;
-                break;
-            }
-        }
-        TypeMirror recordTM = TreeUtils.typeOf(recordPattern);
-        if (index < 0 || recordTM.getKind() != TypeKind.DECLARED) {
-            return null;
-        }
-        TypeElement recordElt = (TypeElement) ((DeclaredType) recordTM).asElement();
-        List<? extends Element> components = ElementUtils.getRecordComponents(recordElt);
-        if (index >= components.size()) {
-            return null;
-        }
-        Name componentName = components.get(index).getSimpleName();
-        ExecutableElement accessor = null;
-        for (ExecutableElement method : ElementFilter.methodsIn(recordElt.getEnclosedElements())) {
-            if (method.getParameters().isEmpty() && method.getSimpleName() == componentName) {
-                accessor = method;
-                break;
-            }
-        }
-        if (accessor == null) {
-            return null;
-        }
-
-        // The pattern is unconditional if the erasure of the component type is a subtype of the
-        // erasure of the pattern type (JLS 14.30.3).  A "var" pattern has the component type.
-        TypeMirror componentTM =
-                ((ExecutableType) types.asMemberOf((DeclaredType) recordTM, accessor))
-                        .getReturnType();
-        TypeMirror patternTM = TreeUtils.typeOf(bindingVariable);
-        if (!types.isSubtype(types.erasure(componentTM), types.erasure(patternTM))) {
-            return null;
-        }
-
-        AnnotatedTypeMirror recordType =
-                getAnnotatedTypeFromTypeTree(
-                        DeconstructionPatternUtils.getDeconstructor(recordPattern));
-        return AnnotatedTypes.asMemberOf(types, this, recordType, accessor).getReturnType();
-    }
-
-    /**
      * Returns the list of annotations of the non-null type system.
      *
      * @return the list of annotations of the non-null type system
@@ -1216,9 +1086,8 @@ public class NullnessNoInitAnnotatedTypeFactory
     protected boolean containsNullnessAnnotation(List<? extends AnnotationTree> annoTrees) {
         for (AnnotationTree annoTree : annoTrees) {
             AnnotationMirror am = TreeUtils.annotationFromAnnotationTree(annoTree);
-            // If this condition changes, update
-            // NullnessNoInitVisitor#removeNullnessAnnotationFixes,
-            // which offers a removal fix for exactly the annotations this method flags.
+            // If this condition changes, update NullnessNoInitVisitor#nullnessAnnotationTrees,
+            // whose suggested fixes address exactly the annotations this method flags.
             if (isNullnessAnnotation(am) && AnnotationUtils.isTypeUseAnnotation(am)) {
                 return true;
             }

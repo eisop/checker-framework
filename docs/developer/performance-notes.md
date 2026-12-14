@@ -737,8 +737,9 @@ so small per-call wins paid back substantially.
      records through the same per-class lazy dispatch the JDK uses. Precedence hazard: a
      lazy design must consult built-in data before JDK data per class, since some option
      stubs deliberately override the JDK.
-  2. *Drop text stubs from `checker.jar`* (~1.5 MB) once the binary format has soaked.
-     Blocked on `-AparseAllJdk`, which needs the text stubs.
+  2. *Drop text stubs from `checker.jar`*: applied. A release build leaves the source files
+     of the annotated JDK out of its jars; `-AparseAllJdk` and `-AbinaryStubDiffCheck` report
+     that they need them, and `-AmergeStubsWithSource` uses the binary stub file.
   3. `JavaExpressionParseUtil.parseExpression` (dependent-type/contract expression
      strings) is the only stubparser use left on the default checking path; has never
      surfaced above the JFR sampling floor.
@@ -1156,6 +1157,47 @@ so small per-call wins paid back substantially.
   **No effect on normal code** (all-systems unchanged) and **no correctness risk**: all three are
   search *hints* — `getPath` always returns the correct path (guarded by
   `framework/util/TreePathCacherTest`'s JDK-equivalence check). Validated with `alltests`.
+
+- **Class and lambda paths: reuse known paths instead of searching the compilation unit (November
+  2026).** After PRs #1786/#1788/#1789 made the *method body* lookups linear, two class-path sites
+  still used the uncached JDK `TreePath.getPath(root, classTree)` — a `PathFinder` scan from the
+  compilation-unit root that allocates a `TreePath` per node visited — once per class:
+  `BaseTypeVisitor.visitClass` (to set `visitorTreePath`) and the class queue loop in
+  `GenericAnnotatedTypeFactory.performFlowAnalysisForClassImpl`. Top-level classes are few per
+  file, so this was invisible on real code; anonymous and local classes are also classes, so a
+  file with many of them paid O(file) per class. A `gen-shapes.py`-style sweep (60 methods × D
+  anonymous classes, deterministic allocation) exposed it: marginal allocation per anonymous class
+  doubled per doubling of D (JSpecify reference checker 78 → 127 → 230 MB/unit; Nullness 253 → 426 →
+  785 MB/unit), 6.4 GB / 21.4 GB at D=40. JFR at D=40: 65% of TLAB samples were `TreePath`, 43% of
+  CPU samples in `TreePath.<init>`/`PathFinder.scan`, split evenly between the two sites. Same
+  total with 240 methods × 10 confirmed the dimension is classes *per file*, not per method.
+  Fix: the visitor is a `TreePathScanner`, so `visitClass` uses `getCurrentPath()` and records it
+  in the `TreePathCacher`; member classes are recorded as a one-step extension of the class path;
+  classes declared in an analyzed body are recorded when queued, by a `getPath(bodyPath, cls)`
+  search that starts at the body. The queue loop then queries the cacher (`getPath(root, ct)`),
+  which hits. The lambda analog: `CFCFGBuilder.build`'s `getPath(root, lambdaBody)` fell through
+  to a root scan per lambda (17% of CPU samples on 60 methods × 40 lambdas, Nullness); lambdas are
+  now recorded when queued and the body path built in one step from the lambda path.
+  Results (median of 3 interleaved runs, JDK 21, no JFR; allocation deterministic):
+
+  | workload | master | after |
+  | --- | --- | --- |
+  | 60 × 40 anonymous classes, Nullness | 21,433 MB, 34.7 s | 2,876 MB, 13.2 s |
+  | 60 × 40 anonymous classes, reference checker | 6,385 MB, 13.6 s | 1,086 MB, 7.4 s |
+  | 60 × 40 lambdas, Nullness | 3,655 MB, 12.5 s | 3,460 MB, 11.1 s |
+  | 60 × 40 lambdas, reference checker | 1,580 MB, 7.5 s | 1,386 MB, 6.0 s |
+  | Guava (610 files), reference checker | 28.0 s | 28.1 s (flat; diagnostics identical) |
+
+  The marginal per anonymous class is now flat (linear). **Trap found on the way:** priming the
+  cacher from `CFGTranslationPhaseOne.getCurrentPath()` (an override of its `visitClass`) is
+  *unsound* — the CFG builder's path is not a faithful AST path (it scans a method invocation's
+  receiver without passing through the `MemberSelect` node), and `AnnotatedTypeFactory.getPath`'s
+  climbing heuristic then cached those unfaithful ancestor paths, so type-argument inference saw a
+  `NewClassTree` whose parent was the `MethodInvocation` and crashed (`Index: -1` in
+  `InferenceFactory.assignedToExecutable`; `all-systems/AnonymousDiamondNoTarget.java`, 14 framework
+  tests, 5 inference crashes on Guava). Only record paths obtained from a `TreePathScanner` or from
+  the cacher's own search. Validated with `:framework:test`, `:checker:test`, and the
+  JSpecify reference checker's tests, conformance tests, and samples.
 
 ### Value Checker
 
@@ -2642,13 +2684,438 @@ The marginal allocation still grows about threefold per doubling of the depth af
 cost is now polynomial rather than linear; real code rarely nests generic classes more than two or
 three deep. On Guava (610 files) the wall time does not change measurably.
 
+### Java 8 type-argument inference: resolve independent variables together (November 2026)
+
+A generic varargs call with many poly expression arguments, `Arrays.asList(new Pair<>("a", 1),
+...)` with k diamonds under the Nullness Checker, took 1.7/3.3/6.2/8.2 s at k = 3/12/24/30 and
+from k = 36 on exceeded the inference work budget: a false `type.argument.inference.budget` error
+on valid code. Counters in `DefaultTypeArgumentInference.inferTypeArgs` and
+`VariableBounds.save` (k = 6/12/24): each inference of the call cost 169/625/2401 `save` calls,
+exactly (2k+1)², and 539/1649/5597 units of budgeted work. The bound set has 2k+1 variables (`T`
+and `A_i`, `B_i` per diamond); `Resolution.resolve` resolved one smallest dependency set per
+round, so 2k rounds each of which `resolveSmallestSet` began by copying the bounds of every
+variable (`new BoundSet(..)` + `saveBounds()`, 52% of the samples) and ended with an incorporation
+that re-scanned `T`'s O(k) bounds. The number of inferences of the call is itself ~17k (about
+5 per diamond per subchecker, from `getAnnotatedType` of the argument in the visitor's
+`commonAssignmentCheck`, `validateTypeOf`, `visitNewClass`, and in dataflow's transfer for the
+argument and for the synthetic varargs array), each of which re-infers the outer call because a
+diamond argument's target type comes from it, so the total was O(k³).
+
+Fix (`Resolution.resolve`): the unresolved variables whose dependency set contains no other
+unresolved variable are each a smallest set, so they are resolved together in one
+`resolveWithoutCapture` attempt, with one save and one incorporation. If that attempt fails, the
+bounds are restored and the one-at-a-time loop resumes, so only the variable that fails is
+resolved with capture, as before. Per inference: `save` calls 26/50/98, work 173/335/659 — linear.
+Wall clock (`rev-fixes/time.sh`, JDK 21, includes ~1.5 s startup): varargs k = 6/12/24: 2.2/2.9/6.7
+→ 2.0/2.7/5.1 s; k = 48/96: budget error → 9.5/25.5 s with no error; 14 rows of a 14-argument
+`asList` in one array initializer: 13.9 → 11.9 s; 80 rows of 4 arguments: 10.5 → 9.6 s; a flat
+array of 24 diamonds: 1.8 s both. Regression test:
+`checker/tests/inference-budget/InferenceIndependentVariables.java` (20 diamonds, budget 2000;
+verified to fail on the previous code).
+After "Results of type argument inference" below, with one run each: k = 24/48/96 took
+2.5 s / budget error / budget error without this fix and 2.5/2.4/3.3 s with it.
+
+What remained was the ~17k inferences of the outer call, each linear in k, so the total was still
+quadratic with a small constant; the next section, "Results of type argument inference", reuses
+the result of the outer inference for the call's arguments.
+
 ---
+
+### Results of type argument inference (November 2026)
+
+The visitor inferred the type arguments of each generic call twice: `checkTypeArgumentInference`
+inferred them to report a failure, and `methodFromUse`/`constructorFromUse` then inferred them
+again to substitute them. Other callers, such as the function type of a lambda argument or a method
+reference checked as an override, inferred them once more. Instrumenting
+`DefaultTypeArgumentInference.inferTypeArgs` on KeY's `key.core` (Nullness Checker, about 1600
+files) counted 81,954 outermost inferences outside dataflow analysis for 32,453 distinct trees per
+factory, and the repeated ones took 61% of the time spent in those inferences. Within dataflow
+analysis, 28,888 inferences for 24,201 trees.
+
+`AnnotatedTypeFactory.inferTypeArguments` caches the result per tree and method or constructor
+element when no dataflow analysis is running (both `canCacheFlowDependentType` and
+`canUseCachedFlowDependentType` hold) and no inference problem is being solved. The cache is
+cleared with `fromExpressionTreeCache` when a class analysis starts and when the compilation unit
+changes. Caching during an analysis too, under the rule of `fromExpressionTreeCache` (see "Types of
+flow-dependent expressions after dataflow" above), was wrong: during the analysis a boxed argument
+has the type of its boxing conversion, so the Lock Checker inferred `@NewObject Integer` for `T` in
+`foo(i).toString()` (all-systems `Issue888`), and the visitor then reused it.
+
+A hit returns a deep copy whose type variables are those of the caller's method type
+(`InferenceResult.copyFor`). The element is part of the key because the visitor infers the type
+arguments of an anonymous class created with a diamond from the superclass constructor, while
+`constructorFromUse` uses the anonymous class's constructor.
+
+KeY `key.core`, Nullness Checker, JDK 21, alternating runs: allocation 56.4 GB to 52.2 GB (-7.4%,
+two runs within 0.1%), wall time 125 s to 118 s (two runs). The 3261 errors and 43 warnings are
+identical. The first version, which also cached during dataflow analysis, saved 9.7% of the
+allocation.
+
+**Results for every invocation in the problem (November 2026).** Inferring the type arguments of
+a poly expression argument, such as a diamond, infers those of the outermost invocation that needs
+it (`DefaultTypeArgumentInference.outerInference`), whose problem includes all its poly expression
+arguments, but the cache held the result only for the requested tree. Counting outermost
+`inferTypeArgs` calls for `Arrays.asList(new Pair<>("a", 1), ...)` with k diamonds under the
+Nullness Checker (with the Resolution fix above): 3k+3 per subchecker, of which k+1 outside dataflow
+analysis (the visitor's `checkTypeArgumentInference` for the call, then the first query of each
+argument's type) and 2k+2 during it. `cacheResultForOtherInvocations` now caches the result also
+for every other invocation in `InferenceResult.getResults()` whose own inference would solve the
+same problem, i.e. with the same outermost invocation, keyed by `TreeUtils.elementFromUse`
+(anonymous classes created with a diamond are skipped: the visitor infers them from the super
+constructor): 2k+3 per subchecker. Measured together with the next paragraph.
+
+**Results reused while a node's value is computed (November 2026).** Of the 2k+2 inferences
+during dataflow analysis, k are the transfer for the synthetic array that the CFG creates for the
+variable arguments: `PropagationTreeAnnotator.visitNewArray` takes the lub of the initializers'
+types, and each initializer's type infers the call. Caching during the analysis in general is
+unsound (the Issue888 case above: the result at one node is not the result at another, because
+the node values of the arguments evaluated in between change), but one node's value is computed
+in one `CFAbstractTransfer.getValueFromFactory` call during which the analysis state that
+expression types depend on (node values, store, current tree) does not change, so two inferences
+of the same problem within it have the same inputs and the same result. A second cache,
+`nodeValueInferenceResultCache`, is used when `isComputingNodeValue()` (the analysis is running
+and has a current tree) and is cleared by `getValueFromFactory` before and after the computation,
+and when an analysis starts, so a result never reaches another node or the visitor: k+3 per
+subchecker. The remaining k are the values of the arguments' own nodes, computed at different
+points of the analysis with different inputs. Wall clock (`rev-fixes/time.sh`, JDK 21, ~1.5 s
+startup, on this branch with the Resolution fix and the array initializer target type fix), before
+→ after both paragraphs: `asList` with k = 12/24/48/96 diamonds 2.3/4.1/7.1/16.2 → 2.0/2.7/4.9/9.1
+s; 14 rows of a 14-argument `asList` in one array initializer 8.5 → 5.7 s; 80 rows of 4
+arguments 7.1 → 5.7 s; a flat array of 24 diamonds 1.8 → 1.9 s. The remaining growth is k
+inferences each linear in k; removing it needs the node value of a non-root poly expression
+without inferring the enclosing call, which is not known to be sound for every checker.
+
+**A nested diamond's node value without the enclosing inference (November 2026).** To check
+whether that is sound, temporary instrumentation in `getValueFromFactory` compared, for every poly
+expression nested in an enclosing inference, the primary annotations of its type with and without
+the enclosing inference (the enclosing invocations not inferred and no target type). A diamond
+or generic `new` never differed: 0 of 72 (`:framework:test`), 209 (`:checker:test`, every
+checker), and 90 (KeY `key.core`, Nullness) comparisons, including `@PolyNull` constructors. A
+generic method invocation did differ, in 163 of about 7000 comparisons in the test suites: a type
+variable that only the enclosing invocation determines, such as a return-only `T`, gets its bound
+instead; and an implicitly typed lambda argument has no type without the enclosing target. The
+underlying type often differs for both, so a dataflow value must take it from javac. So
+`GenericAnnotatedTypeFactory.getStandaloneTypeForNodeValue` types a non-anonymous diamond whose
+arguments are not poly expressions without inferring the enclosing invocation
+(`DefaultTypeArgumentInference.inferStandalone`), and `getValueFromFactory` combines its primary
+annotations with javac's underlying type. As no argument is a poly expression, no other tree's
+type is computed in this mode. The outer call is then inferred a constant number of times per
+subchecker. On this branch (without the Resolution fix): `asList` with 24 diamonds 2.7 → 2.2 s;
+14 rows of a 14-argument `asList` in one array initializer 5.7 → 5.0 s. KeY `key.core`, Nullness:
+3308 errors and 43 warnings, the same diagnostics as master line for line; wall 128.6 → 123.6 s
+(one run each). `framework/tests/standalone-diamond` (`StandaloneDiamondChecker`, whose visitor reports a
+diamond whose dataflow value has other primary qualifiers than its type, or another underlying type
+than javac's) keeps the cases: polymorphic constructors, a poly expression inside a standalone
+argument, and the excluded poly expression argument and anonymous class. Making the value from the
+standalone underlying type fails it; removing the poly expression or anonymous class exclusion does
+not, since their primary qualifiers agree there too: those exclusions keep other trees from being
+inferred without their enclosing inference, which the comparison did not cover.
+
+### Visited type pairs in `EquivalentAtmComboScanner` (November 2026, eisop#2602)
+
+`EquivalentAtmComboScanner.Visited`, the recursion guard of `EqualityAtmComparer` (and so of
+every `AnnotatedTypeMirror.equals`) and of the poly collector, was a map of maps,
+`IdentityHashMap<ATM, IdentityHashMap<ATM, R>>`, and `add` created an inner map (expected size 8,
+a 32-slot `Object[]`) for every distinct first type through `computeIfAbsent`. The scanner records
+the pair of two declared types before scanning their type arguments, so comparing two `String`
+types allocated an inner map, and the next `visit` then allocated a fresh outer map (`clear`
+re-instantiated it). JFR allocation events in the pre-release review: JSpecify reference checker on
+Guava, 14.0% of `Object[]` and 27.8% of `IdentityHashMap` events from `add` plus 10.4% and 8.5%
+from `clear`; Index Checker on plume-util, 4.8% and 5.1%.
+
+`Visited` is now one open-addressing table keyed on the identity of both types: three slots per
+entry (the two types and the result), linear probing, at most two thirds full, allocated on the
+first `add` with room for 8 entries (a 24-slot `Object[]`) and doubled when full. `clear` nulls a
+table of the initial size in place and drops a grown one, so clearing stays bounded. Deterministic
+allocation (`jdk.ThreadAllocationStatistics`, median of 5 interleaved runs per side, JDK 21):
+Index Checker on plume-util (45 files) 4978 MB to 4858 MB (-2.4%, per-side spread up to 0.7%);
+JSpecify reference checker on Guava (610 files) 9463 MB to 8681 MB (-8.3%, spread up to 0.4%).
+Diagnostics are identical (javac's `capture#N` numbering differs between any two runs, also of
+the same side). A JDK 25 `jdk.CPUTimeSample` profile of the Index Checker on plume-util attributes
+7.0% of the `Object[]` allocation samples to `Visited.add` and `Visited.clear` before the change
+and none after; the `Visited` methods take less than 0.5% of the CPU samples on either side.
+
+Wall clock (plain runs, base and change alternating within each rep, `-Xmx6g`, idle machine,
+JDK 21): plume-util, 8 reps per side, median 20.47 s to 20.70 s (+1.1%; base 20.21 to 20.83 s,
+change 20.17 to 20.93 s), user+sys CPU 78.5 s to 79.4 s; Guava, 10 reps per side, median 29.25 s
+to 29.45 s (+0.7%; base 28.95 to 29.95 s plus one 34.6 s run, change 29.02 to 30.06 s), CPU
+105.8 s to 106.9 s. The base was the faster side in 12 of the 18 rep pairs (sign test p = 0.24),
+and the medians differ by less than the per-side spread, so no wall-clock change is resolved in
+either direction: the data support neither the gain of about 1% that the issue anticipated for a
+change that only saves allocation nor a cost of that size. The change is justified by the
+allocation reduction alone; resolving a 1% wall-clock effect would take 20 to 30 reps per side.
+
+The home entry of a pair depends on the identity hash of its first type only, so a lookup hashes
+one type, not two. Pairs that share a first type then share a probe run, but probes do not get
+longer: hashing both types or only the first gives 0.17 and 0.17 extra probe steps per lookup on
+plume-util (longest probe 9 and 9) and 0.21 and 0.21 on Guava (longest 11 and 9), with the same
+table sizes. Against hashing both types (interleaved, 10 reps per side, JDK 21), allocation is
+unchanged (4858 MB and 4854 MB; 8687 MB and 8683 MB) and diagnostics are identical; the medians
+are 19.88 s to 19.73 s on plume-util and 28.62 s to 28.33 s on Guava (user+sys CPU 75.5 s to
+75.0 s and 103.6 s to 101.4 s), faster in 6 and 7 of 10 rep pairs, which is within the noise.
+
+### Index Checker small hotspots: `isRecordTree` and `qualifiedNameCache` (November 2026, eisop#2603)
+
+`TreeUtils.isRecordTree` compared `tree.getKind().name()` with `"RECORD"`, since `Tree.Kind.RECORD`
+cannot be named in code compiled for JDK 8. `getKindRecordAsClass` calls it for every tree that
+`enclosingOfKind` and the other path walks look at, and the pre-release review attributed 0.51% of
+the Index Checker's self-time on plume-util to it. `RECORD_KIND` is now looked up once with
+`Tree.Kind.valueOf("RECORD")` (null on a JDK without it, which no tree kind equals) and the check
+is a reference comparison. A pure-CPU change this small is below the wall-clock noise of a 20 s
+run; see the measurement in the commit.
+
+The other comparisons of a kind by name were counted with temporary counters (CF master, JDK 21;
+"Java 17+" is the Nullness Checker on the 41 test inputs in `checker/tests/nullness/java17`,
+`java21`, `checker/tests/all-systems/java21` and `framework/tests/all-systems/java17`, `java21`):
+
+| Comparison | Index, plume-util | Nullness, plume-util | JSpecify RC, Guava | Java 17+ |
+| --- | ---: | ---: | ---: | ---: |
+| `TreeUtils.isRecordTree` | 1,642,485 | 601,157 | 975,352 | 125,610 |
+| `TreeUtils.isSwitchExpression` | 504,510 | 178,509 | 339,536 | 28,321 |
+| `ElementUtils.isRecordElement` | 103,143 | 50,727 | 124,826 | 10,158 |
+| `ElementUtils.isBindingVariable` | 1,155 | 44,906 | 0 | 10,353 |
+| `TreeUtils.isYield` | 8,275 | 6,022 | 14,314 | 1,323 |
+| the 17 others, each | at most 3,467 | at most 615 | at most 3,467 | at most 3,362 |
+
+`isSwitchExpression` is the `default` case of `AnnotatedTypeFactory.isFlowDependent`, which runs
+for most trees, and `TreePathUtil` calls it and `isYield` in its path walk; `isRecordElement` runs
+for element lookups (`declarationFromElement`, `TypeFromExpressionVisitor`) and `isBindingVariable`
+for the Nullness Checker's variables. At the measured cost of `isRecordTree`, `isSwitchExpression`
+is roughly 0.15% of self-time and `isRecordElement` 0.03%, below what a profile or the wall clock
+resolves. These four also compare with constants looked up once (`TreeUtils.treeKind` and
+`ElementUtils.elementKind`; `BINDING_VARIABLE` only on JDK 16 or later, as before). The 17 others
+run for few trees, mostly in switch and pattern handling, and are left to eisop#2615.
+
+`ElementUtils.qualifiedNameCache` was audited and left as is; see the Short list entry.
+
+### CFG construction for a client that uses only dataflow (NullAway, November 2026)
+
+NullAway uses the dataflow library without the framework, through the shaded `dataflow-nullaway`
+artifact. Its JMH benchmarks compile Caffeine (2,584 CFGs) and NullAway itself (1,235 CFGs) with
+NullAway as the only Error Prone check. In a JFR profile of both on JDK 25 (36,222 on-CPU
+samples), the innermost non-JDK frame belongs to javac in 66.7% of the samples, to NullAway in
+19.9%, to Error Prone in 3.3%, and to the library in 10.2%: `cfg.builder` 3.1%, `analysis` 2.8%,
+the shaded plume-util 2.0%, the rest of `cfg` 1.5%, `javacutil` 0.8%. A library frame is on the
+stack of 22.2% of the samples: `ForwardAnalysisImpl.performAnalysis`, which runs NullAway's
+transfer function, in 12.5% and `CFGBuilder.build` in 9.6%. A Checker Framework checker hides CFG
+construction under its type computation: on Guava, `CFGBuilder.build` is on the stack of 4.6% of
+the samples of the JSpecify Reference Checker and of 2.7% of those of the Nullness Checker.
+
+Five changes to CFG construction, each built and profiled alone. The counts are the samples with
+the frame on the stack, in two profiles before the change and one after it:
+
+| Change | Frame | Before | After |
+| --- | --- | ---: | ---: |
+| `CFGTranslationPhaseTwo` records missing edges in `ArrayList`s, not in an `ArraySet` and a `LinkedHashSet`: a `MissingEdge` has identity equality and is recorded once | `CFGTranslationPhaseTwo.process` | 519, 542 | 445 |
+| `BlockImpl.getPredecessors` copies with `ArraySet.clone`, not with the copy constructor, which compares every element with all earlier ones | `BlockImpl.getPredecessors` | 103, 147 | 2 |
+| `ExceptionBlockImpl.getSuccessors` adds to one set; it copied the regular successors, wrapped the exceptional ones, and searched the result twice per element | `ExceptionBlockImpl.getSuccessors` | 183, 172 | 85 |
+| The 15 type mirrors that the `CFGTranslationPhaseOne` constructor looks up by class name are cached in the javac `Context` | `CFGTranslationPhaseOne.<init>` | 386, 364 | 139 |
+| | `JavacElements.getTypeElement` | 275, 249 | 12 |
+| `CFGTranslationPhaseOne.commonConvert` calls `Types.isSubtype` only for two numeric types; for two reference types the result only selected a branch that does nothing | `CFGTranslationPhaseOne.commonConvert` | 308, 291 | 210 |
+| | `JavacTypes.isSubtype` | 163, 135 | 67 |
+
+Together, `CFGBuilder.build` goes from 3,460 and 3,471 samples (9.6% and 9.7%) to 2,686 (7.4%).
+Profiles of nearly the same code differ by up to 0.6 percentage points in this frame.
+
+JMH on JDK 25, 12 forks per side, interleaved (4 warmup and 3 measurement iterations of 10 s;
+mean and 99.9% confidence interval over the 36 iterations; the paired difference is the mean of
+the 12 per-round differences and its standard error):
+
+| Benchmark | Before (ms/op) | After (ms/op) | Paired difference | Allocation per op |
+| --- | ---: | ---: | ---: | ---: |
+| Caffeine | 541.6 ± 9.1 | 529.4 ± 9.4 | -2.2% (0.95) | -2.4% |
+| NullAway | 811.0 ± 21.1 | 787.9 ± 12.2 | -2.8% (0.87) | -2.1% |
+| AutoDispose | 80.7 ± 0.8 | 80.9 ± 1.5 | +0.2% (0.89) | -0.3% |
+
+The confidence intervals of the two sides overlap; the after side is faster in 11 of the 12
+rounds for Caffeine and in 10 for NullAway. AutoDispose does not change.
+
+The checkers of the Checker Framework gain less than the wall clock resolves. JSpecify Reference
+Checker on Guava (JDK 25, 5 profiles per side, about 11,200 samples each): `CFGBuilder.build` 515
+and 535 samples before, 463 after; allocation of the compile thread -1.3%. Nullness Checker on
+Guava (JDK 21): allocation 29,650 MB before, 29,563 MB after (-0.3%); 14 interleaved runs per
+side take 74.9 s and 74.6 s (medians; paired difference -1.0%, standard error 0.7).
+
+What remains in CFG construction on this workload is `CFGTranslationPhaseOne.process`, the tree
+scan that creates the nodes (4.4% of the samples), then phase three (1.3%) and phase two (1.2%).
+`BlockImpl.addPredecessor` (`ArraySet.add`, a linear search) is in 0.3% of the samples before the
+changes and in 0.5% after them; why its count rises was not established.
+
+### Nullness Checker: one type check per class (November 2026)
+
+The Nullness Checker is four checkers with a type factory and a visitor each: the
+`InitializationChecker` at the top, the `NullnessNoInitSubchecker`, and below that the
+`KeyForSubchecker` and the `InitializationFieldAccessSubchecker`. A JFR recording of the Nullness
+Checker on the Guava 33.5.0 sources (606 files, JDK 25, 5767 execution samples, no truncated
+stacks; checkers told apart by marker frames around each checker's `typeProcess`) splits the
+samples as follows, before the change of this section:
+
+| Checker | Samples | Share | CFG build | `performAnalysis` | Other flow | Visitor |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Key For | 1609 | 27.9% | 110 | 689 | 70 | 740 |
+| Initialization field access | 1324 | 23.0% | 0 | 609 | 53 | 662 |
+| Nullness (no initialization) | 1422 | 24.7% | 4 | 649 | 54 | 715 |
+| Initialization (top) | 905 | 15.7% | 0 | 0 | 0 | 905 |
+| Outside the checkers (javac) | 507 | 8.8% | | | | |
+
+The control flow graph is built once, by the Key For Checker, and takes 2% of the samples; the
+three analyses cost about the same, as do the four visitors. Frames of `AnnotatedTypeCopier`,
+`deepCopy` and `shallowCopy` are on 15.3% of the samples and allocate 38% of the bytes.
+
+The `InitializationFieldAccessVisitor` scanned each class with the inherited `BaseTypeVisitor`
+logic and discarded every diagnostic: a second, unobserved type check of the whole program by a
+checker that only exists to run a dataflow analysis. 660 samples (11.4%) were in that scan. The
+visitor is now a scanner that does not check anything and only triggers the analysis and the
+post-processing of each class, including classes that are not members of a class.
+
+Interleaved A/B on that workload with JDK 21 (12 rounds per side; allocation is the deterministic
+`jdk.ThreadAllocationStatistics` total): wall-clock median 74.1 s to 67.1 s (-9.5%; paired
+difference -7.3 s, standard error 0.6 s); allocation 29663 MB to 25981 MB (-12.4%). The
+diagnostics (1009 warnings) are identical. No effect with `-AassumeInitialized` or
+`-Amode=jspecify`, under which the visitor already did nothing.
+
+### `asSuper` copies in subtype checks (November 2026)
+
+A JFR recording of the Nullness Checker on the Guava 33.5.0 sources (606 files, JDK 25, 5767
+execution samples) has `AsSuperVisitor.asSuper` on 423 samples, with 3478 MB of the 29122 MB of
+sampled allocation. Two of its copies were removed:
+
+- `DefaultTypeHierarchy.visitTypeArgs` called `AnnotatedTypes.castedAsSuper` for every subtype
+  check of two declared types; it deep-copies both types. Of 418,134 calls, 69% have a supertype
+  whose class is not generic and has no enclosing type, so there are no type arguments to
+  compare, and 26% have a subtype that already is a type of the supertype's class, for which the
+  copy is only read. Both cases now skip the call.
+- `AsSuperVisitor.asSuper` deep-copied both of its arguments. For two declared types (768,000 of
+  809,000 calls) the visitor only reads the underlying type of the supertype, so that copy is
+  skipped.
+
+Interleaved A/B of both changes on that workload with JDK 21, against a master that has the change
+of the previous section (12 rounds per side; allocation is the median of 3 runs of the
+deterministic `jdk.ThreadAllocationStatistics` total): wall-clock median 67.2 s to 65.6 s (-2.4%;
+paired difference -1.9 s, standard error 0.9 s); allocation 25879 MB to 24664 MB (-4.7%). The
+diagnostics (1009 warnings) are identical. The first change accounts for about two thirds of the
+allocation saved.
+
+Remaining `asSuper` cost, by caller, from the recording before the changes (samples, allocation):
+`castedAsSuper` from `visitTypeArgs` 150 and 1388 MB (now mostly skipped); `asOuterSuper` from
+`AnnotatedTypes.addTypeVarMappings` 85 and 769 MB; `OverrideChecker`'s receiver check 73 and
+536 MB; `AbstractType.asSuper` in type argument inference 69 and 465 MB. These callers read the
+result too, but `asSuper` still copies its first argument for them; whether they can do without
+that copy has not been traced.
+
+### Key For Checker: no dataflow analysis for methods without keys (November 2026)
+
+The Nullness Checker runs the Key For Checker as a subchecker, and its dataflow analysis ran for
+every method although most methods never see a map key: every value that the analysis computes
+there is `@UnknownKeyFor`, which is what the type factory computes without the analysis.
+`GenericAnnotatedTypeFactory.isFlowAnalysisRedundant` lets a type factory say so for a method;
+`analyze` then builds the CFG (other checkers share it, and the tree-to-node lookup is still
+recorded) but does not run the analysis for the method or for the lambdas in it. The framework
+never asks for initialization code, for an AST with a captured store, for a method of a local or
+anonymous class whose enclosing method has final local variables with values, or with `-Acfgviz`
+or `-Aflowdotdir`.
+
+`KeyForFlowRefinementSources` implements the rule as a subclass of `FlowRefinementSources`: a
+method is relevant if a qualifier other than `@UnknownKeyFor` can flow into it or it can establish
+a key. It scans the method once, stopping at the first relevant construct: a Key For annotation or
+`@DefaultQualifier`; a use of a field, method, constructor, method reference, or lambda function
+type whose type mentions such a qualifier, has a contract, or mentions a class that (transitively,
+through type arguments and supertypes) does; a call of `Map.put` or `Map.containsKey`; a record
+pattern; a variable declared outside the method. The enclosing classes and the field values of the
+initial store are examined as well. Relevance of an element is cached for the compilation.
+
+On the Guava 33.5.0 sources (Nullness Checker, JDK 21, master `e81ccb2a9e`) the rule is asked about
+10,731 methods and rejects 357 of them; 10,374 of the 12,884 method analyses and 362 of the 394
+lambda analyses of the Key For Checker are skipped. The rule itself takes 1.7 s in total.
+
+| | master | skip | change |
+| --- | ---: | ---: | ---: |
+| Wall, median of 12 interleaved rounds | 66.4 s | 62.7 s | -5.5% |
+| Wall, mean paired difference | | -4.07 s (se 0.37) | -6.1% |
+| Allocation, median of 3 | 24,671 MB | 23,047 MB | -6.6% |
+
+The diagnostics are identical (1,009 warnings). A temporary verify mode that ran the analysis for
+every skipped method and compared the values found no refined value in a skipped method on Guava
+or in the `:checker:test` and `:framework:test` inputs (9,480 of 17,594 Key For method analyses
+skipped there). `checker/tests/nullness/KeyForFlowSources.java` has one method per source of a key;
+with a rule that skips every method, 21 errors appear.
+
+### Initialization Checker: no dataflow analysis for methods without initialization types (November 2026)
+
+The `InitializationFieldAccessSubchecker` runs the dataflow analysis that the Initialization
+Checker and the Nullness Checker share. In most methods every value that it computes is
+`@Initialized`. It skips those methods through `isFlowAnalysisRedundant`, with the same rule as the
+Key For Checker: `FlowRefinementSources` with `@Initialized` as the only irrelevant qualifier.
+The return type of every constructor is `@UnderInitialization`, but the tree annotator computes the
+type of an object creation from its arguments, so a use of a constructor is relevant only through
+its parameters and type parameters (`isConstructorResultQualifierUsed`). The declaration of a
+constructor still is relevant: a method that declares a local or anonymous class is analyzed,
+because the initialization code of that class starts from the values of the method's local
+variables, which a skipped method does not record.
+
+Unlike Key For, the type factory does not compute those values without the analysis: local variables
+have the top type `@UnknownInitialization` by default and get `@Initialized` only from the analysis.
+`GenericAnnotatedTypeFactory.addRedundantFlowAnalysisValues` lets a type factory supply the values
+of a skipped method. `InitializationFieldAccessAnnotatedTypeFactory` supplies `@Initialized` for
+every reachable `LocalVariableNode` and assignment to one, and an unannotated value for a local
+variable of a type variable type. Nodes in dead code get no value, as in the analysis, so a local
+variable in an unreachable `catch` block keeps the top type
+(`nullness-initialization/TryCatch.java`).
+
+On the Guava 33.5.0 sources (Nullness Checker, JDK 21), the rule is asked about 9,993 methods and
+skips the analysis of 9,394 of them; without the special case for constructor uses, it skips 7,378.
+Interleaved A/B of both skips together against master (10 rounds; allocation is the median of 3
+runs):
+
+| | master | both skips | change |
+| --- | ---: | ---: | ---: |
+| Wall, median | 65.8 s | 59.0 s | -10.5% |
+| Wall, mean paired difference | | -7.07 s (se 0.92) | -10.7% |
+| User CPU, median | 170.8 s | 162.9 s | -4.6% |
+| Allocation | 24,665 MB | 21,411 MB | -13.2% |
+
+The special case for constructor uses accounts for 2.1% of the allocation (all 3 runs lower) and
+for -0.9% of the wall clock (paired difference -0.69 s, se 0.69).
+
+The diagnostics are identical (1,009 warnings). Before the special case for constructor uses, a
+temporary verify mode ran the analysis for every skipped method on Guava and compared its values
+with the supplied ones. They differ only for nodes without a tree (the temporary variables of
+postfix operations and switch statements, marker nodes), for assignment targets, which have no value
+in the analysis, for assignments of `null` (`@FBCBottom`), for variables captured by a lambda (the
+verify mode analyzed lambdas without their captured store), and for 101 nodes of a type variable
+type that the analysis gives a primary qualifier.
+`checker/tests/nullness-initialization/InitializationFlowSources.java` covers local variables of
+each kind and one method per source of an initialization type; without the supplied values, 17 of
+the 22 `NullnessTest` runs fail, and with a rule that skips every method, the 3 expected errors of
+that test and 13 of other tests are missing and 6 unexpected errors appear.
 
 ## Tried and rejected
 
 Bring new evidence before revisiting any of these — a JFR trace on a
 workload not previously considered, or a measurement that contradicts
 the prior finding. A fresh hypothesis is not new evidence.
+
+- **Skipping the Key For Checker's visitor for the bodies of methods without keys (November
+  2026).** After the dataflow analysis of such a method is skipped (see *Key For Checker: no
+  dataflow analysis for methods without keys*), every expression in its body has the type
+  `@UnknownKeyFor`, so the visitor should have nothing to report there. A prototype that did not
+  scan these bodies measured 66.1 s against 70.7 s on Guava (one run), but 11 of the 1,009 warnings
+  disappeared. All 11 are `type.argument.type.incompatible` for a captured type argument: the lower
+  bound of a capture of a JDK type is `@KeyForBottom`, while the implicit lower bound of a type
+  parameter in source code is `@UnknownKeyFor` (the `@DefaultFor` on `@UnknownKeyFor`; eisop#1972).
+  These are false positives, but removing them is a behavior change that belongs to that issue.
+  The other reports that do not depend on qualifiers (`cast.redundant` with `-Alint=cast:redundant`,
+  `-Ashowchecks`, failures of type argument inference) would have to be kept as well. Revisit after
+  eisop#1972.
+
+- **Skipping the Initialization Checker's visitor for the bodies of methods without
+  initialization types (November 2026).** After the analysis of such a method is skipped (see
+  *Initialization Checker: no dataflow analysis for methods without initialization types*), every
+  type in its body is `@Initialized`. A prototype that did not scan the body of such a method when
+  all of its nodes are reachable and it declares no class skipped 7,039 of 13,621 method bodies on
+  Guava, with identical diagnostics and all `:checker:test` tests passing, but measured +0.0% wall
+  (mean paired difference +0.03 s, se 0.78, 8 interleaved rounds). The visitor's work in these
+  bodies is cheap once their types need no analysis.
 
 - **Sharing `AnnotationFileElementTypes`'s method/constructor signature indexes across a
   compilation's type factories — measured-and-rejected (July 2026).** `methodSigIndexCache` and
@@ -3263,6 +3730,20 @@ the prior finding. A fresh hypothesis is not new evidence.
   stackless `Result` through the scanner frames costs no more than letting every pending `scan`
   call return through a flag check. Fix the retry paths for correctness
   (stop throwing in the first place) if ever, not for speed.
+- **Dataflow CFG construction for NullAway: three ideas not taken (November 2026).** See "CFG
+  construction for a client that uses only dataflow" for the workload (NullAway's JMH benchmarks,
+  about 36,000 on-CPU samples per profile).
+  - *`Trees` instance from the compiler context.* The `CFGTranslationPhaseOne` constructor calls
+    `Trees.instance(ProcessingEnvironment)`, which is in 62 and 70 samples (0.2%).
+    `JavacTrees.instance(Context)` halves that (30 and 33 samples), but it names a class of
+    `com.sun.tools.javac.api`, a package that a client of the dataflow library alone does not
+    have to export today: `:dataflow:busyExpressionTest` fails with an `IllegalAccessError`. A
+    new required export is not worth 0.1% of the samples.
+  - *Cache the depth-first order of the blocks in `ControlFlowGraph`.* NullAway runs one analysis
+    per CFG, so there is no second request to serve from a cache.
+  - *A hash-based or hybrid predecessor set for `BlockImpl.addPredecessor`.* The method is in
+    0.3-0.5% of the samples. A second representation for the blocks with many predecessors is
+    more code than that justifies.
 
 ---
 
@@ -3555,8 +4036,19 @@ harvested.
   `WeakHashMap.get` via `Collections$SynchronizedMap.get` appeared at 110/18,969
   execution samples (0.58%), with callers split across `annotationName`,
   `isSupportedQualifier`, `AnnotationFileElementTypes`, and
-  `normalizeAndCheck`. Still needs the thread-reachability audit and daemon/LSP
-  memory analysis before any change.
+  `normalizeAndCheck`. Index Checker on plume-util (pre-release review, November 2026):
+  `WeakHashMap.get` 1.07% and `ReferenceQueue.poll` 0.59% of self-time.
+  **Audited November 2026 (eisop#2603) and left as is.** The framework's own threads
+  (`ExecUtil`'s stream pumps, the `-AresourceStats` shutdown hook) never reach it, and
+  javac creates a new processor class loader per compilation, so a host that puts the
+  framework on `-processorpath` gives each compilation its own copy of the static. But
+  a host that loads the framework from its own class path (the in-process test
+  harness, an IDE, a language server) shares one copy across every compilation of a
+  long-lived JVM, possibly on several threads at once. So the lock cannot be shown
+  removable, and strong keys (`IdentityHashMap`, `ConcurrentHashMap`) would retain
+  every compilation's `Symbol`s in such a host. The JDK has no concurrent weak-keyed
+  map, and the ceiling (under 2% of self-time, which is about 1% of wall clock at
+  best) does not justify writing one.
 - **Maintained content hash on `CFAbstractStore` to make same-size `equals` O(1).** The only way to
   rescue the rejected equal-store merge short-circuit (see Tried and rejected): the residual cost is
   the same-size/different-value `supersetOf` walk, which a running content hash — updated incrementally
@@ -4348,7 +4840,7 @@ CF-controllable clusters and their state, highest-leverage first:
    the smaller-scope scan; residual is method-subtree scanning. The cheap levers are exhausted (scoping
    tighter than a method has no element; `trees.getTree` and the single-pass map were rejected).
 5. **Small / blocked:** `ElementUtils.qualifiedNameCache` (`synchronizedMap`+`WeakHashMap` lock/expunge,
-   ~0.58%, blocked on a thread-reachability + daemon-memory audit — see Short list above). Annotation
+   ~0.58%, audited November 2026 and left as is — see Short list above). Annotation
    formatting in the hot path is now **resolved** (PR #1797 lazy `FoundRequired`); remaining utf2*
    at 0.89% is cold-path / first-visit-miss only.
 

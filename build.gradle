@@ -421,6 +421,11 @@ allprojects { currentProj ->
             // on changed lines.  Enable -Xwerror in the future when all Javadoc exists.
             // options.addBooleanOption("Xwerror", true)
             options.addStringOption("Xmaxwarns", "99999")
+            // Without a timestamp, a page changes only when its content does, so the nightly
+            // build's Javadoc on the web site changes only where the code changed.
+            if (standardDoclet) {
+                options.addBooleanOption("notimestamp", true)
+            }
 
             // Javadoc looks for this CSS file; create it when the task runs (it must not be created
             // at configuration time). Uses the task's own destinationDir and plain file I/O, so no
@@ -710,6 +715,12 @@ allprojects { currentProj ->
     } // end afterEvaluate
 } // end allProjects
 
+// CI runs this task before a build, with a retry, so that a dependency that fails to download, for
+// example because Maven Central rate-limits the runner, is retried instead of failing a test task.
+allprojects {
+    apply(from: rootProject.file("gradle/resolve-dependencies.gradle"))
+}
+
 tasks.register("version") {
     group = "Documentation"
     description = "Print Checker Framework version"
@@ -843,31 +854,13 @@ project(":checker").afterEvaluate {
     ]
 }
 
+// The stubifier source set is declared in framework/build.gradle, so it is not yet defined when
+// javadocDirs above is built; allJavadoc adds it as well.
 project(":framework").afterEvaluate {
     requireJavadocDirs += [
+        project(":framework").sourceSets.stubifier.allJava,
         project(":framework").sourceSets.testannotations.allJava
     ]
-}
-
-tasks.register("addFavicon", Exec) {
-    dependsOn("getHtmlTools")
-    dependsOn("allJavadoc")
-    workingDir = "${rootDir}/docs/api"
-    executable = "${htmlToolsHome}/html-add-favicon"
-    args += [
-        ".",
-        "favicon-checkerframework.png"
-    ]
-    def injectedFiles = project.objects.newInstance(InjectedFileOps)
-    def faviconSrc = layout.projectDirectory.file("docs/logo/Checkmark/CFCheckmark_favicon.png").asFile
-    def apiDir = layout.projectDirectory.dir("docs/api").asFile
-    doFirst {
-        injectedFiles.fs.copy {
-            from(faviconSrc)
-            rename("CFCheckmark_favicon.png", "favicon-checkerframework.png")
-            into(apiDir)
-        }
-    }
 }
 
 // `gradle allJavadoc` builds the Javadoc for all modules in `docs/api`.
@@ -879,9 +872,10 @@ tasks.register("addFavicon", Exec) {
 tasks.register("allJavadoc", Javadoc) {
     group = "Documentation"
     description = "Generates API documentation that includes all the modules."
-    dependsOn(":checker:shadowJar", "getPlumeScripts")
+    dependsOn(":checker:shadowJar", "getPlumeScripts", "getHtmlTools")
     destinationDir = file("${rootDir}/docs/api")
     source javadocDirs
+    source project(":framework").sourceSets.stubifier.allJava
 
     // Similar test further up and in framework-test/build.gradle
     def tagletVersion = isJava8 ? "tagletJdk8" : "taglet"
@@ -906,7 +900,24 @@ tasks.register("allJavadoc", Javadoc) {
 
     options.noTimestamp = true
 
-    finalizedBy("addFavicon")
+    // Add the favicon in this task rather than in a later one: a later task that rewrote this
+    // task's output would make it out of date, so every build would regenerate all the Javadoc.
+    def injected = project.objects.newInstance(InjectedExecOps)
+    def injectedFiles = project.objects.newInstance(InjectedFileOps)
+    def faviconSrc = layout.projectDirectory.file("docs/logo/Checkmark/CFCheckmark_favicon.png").asFile
+    def apiDir = layout.projectDirectory.dir("docs/api").asFile
+    def addFavicon = "${htmlToolsHome}/html-add-favicon"
+    doLast {
+        injectedFiles.fs.copy {
+            from(faviconSrc)
+            rename("CFCheckmark_favicon.png", "favicon-checkerframework.png")
+            into(apiDir)
+        }
+        injected.execOps.exec {
+            workingDir = apiDir
+            commandLine(addFavicon, ".", "favicon-checkerframework.png")
+        }
+    }
 }
 
 // See documentation for allJavadoc task.
@@ -962,7 +973,8 @@ tasks.register("annotationFileUtilitiesZip", Zip) {
 
 tasks.register("zip", Zip) {
     description = "Creates a zip archive for the Checker Framework."
-    dependsOn("buildAll")
+    // The zip file contains the manual and the Dataflow manual.
+    dependsOn("buildAll", "manual", ":dataflow:manual")
     archiveFileName = "checker-framework-${version}.zip"
     destinationDirectory = layout.buildDirectory
     into("checker-framework-${version}")
@@ -988,7 +1000,7 @@ tasks.register("zip", Zip) {
                 "docs/manual/manual.html",
                 "docs/manual/manual.pdf",
                 "docs/manual/*.svg",
-                "docs/manual/manual001.png",
+                "docs/manual/favicon-checkerframework.png",
                 "docs/examples/InterningExample.java",
                 "docs/examples/InterningExampleWithWarnings.java",
                 "docs/examples/NullnessExample.java",
@@ -1036,6 +1048,12 @@ tasks.register("zip", Zip) {
 
     from("docs/logo/Logo/CFLogo.png") {
         into("docs/tutorial/webpages")
+    }
+
+    // The tutorial pages link to these two source files.
+    from("docs/tutorial/src") {
+        include("NullnessExample.java", "RegexExample.java")
+        into("docs/tutorial/src")
     }
 }
 
@@ -1281,10 +1299,17 @@ subprojects {
     // ShadowJar would rewrite along with the package. It stays on the compile classpath, where
     // javac needs javax.annotation.meta.When to read Guava's annotations; without it `-Werror`
     // fails on "unknown enum constant When.UNKNOWN".
+    //
+    // The JSpecify annotations come in the same way: Guava's classes carry them, so minimize()
+    // keeps the few it finds referenced, unrelocated, as an incomplete copy of the
+    // `org.jspecify.annotations` package. No Checker Framework class references a JSpecify type
+    // either; the Nullness Checker recognizes the user's JSpecify annotations by name, from the
+    // user's classpath. Relocating them would rewrite those names.
     tasks.withType(com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar).configureEach {
         exclude("**/module-info.class")
         dependencies {
             exclude(dependency("com.google.code.findbugs:jsr305:.*"))
+            exclude(dependency("org.jspecify:jspecify:.*"))
         }
     }
 
@@ -1321,13 +1346,8 @@ subprojects {
     // When checker:runtimeClasspath resolves project dependencies (e.g. framework), Gradle may
     // select shadowRuntimeElements, which points to the shadow jar (framework-VERSION-all.jar).
     // Change its Usage attribute so it doesn't conflict with standard runtimeElements.
-    //
-    // :checker is exempt: its published `checker` artifact IS the shadow jar, published via
-    // `components.shadow`, whose only runtime variant is shadowRuntimeElements. Renaming that
-    // variant's Usage there would leave the published module metadata with no variant a
-    // consumer can select for java-runtime, which is the failure PR #1822 reported.
     configurations.all {
-        if (name == "shadowRuntimeElements" && project.name != "checker") {
+        if (name == "shadowRuntimeElements") {
             attributes {
                 attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, "shadow-runtime-elements"))
             }
@@ -1338,9 +1358,9 @@ subprojects {
     // uses `from components.java` (dataflow, javacutil, framework) would therefore advertise
     // the fat "-all.jar" in its Gradle Module Metadata, under the placeholder Usage set above
     // that no consumer ever requests -- and really upload that jar, several MB per artifact.
-    // Nothing consumes those: :checker publishes its shadow jar deliberately through
-    // `components.shadow`, and framework-all is its own publication. Drop the variant so each
-    // module's metadata describes only the artifacts we actually intend to ship.
+    // Nothing consumes those: checker-all and framework-all are artifacts of their own
+    // publications. Drop the variant so each module's metadata describes only the artifacts we
+    // actually intend to ship.
     afterEvaluate {
         def javaComponent = components.findByName("java")
         def shadowRuntime = configurations.findByName("shadowRuntimeElements")
@@ -1364,6 +1384,16 @@ subprojects {
     java {
         withJavadocJar()
         withSourcesJar()
+    }
+
+    // A release ships the annotated JDK as its binary stub file only. Its source files are needed
+    // only by -AparseAllJdk and -AbinaryStubDiffCheck, debugging options for a Checker Framework
+    // built from source. The tests that use those options do not run in a release build (see
+    // framework/build.gradle and checker/build.gradle).
+    if (findProperty("release") == "true") {
+        tasks.withType(Jar).configureEach {
+            exclude("annotated-jdk/src/**")
+        }
     }
 
     // Things in this block reference definitions in the subproject that do not exist,
@@ -1498,25 +1528,22 @@ subprojects {
                         "-vmoptions:--add-opens=jdk.jdeps/com.sun.tools.classfile=ALL-UNNAMED",
                     ]
                 }
-                args += [
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED",
-                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
-                ]
+                // The javac-internal packages that running the Checker Framework needs.
+                args += (javacInternalExportedPackages + javacInternalOpenedPackages).collect { pkg ->
+                    "-vmoptions:--add-opens=jdk.compiler/com.sun.tools.javac.${pkg}=ALL-UNNAMED".toString()
+                }
                 if (isFramework) {
                     // Do not check for the annotated JDK
                     args += [
                         "-javacoptions:-ApermitMissingJdk"
                     ]
                 } else if (isChecker) {
+                    // The JSpecify annotations, which some tests use; the Checker Framework's own
+                    // jars do not contain them.
+                    String jspecifyJars = configurations.testRuntimeClasspath
+                            .filter { it.name.startsWith("jspecify-") }.asPath
                     args += [
-                        "-javacoptions:-classpath ${sourceSets.testannotations.output.asPath}",
+                        "-javacoptions:-classpath ${sourceSets.testannotations.output.asPath}:${jspecifyJars}",
                     ]
                 }
 
@@ -1542,6 +1569,20 @@ subprojects {
             }
         }
 
+        // The number of test JVMs that a Test task runs at once, outside CI: -PmaxParallelForks=N, or
+        // maxParallelForks=N in the gradle.properties of the Gradle user home. Each test JVM may use
+        // up to maxHeapSize, so a machine with less than 4 GB of memory per processor needs fewer than
+        // the default of one per processor.
+        int localMaxParallelForks = Runtime.runtime.availableProcessors()
+        String maxParallelForksProperty = findProperty("maxParallelForks")?.toString()
+        if (maxParallelForksProperty != null) {
+            if (!maxParallelForksProperty.isInteger() || maxParallelForksProperty.toInteger() < 1) {
+                throw new GradleException(
+                "maxParallelForks must be a positive integer, not '" + maxParallelForksProperty + "'")
+            }
+            localMaxParallelForks = maxParallelForksProperty.toInteger()
+        }
+
         // Configure JUnit tests
         tasks.withType(Test).configureEach {
             // How the tests get javac depends on the JDK that runs them.
@@ -1559,7 +1600,7 @@ subprojects {
             if (!System.getenv("TF_BUILD")?.equals("True")) {
                 // Not running under Azure Pipelines CI.
 
-                maxParallelForks = Runtime.runtime.availableProcessors()
+                maxParallelForks = localMaxParallelForks
             } else {
                 // Running under Azure Pipelines CI.
 
@@ -1735,7 +1776,11 @@ subprojects {
             description = "Generates Javadoc API documentation, including private members."
             group = "Documentation"
             source = sourceSets.main.allJava
-            classpath += sourceSets.main.output + sourceSets.main.compileClasspath
+            // Ahead of the fat checker.jar that every Javadoc task's classpath already holds (see
+            // above): checker.jar relocates its dependencies, so a class that this project's
+            // sources use with an unrelocated type in its signature (e.g. framework's stubifier
+            // classes, which are not among the sources here) must be found here first.
+            classpath = sourceSets.main.output + sourceSets.main.compileClasspath + classpath
             // Match the build's other Javadoc tasks (checker-qual's regular "javadoc" and the
             // aggregate javadoc tasks): do not infer a module path. Otherwise checker-qual's
             // module-info.class on the classpath makes Javadoc attempt module-path inference and
@@ -1814,6 +1859,31 @@ final addCheckerQualDependencyToPom(MavenPublication publication, String checker
         .appendNode("artifactId", "checker-qual").parent()
         .appendNode("version", checkerQualVersion).parent()
         .appendNode("scope", "runtime")
+    }
+}
+
+/**
+ * Registers a task that builds a sources or Javadoc jar that contains only a README.md, for a
+ * publication whose sources or Javadoc are those of another artifact. Maven Central requires a
+ * sources and a Javadoc jar for every published jar, and accepts such a placeholder.
+ *
+ * @param project the project to register the task in
+ * @param taskName the name of the task
+ * @param archiveBaseName the base name of the jar, such as "framework-all"
+ * @param classifier "sources" or "javadoc"
+ * @param readme the contents of README.md
+ */
+final registerPlaceholderJar(Project project, String taskName, String archiveBaseName,
+        String classifier, String readme) {
+    project.tasks.register(taskName, Jar) {
+        group = "Build"
+        description = "Builds a ${classifier} jar for ${archiveBaseName} that contains only a README.md."
+        it.archiveBaseName = archiveBaseName
+        archiveClassifier = classifier
+        destinationDirectory = project.layout.buildDirectory.dir("placeholder/${taskName}")
+        from(project.resources.text.fromString(readme)) {
+            rename { "README.md" }
+        }
     }
 }
 
@@ -1946,12 +2016,42 @@ final createCheckTaskClosureScopingTask(Project project) {
 createCheckTaskClosureScopingTask(rootProject)
 
 /**
- * Adds the shared pom information to the given publication.
+ * Adds the pom information that every published artifact shares, for a GPL-licensed artifact that
+ * also exists in typetools. See the two-argument overload.
+ *
  * @param publication the MavenPublication
  */
-final sharedPublicationConfiguration(publication) {
+final sharedPublicationConfiguration(MavenPublication publication) {
+    sharedPublicationConfiguration([:], publication)
+}
+
+/**
+ * Adds the pom information that every published artifact shares: the project URL, the license,
+ * the lead developers, and the SCM information. The name and description are per artifact.
+ *
+ * @param options named options: {@code mitLicensed}, true if the artifact is under the MIT License
+ *     (checker-qual, checker-util, annotation-file-utilities), otherwise it is under the GPL with
+ *     the Classpath Exception; {@code eisopOnly}, true if the artifact exists only in EISOP and
+ *     not in typetools, so that it lists only the EISOP lead developers
+ * @param publication the MavenPublication
+ */
+final sharedPublicationConfiguration(Map options, MavenPublication publication) {
+    boolean mitLicensed = options.mitLicensed ?: false
+    boolean eisopOnly = options.eisopOnly ?: false
     publication.pom {
         url = "https://eisop.github.io/"
+        licenses {
+            license {
+                if (mitLicensed) {
+                    name = "The MIT License"
+                    url = "https://opensource.org/licenses/MIT"
+                } else {
+                    name = "GNU General Public License, version 2 (GPL2), with the classpath exception"
+                    url = "https://www.gnu.org/software/classpath/license.html"
+                }
+                distribution = "repo"
+            }
+        }
         developers {
             // These are the lead developers/maintainers, not all the developers or contributors.
 
@@ -1965,21 +2065,23 @@ final sharedPublicationConfiguration(publication) {
                 organizationUrl = "https://uwaterloo.ca/"
             }
 
-            // For typetools
-            developer {
-                id = "mernst"
-                name = "Michael Ernst"
-                email = "mernst@cs.washington.edu"
-                url = "https://homes.cs.washington.edu/~mernst/"
-                organization = "University of Washington"
-                organizationUrl = "https://www.cs.washington.edu/"
-            }
-            developer {
-                id = "smillst"
-                name = "Suzanne Millstein"
-                email = "smillst@cs.washington.edu"
-                organization = "University of Washington"
-                organizationUrl = "https://www.cs.washington.edu/"
+            if (!eisopOnly) {
+                // For typetools
+                developer {
+                    id = "mernst"
+                    name = "Michael Ernst"
+                    email = "mernst@cs.washington.edu"
+                    url = "https://homes.cs.washington.edu/~mernst/"
+                    organization = "University of Washington"
+                    organizationUrl = "https://www.cs.washington.edu/"
+                }
+                developer {
+                    id = "smillst"
+                    name = "Suzanne Millstein"
+                    email = "smillst@cs.washington.edu"
+                    organization = "University of Washington"
+                    organizationUrl = "https://www.cs.washington.edu/"
+                }
             }
         }
 

@@ -9,7 +9,6 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
@@ -21,13 +20,13 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.Tree.Kind;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
+import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.tree.JCTree;
@@ -69,6 +68,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiv
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeCombiner;
+import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.SimpleAnnotatedTypeScanner;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.AnnotatedTypes.TypeArguments;
@@ -77,7 +77,9 @@ import org.checkerframework.framework.util.CheckerMain;
 import org.checkerframework.framework.util.DefaultAnnotationFormatter;
 import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.TreePathCacher;
+import org.checkerframework.framework.util.defaults.QualifierDefaults;
 import org.checkerframework.framework.util.typeinference8.DefaultTypeArgumentInference;
+import org.checkerframework.framework.util.typeinference8.InferenceResult;
 import org.checkerframework.framework.util.typeinference8.TypeArgumentInference;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.framework.util.visualize.LspTypeInformationPresenter;
@@ -133,16 +135,20 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -159,6 +165,7 @@ import javax.tools.Diagnostic;
  *   <li>{@link #getAnnotatedType(TypeElement)}
  *   <li>{@link #getAnnotatedType(ExecutableElement)}
  *   <li>{@link #getAnnotatedType(Element)}
+ *   <li>{@link #getFrozenAnnotatedType(Element)}, which returns a frozen, possibly shared type
  * </ul>
  *
  * This implementation only adds qualifiers explicitly specified by the programmer. Subclasses
@@ -623,6 +630,33 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     protected IdentityHashMap<Tree, AnnotatedTypeMirror> fromExpressionTreeCache;
 
     /**
+     * Mapping from a tree that needs type argument inference to the method or constructor whose
+     * type arguments were inferred and the result of {@link #inferTypeArguments}. It is cleared
+     * with {@link #fromExpressionTreeCache}. Null if {@link #shouldCache} is false.
+     *
+     * <p>This field is intentionally not final; it should only be re-assigned by {@link
+     * #setRoot(CompilationUnitTree)}.
+     */
+    protected @Nullable IdentityHashMap<ExpressionTree, Pair<ExecutableElement, InferenceResult>>
+            inferenceResultCache;
+
+    /**
+     * Like {@link #inferenceResultCache}, but for the results inferred while a dataflow analysis
+     * computes the value of one node (see {@link #isComputingNodeValue}). The analysis state that
+     * the types of expressions depend on does not change during that computation, so a result
+     * inferred during it is reused within it: for example, the value of the array created for the
+     * variable arguments of a call is computed from the types of all those arguments, whose
+     * inference solves the same problem. The results are not reused after the computation, in which
+     * the analysis state can change; {@link #clearNodeValueInferenceResults} is called when a
+     * computation starts and ends. Null if {@link #shouldCache} is false.
+     *
+     * <p>This field is intentionally not final; it should only be re-assigned by {@link
+     * #setRoot(CompilationUnitTree)}.
+     */
+    protected @Nullable IdentityHashMap<ExpressionTree, Pair<ExecutableElement, InferenceResult>>
+            nodeValueInferenceResultCache;
+
+    /**
      * Mapping from a member tree to its annotated type; before defaults are applied, just what the
      * programmer wrote.
      *
@@ -648,13 +682,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from an Element to its fully-computed annotated type: the result of {@link
-     * #getAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
+     * #getFrozenAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
      * AnnotatedTypeMirror)} (type annotators, qualifier-parameter defaults, and qualifier
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
      * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
      * function of the element for checkers where {@link #shouldCacheElementType} holds. Null when
-     * {@code !shouldCache}. Stores and returns deep copies, since callers mutate the result.
+     * {@code !shouldCache}. Stores frozen types, which {@link #getFrozenAnnotatedType(Element)}
+     * returns; {@link #getAnnotatedType(Element)} returns deep copies, since callers mutate the
+     * result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -775,6 +811,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             int cacheSize = getCacheSize();
             this.classAndMethodTreeCache = new IdentityHashMap<>();
             this.fromExpressionTreeCache = new IdentityHashMap<>();
+            this.inferenceResultCache = new IdentityHashMap<>();
+            this.nodeValueInferenceResultCache = new IdentityHashMap<>();
             this.fromMemberTreeCache = new IdentityHashMap<>();
             this.fromTypeTreeCache = new IdentityHashMap<>();
             this.elementCache = MapsP.createLruCache(cacheSize);
@@ -787,6 +825,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         } else {
             this.classAndMethodTreeCache = null;
             this.fromExpressionTreeCache = null;
+            this.inferenceResultCache = null;
+            this.nodeValueInferenceResultCache = null;
             this.fromMemberTreeCache = null;
             this.fromTypeTreeCache = null;
             this.elementCache = null;
@@ -809,6 +849,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // for @Regex(value = 5).
         if (checker.hasOption("aliasedTypeAnnos")) {
             String aliasesOption = checker.getOption("aliasedTypeAnnos");
+            if (aliasesOption == null) {
+                throw new UserError("Option -AaliasedTypeAnnos requires a value.");
+            }
             // Use limit -1 so a trailing ";" produces an empty token and triggers a UserError
             // from parseAliasesFromString rather than silently being ignored.
             String[] annos = aliasesOption.split(";", -1);
@@ -844,6 +887,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // e.g. this will not be usable to declare an alias for @EnsuresNonNull(...).
         if (checker.hasOption("aliasedDeclAnnos")) {
             String aliasesOption = checker.getOption("aliasedDeclAnnos");
+            if (aliasesOption == null) {
+                throw new UserError("Option -AaliasedDeclAnnos requires a value.");
+            }
             // Use limit -1 so a trailing ";" produces an empty token and triggers a UserError
             // from parseAliasesFromString rather than silently being ignored.
             String[] annos = aliasesOption.split(";", -1);
@@ -1336,6 +1382,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             elementToTreeCache = new IdentityHashMap<>();
             scannedEnclosingTrees = Collections.newSetFromMap(new IdentityHashMap<>());
             fromExpressionTreeCache = new IdentityHashMap<>();
+            inferenceResultCache = new IdentityHashMap<>();
+            nodeValueInferenceResultCache = new IdentityHashMap<>();
             fromMemberTreeCache = new IdentityHashMap<>();
             fromTypeTreeCache = new IdentityHashMap<>();
             classAndMethodTreeCache = new IdentityHashMap<>();
@@ -1523,15 +1571,283 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedDeclaredType overriddenType,
             ExecutableElement overriddenMethodElt,
             AnnotatedDeclaredType overriderType) {
-        AnnotatedExecutableType result =
-                AnnotatedTypes.asMemberOf(types, this, overriddenType, overriddenMethodElt);
+        return overriddenMethodType(
+                overriddenType,
+                overriddenMethodElt,
+                overriderType,
+                getAnnotatedType(overriddenMethodElt));
+    }
+
+    /**
+     * Returns the type of an overridden method as it should be seen for an override check against
+     * the given overriding class, starting from the given type of its declaration. See {@link
+     * #overriddenMethodType(AnnotatedDeclaredType, ExecutableElement, AnnotatedDeclaredType)}.
+     *
+     * @param overriddenType the supertype that contains the overridden method
+     * @param overriddenMethodElt the element of the overridden method
+     * @param overriderType the type of the class declaring the overriding method
+     * @param overriddenMethodDeclType the type of the declaration of the overridden method; as for
+     *     any instance method, {@link AnnotatedTypes#asMemberOf} adds the defaults at the locations
+     *     that have no qualifier
+     * @return the overridden method type, with type variables substituted and viewpoint-adapted to
+     *     the overriding class
+     */
+    private AnnotatedExecutableType overriddenMethodType(
+            AnnotatedDeclaredType overriddenType,
+            ExecutableElement overriddenMethodElt,
+            AnnotatedDeclaredType overriderType,
+            AnnotatedExecutableType overriddenMethodDeclType) {
         if (viewpointAdapter != null) {
-            // Adapt to a use of the class: the type arguments of its declaration are type variable
-            // declarations, which cannot be type variable bounds.
+            // Adapt the declared type before its type variables are substituted, as for an
+            // invocation. Adapt to a use of the class: the type arguments of its declaration are
+            // type variable declarations, which cannot be type variable bounds.
             viewpointAdapter.viewpointAdaptMethod(
-                    overriderType.asUse(), overriddenMethodElt, result);
+                    overriderType.asUse(), overriddenMethodElt, overriddenMethodDeclType);
         }
-        return result;
+        return AnnotatedTypes.asMemberOf(
+                types, this, overriddenType, overriddenMethodElt, overriddenMethodDeclType);
+    }
+
+    /**
+     * Returns the {@link QualifierDefaults} this factory applies, or null if it applies no
+     * defaults.
+     *
+     * @return the {@link QualifierDefaults} this factory applies, or null
+     */
+    public @Nullable QualifierDefaults getQualifierDefaults() {
+        return null;
+    }
+
+    /**
+     * Returns true if the types of {@code elt} get the defaults for unchecked code (see {@link
+     * QualifierDefaults#applyPermissiveDefaults} and {@link
+     * QualifierDefaults#applyConservativeDefaults}).
+     *
+     * @param elt an element
+     * @return true if the types of {@code elt} get the defaults for unchecked code
+     */
+    /*package-private*/ boolean hasUncheckedDefaults(Element elt) {
+        QualifierDefaults defaults = getQualifierDefaults();
+        return defaults != null
+                && (defaults.applyPermissiveDefaults(elt)
+                        || defaults.applyConservativeDefaults(elt));
+    }
+
+    /**
+     * Returns the type of {@code overridden} as it constrains the overriding method, if the
+     * overridden method is in unchecked code that gets the permissive defaults (see {@link
+     * QualifierDefaults#applyPermissiveDefaults}): with the qualifiers of the overriding method at
+     * the locations of its signature that have no written qualifier. Then a qualifier that only a
+     * permissive default would supply, the top qualifier for a parameter or an upper bound and the
+     * bottom qualifier for a return type or a lower bound, does not constrain the overrider. A
+     * qualifier written at any location, such as {@code @Nullable} in {@code List<@Nullable
+     * Object>}, still does. Returns {@code overridden} otherwise. For a method reference, the
+     * overridden method is the method of the functional interface.
+     *
+     * <p>The type is computed as {@code overridden} is, but from the declaration of the method with
+     * only its written qualifiers, those of the overrider filled in (see {@link
+     * #fillUnwrittenLocations(Tree, AnnotatedExecutableType, AnnotatedTypeMirror,
+     * AnnotatedExecutableType)}): as a member of {@code overriddenType}, which substitutes the type
+     * arguments that the overrider's class gives the type variables of the overridden class, with
+     * their qualifiers, and applies the defaults to the locations that are still unwritten. The
+     * types of unchecked code are not stored into its elements (see {@code TypesIntoElements}), so
+     * {@link #fromElement} gives the written qualifiers whether or not the class of the overridden
+     * method has been type-checked already.
+     *
+     * @param overriderTree the declaration of the overriding method, or a method reference
+     * @param overrider the type of the overriding method
+     * @param overriderReturnType the return type of the overriding method; for a constructor
+     *     reference, the type of the result
+     * @param overriderType the type of the class that declares the overriding method, or null for a
+     *     method reference
+     * @param overridden the type of the overridden method, as a member of {@code overriddenType}
+     * @param overriddenType the supertype or functional interface that declares the overridden
+     *     method
+     * @return the type of the overridden method in which its unwritten locations do not constrain
+     *     the overrider, or {@code overridden}
+     */
+    public AnnotatedExecutableType permissiveOverriddenType(
+            Tree overriderTree,
+            AnnotatedExecutableType overrider,
+            AnnotatedTypeMirror overriderReturnType,
+            @Nullable AnnotatedDeclaredType overriderType,
+            AnnotatedExecutableType overridden,
+            AnnotatedDeclaredType overriddenType) {
+        ExecutableElement element = overridden.getElement();
+        QualifierDefaults defaults = getQualifierDefaults();
+        if (defaults == null || !defaults.applyPermissiveDefaults(element)) {
+            return overridden;
+        }
+        AnnotatedExecutableType written = fromElement(element);
+        fillUnwrittenLocations(overriderTree, overrider, overriderReturnType, written);
+        if (overriderType == null) {
+            return AnnotatedTypes.asMemberOf(types, this, overriddenType, element, written);
+        }
+        return overriddenMethodType(overriddenType, element, overriderType, written);
+    }
+
+    /**
+     * Gives each location of the signature of {@code written} that has no qualifier in a hierarchy
+     * the qualifier of the overriding method at that location: the parameter types, the return
+     * type, and the bounds of the type parameters, and for an unbound method reference the
+     * receiver.
+     *
+     * @param overriderTree the declaration of the overriding method, or a method reference
+     * @param overrider the type of the overriding method
+     * @param overriderReturnType the return type of the overriding method; for a constructor
+     *     reference, the type of the result
+     * @param written the type of the declaration of the overridden method, with only its written
+     *     qualifiers; side effected by this method
+     */
+    private void fillUnwrittenLocations(
+            Tree overriderTree,
+            AnnotatedExecutableType overrider,
+            AnnotatedTypeMirror overriderReturnType,
+            AnnotatedExecutableType written) {
+        UnwrittenLocationFiller filler = new UnwrittenLocationFiller();
+        List<AnnotatedTypeMirror> writtenParams = written.getParameterTypes();
+        List<AnnotatedTypeMirror> params =
+                AnnotatedTypes.overriddenParameters(overriderTree, written);
+        if (params.size() < writtenParams.size()) {
+            // The first parameter is the receiver of an unbound method reference.
+            AnnotatedTypeMirror overriderReceiver = overrider.getReceiverType();
+            if (overriderReceiver != null) {
+                filler.visit(writtenParams.get(0), overriderReceiver);
+            }
+        }
+        List<AnnotatedTypeMirror> overriderParams =
+                AnnotatedTypes.overriderParameters(overriderTree, overrider, params, written);
+        if (params.size() == overriderParams.size()) {
+            for (int i = 0; i < params.size(); i++) {
+                filler.visit(params.get(i), overriderParams.get(i));
+            }
+        }
+        filler.visit(written.getReturnType(), overriderReturnType);
+        if (!(overriderTree instanceof MemberReferenceTree)) {
+            List<AnnotatedTypeVariable> writtenTypeVars = written.getTypeVariables();
+            List<AnnotatedTypeVariable> overriderTypeVars = overrider.getTypeVariables();
+            if (writtenTypeVars.size() == overriderTypeVars.size()) {
+                for (int i = 0; i < writtenTypeVars.size(); i++) {
+                    filler.visit(
+                            writtenTypeVars.get(i).getUpperBound(),
+                            overriderTypeVars.get(i).getUpperBound());
+                    filler.visit(
+                            writtenTypeVars.get(i).getLowerBound(),
+                            overriderTypeVars.get(i).getLowerBound());
+                }
+            }
+        }
+    }
+
+    /**
+     * Gives each location of a type in the signature of the declaration of an overridden method
+     * that has no qualifier in a hierarchy the qualifier of the corresponding type of the
+     * overriding method at that location. A use of a type variable corresponds to its upper bound
+     * if the other type is not a type variable: in the overridden method's type, for an override by
+     * the erasure of the method or of a method of a raw supertype, and in the overrider's type, for
+     * a covariant return type. Otherwise nothing is filled in at a use of a type variable of a
+     * class or interface, which {@link AnnotatedTypes#asMemberOf} replaces by the type argument
+     * that the overrider's class gives it, with its qualifiers. An overrider's type whose class is
+     * a subclass of the other's, as for a covariant return type, is first viewed as that
+     * superclass. Nothing is filled in where the two types do not have the same structure, for
+     * example where the overrider's type is a raw type; the defaults apply there. The first type is
+     * side effected; the second is the overrider's.
+     */
+    private class UnwrittenLocationFiller extends DoubleAnnotatedTypeScanner<Void> {
+
+        /**
+         * The type parameters of the overridden method's signature whose upper bound is being
+         * scanned in place of a use of the type variable. The upper bound can use the type variable
+         * again, as in {@code E extends Entry<E>}.
+         */
+        private final Set<Element> typeParametersInScan =
+                Collections.newSetFromMap(new IdentityHashMap<>(2));
+
+        /** Creates an UnwrittenLocationFiller. */
+        UnwrittenLocationFiller() {}
+
+        @Override
+        protected Void scan(AnnotatedTypeMirror writtenPart, AnnotatedTypeMirror overriderPart) {
+            if (overriderPart == null) {
+                return null;
+            }
+            if (writtenPart.getKind() == TypeKind.TYPEVAR) {
+                if (overriderPart.getKind() != TypeKind.TYPEVAR) {
+                    // An override by the erasure of the method, or of a method of a raw
+                    // supertype, which replaces the type variable by its upper bound. A use of
+                    // the type variable within its own upper bound is not replaced again.
+                    Element typeParameter =
+                            ((TypeVariable) writtenPart.getUnderlyingType()).asElement();
+                    if (!typeParametersInScan.add(typeParameter)) {
+                        return null;
+                    }
+                    try {
+                        return scan(
+                                ((AnnotatedTypeVariable) writtenPart).getUpperBound(),
+                                overriderPart);
+                    } finally {
+                        typeParametersInScan.remove(typeParameter);
+                    }
+                }
+                if (!(((TypeVariable) writtenPart.getUnderlyingType())
+                                .asElement()
+                                .getEnclosingElement()
+                        instanceof ExecutableElement)) {
+                    return null;
+                }
+            }
+            if (overriderPart.getKind() == TypeKind.TYPEVAR
+                    && writtenPart.getKind() != TypeKind.TYPEVAR
+                    && writtenPart.getKind() != TypeKind.WILDCARD) {
+                // A covariant return type that is a type variable, which is checked against the
+                // qualifiers of its upper bound.
+                writtenPart.addMissingAnnotations(overriderPart.getEffectiveAnnotations());
+                return scan(writtenPart, ((AnnotatedTypeVariable) overriderPart).getUpperBound());
+            }
+            if (overriderPart.getKind() != writtenPart.getKind()) {
+                return null;
+            }
+            if (writtenPart.getKind() == TypeKind.DECLARED
+                    && !((AnnotatedDeclaredType) writtenPart)
+                            .getUnderlyingType()
+                            .asElement()
+                            .equals(
+                                    ((AnnotatedDeclaredType) overriderPart)
+                                            .getUnderlyingType()
+                                            .asElement())) {
+                if (!TypesUtils.isErasedSubtype(
+                        overriderPart.getUnderlyingType(),
+                        writtenPart.getUnderlyingType(),
+                        types)) {
+                    defaultAction(writtenPart, overriderPart);
+                    return null;
+                }
+                // View a covariant return type as the class of the overridden method's return
+                // type, so that their type arguments correspond.
+                overriderPart =
+                        AnnotatedTypes.asSuper(
+                                AnnotatedTypeFactory.this, overriderPart, writtenPart);
+            }
+            return super.scan(writtenPart, overriderPart);
+        }
+
+        @Override
+        protected Void defaultAction(
+                AnnotatedTypeMirror writtenPart, AnnotatedTypeMirror overriderPart) {
+            // The qualifiers of a wildcard are those of its bounds, which are scanned.
+            if (writtenPart.getKind() != TypeKind.WILDCARD) {
+                writtenPart.addMissingAnnotations(overriderPart.getAnnotations());
+            }
+            return null;
+        }
+
+        @Override
+        public Void visitTypeVariable(
+                AnnotatedTypeVariable writtenPart, AnnotatedTypeMirror overriderPart) {
+            // A type variable's own qualifier is its primary qualifier; its bounds are those of
+            // its declaration.
+            return null;
+        }
     }
 
     /**
@@ -1558,6 +1874,145 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         return typeArgumentInference;
     }
 
+    /**
+     * Infers the type arguments of {@code tree}, a method invocation, constructor invocation, or
+     * member reference, with {@link #getTypeArgumentInference()}. The visitor and the computation
+     * of the type of {@code tree} infer the same type arguments, so a result is cached and reused
+     * when both {@link #canCacheFlowDependentType} and {@link #canUseCachedFlowDependentType} hold
+     * for {@code tree}, which is when no dataflow analysis is running, and no inference problem is
+     * being solved, whose partial results are not cached.
+     *
+     * @param tree a tree that needs type argument inference
+     * @param methodType the type of the method or constructor before type argument substitution
+     * @return the result of type argument inference
+     */
+    public InferenceResult inferTypeArguments(
+            ExpressionTree tree, AnnotatedExecutableType methodType) {
+        // Both conditions hold together only when no dataflow analysis is running. During an
+        // analysis, the types of the arguments can differ from those after it: for example, a
+        // boxed argument has the type of its boxing conversion.
+        IdentityHashMap<ExpressionTree, Pair<ExecutableElement, InferenceResult>> cache;
+        if (inferenceResultCache == null || isInferring() || isInferringStandalone()) {
+            cache = null;
+        } else if (canCacheFlowDependentType(tree) && canUseCachedFlowDependentType(tree)) {
+            cache = inferenceResultCache;
+        } else if (isComputingNodeValue()) {
+            cache = nodeValueInferenceResultCache;
+        } else {
+            cache = null;
+        }
+        ExecutableElement element = methodType.getElement();
+        if (cache != null) {
+            Pair<ExecutableElement, InferenceResult> cached = cache.get(tree);
+            if (cached != null && cached.first.equals(element)) {
+                return cached.second.copyFor(methodType, tree);
+            }
+        }
+        InferenceResult result = typeArgumentInference.inferTypeArgs(this, tree, methodType);
+        if (cache != null) {
+            InferenceResult cachedResult = result.copyFor(methodType, tree);
+            cache.put(tree, Pair.of(element, cachedResult));
+            cacheResultForOtherInvocations(tree, cachedResult, cache);
+        }
+        return result;
+    }
+
+    /**
+     * Returns true if the type arguments of a poly expression are being inferred as if it were not
+     * nested in another expression ({@link DefaultTypeArgumentInference#inferStandalone}). Such
+     * results are not cached.
+     *
+     * @return true if {@link DefaultTypeArgumentInference#inferStandalone} is running
+     */
+    protected boolean isInferringStandalone() {
+        return typeArgumentInference instanceof DefaultTypeArgumentInference
+                && ((DefaultTypeArgumentInference) typeArgumentInference).isInferringStandalone();
+    }
+
+    /**
+     * Returns true if a dataflow analysis is computing the value of a node, which it does from the
+     * type of the node's tree. The analysis state that the types of expressions depend on does not
+     * change during that computation, so the results of type argument inference during it are
+     * reused within it (see {@link #nodeValueInferenceResultCache}). This implementation, which
+     * performs no dataflow analysis, returns false.
+     *
+     * @return true if a dataflow analysis is computing the value of a node
+     */
+    protected boolean isComputingNodeValue() {
+        return false;
+    }
+
+    /**
+     * Discards the results of type argument inference reused while a dataflow analysis computes the
+     * value of a node (see {@link #nodeValueInferenceResultCache}). Called when such a computation
+     * starts and ends.
+     */
+    public void clearNodeValueInferenceResults() {
+        if (nodeValueInferenceResultCache != null) {
+            nodeValueInferenceResultCache.clear();
+        }
+    }
+
+    /**
+     * Caches {@code result}, the result of inferring the type arguments of {@code tree}, also for
+     * the other invocations whose type arguments it inferred: the poly expression arguments of the
+     * outermost invocation whose type arguments must be inferred to infer those of {@code tree}, if
+     * {@code tree} is one of them. Inferring the type arguments of such an invocation on its own
+     * solves the same problem, so the result is the same; without this, a call with many poly
+     * expression arguments is inferred once per argument.
+     *
+     * @param tree a tree whose type arguments were inferred
+     * @param result the result of inferring the type arguments of {@code tree}, as cached for it
+     * @param cache the cache in which {@code result} is cached for {@code tree}
+     */
+    @SuppressWarnings("interning:not.interned") // comparing trees for identity
+    private void cacheResultForOtherInvocations(
+            ExpressionTree tree,
+            InferenceResult result,
+            IdentityHashMap<ExpressionTree, Pair<ExecutableElement, InferenceResult>> cache) {
+        if (result.getResults().size() <= 1) {
+            return;
+        }
+        TreePath path = getPath(tree);
+        if (path == null) {
+            return;
+        }
+        ExpressionTree outer =
+                DefaultTypeArgumentInference.outerInference(tree, path.getParentPath());
+        if (outer == tree) {
+            // Inference for the outermost invocation itself starts from the caller's method type,
+            // but inference for a nested invocation starts from the outermost invocation's type
+            // without type argument inference, so their results can differ.
+            return;
+        }
+        for (Tree other : result.getResults().keySet()) {
+            if (other == tree || other == outer || cache.containsKey(other)) {
+                continue;
+            }
+            ExecutableElement otherElement;
+            if (other instanceof MethodInvocationTree) {
+                otherElement = TreeUtils.elementFromUse((MethodInvocationTree) other);
+            } else if (other instanceof NewClassTree
+                    && ((NewClassTree) other).getClassBody() == null) {
+                // The type arguments of an anonymous class created with a diamond are inferred
+                // from the super constructor, but constructorFromUse uses the anonymous
+                // constructor.
+                otherElement = TreeUtils.elementFromUse((NewClassTree) other);
+            } else {
+                continue;
+            }
+            TreePath otherPath = getPath(other);
+            if (otherPath == null
+                    || DefaultTypeArgumentInference.outerInference(
+                                    (ExpressionTree) other, otherPath.getParentPath())
+                            != outer) {
+                // Inferring the type arguments of other on its own would solve another problem.
+                continue;
+            }
+            cache.put((ExpressionTree) other, Pair.of(otherElement, result));
+        }
+    }
+
     /** The cached value of {@link #getInferenceWorkBudget}; -1 until first computed. */
     private int inferenceWorkBudget = -1;
 
@@ -1573,23 +2028,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public int getInferenceWorkBudget() {
         if (inferenceWorkBudget == -1) {
+            // SourceChecker#initChecker has checked that the option, if given, is a positive
+            // integer.
             String option = getChecker().getOption("inferenceWorkBudget");
-            if (option == null) {
-                inferenceWorkBudget = Java8InferenceContext.MAX_INCORPORATION_WORK;
-            } else {
-                int budget;
-                try {
-                    budget = Integer.parseInt(option);
-                } catch (NumberFormatException e) {
-                    budget = -1;
-                }
-                if (budget <= 0) {
-                    throw new UserError(
-                            "Value of -AinferenceWorkBudget must be a positive integer, not "
-                                    + option);
-                }
-                inferenceWorkBudget = budget;
-            }
+            inferenceWorkBudget =
+                    option == null
+                            ? Java8InferenceContext.MAX_INCORPORATION_WORK
+                            : Integer.parseInt(option);
         }
         return inferenceWorkBudget;
     }
@@ -1852,25 +2297,61 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}.
+     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}. The result is
+     * not shared, so the caller may modify it; {@link #getFrozenAnnotatedType(Element)} avoids a
+     * copy for a caller that only reads the type.
      *
      * @param elt the element
      * @return the annotated type of {@code elt}
      */
     public AnnotatedTypeMirror getAnnotatedType(Element elt) {
+        AnnotatedTypeMirror type = getOrComputeAnnotatedType(elt);
+        // A frozen result of getOrComputeAnnotatedType is the shared, cached type.
+        return type.isFrozen() ? type.deepCopy() : type;
+    }
+
+    /**
+     * Returns the annotated type of {@code elt}, as {@link #getAnnotatedType(Element)} does, but
+     * {@linkplain AnnotatedTypeMirror#freeze() frozen}. When the type is cached, the result is the
+     * cached type itself, not a copy. Use this method for a type that is only read; call {@link
+     * AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
+     *
+     * <p>Freezing makes changing the primary annotations of the result or of its components throw,
+     * but setters of components, such as {@code setTypeArguments} or {@code setReturnType}, are not
+     * checked. This method does not call {@link #getAnnotatedType(Element)}, so an override of that
+     * method does not affect the result.
+     *
+     * @param elt the element
+     * @return the frozen annotated type of {@code elt}
+     */
+    public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
+        AnnotatedTypeMirror type = getOrComputeAnnotatedType(elt);
+        // Cached types are already frozen; uncached types still need freezing. freeze() is
+        // idempotent.
+        type.freeze();
+        return type;
+    }
+
+    /**
+     * Returns the annotated type of {@code elt}. When the cache of fully computed element types
+     * applies, the result is the shared, frozen, cached type. Otherwise, it is a newly computed,
+     * mutable type.
+     *
+     * @param elt the element
+     * @return the annotated type of {@code elt}: shared and frozen if cached, else new and mutable
+     */
+    private AnnotatedTypeMirror getOrComputeAnnotatedType(Element elt) {
         if (elt == null) {
             throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
         }
-        // Cache the fully-computed (post-defaults) declaration type. The declaration type is
-        // flow-insensitive, so for checkers where shouldCacheElementType() holds it is a pure
-        // function of the element; a hit skips the whole fromElement + addComputedTypeAnnotations
-        // pipeline (JFR shows it is dominated by the defaulting walk). Deep-copy on store/return,
-        // since callers mutate the result.
+        // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
+        // holds it is a pure function of the element; a hit skips the whole fromElement +
+        // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
         boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
             if (cached != null) {
-                return cached.deepCopy();
+                return cached;
             }
         }
         // Annotations explicitly written in the source code,
@@ -1881,16 +2362,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (type.getKind() == TypeKind.EXECUTABLE) {
             setEnclosingInstanceType((AnnotatedExecutableType) type, implicitEnclosingInstance);
         }
-        // Do not cache a result computed while an annotation file is being parsed: a fake
-        // override (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
-        // reentrantly calls this method on the overridden method while that method's own
-        // declaring class may not have been processed yet, e.g. when it appears later in the same
-        // stub file. `elementTypeCache` is intentionally never cleared between compilation units
-        // (see the comment in setRoot), so caching such an incomplete result here would freeze it
-        // for the rest of the compilation. `fromElement`'s `elementCache` already applies this
-        // same guard, for the same reason; see `isParsingAnnotationFile`'s Javadoc.
+        // Do not cache a type computed while an annotation file is parsed: a fake override
+        // (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
+        // reentrantly asks for the overridden method while its declaring class may not have been
+        // processed yet, and `elementTypeCache` is never cleared between compilation units (see
+        // setRoot). Reading the cache then is safe: it holds only types computed outside parsing.
+        // `fromElement`'s `elementCache` applies the same guard; see `isParsingAnnotationFile`.
         if (useCache && !isParsingAnnotationFile()) {
-            elementTypeCache.put(elt, frozenDeepCopy(type));
+            // The type becomes shared once it is cached.
+            type.freeze();
+            elementTypeCache.put(elt, type);
         }
         return type;
     }
@@ -2117,6 +2598,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
+     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
+     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
+     * is known only for a tree in the compilation unit being checked, this also works for the
+     * header of a class in another compilation unit. The result is not cached.
+     *
+     * @param tree a type tree in the header of a class
+     * @param scope the class that encloses that class, or null for a top-level class
+     * @return the annotated type of {@code tree}
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
+            Tree tree, @Nullable TypeElement scope) {
+        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
+        addComputedTypeAnnotations(tree, type);
+        return type;
+    }
+
+    /**
      * Returns the set of qualifiers that are the upper bounds for a use of the type.
      *
      * <p>For a specific type system, the type declaration bound is retrieved in the following
@@ -2292,7 +2791,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Creates an AnnotatedTypeMirror for {@code elt} that includes: annotations explicitly written
-     * on the element and annotations from stub files.
+     * on the element and annotations from stub files. A method that the compiler generated for a
+     * record gets the annotations of the {@code java.lang.Record} method that it implements; see
+     * {@link #applyRecordMethodTypesToGeneratedMethod}.
      *
      * <p>Does not include default qualifiers. To obtain them, use {@link
      * #getAnnotatedType(Element)}.
@@ -2337,6 +2838,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             if (type == null) {
                 type = toAnnotatedType(elt.asType(), ElementUtils.isTypeDeclaration(elt));
                 ElementAnnotationApplier.apply(type, elt, this);
+                applyRecordMethodTypesToGeneratedMethod(elt, type);
             }
         } else if (decl instanceof ClassTree) {
             type = fromClass((ClassTree) decl);
@@ -2374,6 +2876,61 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             elementCache.put(elt, frozenDeepCopy(type));
         }
         return type;
+    }
+
+    /**
+     * If {@code elt} is an {@code equals}, {@code hashCode}, or {@code toString} method that the
+     * compiler generated for a record in checked code, gives {@code type} the annotations of the
+     * type of the {@code java.lang.Record} method that it implements. Such a method has no tree, so
+     * without this it would get the defaults of its record, which need not be a valid override: for
+     * example, a non-null parameter for {@code equals}, which accepts null. In unchecked code, the
+     * defaults for unchecked code apply instead, as to any other method.
+     *
+     * @param elt an element that has no declaration tree
+     * @param type the type of {@code elt}; side-effected by this method
+     */
+    private void applyRecordMethodTypesToGeneratedMethod(Element elt, AnnotatedTypeMirror type) {
+        // While an annotation file is parsed, the type of the java.lang.Record method may be
+        // incomplete. The type of a method of a record from a class file that an annotation file
+        // declares comes from that file; for source code, the type from an annotation file is
+        // merged into the copied one afterwards.
+        if (isParsingAnnotationFile()
+                || elt.getKind() != ElementKind.METHOD
+                || !ElementUtils.isRecordElement(elt.getEnclosingElement())
+                || !isGeneratedRecordMethod((ExecutableElement) elt)
+                || hasUncheckedDefaults(elt)) {
+            return;
+        }
+        ExecutableElement method = (ExecutableElement) elt;
+        TypeElement record = (TypeElement) method.getEnclosingElement();
+        Element recordClass = ((DeclaredType) record.getSuperclass()).asElement();
+        // An accessor never overrides a method of java.lang.Record: javac rejects a record
+        // component named after a no-argument method of Object, and a component named "equals"
+        // has an accessor that takes no argument.
+        for (ExecutableElement recordMethod :
+                ElementFilter.methodsIn(recordClass.getEnclosedElements())) {
+            if (elements.overrides(method, recordMethod, record)) {
+                replaceAnnotations(getAnnotatedType(recordMethod), type);
+                return;
+            }
+        }
+    }
+
+    /**
+     * Returns true if {@code method}, a method of a record, was generated by the compiler. javac
+     * marks such a method in source code, but not in a class file; there, a generated method is
+     * final and has no type annotations. A hand-written final method without type annotations is
+     * therefore treated as generated, too.
+     *
+     * @param method a method of a record
+     * @return true if {@code method} was generated by the compiler
+     */
+    private static boolean isGeneratedRecordMethod(ExecutableElement method) {
+        if (ElementUtils.isElementFromSourceCode(method)) {
+            return ElementUtils.isAutoGeneratedRecordMember(method);
+        }
+        return method.getModifiers().contains(Modifier.FINAL)
+                && ((Symbol) method).getRawTypeAttributes().isEmpty();
     }
 
     /**
@@ -2945,7 +3502,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public List<AnnotatedTypeParameterBounds> typeVariablesFromUse(
             AnnotatedDeclaredType type, TypeElement element) {
-        AnnotatedDeclaredType generic = getAnnotatedType(element);
+        // The declarations are only read: the substitution below copies the bounds.
+        AnnotatedDeclaredType generic = getFrozenAnnotatedType(element);
         List<AnnotatedTypeMirror> targs = type.getTypeArguments();
         List<AnnotatedTypeMirror> tvars = generic.getTypeArguments();
 
@@ -2960,7 +3518,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         while (enclosing != null) {
             List<AnnotatedTypeMirror> enclosingTArgs = enclosing.getTypeArguments();
             AnnotatedDeclaredType declaredType =
-                    getAnnotatedType((TypeElement) enclosing.getUnderlyingType().asElement());
+                    getFrozenAnnotatedType((TypeElement) enclosing.getUnderlyingType().asElement());
             List<AnnotatedTypeMirror> enclosingTVars = declaredType.getTypeArguments();
             for (int i = 0; i < enclosingTArgs.size(); i++) {
                 AnnotatedTypeVariable enclosingTVar = (AnnotatedTypeVariable) enclosingTVars.get(i);
@@ -2995,9 +3553,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @see #getMethodReceiverType(MethodInvocationTree)
      */
     public AnnotatedDeclaredType getConstructorReceiverType(NewClassTree tree) {
+        // Get the enclosing type of the constructor, if one exists.
+        // this.new InnerClass()
+        AnnotatedTypeMirror receiverType = getReceiverType(tree);
+
         // Get the annotations written on the new class tree.
         AnnotatedDeclaredType type =
-                (AnnotatedDeclaredType) toAnnotatedType(TreeUtils.typeOf(tree), false);
+                (AnnotatedDeclaredType) toAnnotatedType(newClassType(tree, receiverType), false);
         if (!TreeUtils.isDiamondTree(tree)) {
             if (tree.getClassBody() == null) {
                 type.setTypeArguments(getExplicitNewClassClassTypeArgs(tree));
@@ -3011,9 +3573,22 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotationMirrorSet explicitAnnos = getExplicitNewClassAnnos(tree);
         type.addAnnotations(explicitAnnos);
 
-        // Get the enclosing type of the constructor, if one exists.
-        // this.new InnerClass()
-        AnnotatedDeclaredType enclosingType = (AnnotatedDeclaredType) getReceiverType(tree);
+        AnnotatedDeclaredType enclosingType;
+        if (receiverType == null || receiverType.getKind() == TypeKind.DECLARED) {
+            enclosingType = (AnnotatedDeclaredType) receiverType;
+        } else {
+            // The enclosing instance has a type variable or intersection type: use its supertype
+            // that is the class that declares the instantiated class.
+            TypeElement declaringClass =
+                    ElementUtils.strictEnclosingTypeElement(
+                            TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier())));
+            enclosingType =
+                    AnnotatedTypes.asSuper(
+                            this,
+                            receiverType,
+                            (AnnotatedDeclaredType)
+                                    toAnnotatedType(declaringClass.asType(), false));
+        }
         if (enclosingType != null && enclosingType.isFrozen()) {
             // getReceiverType may return a shared frozen cache value; it is embedded in `type` and
             // mutated by addComputedTypeAnnotations below, so copy it first.
@@ -3028,6 +3603,52 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns the Java type of the class that {@code tree} instantiates. It is the type that javac
+     * computed, with one exception. For a qualified inner class creation {@code e.new C()}, javac
+     * computes the type of {@code C} from a type tree that it builds for the type of {@code e}. If
+     * that type has an enclosing type that is a type variable or an intersection type, as the type
+     * {@code U.Inner} of {@code u.new Inner()} for a {@code u} of type variable type {@code U},
+     * then the type tree names the class without its enclosing type, and javac's type of {@code C}
+     * is a member type of a raw type, although the type of {@code e} is not raw. For such a
+     * creation, this method returns the type of the declaration of {@code C}. Its type variables
+     * are substituted by the type arguments of the enclosing instance when the constructor is
+     * viewed as a member of the result of {@link #getConstructorReceiverType(NewClassTree)}.
+     *
+     * @param tree a constructor invocation tree
+     * @param receiverType the type of the enclosing instance of {@code tree}, or null if there is
+     *     none
+     * @return the Java type of the class that {@code tree} instantiates
+     */
+    private TypeMirror newClassType(NewClassTree tree, @Nullable AnnotatedTypeMirror receiverType) {
+        TypeMirror type = TreeUtils.typeOf(tree);
+        if (tree.getEnclosingExpression() == null
+                || tree.getClassBody() != null
+                || receiverType == null
+                || receiverType.getKind() != TypeKind.DECLARED
+                || TypesUtils.isRaw(type)
+                || !TypesUtils.isRawOrMemberOfRaw(type)) {
+            return type;
+        }
+        TypeElement instantiatedClass = TypesUtils.getTypeElement(type);
+        TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(instantiatedClass);
+        if (declaringClass == null) {
+            return type;
+        }
+        // The annotated type of the enclosing instance rather than javac's type of the enclosing
+        // expression, which is a member type of a raw type, too, for the second creation in
+        // `u.new Inner().new Deeper().new Deepest()`.
+        TypeMirror enclosingType =
+                TypesUtils.asSuper(
+                        receiverType.getUnderlyingType(), declaringClass.asType(), processingEnv);
+        if (enclosingType == null || TypesUtils.isRawOrMemberOfRaw(enclosingType)) {
+            // The enclosing instance has a raw type, or the class that declares the instantiated
+            // class is a raw superclass of its type.
+            return type;
+        }
+        return instantiatedClass.asType();
+    }
+
+    /**
      * Returns the receiver type used to viewpoint-adapt a method invocation.
      *
      * @param tree a method invocation tree
@@ -3036,13 +3657,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @see #getConstructorReceiverType(NewClassTree)
      */
     public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
-        AnnotatedTypeMirror receiverType = getReceiverType(tree);
-        if (receiverType == null
-                && (TreeUtils.isSuperConstructorCall(tree)
-                        || TreeUtils.isThisConstructorCall(tree))) {
-            // super() and this() calls don't have a receiver, but they should be view-point adapted
-            // as if "this" is the receiver.
+        AnnotatedTypeMirror receiverType;
+        if (TreeUtils.isSuperConstructorCall(tree) || TreeUtils.isThisConstructorCall(tree)) {
+            // super() and this() calls are viewpoint-adapted as if "this" is the receiver, also a
+            // qualified superclass constructor invocation `o.super()`: its constructor is that of
+            // the superclass of the type of "this", and `o` is only its enclosing instance.
             receiverType = getSelfType(tree);
+        } else {
+            receiverType = getReceiverType(tree);
         }
         if (receiverType != null && receiverType.getKind() == TypeKind.DECLARED) {
             receiverType = applyCaptureConversion(receiverType);
@@ -3117,17 +3739,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         TypeMirror typeOfImplicitReceiver = elementOfImplicitReceiver.asType();
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        if (thisType == null) {
-            return null;
-        }
         // An implicit receiver is the first enclosing type that is a subtype of the type where the
         // element is declared.
-        while (thisType != null
-                && !isSubtype(thisType.getUnderlyingType(), typeOfImplicitReceiver)) {
-            thisType = thisType.getEnclosingType();
-        }
-        return thisType;
+        return AnnotatedTypes.innermostEnclosingSubtype(
+                getSelfType(tree), typeOfImplicitReceiver, types);
     }
 
     /**
@@ -3352,62 +3967,42 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is the same type as {@code typeElement}.
+     * whose class is {@code typeElement}: the one of the type of {@code this} at {@code tree},
+     * which is the class that contains {@code tree} itself, and its enclosing types.
      *
-     * @param typeElement type of the enclosing type to return
+     * @param typeElement class of the enclosing type to return
      * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is the same type as {@code
-     *     typeElement}
+     * @return the enclosing type at the location of {@code tree} whose class is {@code typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSameType(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.enclosingTypeOfClass(getSelfType(tree), typeElement);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a type of %s", tree, typeElement);
         }
-        return thisType;
+        return result;
     }
 
     /**
      * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is a subtype of {@code typeElement}.
+     * that is a subtype of {@code typeElement}: the innermost of the type of {@code this} at {@code
+     * tree}, which is the class that contains {@code tree} itself, and its enclosing types.
      *
      * @param typeElement super type of the enclosing type to return
      * @param tree location to use
      * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
      *     typeElement}
+     * @throws BugInCF if no such enclosing type exists
      */
     public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType thisType = getSelfType(tree);
-        while (!isSubtype(thisType.getUnderlyingType(), typeElement.asType())) {
-            thisType = thisType.getEnclosingType();
+        AnnotatedDeclaredType result =
+                AnnotatedTypes.innermostEnclosingSubtype(
+                        getSelfType(tree), typeElement.asType(), types);
+        if (result == null) {
+            throw new BugInCF("No enclosing type of %s is a subtype of %s", tree, typeElement);
         }
-        return thisType;
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is a Java subtype of the erasure of {@code
-     *     type2}
-     */
-    private boolean isSubtype(TypeMirror type1, TypeMirror type2) {
-        return types.isSubtype(types.erasure(type1), types.erasure(type2));
-    }
-
-    /**
-     * Returns true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     * type2}.
-     *
-     * @param type1 a type
-     * @param type2 a type
-     * @return true if the erasure of {@code type1} is the same Java type as the erasure of {@code
-     *     type2}
-     */
-    private boolean isSameType(TypeMirror type1, TypeMirror type2) {
-        return types.isSameType(types.erasure(type1), types.erasure(type2));
+        return result;
     }
 
     /**
@@ -3682,6 +4277,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     typeArguments.typeArgumentsInferred);
         }
 
+        boolean isGetClass =
+                (tree instanceof MethodInvocationTree
+                                && TreeUtils.isMethodInvocation(
+                                        tree, objectGetClass, processingEnv))
+                        || (tree instanceof MemberReferenceTree
+                                && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv));
+
         if (typeArguments.needsDefaultedReturnType && tree instanceof MethodInvocationTree) {
             // If inference did not compute a reliable return type, then the return type will not be
             // the correct Java type. To avoid crashes elsewhere in the framework, create an ATM
@@ -3691,14 +4293,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror returnType = AnnotatedTypeMirror.createType(type, this, false);
             addDefaultAnnotations(returnType);
             methodType.setReturnType(returnType);
-        } else if (typeArguments.uncheckedConversion) {
+        } else if (typeArguments.uncheckedConversion && !isGetClass) {
+            // The return type of getClass is computed from the receiver type below. Erasing it
+            // would lose the annotations of its type argument.
             methodType.setReturnType(methodType.getReturnType().getErased());
         }
 
-        if ((tree instanceof MethodInvocationTree
-                        && TreeUtils.isMethodInvocation(tree, objectGetClass, processingEnv))
-                || (tree instanceof MemberReferenceTree
-                        && ElementUtils.isMethod(methodElt, objectGetClass, processingEnv))) {
+        if (isGetClass) {
             adaptGetClassReturnTypeToReceiver(methodType, receiverType, tree);
         }
 
@@ -3729,7 +4330,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         memberTypeWithOverrides = applyRecordTypesToAccessors(methodElt, memberTypeWithOverrides);
         methodFromUsePreSubstitution(tree, memberTypeWithOverrides, inferTypeArgs);
 
-        // Perform viewpoint adaption before type argument substitution.
+        // Viewpoint-adapt the qualifiers of the declared type first; asMemberOf then substitutes
+        // the receiver's type arguments for the type variables of the class, exactly once.
         if (viewpointAdapter != null) {
             viewpointAdapter.viewpointAdaptMethod(receiverType, methodElt, memberTypeWithOverrides);
         }
@@ -4168,12 +4770,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the element type of {@code expression}. This is usually the type of {@code
-     * expression.itertor().next()}. If {@code expression} is an array, it is the component type of
+     * expression.iterator().next()}. If {@code expression} is an array, it is the component type of
      * the array.
      *
      * @param expression an expression whose type is an array or implements {@link Iterable}
-     * @return the type of {@code expression.itertor().next()} or if {@code expression} is an array,
-     *     the component type of the array
+     * @return the type of {@code expression.iterator().next()} or if {@code expression} is an
+     *     array, the component type of the array
      */
     public AnnotatedTypeMirror getIterableElementType(ExpressionTree expression) {
         return getIterableElementType(expression, getAnnotatedType(expression));
@@ -4181,13 +4783,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Returns the element type of {@code iterableType}. This is usually the type of {@code
-     * expression.itertor().next()}. If {@code expression} is an array, it is the component type of
+     * expression.iterator().next()}. If {@code expression} is an array, it is the component type of
      * the array.
      *
      * @param expression an expression whose type is an array or implements {@link Iterable}
      * @param iterableType the type of the expression
-     * @return the type of {@code expression.itertor().next()} or if {@code expression} is an array,
-     *     the component type of the array
+     * @return the type of {@code expression.iterator().next()} or if {@code expression} is an
+     *     array, the component type of the array
      */
     protected AnnotatedTypeMirror getIterableElementType(
             ExpressionTree expression, AnnotatedTypeMirror iterableType) {
@@ -4202,6 +4804,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
             case DECLARED:
+            case INTERSECTION:
                 AnnotatedDeclaredType dt =
                         AnnotatedTypes.asSuper(this, iterableType, this.iterableDeclType);
                 if (dt.getTypeArguments().isEmpty()) {
@@ -4296,33 +4899,36 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             MemberReferenceTree memberReferenceTree, AnnotatedExecutableType constructorType) {
         assert memberReferenceTree.getMode() == MemberReferenceTree.ReferenceMode.NEW;
 
-        // The return type for constructors should only have explicit annotations from the
-        // constructor. The code below recreates some of the logic from TypeFromTree.visitNewClass
-        // to do this.
-
-        // The return type of the constructor will be the type of the expression of the member
-        // reference tree.
+        // As for a `new` expression (see TypeFromExpressionVisitor.visitNewClass), the result has
+        // the annotations written on the expression of the member reference tree and, in every
+        // other hierarchy, those of the constructor's result. For an array constructor reference,
+        // such as `Object[]::new`, the constructor is javac's constructor for arrays.
         AnnotatedTypeMirror constructorReturnType =
                 fromTypeTree(memberReferenceTree.getQualifierExpression());
         if (TreeUtils.needsTypeArgInference(memberReferenceTree)) {
             // If the method reference is missing type arguments, e.g. LinkedHashMap::new, then the
             // constructorReturnType will be raw.  So, use the return type from the constructor
             // instead.
-            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy(false);
+            // Keep the annotations of the inferred type arguments; the primary annotations are
+            // those of the expression, as for a `new` expression.
+            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy();
             re.clearAnnotations();
             re.addAnnotations(constructorReturnType.getAnnotationsField());
             constructorReturnType = re;
         }
 
-        if (constructorReturnType.getKind() == TypeKind.DECLARED) {
-            // Keep only explicit annotations and those from @Poly
-            AnnotatedTypes.copyOnlyExplicitConstructorAnnotations(
-                    this, (AnnotatedDeclaredType) constructorReturnType, constructorType);
-        }
-
-        // Now add back defaulting.
+        AnnotationMirrorSet written =
+                new AnnotationMirrorSet(constructorReturnType.getAnnotations());
         addComputedTypeAnnotations(
                 memberReferenceTree.getQualifierExpression(), constructorReturnType);
+        for (AnnotationMirror fromConstructor : constructorType.getReturnType().getAnnotations()) {
+            AnnotationMirror writtenAnno =
+                    qualHierarchy.findAnnotationInSameHierarchy(written, fromConstructor);
+            // A polymorphic qualifier was resolved in the constructor type.
+            if (writtenAnno == null || qualHierarchy.isPolymorphicQualifier(writtenAnno)) {
+                constructorReturnType.replaceAnnotation(fromConstructor);
+            }
+        }
         return constructorReturnType;
     }
 
@@ -4373,17 +4979,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                         anonymousDiamondTypeArgs.typeArguments,
                                         superCon,
                                         anonymousDiamondTypeArgs.typeArgumentsInferred);
+                if (viewpointAdapter != null) {
+                    // Viewpoint adapt the super constructor, because the return type could depend
+                    // on the viewpoint and there is an LUB computation later.
+                    viewpointAdapter.viewpointAdaptConstructor(type, superCtor, superCon);
+                }
             } else {
                 superCon = getAnnotatedType(superCtor);
                 constructorFromUsePreSubstitution(tree, superCon, inferTypeArgs);
+                if (viewpointAdapter != null) {
+                    // Viewpoint adapt the super constructor before its type variables are
+                    // substituted, because the return type could depend on the viewpoint and
+                    // there is an LUB computation later.
+                    viewpointAdapter.viewpointAdaptConstructor(type, superCtor, superCon);
+                }
                 superCon =
                         AnnotatedTypes.asMemberOf(
                                 types, this, type, superCon.getElement(), superCon);
-            }
-            if (viewpointAdapter != null) {
-                // Viewpoint adapt the super constructor, because the return type could depend on
-                // the viewpoint and there is an LUB computation later.
-                viewpointAdapter.viewpointAdaptConstructor(type, superCtor, superCon);
             }
             con.computeVarargType(superCon);
             if (superCon.getParameterTypes().size() == con.getParameterTypes().size()) {
@@ -4455,11 +5067,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             // AnnotatedTypes.asMemberOf handles vararg type properly, so we do not need to compute
             // vararg type again.
             con.computeVarargType();
+            if (viewpointAdapter != null) {
+                // Viewpoint-adapt the qualifiers of the declared type first; asMemberOf then
+                // substitutes the type arguments for the type variables of the class, exactly once.
+                viewpointAdapter.viewpointAdaptConstructor(type, ctor, con);
+            }
             con = AnnotatedTypes.asMemberOf(types, this, type, ctor, con);
-        }
-
-        if (viewpointAdapter != null) {
-            viewpointAdapter.viewpointAdaptConstructor(type, ctor, con);
         }
 
         // The anonymous constructor has no type parameters, and for a diamond its parameters were
@@ -4533,6 +5146,18 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected AnnotationMirrorSet getEnumConstructorQualifiers() {
         return new AnnotationMirrorSet();
+    }
+
+    /**
+     * Returns the annotations written on the constructed type of the constructor reference {@code
+     * memberReferenceTree}, as {@code @A} in {@code @A C::new}, without defaults.
+     *
+     * @param memberReferenceTree a constructor reference
+     * @return the annotations written on its constructed type
+     */
+    public AnnotationMirrorSet getExplicitConstructorReferenceAnnos(
+            MemberReferenceTree memberReferenceTree) {
+        return fromTypeTree(memberReferenceTree.getQualifierExpression()).getAnnotations();
     }
 
     /**
@@ -5161,6 +5786,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public final AnnotatedExecutableType getAnnotatedType(ExecutableElement elt) {
         return (AnnotatedExecutableType) getAnnotatedType((Element) elt);
+    }
+
+    /**
+     * See {@link #getFrozenAnnotatedType(Element)}.
+     *
+     * @see #getFrozenAnnotatedType(Element)
+     */
+    public final AnnotatedDeclaredType getFrozenAnnotatedType(TypeElement elt) {
+        return (AnnotatedDeclaredType) getFrozenAnnotatedType((Element) elt);
+    }
+
+    /**
+     * See {@link #getFrozenAnnotatedType(Element)}.
+     *
+     * @see #getFrozenAnnotatedType(Element)
+     */
+    public final AnnotatedExecutableType getFrozenAnnotatedType(ExecutableElement elt) {
+        return (AnnotatedExecutableType) getFrozenAnnotatedType((Element) elt);
     }
 
     /**
@@ -6748,7 +7391,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>The assignment context is not always correct, so we must search up the AST. It will
      * recursively search for lambdas nested in lambdas.
      *
-     * @param tree the tree of the lambda or method reference
+     * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
+     *     expression that has it as a result
      * @return the functional interface type or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
@@ -6839,38 +7483,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 return methodExe.getReturnType();
 
             case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditionalExpressionTree =
-                        (ConditionalExpressionTree) parentTree;
-                AnnotatedTypeMirror trueType =
-                        getAnnotatedType(conditionalExpressionTree.getTrueExpression());
-                AnnotatedTypeMirror falseType =
-                        getAnnotatedType(conditionalExpressionTree.getFalseExpression());
-
-                // Known cases where we must use LUB because falseType/trueType will not be equal:
-                // a) when one of the types is a type variable that extends a functional interface
-                //    or extends a type variable that extends a functional interface
-                // b) When one of the two sides of the expression is a reference to a sub-interface.
-                //   e.g.   interface ConsumeStr {
-                //              public void consume(String s)
-                //          }
-                //          interface SubConsumer extends ConsumeStr {
-                //              default void someOtherMethod() { ... }
-                //          }
-                //   SubConsumer s = ...;
-                //   ConsumeStr stringConsumer = (someCondition) ? s : System.out::println;
-                AnnotatedTypeMirror conditionalType =
-                        AnnotatedTypes.leastUpperBound(this, trueType, falseType);
-                assertIsFunctionalInterface(conditionalType.getUnderlyingType(), parentTree, tree);
-                return conditionalType;
-            case CASE:
-                // Get the functional interface type of the whole switch expression.
-                Tree switchTree = parentPath.getParentPath().getLeaf();
-                return getFunctionalInterfaceType(switchTree);
+                // An operand of a conditional expression has the target type of the conditional
+                // expression (JLS 15.25.3).
+                return getFunctionalInterfaceType(parentTree);
 
             default:
-                if (parentTree.getKind().toString().equals("YIELD")) {
-                    TreePath pathToCase = TreePathUtil.pathTillOfKind(parentPath, Kind.CASE);
-                    return getFunctionalInterfaceType(pathToCase.getParentPath().getLeaf());
+                TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
+                if (switchPath != null) {
+                    // tree is a result expression of a switch expression, so it has the
+                    // functional interface type of the whole switch expression.
+                    return getFunctionalInterfaceType(switchPath.getLeaf());
                 }
                 throw new BugInCF(
                         "Could not find functional interface from assignment context. "
@@ -6976,7 +7598,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     }
 
                     final AnnotatedTypeMirror newArg;
-                    if (types.isSameType(wildcardUbType, correctArgType)) {
+                    if (isSameTypeExceptCaptures(wildcardUbType, correctArgType)) {
+                        // Type argument inference instantiates a capture variable with its own
+                        // captured type variable, where javac's type has another captured type
+                        // variable or a wildcard.  Keep the bound, which has the inferred
+                        // qualifiers.
                         newArg = wildcardType.getExtendsBound().deepCopy();
                     } else if (correctArgType.getKind() == TypeKind.TYPEVAR) {
                         newArg = this.toAnnotatedType(correctArgType, false);
@@ -7021,6 +7647,72 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // annotations.
         addDefaultAnnotations(groundFunctionalType);
         return groundFunctionalType;
+    }
+
+    /**
+     * Returns true if {@code type1} and {@code type2} are the same type, where any two captured
+     * type variables are the same, and a captured type variable in {@code type1} is the same as a
+     * wildcard in {@code type2} if its wildcard is. Type argument inference instantiates a capture
+     * variable with a fresh captured type variable, which differs from the one that javac created
+     * for the same wildcard, and the Java type of a method reference has the wildcards of the
+     * return type of its compile-time declaration where inference has captured type variables.
+     *
+     * @param type1 a type from type argument inference, or null for a missing wildcard bound
+     * @param type2 a type from javac, or null for a missing wildcard bound
+     * @return true if the types differ only in captured type variables, or in a captured type
+     *     variable in {@code type1} where {@code type2} has the same wildcard
+     */
+    private boolean isSameTypeExceptCaptures(
+            @Nullable TypeMirror type1, @Nullable TypeMirror type2) {
+        if (type1 == null || type2 == null) {
+            return type1 == null && type2 == null;
+        }
+        if (types.isSameType(type1, type2)) {
+            return true;
+        }
+        if (TypesUtils.isCapturedTypeVariable(type1)) {
+            if (type2.getKind() == TypeKind.WILDCARD) {
+                return isSameTypeExceptCaptures(
+                        TypesUtils.getCapturedWildcard((TypeVariable) type1), type2);
+            }
+            return TypesUtils.isCapturedTypeVariable(type2);
+        }
+        if (type1.getKind() != type2.getKind()) {
+            return false;
+        }
+        switch (type1.getKind()) {
+            case DECLARED:
+                DeclaredType declared1 = (DeclaredType) type1;
+                DeclaredType declared2 = (DeclaredType) type2;
+                List<? extends TypeMirror> typeArgs1 = declared1.getTypeArguments();
+                List<? extends TypeMirror> typeArgs2 = declared2.getTypeArguments();
+                if (typeArgs1.size() != typeArgs2.size()
+                        || !types.isSameType(types.erasure(type1), types.erasure(type2))) {
+                    return false;
+                }
+                for (int i = 0; i < typeArgs1.size(); i++) {
+                    if (!isSameTypeExceptCaptures(typeArgs1.get(i), typeArgs2.get(i))) {
+                        return false;
+                    }
+                }
+                TypeMirror enclosing1 = declared1.getEnclosingType();
+                TypeMirror enclosing2 = declared2.getEnclosingType();
+                return enclosing1.getKind() != TypeKind.DECLARED
+                        || isSameTypeExceptCaptures(enclosing1, enclosing2);
+            case ARRAY:
+                return isSameTypeExceptCaptures(
+                        ((ArrayType) type1).getComponentType(),
+                        ((ArrayType) type2).getComponentType());
+            case WILDCARD:
+                WildcardType wildcard1 = (WildcardType) type1;
+                WildcardType wildcard2 = (WildcardType) type2;
+                return isSameTypeExceptCaptures(
+                                wildcard1.getExtendsBound(), wildcard2.getExtendsBound())
+                        && isSameTypeExceptCaptures(
+                                wildcard1.getSuperBound(), wildcard2.getSuperBound());
+            default:
+                return false;
+        }
     }
 
     /**
@@ -7215,7 +7907,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Set the annotations of each captured type variable.
         List<AnnotatedTypeVariable> orderToCapture =
-                order(capturedTypeVarToAnnotatedTypeVar.values());
+                orderByDeclaredBounds(typeDeclaration, uncapturedType, capturedType);
         for (AnnotatedTypeVariable capturedTypeArg : orderToCapture) {
             int i =
                     capturedTypeMirror
@@ -7236,6 +7928,91 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         capturedType.setTypeArguments(newTypeArgs);
         capturedType.addAnnotations(uncapturedType.getAnnotationsField());
         return capturedType;
+    }
+
+    /**
+     * Returns the captured type variables among the type arguments of {@code capturedType} in the
+     * order in which {@link #annotateCapturedTypeVar} must annotate them.
+     *
+     * <p>A capture comes after the capture for a type parameter that is its declared upper bound:
+     * for {@code Pair<X, Y extends X>}, the upper bound of the capture for {@code Y} is a copy of
+     * the capture for {@code X}, so the capture for {@code X} must have its annotations by then.
+     * Such direct dependencies are acyclic, because JLS 4.4 forbids a type variable to depend on
+     * itself.
+     *
+     * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
+     * replaced with the capture itself after annotation, also in the bound of such a copy (see
+     * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
+     * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
+     * type parameter comes first, so that where possible the captures that a bound refers to have
+     * their annotations when the bound is computed. Only when nested references are cyclic, as in
+     * {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it refers
+     * to in a nested position; the earliest declared one without a remaining direct dependency is
+     * picked.
+     *
+     * <p>The order is taken from the declared bounds rather than from the bounds of the captured
+     * type variables: for the result of {@link Types#capture} on a type that javac did not
+     * attribute as such, the upper bound of a captured type variable can be an error type, which
+     * refers to no other captured type variable.
+     *
+     * @param typeDeclaration the declared type of the generic class, with its type parameters as
+     *     type arguments
+     * @param uncapturedType the type that is captured
+     * @param capturedType the result of capture conversion, whose captured type variables are not
+     *     annotated yet
+     * @return the captured type variables of {@code capturedType} in the order to annotate them
+     */
+    private List<AnnotatedTypeVariable> orderByDeclaredBounds(
+            AnnotatedDeclaredType typeDeclaration,
+            AnnotatedDeclaredType uncapturedType,
+            AnnotatedDeclaredType capturedType) {
+        List<AnnotatedTypeMirror> typeParams = typeDeclaration.getTypeArguments();
+        List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < typeParams.size(); i++) {
+            if (uncapturedType.getTypeArguments().get(i).getKind() == TypeKind.WILDCARD
+                    && TypesUtils.isCapturedTypeVariable(
+                            capturedType.getTypeArguments().get(i).getUnderlyingType())) {
+                todo.add(i);
+            }
+        }
+        List<AnnotatedTypeVariable> ordered = new ArrayList<>(todo.size());
+        while (!todo.isEmpty()) {
+            // The first one whose bound refers to no other remaining one, or else the first one
+            // whose bound is not another remaining one. One of the latter always exists, because
+            // direct dependencies are acyclic.
+            int pick = -1;
+            for (int i : todo) {
+                AnnotatedTypeMirror bound =
+                        ((AnnotatedTypeVariable) typeParams.get(i)).getUpperBound();
+                boolean refersToOther = false;
+                boolean isOther = false;
+                for (int j : todo) {
+                    TypeVariable other = (TypeVariable) typeParams.get(j).getUnderlyingType();
+                    if (j != i && captureScanner.visit(bound, other)) {
+                        refersToOther = true;
+                        if (bound.getKind() == TypeKind.TYPEVAR
+                                && types.isSameType(bound.getUnderlyingType(), other)) {
+                            isOther = true;
+                            break;
+                        }
+                    }
+                }
+                if (!refersToOther) {
+                    pick = i;
+                    break;
+                }
+                if (!isOther && pick == -1) {
+                    pick = i;
+                }
+            }
+            if (pick == -1) {
+                // Only for cyclic type parameter bounds, which javac rejects.
+                pick = todo.get(0);
+            }
+            todo.remove(Integer.valueOf(pick));
+            ordered.add((AnnotatedTypeVariable) capturedType.getTypeArguments().get(pick));
+        }
+        return ordered;
     }
 
     /**
@@ -7389,67 +8166,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the list of type variables such that a type variable in the list only references type
-     * variables at a lower index than itself.
-     *
-     * @param collection a collection of type variables
-     * @return the type variables ordered so that each type variable only references earlier type
-     *     variables
-     */
-    public List<AnnotatedTypeVariable> order(Collection<AnnotatedTypeVariable> collection) {
-        List<AnnotatedTypeVariable> list = new ArrayList<>(collection);
-        List<AnnotatedTypeVariable> ordered = new ArrayList<>();
-        while (!list.isEmpty()) {
-            AnnotatedTypeVariable free = doesNotContainOthers(list);
-            list.remove(free);
-            ordered.add(free);
-        }
-        return ordered;
-    }
-
-    /**
-     * Returns the first TypeVariable in {@code collection} that does not lexically contain any
-     * other type in the collection. Or if all the TypeVariables contain another, then it returns
-     * the first TypeVariable in {@code collection}.
-     *
-     * @param collection a collection of type variables
-     * @return the first TypeVariable in {@code collection} that does not contain any other type in
-     *     the collection, except possibly itself
-     */
-    @SuppressWarnings("interning:not.interned") // must be the same object from collection
-    private AnnotatedTypeVariable doesNotContainOthers(
-            Collection<? extends AnnotatedTypeVariable> collection) {
-        AnnotatedTypeVariable first = null;
-        for (AnnotatedTypeVariable candidate : collection) {
-            if (first == null) {
-                first = candidate;
-            }
-            boolean doesNotContain = true;
-            for (AnnotatedTypeVariable other : collection) {
-                if (candidate != other
-                        && captureScanner.visit(candidate, other.getUnderlyingType())) {
-                    doesNotContain = false;
-                    break;
-                }
-            }
-            if (doesNotContain) {
-                return candidate;
-            }
-        }
-        return first;
-    }
-
-    /**
      * Scanner that returns true if the underlying type of any part of an {@link
-     * AnnotatedTypeMirror} is the passed captured type variable.
-     *
-     * <p>The second argument to visit must be a captured type variable.
+     * AnnotatedTypeMirror} is the passed type variable.
      */
-    // Captured type vars can be compared with ==.
-    @SuppressWarnings({"interning:not.interned", "TypeEquals"})
     private final SimpleAnnotatedTypeScanner<Boolean, TypeVariable> captureScanner =
             new SimpleAnnotatedTypeScanner<>(
-                    (type, other) -> type.getUnderlyingType() == other, Boolean::logicalOr, false);
+                    (type, other) -> {
+                        // Type variables can be compared with ==.
+                        @SuppressWarnings({"interning:not.interned", "TypeEquals"})
+                        boolean same = type.getUnderlyingType() == other;
+                        return same;
+                    },
+                    Boolean::logicalOr,
+                    false);
 
     /**
      * Whether to throw if, after recomputing the captured type variable's upper bound in javac's
@@ -7507,8 +8236,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // type, so recompute the glb in the order that javac uses.
         AnnotatedTypeMirror upperBound =
                 AnnotatedTypes.annotatedGLB(this, typeVarUpperBound, wildcard.getExtendsBound());
-        TypeMirror javacUpperBound = capturedTypeVar.getUpperBound().getUnderlyingType();
-        if (!types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
+        // Read javac's bound from the type variable: getUpperBound() would build an annotated type
+        // for it, which fails if it is an error type, as it can be for the result of
+        // Types#capture on a type that javac did not attribute as such (see
+        // orderByDeclaredBounds).
+        TypeMirror javacUpperBound = capturedTypeVar.getUnderlyingType().getUpperBound();
+        if (javacUpperBound.getKind() != TypeKind.ERROR
+                && !types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
             upperBound =
                     AnnotatedTypes.annotatedGLB(
                             this, wildcard.getExtendsBound(), typeVarUpperBound);
@@ -7582,7 +8316,25 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> mapping =
                     new IdentityHashMap<>();
             visit(type.getLowerBound(), mapping);
-            visit(type.getUpperBound(), mapping);
+            AnnotatedTypeMirror upperBound = type.getUpperBound();
+            visit(upperBound, mapping);
+            // An upper bound that is itself a captured type variable is not replaced, because it
+            // is a copy that carries the annotations of the use in the declared bound. The bounds
+            // of the copy were copied when other captures were not annotated yet, so substitute
+            // the captures in them, too.
+            while (upperBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable copy = (AnnotatedTypeVariable) upperBound;
+                AnnotatedTypeVariable capture =
+                        capturedTypeVarToAnnotatedTypeVar.get(copy.getUnderlyingType());
+                @SuppressWarnings("interning:not.interned") // a copy is not the capture itself
+                boolean isCopy = capture != null && capture != copy;
+                if (!isCopy) {
+                    break;
+                }
+                visit(copy.getLowerBound(), mapping);
+                upperBound = copy.getUpperBound();
+                visit(upperBound, mapping);
+            }
             this.capturedTypeVarToAnnotatedTypeVar = null;
         }
 

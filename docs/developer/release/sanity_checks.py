@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """Release utilities.
 
 This contains no main method only utility functions to
@@ -8,67 +8,36 @@ Created by Jonathan Burke 11/21/2012
 Copyright (c) 2012 University of Washington
 """
 
-import os
-import pathlib
-import zipfile
+import re
+import subprocess
 from pathlib import Path
 
-from release_utils import (
-    delete,
-    delete_directory,
-    download_binary,
-    ensure_writeable,
-    execute_write_to_file,
-    wget_file,
-)
+from release_errors import ReleaseError
+from release_utils import delete_directory_if_exists
 from release_vars import (
     CHECKER_FRAMEWORK,
+    MAVEN_REPO_OPTIONS,
     SANITY_DIR,
     execute,
+    gradle_release,
 )
 
 
-def javac_sanity_check(checker_framework_website: str, release_version: str) -> None:
-    """Download the release of the Checker Framework from the development website.
+def javac_sanity_check(release_zip: Path, release_version: str) -> None:
+    """Run the Nullness Checker of the given Checker Framework release zip file.
 
-    Download NullnessExampleWithWarnings.java from the GitHub repository.
-    Run the Nullness Checker on NullnessExampleWithWarnings and verify the output
-    Fails if the expected errors are not found in the output.
+    Run it on the NullnessExampleWithWarnings.java that the zip file contains, and verify the
+    output.  Fails if the expected errors are not found in the output.
     """
-    new_checkers_release_zip = (
-        f"{checker_framework_website}"
-        f"/releases/{release_version}/checker-framework-{release_version}.zip"
-    )
+    javac_sanity_dir = SANITY_DIR / "javac"
+    delete_directory_if_exists(javac_sanity_dir)
+    javac_sanity_dir.mkdir(parents=True)
 
-    javac_sanity_dir = Path(SANITY_DIR) / "javac"
+    # unzip, unlike zipfile, keeps the permissions, so checker/bin/javac stays executable.
+    execute(f"unzip -q {release_zip} -d {javac_sanity_dir}")
 
-    if pathlib.Path(javac_sanity_dir).is_dir():
-        delete_directory(javac_sanity_dir)
-    execute(f"mkdir -p {javac_sanity_dir}")
-
-    javac_sanity_zip = Path(javac_sanity_dir) / f"checker-framework-{release_version}.zip"
-
-    print(f"Attempting to download {new_checkers_release_zip} to {javac_sanity_zip}")
-    download_binary(new_checkers_release_zip, javac_sanity_zip)
-
-    nullness_example_url = "https://raw.githubusercontent.com/eisop/checker-framework/master/docs/examples/NullnessExampleWithWarnings.java"
-    nullness_example = Path(javac_sanity_dir) / "NullnessExampleWithWarnings.java"
-
-    if pathlib.Path(nullness_example).is_file():
-        delete(nullness_example)
-
-    wget_file(nullness_example_url, javac_sanity_dir)
-
-    deploy_dir = Path(javac_sanity_dir) / f"checker-framework-{release_version}"
-
-    if pathlib.Path(deploy_dir).exists():
-        print(f"Deleting existing path: {deploy_dir}")
-        delete_directory(deploy_dir)
-
-    with zipfile.ZipFile(javac_sanity_zip, "r") as z:
-        z.extractall(javac_sanity_dir)
-
-    ensure_writeable(deploy_dir)
+    deploy_dir = javac_sanity_dir / f"checker-framework-{release_version}"
+    nullness_example = deploy_dir / "docs" / "examples" / "NullnessExampleWithWarnings.java"
 
     sanity_script = Path(__file__).resolve().parent / "javac-sanity-check.sh"
     execute(f"{sanity_script} {deploy_dir} {nullness_example}")
@@ -79,21 +48,34 @@ def maven_sanity_check(sub_sanity_dir_name: str) -> None:
 
     It uses the artifacts that release_build.py deployed to the local Maven repository.
     """
-    maven_sanity_dir = Path(SANITY_DIR) / sub_sanity_dir_name
-    if pathlib.Path(maven_sanity_dir).is_dir():
-        delete_directory(maven_sanity_dir)
+    maven_sanity_dir = SANITY_DIR / sub_sanity_dir_name
+    delete_directory_if_exists(maven_sanity_dir)
+    maven_sanity_dir.mkdir(parents=True)
 
-    execute(f"mkdir -p {maven_sanity_dir}")
-
-    maven_example_dir = Path(maven_sanity_dir) / "MavenExample"
-    output_log = Path(maven_example_dir) / "output.log"
+    maven_example_dir = maven_sanity_dir / "MavenExample"
+    output_log = maven_example_dir / "output.log"
 
     # -Prelease=true makes the example use the release version rather than a -SNAPSHOT version.
-    get_example_dir_cmd = (
-        f"./gradlew updateCopyMavenExample -Prelease=true -PdestDir={maven_sanity_dir}"
-    )
+    get_example_dir_cmd = gradle_release("updateCopyMavenExample", f"-PdestDir={maven_sanity_dir}")
 
     execute(get_example_dir_cmd, CHECKER_FRAMEWORK)
 
-    os.environ["JAVA_HOME"] = os.environ["JAVA_21_HOME"]
-    execute_write_to_file("mvn compile", output_log, False, maven_example_dir)
+    # The example's build is supposed to fail with the example's expected error.  JAVA_HOME is
+    # the release's JDK; see release_vars.py.
+    print(f"Executing in {maven_example_dir}: mvn compile > {output_log}")
+    with output_log.open("w") as log:
+        subprocess.run(
+            ["mvn", "-B", *MAVEN_REPO_OPTIONS, "compile"],
+            cwd=maven_example_dir,
+            stdout=log,
+            stderr=log,
+            check=False,
+        )
+    expected_error = re.compile(
+        r"MavenExample\.java:\[30,(29|30)\] \[assignment\.type\.incompatible\]"
+        r" incompatible types in assignment\."
+    )
+    if not expected_error.search(output_log.read_text(encoding="utf-8")):
+        msg = f"The Maven example did not report its expected error; see {output_log}."
+        raise ReleaseError(msg)
+    print("Maven sanity check: passed!")

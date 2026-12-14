@@ -8,9 +8,11 @@ import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
 import org.checkerframework.framework.util.typeinference8.types.AbstractQualifier;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
+import org.checkerframework.framework.util.typeinference8.types.CaptureVariable;
 import org.checkerframework.framework.util.typeinference8.types.Dependencies;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
+import org.checkerframework.framework.util.typeinference8.types.UseOfVariable;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds.BoundKind;
@@ -22,6 +24,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +33,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * Resolution finds an instantiation for each variable in a given set of variables. It does this
@@ -135,12 +139,39 @@ public class Resolution {
      */
     private BoundSet resolve(BoundSet boundSet, Set<Variable> unresolvedVars) {
         Set<Variable> resolvedSet = boundSet.getInstantiatedVariables();
+        boolean resolveIndependentTogether = true;
 
         while (!unresolvedVars.isEmpty()) {
             assert !boundSet.containsFalse();
 
             Set<Variable> smallestDependencySet =
                     getSmallestDependencySet(resolvedSet, unresolvedVars);
+
+            // Resolve the variables that depend on no other unresolved variable in one attempt.
+            // Resolving them one at a time gives the same instantiations, but saves the bounds of
+            // every variable and incorporates into every bound once per variable, which is
+            // quadratic for an invocation with many poly expression arguments.
+            if (resolveIndependentTogether && smallestDependencySet.size() == 1) {
+                Set<Variable> independent = getIndependentVariables(resolvedSet, unresolvedVars);
+                if (independent.size() > 1 && !boundSet.containsCapture(independent)) {
+                    BoundSet copy = new BoundSet(boundSet);
+                    // Save the current bounds in case the attempt at resolution fails.
+                    copy.saveBounds();
+                    context.recordIncorporationWork(independent.size());
+                    BoundSet resolved = tryResolveWithoutCapture(independent, boundSet);
+                    if (resolved != null) {
+                        boundSet = resolved;
+                        resolvedSet = boundSet.getInstantiatedVariables();
+                        unresolvedVars.removeAll(resolvedSet);
+                        continue;
+                    }
+                    // Undo the attempt and resolve the variables one smallest set at a time, so
+                    // that only the variable that fails is resolved with capture.
+                    boundSet = copy;
+                    boundSet.restore();
+                    resolveIndependentTogether = false;
+                }
+            }
 
             // Resolve the smallest unresolved dependency set.
             boundSet = resolveSmallestSet(smallestDependencySet, boundSet);
@@ -149,6 +180,36 @@ public class Resolution {
             unresolvedVars.removeAll(resolvedSet);
         }
         return boundSet;
+    }
+
+    /**
+     * Returns the unresolved variables that depend on no other unresolved variable, in the order of
+     * {@code unresolvedVars}. Each of them is on its own a smallest set of unresolved dependencies,
+     * so they can be resolved in any order, or all at once.
+     *
+     * @param resolvedSet variables that have been resolved
+     * @param unresolvedVars variables that have not been resolved
+     * @return the unresolved variables that depend on no other unresolved variable
+     */
+    private Set<Variable> getIndependentVariables(
+            Set<Variable> resolvedSet, Set<Variable> unresolvedVars) {
+        Set<Variable> independent = new LinkedHashSet<>();
+        for (Variable alpha : unresolvedVars) {
+            if (alpha.isCaptureVariable()) {
+                continue;
+            }
+            boolean isIndependent = true;
+            for (Variable beta : dependencies.dependsOn(alpha)) {
+                if (beta != alpha && !resolvedSet.contains(beta)) {
+                    isIndependent = false;
+                    break;
+                }
+            }
+            if (isIndependent) {
+                independent.add(alpha);
+            }
+        }
+        return independent;
     }
 
     /**
@@ -212,13 +273,9 @@ public class Resolution {
             BoundSet copy = new BoundSet(boundSet);
             // Save the current bounds in case the first attempt at resolution fails.
             copy.saveBounds();
-            try {
-                BoundSet resolvedBounds = resolveWithoutCapture(as, boundSet);
-                if (!resolvedBounds.containsFalse()) {
-                    return resolvedBounds;
-                }
-            } catch (FalseBoundException ex) {
-                // Try with capture.
+            BoundSet resolvedBounds = tryResolveWithoutCapture(as, boundSet);
+            if (resolvedBounds != null) {
+                return resolvedBounds;
             }
             boundSet = copy;
             // If resolveWithoutCapture fails, then undo all resolved variables from the failed
@@ -226,6 +283,27 @@ public class Resolution {
             boundSet.restore();
             return resolveWithCapture(as, boundSet, context);
         }
+    }
+
+    /**
+     * Resolves {@code as} without capture, as {@link #resolveWithoutCapture(Set, BoundSet)} does.
+     * If that fails, the bounds of the variables are left in an intermediate state, and the caller
+     * must restore the bounds it saved before the attempt.
+     *
+     * @param as variables to resolve
+     * @param boundSet the bound set to use
+     * @return the resolved bound set, or null if resolution without capture failed
+     */
+    private @Nullable BoundSet tryResolveWithoutCapture(Set<Variable> as, BoundSet boundSet) {
+        try {
+            BoundSet resolvedBounds = resolveWithoutCapture(as, boundSet);
+            if (!resolvedBounds.containsFalse()) {
+                return resolvedBounds;
+            }
+        } catch (FalseBoundException ex) {
+            // Resolution without capture failed.
+        }
+        return null;
     }
 
     /**
@@ -351,7 +429,9 @@ public class Resolution {
      * @param lowerBounds {@code ai}'s set of proper lower bounds
      */
     private void resolveWithLowerBounds(Variable ai, Set<ProperType> lowerBounds) {
-        ProperType lubProperType = context.inferenceTypeFactory.lub(lowerBounds);
+        ProperType lubProperType =
+                context.inferenceTypeFactory.lub(
+                        lowerBounds, largestLowerBoundWithinUpperBounds(ai, lowerBounds));
         Set<AbstractQualifier> qualifierLowerBounds =
                 ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
         if (!qualifierLowerBounds.isEmpty()) {
@@ -363,6 +443,59 @@ public class Resolution {
     }
 
     /**
+     * Returns the Java type of the proper lower bound of {@code ai} that is a supertype of all the
+     * others, if javac's least upper bound of the lower bounds is not a subtype of a proper upper
+     * bound of {@code ai} and that lower bound is a subtype of all of them; otherwise, returns
+     * null. For example, for the capture {@code CAP} of {@code ? super Integer}, javac's least
+     * upper bound of {@code CAP} and {@code Integer} is {@code Object}, which is not a subtype of
+     * an upper bound {@code CAP}, but {@code CAP} is an upper bound of both, as javac infers for
+     * {@code unary(cs::id, 1)} with {@code <A> A unary(UnaryOperator<A> f, A a)} and a {@code
+     * Cell<? super Integer> cs}.
+     *
+     * @param ai a variable to resolve
+     * @param lowerBounds {@code ai}'s set of proper lower bounds
+     * @return the largest of {@code lowerBounds} if it, but not javac's least upper bound, is
+     *     within the proper upper bounds of {@code ai}; otherwise null
+     */
+    private @Nullable TypeMirror largestLowerBoundWithinUpperBounds(
+            Variable ai, Set<ProperType> lowerBounds) {
+        if (lowerBounds.size() < 2) {
+            return null;
+        }
+        Types types = context.env.getTypeUtils();
+        // A candidate for the largest lower bound: a later lower bound can be a supertype of
+        // earlier ones that are not comparable, as CAP of Integer and Double, so check all of them
+        // against the candidate afterwards.
+        Iterator<ProperType> iter = lowerBounds.iterator();
+        TypeMirror largest = iter.next().getJavaType();
+        while (iter.hasNext()) {
+            TypeMirror tm = iter.next().getJavaType();
+            if (types.isSubtype(largest, tm)) {
+                largest = tm;
+            }
+        }
+        for (ProperType lowerBound : lowerBounds) {
+            if (!types.isSubtype(lowerBound.getJavaType(), largest)) {
+                return null;
+            }
+        }
+        TypeMirror lub = null;
+        for (ProperType lowerBound : lowerBounds) {
+            TypeMirror tm = lowerBound.getJavaType();
+            lub = lub == null ? tm : InferenceFactory.lub(context.env, lub, tm);
+        }
+        boolean lubWithin = true;
+        for (ProperType upperBound : ai.getBounds().findProperUpperBounds()) {
+            TypeMirror upper = upperBound.getJavaType();
+            if (!types.isSubtype(largest, upper)) {
+                return null;
+            }
+            lubWithin &= types.isSubtype(lub, upper);
+        }
+        return lubWithin ? null : largest;
+    }
+
+    /**
      * Returns the greatest lower bound of {@code upperBounds}, the upper bounds of an inference
      * variable (JLS 18.4: glb(U1 θ, ..., Uk θ)), or null if there are none.
      *
@@ -371,19 +504,28 @@ public class Resolution {
      * Enum<E>}), javac's glb is an error type that cannot be used as a bound, so that bound is
      * skipped: the bounds of the fresh type variable of the other inference variable still hold it.
      *
+     * <p>A bound that is or mentions an inference variable that is not in {@code as} is skipped,
+     * too: θ does not substitute it, so the bound of the fresh type variable would contain the type
+     * parameter that the inference variable stands for. Only a capture variable has such a bound,
+     * because it does not depend on the variables in its bounds; they depend on it (JLS 18.4). Any
+     * other variable is resolved after or together with the variables in its bounds.
+     *
      * @param upperBounds the upper bounds of an inference variable
+     * @param as the variables that are resolved together with that inference variable
      * @param context the context
      * @return the greatest lower bound of {@code upperBounds}, or null if there are none
      */
     private static @Nullable AbstractType glbOfUpperBounds(
-            Set<AbstractType> upperBounds, Java8InferenceContext context) {
+            Set<AbstractType> upperBounds, Set<Variable> as, Java8InferenceContext context) {
         Set<AbstractType> notVariables = new LinkedHashSet<>();
         List<AbstractType> variables = new ArrayList<>();
         for (AbstractType bound : upperBounds) {
-            if (bound.isUseOfVariable()) {
+            if (!bound.isUseOfVariable()) {
+                if (as.containsAll(bound.getInferenceVariables())) {
+                    notVariables.add(bound);
+                }
+            } else if (as.contains(((UseOfVariable) bound).getVariable())) {
                 variables.add(bound);
-            } else {
-                notVariables.add(bound);
             }
         }
         AbstractType glb = context.inferenceTypeFactory.glb(notVariables);
@@ -443,7 +585,17 @@ public class Resolution {
             }
 
             Set<AbstractType> upperBounds = ai.getBounds().upperBounds();
-            AbstractType upperBound = glbOfUpperBounds(upperBounds, context);
+            AbstractType wildcard =
+                    ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
+            if (wildcard != null && wildcard.isUpperBoundedWildcard()) {
+                // The fresh type variable of a capture variable has the upper bound of the
+                // wildcard that it captures, as a captured type variable does (JLS 5.1.10).
+                AbstractType wildcardBound = wildcard.getWildcardUpperBound().applyInstantiations();
+                if (as.containsAll(wildcardBound.getInferenceVariables())) {
+                    upperBounds.add(wildcardBound);
+                }
+            }
+            AbstractType upperBound = glbOfUpperBounds(upperBounds, as, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
                     ai.getBounds().qualifierBounds.get(BoundKind.UPPER);

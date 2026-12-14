@@ -30,6 +30,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # Restored caches keep the times of their files, so a file newer than this marker was
+    # downloaded by the job; the last step of the job lists those files.
+    - name: Mark the time before the caches are restored
+      shell: bash
+      run: touch "$RUNNER_TEMP/downloads-marker"
+
     # GitHub does not enforce "required" for the inputs of a composite action.
     - name: Check the early-access JDK inputs
       shell: bash
@@ -43,14 +49,14 @@ runs:
         fi
 
     - name: Set up primary JDK ${{ inputs.primary-jdk }}
-      uses: actions/setup-java@v6.1.0
+      uses: actions/setup-java@v6.3.0
       with:
         java-version: ${{ inputs.primary-jdk }}
         distribution: 'zulu'
 
     - name: Set up stable target JDK ${{ inputs.target-jdk }}
       if: ${{ inputs.target-jdk != inputs.primary-jdk && inputs.target-jdk != inputs.jdk-ea-major }}
-      uses: actions/setup-java@v6.1.0
+      uses: actions/setup-java@v6.3.0
       with:
         java-version: ${{ inputs.target-jdk }}
         distribution: 'zulu'
@@ -111,6 +117,10 @@ runs:
         echo "::remove-matcher owner=javac::"
         echo "::remove-matcher owner=maven-javac::"
 
+    # After setup-java, which writes its own ~/.m2/settings.xml.
+    - name: Use Google's mirror of Maven Central
+      uses: ./.github/actions/maven-central-mirror
+
     - name: Pin Gradle to primary JDK via gradle.properties
       if: ${{ inputs.target-jdk != inputs.primary-jdk }}
       shell: bash
@@ -131,14 +141,48 @@ runs:
       with:
         cache-read-only: ${{ inputs.cache-read-only == 'true' }}
 
-    - name: Cache Maven repository
-      if: ${{ inputs.script == 'cftests-nonjunit' || inputs.script == 'guava' }}
-      uses: actions/cache@v6
+    # Each script that uses Maven has its own cache entry, as they need different artifacts.  With
+    # one entry for all of them, whichever job saved it first decided its contents, and as every
+    # later job found an entry with that key, none saved what it downloaded.  On master, the job on
+    # the primary JDK saves the entry, without the snapshots of the Checker Framework that it
+    # published locally, if the key was not found; see the linux-tests job in ci.yml.  So an entry
+    # is saved once for each version of the POM files.
+    #
+    # The guava job builds a clone of Guava in ../guava, outside the workspace, so hashFiles does not
+    # see its POM files, which determine the Maven artifacts that it downloads.  Its key also
+    # contains a digest of them.  So that the digest describes the checkout that is built, Guava is
+    # cloned here, and test-guava.sh does not update it (GUAVA_CLONED).
+    - name: Clone Guava
+      if: ${{ inputs.script == 'guava' }}
+      shell: bash
+      run: |
+        ./checker/bin-devel/clone-guava.sh
+        echo "GUAVA_CLONED=true" >> "$GITHUB_ENV"
+
+    - name: Key the Maven cache by the script
+      if: ${{ inputs.script == 'cftests-nonjunit' || inputs.script == 'guava' || inputs.script == 'release' }}
+      shell: bash
+      run: |
+        key="maven-${{ runner.os }}-${{ inputs.script }}-${{ hashFiles('**/pom.xml') }}"
+        if [ "${{ inputs.script }}" = guava ]; then
+          guava="$(./checker/bin-devel/guava-maven-fingerprint.sh ../guava)"
+          key="$key-$guava"
+        fi
+        echo "MAVEN_CACHE_KEY=$key" >> "$GITHUB_ENV"
+
+    - name: Restore the Maven repository
+      id: maven-cache
+      if: ${{ env.MAVEN_CACHE_KEY != '' }}
+      uses: actions/cache/restore@v6
       with:
         path: ~/.m2/repository
-        key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+        key: ${{ env.MAVEN_CACHE_KEY }}
         restore-keys: |
-          maven-${{ runner.os }}-
+          maven-${{ runner.os }}-${{ inputs.script }}-
+    - name: Record whether the Maven cache key was found
+      if: ${{ env.MAVEN_CACHE_KEY != '' }}
+      shell: bash
+      run: echo "MAVEN_CACHE_HIT=${{ steps.maven-cache.outputs.cache-hit }}" >> "$GITHUB_ENV"
 
     # The downloadJtreg task in build.gradle skips the download when jtreg is already in ../jtreg.
     # Key the cache by the name of the file that the task downloads, so that a new version of
@@ -164,7 +208,7 @@ runs:
     # docs/examples/BazelExample/Makefile runs Bazel only on JDK 21 and earlier.
     - name: Setup Bazel
       if: ${{ inputs.script == 'cftests-nonjunit' && fromJSON(inputs.target-jdk) <= 21 }}
-      uses: bazel-contrib/setup-bazel@0.19.1
+      uses: bazel-contrib/setup-bazel@0.19.2
       with:
         bazelisk-cache: true
         disk-cache: ${{ github.workflow }}

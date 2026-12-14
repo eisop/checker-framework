@@ -1,9 +1,11 @@
 package org.checkerframework.common.basetype;
 
 import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.IntersectionTypeTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
@@ -12,6 +14,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WildcardTree;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -143,7 +146,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @param atypeFactory the annotated type factory
      * @return a new mapping from strings of qualifier names to their declared type-use locations
      */
-    protected static Map<@CanonicalName String, List<TypeUseLocation>> createQualAllowedLocations(
+    private static Map<@CanonicalName String, List<TypeUseLocation>> createQualAllowedLocations(
             AnnotatedTypeFactory atypeFactory) {
         HashMap<@CanonicalName String, List<TypeUseLocation>> qualAllowedLocations =
                 new HashMap<>();
@@ -377,20 +380,6 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         reportValidityResultOnUnannotatedType("type.invalid.annotations.on.use", type, p);
     }
 
-    /**
-     * Returns whether this checker makes a qualifier that appears at a type-use location not
-     * permitted by its {@link org.checkerframework.framework.qual.TargetLocations} meta-annotation
-     * inert, rather than letting it keep influencing type checking.
-     *
-     * <p>Subclasses of {@code BaseTypeValidator} may override this method to enable the stripping
-     * behavior.
-     *
-     * @return true if location-invalid qualifiers on bounds should be made inert
-     */
-    protected boolean shouldStripInvalidLocationQualifiers() {
-        return false;
-    }
-
     @Override
     public Void visitDeclared(AnnotatedDeclaredType type, Tree tree) {
         if (hasVisited(type)) {
@@ -476,7 +465,26 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                     : "size mismatch for type arguments: " + type + " and " + typeArgTree;
 
             for (int i = 0; i < tatypes.size(); ++i) {
-                scan(tatypes.get(i), typeArgTree.getTypeArguments().get(i));
+                AnnotatedTypeMirror typeArg = tatypes.get(i);
+                Tree argTree = typeArgTree.getTypeArguments().get(i);
+                Tree wildcardTree = withoutAnnotations(argTree);
+                if (TypesUtils.isCapturedTypeVariable(typeArg.getUnderlyingType())
+                        && wildcardTree instanceof WildcardTree) {
+                    // The type of a cast is capture converted, so the type argument for a wildcard
+                    // tree is a captured type variable, whose bounds do not correspond to the
+                    // written ones. Validate the written wildcard as the type of its own tree,
+                    // which checks its bounds against each other and the type arguments written
+                    // in its bound. Standardize its dependent-type expressions first, as for the
+                    // type of a cast, so that "map" and "this.map" are the same.
+                    AnnotatedTypeMirror wildcardType =
+                            atypeFactory.getAnnotatedTypeFromTypeTree(argTree);
+                    visitor.getTypeFactory()
+                            .getDependentTypesHelper()
+                            .atExpression(wildcardType, (ExpressionTree) wildcardTree);
+                    scan(wildcardType, argTree);
+                } else {
+                    scan(typeArg, argTree);
+                }
             }
         }
 
@@ -634,14 +642,51 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         if (comp.getKind() == TypeKind.DECLARED
                 && checker.shouldSkipUses(
                         ((AnnotatedDeclaredType) comp).getUnderlyingType().asElement())) {
-            return super.visitArray(type, tree);
+            return scan(type.getComponentType(), componentTypeTree(tree));
         }
 
         if (!visitor.isValidUse(type, tree)) {
             reportInvalidAnnotationsOnUse(type, tree);
         }
 
-        return super.visitArray(type, tree);
+        return scan(type.getComponentType(), componentTypeTree(tree));
+    }
+
+    @Override
+    public Void visitIntersection(AnnotatedIntersectionType type, Tree tree) {
+        Tree typeTree = writtenTypeTree(tree);
+        if (!(typeTree instanceof IntersectionTypeTree)) {
+            return super.visitIntersection(type, tree);
+        }
+        if (hasVisited(type)) {
+            return getVisited(type);
+        }
+        markVisited(type, defaultResult);
+        // Scan each bound of the target type of a cast with its own tree, so that the type
+        // arguments written in it, as in `(List<String> & Serializable) x`, are checked.
+        List<? extends Tree> boundTrees = ((IntersectionTypeTree) typeTree).getBounds();
+        List<AnnotatedTypeMirror> bounds = type.getBounds();
+        assert bounds.size() == boundTrees.size()
+                : "size mismatch for bounds: " + type + " and " + typeTree;
+        for (int i = 0; i < bounds.size(); i++) {
+            scan(bounds.get(i), boundTrees.get(i));
+        }
+        return null;
+    }
+
+    /**
+     * Returns the tree of the component type of the array type that {@code tree} is validated with.
+     * Scanning the component type with its own tree keeps the type and the tree in correspondence,
+     * so that the type arguments written in the component type, as in {@code List<String>[]} or
+     * {@code Outer<String>.Inner[]}, are checked against their bounds.
+     *
+     * @param tree the tree that an array type is validated with
+     * @return the tree of the component type; {@code tree} itself if it does not write the array
+     *     type, as an expression does
+     */
+    private static Tree componentTypeTree(Tree tree) {
+        Tree typeTree = writtenTypeTree(tree);
+        return typeTree instanceof ArrayTypeTree ? ((ArrayTypeTree) typeTree).getType() : tree;
     }
 
     /**
@@ -663,13 +708,22 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *
      * <p>For most tree shapes, each enclosing type checked is read off {@code type}'s own
      * enclosing-type chain ({@link AnnotatedDeclaredType#getEnclosingType()}), matching the
-     * qualifier chain in the tree level for level. The exception is an unqualified class instance
-     * creation (e.g. {@code new Outer<...>.Inner()}): there, {@code type}'s enclosing type is the
-     * *receiver* used to viewpoint-adapt the constructor invocation (see {@link
-     * AnnotatedTypeFactory#getConstructorReceiverType}), which need not be, and need not carry the
-     * annotations of, the type actually written in the {@code new} expression. In that case, every
-     * enclosing type checked is instead derived directly from its own written tree via {@link
-     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}.
+     * qualifier chain in the tree level for level. There are two exceptions, for which an enclosing
+     * type checked is instead derived directly from its own written tree via {@link
+     * AnnotatedTypeFactory#getAnnotatedTypeFromTypeTree}:
+     *
+     * <ul>
+     *   <li>An unqualified class instance creation (e.g. {@code new Outer<...>.Inner()}): there,
+     *       {@code type}'s enclosing type is the *receiver* used to viewpoint-adapt the constructor
+     *       invocation (see {@link AnnotatedTypeFactory#getConstructorReceiverType}), which need
+     *       not be, and need not carry the annotations of, the type actually written in the {@code
+     *       new} expression. This applies to every enclosing type.
+     *   <li>A member class that the tree names through a subclass of the class that declares it
+     *       (e.g. {@code Outer<...>.Sub<...>.Inner} for an {@code Inner} declared in a superclass
+     *       {@code Super<T>} of {@code Sub}): there, {@code type}'s enclosing type is {@code
+     *       Super<...>}, which has neither the type arguments nor the enclosing types that the tree
+     *       writes. This applies from the level of {@code Sub} outward.
+     * </ul>
      *
      * @param type the declared type whose enclosing types should be validated
      * @param tree the tree for {@code type}; besides a type-use tree, this may also be a {@link
@@ -677,7 +731,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      *     {@link NewClassTree} (the instantiated type), matching what {@link
      *     #extractParameterizedTypeTree} accepts
      */
-    protected void validateEnclosingTypeArgs(AnnotatedDeclaredType type, Tree tree) {
+    private void validateEnclosingTypeArgs(AnnotatedDeclaredType type, Tree tree) {
         if (type.getEnclosingType() == null) {
             return;
         }
@@ -689,36 +743,17 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 tree instanceof NewClassTree
                         && ((NewClassTree) tree).getEnclosingExpression() == null;
 
-        // Unwrap the type tree down to the tree that actually names the type: strip a surrounding
-        // VariableTree or AnnotatedTypeTree, unwrap a MethodTree to its return type, a NewClassTree
-        // to its instantiated type, or a TypeCastTree to its target type, then drop a top-level
-        // ParameterizedTypeTree's own type arguments to reach the (possibly qualified) name.
-        Tree nameTree = tree;
-        while (true) {
-            if (nameTree instanceof VariableTree) {
-                nameTree = ((VariableTree) nameTree).getType();
-            } else if (nameTree instanceof AnnotatedTypeTree) {
-                nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
-            } else if (nameTree instanceof MethodTree) {
-                // A constructor has no written return type to unwrap further.
-                nameTree = ((MethodTree) nameTree).getReturnType();
-                if (nameTree == null) {
-                    return;
-                }
-            } else if (nameTree instanceof NewClassTree) {
-                nameTree = ((NewClassTree) nameTree).getIdentifier();
-            } else if (nameTree instanceof TypeCastTree) {
-                nameTree = ((TypeCastTree) nameTree).getType();
-            } else {
-                break;
-            }
-        }
-        // A lambda parameter without a declared type has no type tree.
+        // Unwrap the tree down to the tree that actually names the type: take the written type
+        // tree, then drop a top-level ParameterizedTypeTree's own type arguments to reach the
+        // (possibly qualified) name.
+        Tree nameTree = writtenTypeTree(tree);
+        // A constructor has no written return type, and neither does a lambda parameter without a
+        // declared type.
         if (nameTree == null) {
             return;
         }
         if (nameTree instanceof ParameterizedTypeTree) {
-            nameTree = ((ParameterizedTypeTree) nameTree).getType();
+            nameTree = withoutAnnotations(((ParameterizedTypeTree) nameTree).getType());
         }
 
         // The scan of a declared type also visits its enclosing type, passing the same tree. Then
@@ -741,26 +776,111 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         AnnotatedDeclaredType enclosing = unqualifiedNewClass ? null : type.getEnclosingType();
         while (nameTree instanceof MemberSelectTree) {
             ExpressionTree enclosingTree = ((MemberSelectTree) nameTree).getExpression();
+            if (enclosing != null) {
+                // This is null from the level on at which the tree names an inherited member
+                // class through a subclass.
+                enclosing = asClassOfTree(enclosing, enclosingTree);
+            }
             if (enclosingTree instanceof ParameterizedTypeTree) {
                 ParameterizedTypeTree enclosingParamTree = (ParameterizedTypeTree) enclosingTree;
                 AnnotatedDeclaredType enclosingType =
-                        unqualifiedNewClass
-                                ? (AnnotatedDeclaredType)
+                        enclosing != null
+                                ? enclosing
+                                : (AnnotatedDeclaredType)
                                         atypeFactory.getAnnotatedTypeFromTypeTree(
-                                                enclosingParamTree)
-                                : enclosing;
-                if (enclosingType != null) {
-                    visitParameterizedType(enclosingType, enclosingParamTree);
-                }
+                                                enclosingParamTree);
+                visitParameterizedType(enclosingType, enclosingParamTree);
                 nameTree = enclosingParamTree.getType();
             } else {
                 // A raw or simple-name enclosing type has no argument tree to validate.
                 nameTree = enclosingTree;
             }
-            if (!unqualifiedNewClass) {
-                enclosing = enclosing == null ? null : enclosing.getEnclosingType();
+            // An annotation on the simple name of an enclosing type, as `@Anno` in
+            // `Outer<...>.@Anno Mid<...>.Inner`, wraps the qualified name `Outer<...>.Mid`.
+            nameTree = withoutAnnotations(nameTree);
+            if (enclosing != null) {
+                enclosing = enclosing.getEnclosingType();
             }
         }
+    }
+
+    /**
+     * Returns the type tree that is written for the type that {@code tree} is validated with,
+     * without its top-level annotations: the type of a {@link VariableTree}, the return type of a
+     * {@link MethodTree}, the instantiated type of a {@link NewClassTree}, the target type of a
+     * {@link TypeCastTree}, or the underlying type of an {@link AnnotatedTypeTree}. Any other tree
+     * is returned as it is.
+     *
+     * @param tree a tree that a type is validated with
+     * @return the type tree written in {@code tree}, without its top-level annotations; null if
+     *     {@code tree} is a declaration that has no written type, such as a constructor or an
+     *     implicitly typed lambda parameter
+     */
+    private static @Nullable Tree writtenTypeTree(Tree tree) {
+        Tree typeTree = tree;
+        while (typeTree != null) {
+            if (typeTree instanceof VariableTree) {
+                typeTree = ((VariableTree) typeTree).getType();
+            } else if (typeTree instanceof AnnotatedTypeTree) {
+                typeTree = ((AnnotatedTypeTree) typeTree).getUnderlyingType();
+            } else if (typeTree instanceof MethodTree) {
+                typeTree = ((MethodTree) typeTree).getReturnType();
+            } else if (typeTree instanceof NewClassTree) {
+                typeTree = ((NewClassTree) typeTree).getIdentifier();
+            } else if (typeTree instanceof TypeCastTree) {
+                typeTree = ((TypeCastTree) typeTree).getType();
+            } else {
+                break;
+            }
+        }
+        return typeTree;
+    }
+
+    /**
+     * Returns the type tree that {@code tree} annotates, or {@code tree} itself if it is not an
+     * {@link AnnotatedTypeTree}.
+     *
+     * @param tree a tree
+     * @return {@code tree} without the annotations of an {@link AnnotatedTypeTree}
+     */
+    private static Tree withoutAnnotations(Tree tree) {
+        return tree instanceof AnnotatedTypeTree
+                ? ((AnnotatedTypeTree) tree).getUnderlyingType()
+                : tree;
+    }
+
+    /**
+     * Returns {@code enclosing} as the class that {@code enclosingTree} names. The two differ for a
+     * member class that is inherited from a superclass: javac writes the type of an implicitly
+     * typed lambda parameter whose type is {@code Sub<Integer, String>.Inner}, for an {@code Inner}
+     * declared in {@code Super<T>}, as {@code Super<String>.Inner}, while the enclosing type of the
+     * annotated type is still {@code Sub<Integer, String>}. Viewing it as {@code Super<String>}
+     * keeps its annotations and aligns its type arguments and enclosing types with the tree.
+     *
+     * <p>Conversely, for a written {@code Outer<String>.Sub<String>.Inner}, the enclosing type of
+     * the annotated type is the class that declares {@code Inner}, {@code Super<String>}, while the
+     * tree names its subclass {@code Sub}; then this method returns null.
+     *
+     * @param enclosing an enclosing type of the type that a type tree names
+     * @param enclosingTree the qualifier of the type tree at the level of {@code enclosing}
+     * @return {@code enclosing} as the class that {@code enclosingTree} names, {@code enclosing}
+     *     itself if it is that class or the class cannot be determined, or null if that class is
+     *     not a superclass of {@code enclosing}
+     */
+    private @Nullable AnnotatedDeclaredType asClassOfTree(
+            AnnotatedDeclaredType enclosing, ExpressionTree enclosingTree) {
+        TypeElement treeClass = TypesUtils.getTypeElement(TreeUtils.typeOf(enclosingTree));
+        if (treeClass == null || enclosing.getUnderlyingType().asElement().equals(treeClass)) {
+            return enclosing;
+        }
+        if (!TypesUtils.isErasedSubtype(
+                enclosing.getUnderlyingType(),
+                treeClass.asType(),
+                atypeFactory.getProcessingEnv().getTypeUtils())) {
+            return null;
+        }
+        AnnotatedDeclaredType superType = atypeFactory.getAnnotatedType(treeClass).asUse();
+        return AnnotatedTypes.asSuper(atypeFactory, enclosing, superType);
     }
 
     /**
@@ -911,7 +1031,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @param capturedType {@code type} after capture conversion
      * @param tree the tree for {@code type}
      */
-    protected void checkExplicitSuperBoundWildcards(
+    private void checkExplicitSuperBoundWildcards(
             AnnotatedDeclaredType type,
             AnnotatedDeclaredType capturedType,
             ParameterizedTypeTree tree) {
@@ -983,7 +1103,23 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         if (!areBoundsValid(type.getExtendsBound(), type.getSuperBound())) {
             reportInvalidBounds(type, tree);
         }
-        return super.visitWildcard(type, tree);
+
+        // Scan the explicitly written bound with its own tree, so that the type and the tree
+        // correspond and the type arguments written in the bound, as in `? extends List<String>`
+        // or `? super Outer<String>.Inner`, are checked against their bounds. The other bound is
+        // not written; it is scanned with the wildcard's tree, like both bounds of `?`.
+        Tree extendsBoundTree = tree;
+        Tree superBoundTree = tree;
+        Tree wildcardTree = withoutAnnotations(tree);
+        if (wildcardTree.getKind() == Tree.Kind.EXTENDS_WILDCARD) {
+            extendsBoundTree = ((WildcardTree) wildcardTree).getBound();
+        } else if (wildcardTree.getKind() == Tree.Kind.SUPER_WILDCARD) {
+            superBoundTree = ((WildcardTree) wildcardTree).getBound();
+        }
+        markVisited(type, defaultResult);
+        scan(type.getExtendsBound(), extendsBoundTree);
+        scan(type.getSuperBound(), superBoundTree);
+        return null;
     }
 
     /**
@@ -1089,12 +1225,9 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @see #validateWildcardTargetLocations(AnnotatedWildcardType, Tree)
      * @see #validateVariableTargetLocation(AnnotatedTypeMirror, Tree)
      * @see #validateTargetLocation(AnnotatedTypeMirror, Tree, TypeUseLocation)
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #shouldStripInvalidLocationQualifiers
      */
     protected void validateTypeParameterTargetLocations(AnnotatedTypeVariable type, Tree tree) {
-        if (ignoreTargetLocations
-                || (noQualHasTargetLocations && !shouldStripInvalidLocationQualifiers())) {
+        if (ignoreTargetLocations || noQualHasTargetLocations) {
             return;
         }
 
@@ -1116,11 +1249,6 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                     "type.invalid.annotations.on.location",
                     am.toString(),
                     TypeUseLocation.LOWER_BOUND.toString());
-        }
-
-        if (shouldStripInvalidLocationQualifiers()) {
-            stripInvalidLocationQualifiersFromTypeVariableBounds(
-                    type, type.getUpperBound(), type.getLowerBound(), tree);
         }
     }
 
@@ -1172,10 +1300,8 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @param required the type-use location at which {@code type} appears
      * @return the primary annotations on {@code type} that {@code required} does not permit
      * @see #annotationsDisallowedAtLocation(AnnotatedTypeMirror, Set)
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #shouldStripInvalidLocationQualifiers
      */
-    protected List<AnnotationMirror> annotationsDisallowedAtLocation(
+    private List<AnnotationMirror> annotationsDisallowedAtLocation(
             AnnotatedTypeMirror type, TypeUseLocation required) {
         List<AnnotationMirror> result = Collections.emptyList();
         for (AnnotationMirror am : type.getAnnotations()) {
@@ -1205,9 +1331,8 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @param allowedLocations the type-use locations {@code type} may be annotated at
      * @return the primary annotations on {@code type} that {@code allowedLocations} does not permit
      * @see #annotationsDisallowedAtLocation(AnnotatedTypeMirror, TypeUseLocation)
-     * @see #additionalAnnotationsToStripFromWildcardBound
      */
-    protected List<AnnotationMirror> annotationsDisallowedAtLocation(
+    private List<AnnotationMirror> annotationsDisallowedAtLocation(
             AnnotatedTypeMirror type, Set<TypeUseLocation> allowedLocations) {
         List<AnnotationMirror> result = Collections.emptyList();
         for (AnnotationMirror am : type.getAnnotations()) {
@@ -1252,91 +1377,6 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         }
     }
 
-    /**
-     * Removes from the bounds of a type-variable declaration any primary annotation that its {@link
-     * org.checkerframework.framework.qual.TargetLocations} does not permit at that bound (or that
-     * {@link #additionalAnnotationsToStripFromTypeVariableBound} specifies to strip), then
-     * re-defaults the now-bare positions. Called only when the checker opts in via {@link
-     * #shouldStripInvalidLocationQualifiers}.
-     *
-     * <p>{@code addDefaultAnnotations} fills only positions that are missing an annotation, so it
-     * re-defaults exactly the stripped bound(s) with the correct bound context and leaves every
-     * other qualifier untouched.
-     *
-     * @param type the type-variable declaration whose bounds to fix up and re-default
-     * @param upperBound {@code type}'s upper bound
-     * @param lowerBound {@code type}'s lower bound
-     * @param tree the tree for {@code type}'s declaration
-     * @see #additionalAnnotationsToStripFromTypeVariableBound
-     * @see #validateWildcardTargetLocations
-     * @see #additionalAnnotationsToStripFromWildcardBound
-     * @see #shouldStripInvalidLocationQualifiers
-     */
-    protected void stripInvalidLocationQualifiersFromTypeVariableBounds(
-            AnnotatedTypeVariable type,
-            AnnotatedTypeMirror upperBound,
-            AnnotatedTypeMirror lowerBound,
-            Tree tree) {
-        boolean stripped = false;
-        for (AnnotationMirror am :
-                annotationsDisallowedAtLocation(upperBound, TypeUseLocation.UPPER_BOUND)) {
-            upperBound.removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am :
-                additionalAnnotationsToStripFromTypeVariableBound(
-                        type, tree, upperBound, TypeUseLocation.UPPER_BOUND)) {
-            upperBound.removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am :
-                annotationsDisallowedAtLocation(lowerBound, TypeUseLocation.LOWER_BOUND)) {
-            lowerBound.removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am :
-                additionalAnnotationsToStripFromTypeVariableBound(
-                        type, tree, lowerBound, TypeUseLocation.LOWER_BOUND)) {
-            lowerBound.removeAnnotation(am);
-            stripped = true;
-        }
-        if (stripped) {
-            atypeFactory.addDefaultAnnotations(type);
-        }
-    }
-
-    /**
-     * Returns additional annotations to strip from {@code bound} (one of {@code type}'s upper or
-     * lower bound), beyond whatever {@link #annotationsDisallowedAtLocation(AnnotatedTypeMirror,
-     * TypeUseLocation)} already found. Called only when the checker opts in via {@link
-     * #shouldStripInvalidLocationQualifiers}. The default returns an empty list, so opted-in
-     * checkers whose qualifiers use {@code @TargetLocations} are unaffected ({@code
-     * annotationsDisallowedAtLocation} already covers their case).
-     *
-     * <p>{@code tree} is the type-parameter declaration's own tree (as received by {@link
-     * #visitTypeVariable}). A checker whose validity check is tree-based instead (e.g., it must
-     * tell an explicitly written annotation apart from the same qualifier arriving through
-     * defaulting, which {@code @TargetLocations} cannot express) can override this method, inspect
-     * {@code tree}, and return additional annotations on {@code bound} to strip.
-     *
-     * @param type the type-variable declaration whose bounds are being validated
-     * @param tree the tree for {@code type}'s declaration
-     * @param bound {@code type}'s upper or lower bound
-     * @param location {@link TypeUseLocation#UPPER_BOUND} or {@link TypeUseLocation#LOWER_BOUND}
-     * @return additional annotations on {@code bound} to strip
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #additionalAnnotationsToStripFromWildcardBound
-     * @see #annotationsDisallowedAtLocation(AnnotatedTypeMirror, TypeUseLocation)
-     * @see #shouldStripInvalidLocationQualifiers
-     */
-    protected List<AnnotationMirror> additionalAnnotationsToStripFromTypeVariableBound(
-            AnnotatedTypeVariable type,
-            Tree tree,
-            AnnotatedTypeMirror bound,
-            TypeUseLocation location) {
-        return Collections.emptyList();
-    }
-
     /** The type-use locations permissible for wildcard super bounds. */
     private static final Set<TypeUseLocation> WILDCARD_SUPER_BOUND_LOCATIONS =
             EnumSet.of(
@@ -1374,24 +1414,11 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * @param tree the tree of this type
      * @see #validateVariableTargetLocation(AnnotatedTypeMirror, Tree)
      * @see #validateTargetLocation(AnnotatedTypeMirror, Tree, TypeUseLocation)
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #additionalAnnotationsToStripFromWildcardBound
-     * @see #shouldStripInvalidLocationQualifiers
      */
     protected void validateWildcardTargetLocations(AnnotatedWildcardType type, Tree tree) {
-        // noQualHasTargetLocations is a pure optimization for the common case (skip a check that
-        // can never find anything). It must not also skip a checker that has opted in to
-        // stripping via shouldStripInvalidLocationQualifiers: such a checker may override
-        // additionalAnnotationsToStripFromWildcardBound with its own tree-based detection,
-        // independent of
-        // @TargetLocations, in which case no qualifier having @TargetLocations says nothing about
-        // whether there is something to detect and strip.
-        if (ignoreTargetLocations
-                || (noQualHasTargetLocations && !shouldStripInvalidLocationQualifiers())) {
+        if (ignoreTargetLocations || noQualHasTargetLocations) {
             return;
         }
-
-        boolean strip = shouldStripInvalidLocationQualifiers();
 
         List<AnnotationMirror> superDisallowed =
                 annotationsDisallowedAtLocation(
@@ -1411,119 +1438,6 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                     am.toString(),
                     "EXTENDS_WILDCARD");
         }
-
-        if (strip) {
-            // Make the location-invalid qualifiers inert: remove them and re-default the now-bare
-            // bounds. addDefaultAnnotations only fills positions missing an annotation, so it
-            // re-defaults exactly the stripped bound(s) and leaves every other qualifier untouched.
-            // visitWildcard runs this before areBoundsValid, so no bound.type.incompatible cascade
-            // is reported for the stripped qualifier.
-            stripInvalidLocationQualifiersFromWildcardBounds(
-                    type, tree, superDisallowed, extendsDisallowed);
-        }
-    }
-
-    /**
-     * Removes from the bounds of a wildcard type any primary annotation that its {@link
-     * org.checkerframework.framework.qual.TargetLocations} does not permit at that bound (or that
-     * {@link #additionalAnnotationsToStripFromWildcardBound} specifies to strip), then re-defaults
-     * the now-bare positions. Called only when the checker opts in via {@link
-     * #shouldStripInvalidLocationQualifiers}.
-     *
-     * <p>{@code addDefaultAnnotations} fills only positions that are missing an annotation, so it
-     * re-defaults exactly the stripped bound(s) with the correct bound context and leaves every
-     * other qualifier untouched.
-     *
-     * @param type the wildcard type whose bounds to fix up and re-default
-     * @param tree the tree for {@code type}
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #additionalAnnotationsToStripFromWildcardBound
-     * @see #shouldStripInvalidLocationQualifiers
-     */
-    protected void stripInvalidLocationQualifiersFromWildcardBounds(
-            AnnotatedWildcardType type, Tree tree) {
-        List<AnnotationMirror> superDisallowed =
-                annotationsDisallowedAtLocation(
-                        type.getSuperBound(), WILDCARD_SUPER_BOUND_LOCATIONS);
-        List<AnnotationMirror> extendsDisallowed =
-                annotationsDisallowedAtLocation(
-                        type.getExtendsBound(), WILDCARD_EXTENDS_BOUND_LOCATIONS);
-        stripInvalidLocationQualifiersFromWildcardBounds(
-                type, tree, superDisallowed, extendsDisallowed);
-    }
-
-    /**
-     * Strips the specified disallowed annotations from the bounds of a wildcard type.
-     *
-     * @param type the wildcard type
-     * @param tree the tree for the wildcard type
-     * @param superDisallowed annotations to remove from the super bound
-     * @param extendsDisallowed annotations to remove from the extends bound
-     */
-    private void stripInvalidLocationQualifiersFromWildcardBounds(
-            AnnotatedWildcardType type,
-            Tree tree,
-            List<AnnotationMirror> superDisallowed,
-            List<AnnotationMirror> extendsDisallowed) {
-        boolean stripped = false;
-        for (AnnotationMirror am : superDisallowed) {
-            type.getSuperBound().removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am :
-                additionalAnnotationsToStripFromWildcardBound(
-                        type, tree, type.getSuperBound(), WILDCARD_SUPER_BOUND_LOCATIONS)) {
-            type.getSuperBound().removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am : extendsDisallowed) {
-            type.getExtendsBound().removeAnnotation(am);
-            stripped = true;
-        }
-        for (AnnotationMirror am :
-                additionalAnnotationsToStripFromWildcardBound(
-                        type, tree, type.getExtendsBound(), WILDCARD_EXTENDS_BOUND_LOCATIONS)) {
-            type.getExtendsBound().removeAnnotation(am);
-            stripped = true;
-        }
-        if (stripped) {
-            atypeFactory.addDefaultAnnotations(type);
-        }
-    }
-
-    /**
-     * Returns additional annotations to strip from {@code bound} (one of {@code type}'s super or
-     * extends bound), beyond whatever {@link #annotationsDisallowedAtLocation(AnnotatedTypeMirror,
-     * Set)} already found. Called only when the checker opts in via {@link
-     * #shouldStripInvalidLocationQualifiers}. The default returns an empty list, so opted-in
-     * checkers whose qualifiers use {@code @TargetLocations} are unaffected ({@code
-     * annotationsDisallowedAtLocation} already covers their case, for both reporting and
-     * stripping).
-     *
-     * <p>{@code type} and {@code tree} let a checker whose validity check is tree-based instead
-     * (e.g., it must tell an explicitly written annotation apart from the same qualifier arriving
-     * through defaulting, which {@code @TargetLocations} cannot express) decide independently what
-     * to strip, without also triggering {@code annotationsDisallowedAtLocation}'s {@code
-     * type.invalid.annotations.on.location} report for annotations the checker already reports
-     * through its own, more specific mechanism.
-     *
-     * @param type the wildcard type being validated
-     * @param tree the tree for {@code type}
-     * @param bound {@code type}'s super or extends bound
-     * @param allowedLocations the type-use locations {@code bound} may be annotated at
-     * @return additional annotations on {@code bound} to strip
-     * @see #stripInvalidLocationQualifiersFromTypeVariableBounds
-     * @see #additionalAnnotationsToStripFromTypeVariableBound
-     * @see #validateWildcardTargetLocations
-     * @see #annotationsDisallowedAtLocation(AnnotatedTypeMirror, Set)
-     * @see #shouldStripInvalidLocationQualifiers
-     */
-    protected List<AnnotationMirror> additionalAnnotationsToStripFromWildcardBound(
-            AnnotatedWildcardType type,
-            Tree tree,
-            AnnotatedTypeMirror bound,
-            Set<TypeUseLocation> allowedLocations) {
-        return Collections.emptyList();
     }
 
     /**

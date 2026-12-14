@@ -39,6 +39,13 @@ parsers, framework vs. checker build files, `addAnnotations` vs.
 you have checked the other. "Binary and text parsing should behave
 equivalently" is a standing requirement, not a nice-to-have.
 
+A method reference and the equivalent lambda are such a pair. When a change
+affects how method references are checked, run both forms on the branch and on
+master (`C::m` with `x -> x.m()`, `c::m` with `() -> c.m()`) and make them
+agree: both accepted, or both rejected for the same reason, though the error
+keys differ. Comparing the two forms found both the false positives of the
+Lock Checker's `@GuardSatisfied` receiver fix and a false negative they share.
+
 ## Review scope includes the already-committed code, not just the diff
 
 Requests to review "this branch" mean the branch's whole contribution,
@@ -50,7 +57,11 @@ Do not scope a review to `git diff HEAD~1` when asked about a branch. Use
 ## Prove the test fails without the fix
 
 A test added alongside a fix is not evidence until it has been seen to fail.
-Revert only the source change, keep the test, and run it. This is cheap and it
+Revert only the source change, keep the test, and run it. If later commits
+changed the same code and the revert conflicts, disable only the core of the
+fix instead, for example with an early return. When the failure is a crash,
+put each case in its own file: a crash stops the checking of the rest of the
+file, which hides whether the later cases fail. This is cheap and it
 has repeatedly found tests that could never fail:
 
 - A nullness test asserted "the written `@DefaultQualifier` wins" using
@@ -74,6 +85,39 @@ ignored for years rather than a defect in the code under test. Check what a
 suite actually ran, not just that it was green: jtreg prints
 `did not match keywords` and `did not meet platform requirements` counts, and
 each `.jtr` file records the `@requires` it evaluated.
+
+## A change that relaxes a check: look for false negatives
+
+A fix for a false positive usually works by skipping something: a bound, a
+constraint, a subtype check, a qualifier comparison. Its tests show that the
+false positive is gone; nothing shows what else the skipped part was catching.
+Before calling such a change done, try to write a program that javac accepts
+and on which the change makes the checker miss an error; run each candidate on
+master too. Also look for crashes and new false
+positives from the state the skip leaves behind, such as a type that still
+mentions an unresolved type variable.
+
+On #2778 (skipping a captured upper bound in type argument inference) such a
+search found a crash and a new false positive that the PR's own tests did not
+show.
+
+Report an error that master also misses as pre-existing, not as a regression.
+When master reports an error that the branch does not, check the corrected
+variant of the program on master: if master rejects that too, its error was the
+false positive being fixed, not a caught bug.
+
+## Debugging a checker failure
+
+- **A crash in type argument inference** is reported as a warning by default.
+  Run with `-AconvertTypeArgInferenceCrashToWarning=false -AprintErrorStack`
+  to get the stack trace instead.
+- **A false positive that disappears with `-Aignorejdkastub`** may come from
+  a package-level `@DefaultQualifier` in one of the annotated JDK's
+  `package-info.java` files rather than from a stub-parser bug. Search those
+  files for the qualifier before tracing the parser. For example, the Map Key
+  Checker's annotated JDK defaults type-parameter lower bounds to
+  `@KeyForBottom` in nine `java.*` packages, and that default, not the parser,
+  caused false positives for captured JDK types.
 
 ## A hypothesis is not a finding
 
@@ -197,6 +241,10 @@ your change doing its job before dismissing it.
   For issue text: "Give me markdown text for the follow-up issue so that I can
   file it."
 - **Rank by severity**, correctness above cleanup.
+- **Review the final diff before signing off.** Applying review findings
+  changes the code, so a sign-off on the earlier version does not cover it.
+  Send the fixed diff back to the reviewer, with the earlier findings and how
+  each was addressed, and ask for a verdict on that version.
 - **Neutral tone.** "Why the harsh words?" — describe the defect, not the
   author's judgment. No marketing language in the other direction either.
 - **Ask which branch/PR a fix belongs in** rather than assuming; the repo

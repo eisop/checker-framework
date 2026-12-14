@@ -4,6 +4,7 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -288,6 +289,26 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
         // would throw an error, since o is not a subtype of @MustCall("bar"). However, since foo
         // cannot take ownership of its receiver, it does not matter what it 'thinks' the @MustCall
         // methods of the receiver are. Hence, it is always sound to skip this check.
+        return true;
+    }
+
+    /**
+     * Skips the receiver subtype check of a method reference, as {@link
+     * #skipReceiverSubtypeCheck(MethodInvocationTree, AnnotatedTypeMirror, AnnotatedTypeMirror)}
+     * does for a method invocation: the referenced method cannot take ownership of its receiver, so
+     * the must-call obligations that it declares for its receiver do not matter. This holds for
+     * every kind of method reference that has a receiver.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true
+     */
+    @Override
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
         return true;
     }
 

@@ -159,7 +159,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             case DECLARED:
             // An ERROR type is a class whose class file is not on the classpath.  javac reported no
             // error, because it completes such a symbol lazily and never needs it, so treat the
-            // type like any other declared type.  See eisop issue 2094 and typetools issue 8055.
+            // type like any other declared type.
             case ERROR:
                 result =
                         new AnnotatedDeclaredType((DeclaredType) type, atypeFactory, isDeclaration);
@@ -1166,7 +1166,11 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             isUnderlyingTypeRaw =
                     !declty.getTypeArguments().isEmpty() && type.getTypeArguments().isEmpty();
 
-            TypeMirror encl = type.getEnclosingType();
+            // For an inner class instance creation such as `t.new Inner()`, the enclosing type can
+            // be a type variable or an intersection type.
+            TypeMirror encl =
+                    TypesUtils.enclosingTypeAsDeclaringClass(
+                            type.getEnclosingType(), typeelem, atypeFactory.getProcessingEnv());
             if (encl.getKind() == TypeKind.DECLARED) {
                 this.enclosingType =
                         (AnnotatedDeclaredType) createType(encl, atypeFactory, declaration);
@@ -1221,7 +1225,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             // MyClass<T extends List<T>>, then the type variable is a declaration, i.e. the first
             // T, but the reference to the type variable is a use, i.e. the second T.  When "this"
             // is converted to a use, then both type variables are uses and should be the same
-            // object.
+            // object; a reference with a primary annotation, as @Nullable T, is a qualified copy
+            // with that annotation instead, which shares the components of the type variable.
             // The code below does this.
             List<AnnotatedTypeMirror> resultTypeArgs = result.getTypeArguments();
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(resultTypeArgs.size());
@@ -1229,15 +1234,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
                 mapping.put(typeVar.getUnderlyingType(), typeVar);
             }
-            for (AnnotatedTypeMirror typeArg : resultTypeArgs) {
-                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
-                AnnotatedTypeMirror upperBound =
-                        atypeFactory
-                                .getTypeVarSubstitutor()
-                                .substituteWithoutCopyingTypeArguments(
-                                        mapping, typeVar.getUpperBound());
-                typeVar.setUpperBound(upperBound);
-            }
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(mapping, resultTypeArgs);
 
             return result;
         }
@@ -1306,13 +1305,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                     typeArgs.add(atmWild);
                     typeParameterToWildcard.put(typeParameterVar, atmWild);
                 }
-                TypeVariableSubstitutor suber = atypeFactory.getTypeVarSubstitutor();
-                for (AnnotatedTypeMirror atm : typeArgs) {
-                    AnnotatedWildcardType wildcardType = (AnnotatedWildcardType) atm;
-                    wildcardType.setExtendsBound(
-                            suber.substituteWithoutCopyingTypeArguments(
-                                    typeParameterToWildcard, wildcardType.getExtendsBound()));
-                }
+                atypeFactory
+                        .getTypeVarSubstitutor()
+                        .substituteInBoundsWithoutCopyingTypeArguments(
+                                typeParameterToWildcard, typeArgs);
             } else if (isDeclaration()) {
                 for (TypeMirror javaTypeArg : javaTypeArgs) {
                     AnnotatedTypeMirror typeArg =
@@ -2112,15 +2108,22 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             return shallowCopy(true);
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * <p>The erasure of an array type {@code T[]} is {@code |T|[]}. The underlying type is
+         * erased along with the component type, so that the two agree: the erasure of {@code
+         * List<String>[]} has the underlying type {@code List[]}.
+         *
+         * @return the erasure of this array type
+         */
         @Override
         public AnnotatedArrayType getErased() {
-            // IMPORTANT NOTE: The returned type is a fresh Object because
-            // the componentType is the only component of arrays and the
-            // call to getErased will return a fresh object.
-            // | T[ ] | = |T| [ ]
-            AnnotatedArrayType at = shallowCopy();
-            AnnotatedTypeMirror ct = at.getComponentType().getErased();
-            at.setComponentType(ct);
+            AnnotatedArrayType at =
+                    new AnnotatedArrayType(
+                            (ArrayType) atypeFactory.types.erasure(underlyingType), atypeFactory);
+            at.addAnnotations(this.getAnnotationsField());
+            at.setComponentType(getComponentType().getErased());
             return at;
         }
     }
@@ -2232,11 +2235,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             result.declaration = false;
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(4);
             mapping.put(getUnderlyingType(), result);
-            AnnotatedTypeMirror upperBound =
-                    atypeFactory
-                            .getTypeVarSubstitutor()
-                            .substituteWithoutCopyingTypeArguments(mapping, result.getUpperBound());
-            result.setUpperBound(upperBound);
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(
+                            mapping, Collections.singletonList(result));
 
             return result;
         }
@@ -3009,6 +3011,19 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         @Override
         public AnnotatedIntersectionType shallowCopy() {
             return shallowCopy(true);
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>The erasure of an intersection type {@code A & B} is {@code |A|}, the erasure of its
+         * first bound.
+         *
+         * @return the erasure of the first bound of this intersection type
+         */
+        @Override
+        public AnnotatedTypeMirror getErased() {
+            return getBounds().get(0).getErased();
         }
 
         /**

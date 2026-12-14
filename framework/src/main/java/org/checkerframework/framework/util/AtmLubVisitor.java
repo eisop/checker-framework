@@ -26,6 +26,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * Helper class to compute the least upper bound of two AnnotatedTypeMirrors.
@@ -231,6 +232,41 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
+     * Returns true if {@code typeArg} is a subtype of the erasure of {@code lub}, the relationship
+     * that {@link AnnotatedTypes#asSuper} requires to view {@code typeArg} as {@code lub}. A
+     * wildcard stands for its extends bound, which asSuper visits. Two wildcards need no check,
+     * since asSuper allows the extends bound of a wildcard to be a supertype of the bound of the
+     * type parameter. A type variable {@code typeArg} is not erased, so that all of its bounds
+     * count: for {@code T extends I & J}, {@code T} is a subtype of {@code J}, but its erasure
+     * {@code I} is not.
+     *
+     * @param typeArg a type argument of an operand of the lub
+     * @param lub the corresponding type argument of the lub
+     * @return true if {@code typeArg} is a subtype of the erasure of {@code lub}
+     */
+    private boolean isSubtypeOfErasedLub(AnnotatedTypeMirror typeArg, AnnotatedTypeMirror lub) {
+        if (typeArg.getKind() == TypeKind.WILDCARD && lub.getKind() == TypeKind.WILDCARD) {
+            return true;
+        }
+        Types types = atypeFactory.getProcessingEnv().getTypeUtils();
+        return types.isSubtype(upperBound(typeArg), types.erasure(upperBound(lub)));
+    }
+
+    /**
+     * Returns the Java type of the extends bound of {@code type} if it is a wildcard, and otherwise
+     * the Java type of {@code type}.
+     *
+     * @param type a type argument
+     * @return the Java type of the extends bound of {@code type} if it is a wildcard, and otherwise
+     *     the Java type of {@code type}
+     */
+    private static TypeMirror upperBound(AnnotatedTypeMirror type) {
+        return type.getKind() == TypeKind.WILDCARD
+                ? ((AnnotatedWildcardType) type).getExtendsBound().getUnderlyingType()
+                : type.getUnderlyingType();
+    }
+
+    /**
      * Annotate the least upper bound of two type arguments.
      *
      * @param type1 the first type argument
@@ -250,6 +286,22 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             // issue 703.
             if (lub.getKind() == TypeKind.WILDCARD) {
                 ((AnnotatedWildcardType) lub).setTypeArgOfRawType();
+            }
+            return;
+        }
+
+        if (!isSubtypeOfErasedLub(type1, lub) || !isSubtypeOfErasedLub(type2, lub)) {
+            // javac computed the lub for operands that it considers members of a raw type, but
+            // the Checker Framework knows type arguments that are not subtypes of javac's lub.
+            // As asSuper does for a type argument of a raw type, use the lub of the annotations
+            // of the type arguments.
+            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+                lub.replaceAnnotation(
+                        qualHierarchy.leastUpperBoundShallow(
+                                type1.getEffectiveAnnotationInHierarchy(top),
+                                type1.getUnderlyingType(),
+                                type2.getEffectiveAnnotationInHierarchy(top),
+                                type2.getUnderlyingType()));
             }
             return;
         }
@@ -285,7 +337,11 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
                     lubWildcard.getSuperBound(),
                     lubWildcard.getExtendsBound());
         } else if (lub.getKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable((TypeVariable) lub.getUnderlyingType())) {
+                && TypesUtils.isCapturedTypeVariable((TypeVariable) lub.getUnderlyingType())
+                && !isSameTypeVariable(type1AsLub, type2AsLub)) {
+            // Two uses of the same captured type variable are not treated as the wildcard it was
+            // captured from: their lub is computed as for any other type variable, so that the lub
+            // of Box<CAP> and Box<@Nullable CAP> is Box<@Nullable CAP>.
             if (visited(lub)) {
                 return;
             }
@@ -306,6 +362,35 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
         }
     }
 
+    /**
+     * Returns true if the two types are uses of the same type variable.
+     *
+     * @param type1 a type
+     * @param type2 a type
+     * @return true if both types are uses of the same type variable
+     */
+    private boolean isSameTypeVariable(AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
+        return type1.getKind() == TypeKind.TYPEVAR
+                && type2.getKind() == TypeKind.TYPEVAR
+                && AnnotatedTypes.haveSameDeclaration(
+                        atypeFactory.getProcessingEnv().getTypeUtils(),
+                        (AnnotatedTypeVariable) type1,
+                        (AnnotatedTypeVariable) type2);
+    }
+
+    /**
+     * Sets the bounds of {@code lubLowerBound} and {@code lubUpperBound}, the bounds of a wildcard
+     * or captured type variable in the lub, from the bounds of the corresponding type arguments of
+     * the two types: the upper bound is their lub, and the primary annotations of the lower bound
+     * are the glb of those of the two lower bounds.
+     *
+     * @param type1LowerBound the lower bound of the type argument of the first type
+     * @param type1UpperBound the upper bound of the type argument of the first type
+     * @param type2LowerBound the lower bound of the type argument of the second type
+     * @param type2UpperBound the upper bound of the type argument of the second type
+     * @param lubLowerBound the lower bound of the type argument of the lub; side-effected
+     * @param lubUpperBound the upper bound of the type argument of the lub; side-effected
+     */
     private void lubWildcard(
             AnnotatedTypeMirror type1LowerBound,
             AnnotatedTypeMirror type1UpperBound,
@@ -369,6 +454,15 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
         return null;
     }
 
+    /**
+     * Sets the primary annotations of {@code lub}, the lub of two type variables or wildcards, in
+     * each hierarchy in which neither type is below the other: the lub of their effective upper
+     * bounds.
+     *
+     * @param type1 a type variable or wildcard
+     * @param type2 a type variable or wildcard
+     * @param lub the lub of {@code type1} and {@code type2}; side-effected
+     */
     private void lubPrimaryOnBoundedType(
             AnnotatedTypeMirror type1, AnnotatedTypeMirror type2, AnnotatedTypeMirror lub) {
         // For each hierarchy, if type1 is not a subtype of type2 and type2 is not a

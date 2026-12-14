@@ -1,10 +1,15 @@
 package org.checkerframework.framework.util;
 
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
@@ -31,6 +36,10 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.DeconstructionPatternUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.PatternCaseLabelUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.SwitchExpressionUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 import org.plumelib.util.StringsPlume;
@@ -49,12 +58,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -77,21 +89,40 @@ public class AnnotatedTypes {
 
     /**
      * Returns the innermost of {@code type} and its enclosing types whose erasure is a subtype of
-     * the erasure of {@code enclosingClass}, or null if there is none. Applied to the type of
-     * {@code this}, it gives the type of the enclosing instance of an inner class of {@code
-     * enclosingClass} that is created without an explicit enclosing instance (JLS 15.9.2).
+     * the erasure of {@code supertype}, or null if there is none or {@code type} is null. For
+     * example, applied to the type of {@code this} and the class that encloses an inner class, it
+     * gives the type of the enclosing instance of the inner class when it is created without an
+     * explicit enclosing instance (JLS 15.9.2).
      *
-     * @param type a type, typically the type of {@code this}
-     * @param enclosingClass the type of the class that encloses the inner class
+     * @param type a type, typically the type of {@code this}, or null
+     * @param supertype a class or interface type
      * @param types the type utilities
      * @return the innermost of {@code type} and its enclosing types that is a subtype of {@code
-     *     enclosingClass}, or null if there is none
+     *     supertype}, or null if there is none
      */
     public static @Nullable AnnotatedDeclaredType innermostEnclosingSubtype(
-            AnnotatedDeclaredType type, TypeMirror enclosingClass, Types types) {
+            @Nullable AnnotatedDeclaredType type, TypeMirror supertype, Types types) {
         AnnotatedDeclaredType result = type;
         while (result != null
-                && !TypesUtils.isErasedSubtype(result.getUnderlyingType(), enclosingClass, types)) {
+                && !TypesUtils.isErasedSubtype(result.getUnderlyingType(), supertype, types)) {
+            result = result.getEnclosingType();
+        }
+        return result;
+    }
+
+    /**
+     * Returns {@code type} or its enclosing type, at any depth, whose class is {@code classElt}, or
+     * null if there is none or {@code type} is null.
+     *
+     * @param type a type, or null
+     * @param classElt a class
+     * @return {@code type} or its enclosing type whose class is {@code classElt}, or null if there
+     *     is none
+     */
+    public static @Nullable AnnotatedDeclaredType enclosingTypeOfClass(
+            @Nullable AnnotatedDeclaredType type, TypeElement classElt) {
+        AnnotatedDeclaredType result = type;
+        while (result != null && !result.getUnderlyingType().asElement().equals(classElt)) {
             result = result.getEnclosingType();
         }
         return result;
@@ -259,18 +290,19 @@ public class AnnotatedTypes {
      * superType}, then this method returns the result of calling {@code asSuper(atypeFactory, type,
      * superType)}.
      *
-     * <p>If the underlying type of an enclosing of {@code type} is a subtype of the underlying type
-     * of {@code superType}, then this method returns the result of calling {@code
-     * asSuper(atypeFactory, type.getEnclosingType(), superType)}.
+     * <p>Otherwise, if the underlying type of an enclosing type of {@code type} is a subtype of the
+     * underlying type of {@code superType}, then this method returns the result of calling {@code
+     * asSuper} on the innermost such enclosing type and {@code superType}.
      *
-     * <p>Otherwise, throws {@link BugInCF}.
+     * <p>Otherwise, returns {@code superType} itself.
      *
      * @param types types utils
      * @param atypeFactory the type factory
      * @param type a type
      * @param superType a supertype of {@code type} or a supertype of an enclosing type of {@code
      *     type}
-     * @return {@code type} or an enclosing type of {@code type} as {@code superType}
+     * @return {@code type} or an enclosing type of {@code type} as {@code superType}, or {@code
+     *     superType} if there is none
      */
     private static AnnotatedTypeMirror asOuterSuper(
             Types types,
@@ -278,23 +310,14 @@ public class AnnotatedTypes {
             AnnotatedTypeMirror type,
             AnnotatedTypeMirror superType) {
         if (type.getKind() == TypeKind.DECLARED) {
-            AnnotatedDeclaredType dt = (AnnotatedDeclaredType) type;
-            AnnotatedDeclaredType enclosingType = dt;
-            TypeMirror superTypeMirror = types.erasure(superType.getUnderlyingType());
-            while (enclosingType != null) {
-                TypeMirror enclosingTypeMirror = types.erasure(enclosingType.getUnderlyingType());
-                if (types.isSubtype(enclosingTypeMirror, superTypeMirror)) {
-                    dt = enclosingType;
-                    break;
-                }
-                enclosingType = enclosingType.getEnclosingType();
-            }
-            if (enclosingType == null) {
+            AnnotatedDeclaredType dt =
+                    innermostEnclosingSubtype(
+                            (AnnotatedDeclaredType) type, superType.getUnderlyingType(), types);
+            if (dt == null) {
                 // TODO: work around a failure in guava that happens without this hack.
-                // throw new BugInCF("Enclosing type not found %s %s", dt, superType);
+                // throw new BugInCF(
+                //         "Enclosing type not found: type: %s supertype: %s", type, superType);
                 return superType;
-                //  throw new BugInCF(
-                //          "Enclosing type not found: type: %s supertype: %s", dt, superType);
             }
             return asSuper(atypeFactory, dt, superType);
         }
@@ -456,6 +479,16 @@ public class AnnotatedTypes {
                         ((AnnotatedIntersectionType) receiverType).getBounds()) {
                     if (TypesUtils.isErasedSubtype(
                             bound.getUnderlyingType(), enclosingElementType, types)) {
+                        // A member of an intersection type with a raw bound is erased, as a
+                        // member of the raw type is.
+                        if (bound.getKind() == TypeKind.DECLARED
+                                && isRawCall(
+                                        (AnnotatedDeclaredType) bound,
+                                        member,
+                                        types,
+                                        atypeFactory.getProcessingEnv())) {
+                            return memberType.getErased();
+                        }
                         result =
                                 substituteTypeVariables(
                                         types,
@@ -471,7 +504,7 @@ public class AnnotatedTypes {
                         types, atypeFactory, receiverType, member, memberType);
             case DECLARED:
                 AnnotatedDeclaredType receiverTypeDT = (AnnotatedDeclaredType) receiverType;
-                if (isRawCall(receiverTypeDT, member, types)) {
+                if (isRawCall(receiverTypeDT, member, types, atypeFactory.getProcessingEnv())) {
                     return memberType.getErased();
                 }
                 return substituteTypeVariables(
@@ -482,45 +515,57 @@ public class AnnotatedTypes {
     }
 
     /**
-     * Is the call to {@code method} with {@code receiver} raw?
+     * Returns true if {@code member}, accessed through {@code receiver}, is a member of a raw type
+     * and so has the erasure of its declared type.
      *
-     * @param receiver type of the receiver of the call
-     * @param method the element of a method or constructor
+     * @param receiver type of the receiver
+     * @param member the element of a field, method, or constructor
      * @param types type utilities
-     * @return true if the call to {@code method} with {@code receiver} raw
+     * @param env the processing environment
+     * @return true if {@code member}, accessed through {@code receiver}, is a member of a raw type
      */
-    private static boolean isRawCall(AnnotatedDeclaredType receiver, Element method, Types types) {
+    private static boolean isRawCall(
+            AnnotatedDeclaredType receiver,
+            Element member,
+            Types types,
+            ProcessingEnvironment env) {
         // Section 4.8, "Raw Types".
         // (https://docs.oracle.com/javase/specs/jls/se11/html/jls-4.html#jls-4.8)
         //
         // The type of a constructor (§8.8), instance method (8.4, 9.4), or non-static field
         // (8.3) of a raw type C that is not inherited from its superclasses or superinterfaces
         // is the raw type that corresponds to the erasure of its type in the generic declaration
-        // corresponding to C.
-        if (method.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
-            return receiver.isUnderlyingTypeRaw();
+        // corresponding to C. The superclasses and superinterfaces of a raw type are the erasures
+        // of the superclasses and superinterfaces of its generic declaration, so an inherited
+        // member is erased, too.
+        if (member.getEnclosingElement().equals(receiver.getUnderlyingType().asElement())) {
+            return TypesUtils.isRawOrMemberOfRaw(receiver.getUnderlyingType());
+        }
+
+        // A member inherited from a raw supertype has the type of the member of that raw type, so
+        // it is erased, too. For example, in `class Sub extends Box`, the method `T pick(T)` of
+        // `Box<T>` has the type `Object pick(Object)`, also when the receiver is `this`.
+        if (!InternalUtils.isInitName(member.getSimpleName())) {
+            TypeMirror declaringClassType = member.getEnclosingElement().asType();
+            // A class that has no type parameters and is not an inner class of a generic class,
+            // such as Object, is never raw.
+            if (!TypesUtils.isParameterizedType(declaringClassType)) {
+                return false;
+            }
+            TypeMirror declaringType =
+                    TypesUtils.asSuper(receiver.getUnderlyingType(), declaringClassType, env);
+            return declaringType != null && TypesUtils.isRawOrMemberOfRaw(declaringType);
         }
 
         // The below is checking for a super() call where the super type is a raw type.
         // See framework/tests/all-systems/RawSuper.java for an example.
-        if (InternalUtils.isInitName(method.getSimpleName())) {
-            ExecutableElement constructor = (ExecutableElement) method;
-            TypeMirror constructorClass = types.erasure(constructor.getEnclosingElement().asType());
-            TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
-            while (!types.isSameType(types.erasure(directSuper), constructorClass)
-                    && !TypesUtils.isObject(directSuper)) {
-                directSuper = types.directSupertypes(directSuper).get(0);
-            }
-            if (directSuper.getKind() == TypeKind.DECLARED) {
-                DeclaredType declaredType = (DeclaredType) directSuper;
-                TypeElement typeelem = (TypeElement) declaredType.asElement();
-                DeclaredType declty = (DeclaredType) typeelem.asType();
-                return !declty.getTypeArguments().isEmpty()
-                        && declaredType.getTypeArguments().isEmpty();
-            }
+        Element constructorClass = member.getEnclosingElement();
+        TypeMirror directSuper = types.directSupertypes(receiver.getUnderlyingType()).get(0);
+        while (!constructorClass.equals(TypesUtils.getTypeElement(directSuper))
+                && !TypesUtils.isObject(directSuper)) {
+            directSuper = types.directSupertypes(directSuper).get(0);
         }
-
-        return false;
+        return TypesUtils.isRawOrMemberOfRaw(directSuper);
     }
 
     /**
@@ -549,17 +594,66 @@ public class AnnotatedTypes {
         DeclaredType enclosingType = (DeclaredType) enclosingClassOfMember.asType();
         Map<TypeVariable, AnnotatedTypeMirror> mappings = new HashMap<>();
 
-        // Look for all enclosing types that have type variables
-        // and collect type to be substituted for those type variables
-        while (enclosingType != null) {
-            TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
-            addTypeVarMappings(types, atypeFactory, receiverType, enclosingTypeElement, mappings);
-            if (enclosingType.getEnclosingType() != null
-                    && enclosingType.getEnclosingType().getKind() == TypeKind.DECLARED) {
-                enclosingType = (DeclaredType) enclosingType.getEnclosingType();
-            } else {
-                enclosingType = null;
+        // The number of classes, from enclosingClassOfMember outwards, up to and including the
+        // outermost class that has type parameters.
+        int levels = 0;
+        int depth = 0;
+        for (DeclaredType dt = enclosingType; dt != null; dt = enclosingDeclaredType(dt)) {
+            depth++;
+            if (!dt.getTypeArguments().isEmpty()) {
+                levels = depth;
             }
+        }
+
+        // Look for all enclosing types that have type variables
+        // and collect type to be substituted for those type variables.
+        // As in javac's Types#memberType, the type arguments for the type variables of an outer
+        // class come from the enclosing type of the base type that was found for the class
+        // nested in it.  Searching from the receiver type again is wrong if an inner class is a
+        // subclass of its own outer class.
+        AnnotatedTypeMirror outer = receiverType;
+        for (int i = 0; i < levels; i++) {
+            TypeElement enclosingTypeElement = (TypeElement) enclosingType.asElement();
+            if (enclosingTypeElement.getTypeParameters().isEmpty()
+                    && outer.getKind() == TypeKind.DECLARED
+                    && ((AnnotatedDeclaredType) outer)
+                            .getUnderlyingType()
+                            .asElement()
+                            .equals(enclosingTypeElement)
+                    && ((AnnotatedDeclaredType) outer).getEnclosingType() != null) {
+                // outer is the class itself, which has no type parameters: its enclosing type is
+                // the base for the next level.  This is the common case of a member of a
+                // non-generic inner class, such as an iterator, of a generic class.
+                outer = ((AnnotatedDeclaredType) outer).getEnclosingType();
+                enclosingType = enclosingDeclaredType(enclosingType);
+                continue;
+            }
+            AnnotatedDeclaredType enclosingDecl =
+                    atypeFactory.getAnnotatedType(enclosingTypeElement);
+            AnnotatedTypeMirror base = asOuterSuper(types, atypeFactory, outer, enclosingDecl);
+            if (!enclosingTypeElement.getTypeParameters().isEmpty()) {
+                addTypeVarMappings(
+                        atypeFactory,
+                        receiverType,
+                        enclosingDecl,
+                        (AnnotatedDeclaredType) base,
+                        mappings);
+            }
+            // asOuterSuper returns its last argument if neither outer nor one of its enclosing
+            // types is a subtype of it.  For example, the receiver type of the constructor of an
+            // inner class is the type of the enclosing instance.  Then continue the search from
+            // the same type.
+            @SuppressWarnings("interning:not.interned") // asOuterSuper returns its argument.
+            boolean found = base != enclosingDecl;
+            if (found) {
+                AnnotatedDeclaredType baseEnclosing =
+                        base.getKind() == TypeKind.DECLARED
+                                ? ((AnnotatedDeclaredType) base).getEnclosingType()
+                                : null;
+                // Without an enclosing type, search from the receiver type.
+                outer = baseEnclosing != null ? baseEnclosing : receiverType;
+            }
+            enclosingType = enclosingDeclaredType(enclosingType);
         }
 
         if (!mappings.isEmpty()) {
@@ -569,18 +663,35 @@ public class AnnotatedTypes {
         return memberType;
     }
 
+    /**
+     * Returns the enclosing type of {@code type} if it is a declared type.
+     *
+     * @param type a declared type
+     * @return the enclosing type of {@code type}, or null if it is not a declared type
+     */
+    private static @Nullable DeclaredType enclosingDeclaredType(DeclaredType type) {
+        TypeMirror enclosing = type.getEnclosingType();
+        return enclosing != null && enclosing.getKind() == TypeKind.DECLARED
+                ? (DeclaredType) enclosing
+                : null;
+    }
+
+    /**
+     * Adds mappings from the type parameters of {@code enclosingType} to the type arguments of
+     * {@code base}.
+     *
+     * @param atypeFactory the type factory
+     * @param t the receiver type; used only for error messages
+     * @param enclosingType the declaration type of a class that encloses the member
+     * @param base the receiver type or one of its enclosing types, as {@code enclosingType}
+     * @param mappings the mappings to add to
+     */
     private static void addTypeVarMappings(
-            Types types,
             AnnotatedTypeFactory atypeFactory,
             AnnotatedTypeMirror t,
-            TypeElement enclosingClassOfElem,
+            AnnotatedDeclaredType enclosingType,
+            AnnotatedDeclaredType base,
             Map<TypeVariable, AnnotatedTypeMirror> mappings) {
-        if (enclosingClassOfElem.getTypeParameters().isEmpty()) {
-            return;
-        }
-        AnnotatedDeclaredType enclosingType = atypeFactory.getAnnotatedType(enclosingClassOfElem);
-        AnnotatedDeclaredType base =
-                (AnnotatedDeclaredType) asOuterSuper(types, atypeFactory, t, enclosingType);
         base = (AnnotatedDeclaredType) atypeFactory.applyCaptureConversion(base);
 
         List<AnnotatedTypeVariable> ownerParams =
@@ -590,7 +701,8 @@ public class AnnotatedTypes {
                 throw new BugInCF(
                         StringsPlume.joinLines(
                                 "Type arguments of a declaration should be type variables.",
-                                "  enclosingClassOfElem=" + enclosingClassOfElem,
+                                "  enclosingClassOfElem="
+                                        + enclosingType.getUnderlyingType().asElement(),
                                 "  enclosingType=" + enclosingType,
                                 "  typeMirror=" + t));
             }
@@ -653,6 +765,242 @@ public class AnnotatedTypes {
         }
 
         return memberType;
+    }
+
+    /**
+     * If {@code bindingVariable} is the variable of a type pattern that is nested in a record
+     * pattern and that matches null, returns the type of the record component that the pattern is
+     * matched against. Otherwise, returns null.
+     *
+     * <p>A nested type pattern that is unconditional for the type of its record component, such as
+     * {@code String b} or {@code var b} for a component of type {@code String}, matches every value
+     * of the component, including null (JLS 14.30.1 and 14.30.2). A nested type pattern that is not
+     * unconditional, and a type pattern that is not nested in a record pattern, does not match
+     * null.
+     *
+     * <p>If the record pattern does not write the record's type arguments, as in {@code o
+     * instanceof Box(String s)}, they are inferred from the type of the value that the record
+     * pattern is matched against (JLS 18.5.5), and so is the component type returned here.
+     *
+     * @param atypeFactory the type factory
+     * @param bindingVariable the declaration of a variable
+     * @return the type of the record component that {@code bindingVariable} is bound to, if the
+     *     pattern that declares it matches null; otherwise null
+     */
+    public static @Nullable AnnotatedTypeMirror getNullMatchingComponentType(
+            AnnotatedTypeFactory atypeFactory, VariableTree bindingVariable) {
+        TreePath bindingPatternPath = bindingPatternPath(atypeFactory, bindingVariable);
+        if (bindingPatternPath == null) {
+            return null;
+        }
+        ExecutableElement accessor = recordComponentAccessor(bindingPatternPath);
+        if (accessor == null) {
+            return null;
+        }
+
+        // The pattern is unconditional if the erasure of the component type is a subtype of the
+        // erasure of the pattern type (JLS 14.30.3).  A "var" pattern has the component type.
+        Types types = atypeFactory.types;
+        DeclaredType recordTM =
+                (DeclaredType) TreeUtils.typeOf(bindingPatternPath.getParentPath().getLeaf());
+        TypeMirror componentTM =
+                ((ExecutableType) types.asMemberOf(recordTM, accessor)).getReturnType();
+        TypeMirror patternTM = TreeUtils.typeOf(bindingVariable);
+        if (!TypesUtils.isErasedSubtype(componentTM, patternTM, types)) {
+            return null;
+        }
+        return recordComponentType(atypeFactory, bindingPatternPath, accessor);
+    }
+
+    /**
+     * If {@code bindingVariable} is the variable of a type pattern that is nested in a record
+     * pattern, returns the type of the record component that the pattern is matched against,
+     * whether or not the pattern matches null. Otherwise, returns null.
+     *
+     * <p>If the record pattern does not write the record's type arguments, as in {@code o
+     * instanceof Box(String s)}, they are inferred from the type of the value that the record
+     * pattern is matched against (JLS 18.5.5), and so is the component type returned here.
+     *
+     * @param atypeFactory the type factory
+     * @param bindingVariable the declaration of a variable
+     * @return the type of the record component that {@code bindingVariable} is bound to, if the
+     *     pattern that declares it is nested in a record pattern; otherwise null
+     * @see #getNullMatchingComponentType
+     */
+    public static @Nullable AnnotatedTypeMirror getRecordComponentType(
+            AnnotatedTypeFactory atypeFactory, VariableTree bindingVariable) {
+        TreePath bindingPatternPath = bindingPatternPath(atypeFactory, bindingVariable);
+        if (bindingPatternPath == null) {
+            return null;
+        }
+        ExecutableElement accessor = recordComponentAccessor(bindingPatternPath);
+        if (accessor == null) {
+            return null;
+        }
+        return recordComponentType(atypeFactory, bindingPatternPath, accessor);
+    }
+
+    /**
+     * If {@code bindingVariable} is the variable of a type pattern, returns the path to that type
+     * pattern. Otherwise, returns null.
+     *
+     * @param atypeFactory the type factory
+     * @param bindingVariable the declaration of a variable
+     * @return the path to the type pattern that declares {@code bindingVariable}, or null
+     */
+    private static @Nullable TreePath bindingPatternPath(
+            AnnotatedTypeFactory atypeFactory, VariableTree bindingVariable) {
+        Element varElt = TreeUtils.elementFromDeclaration(bindingVariable);
+        if (varElt == null || !ElementUtils.isBindingVariable(varElt)) {
+            return null;
+        }
+        TreePath path = atypeFactory.getPath(bindingVariable);
+        if (path == null
+                || path.getParentPath() == null
+                || !TreeUtils.isBindingPatternTree(path.getParentPath().getLeaf())) {
+            return null;
+        }
+        return path.getParentPath();
+    }
+
+    /**
+     * If {@code nestedPatternPath} leads to a pattern that is nested in a record pattern, returns
+     * the accessor of the record component that the pattern is matched against. Otherwise, returns
+     * null.
+     *
+     * @param nestedPatternPath the path to a pattern
+     * @return the accessor of the record component that the pattern is matched against, or null
+     */
+    private static @Nullable ExecutableElement recordComponentAccessor(TreePath nestedPatternPath) {
+        TreePath recordPatternPath = nestedPatternPath.getParentPath();
+        if (recordPatternPath == null
+                || !TreeUtils.isDeconstructionPatternTree(recordPatternPath.getLeaf())) {
+            return null;
+        }
+        Tree recordPattern = recordPatternPath.getLeaf();
+        Tree nestedPattern = nestedPatternPath.getLeaf();
+        List<? extends Tree> nestedPatterns =
+                DeconstructionPatternUtils.getNestedPatterns(recordPattern);
+        int index = -1;
+        for (int i = 0; i < nestedPatterns.size(); i++) {
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean found = nestedPatterns.get(i) == nestedPattern;
+            if (found) {
+                index = i;
+                break;
+            }
+        }
+        TypeMirror recordTM = TreeUtils.typeOf(recordPattern);
+        if (index < 0 || recordTM.getKind() != TypeKind.DECLARED) {
+            return null;
+        }
+        TypeElement recordElt = (TypeElement) ((DeclaredType) recordTM).asElement();
+        List<? extends Element> components = ElementUtils.getRecordComponents(recordElt);
+        if (index >= components.size()) {
+            return null;
+        }
+        Name componentName = components.get(index).getSimpleName();
+        for (ExecutableElement method : ElementFilter.methodsIn(recordElt.getEnclosedElements())) {
+            if (method.getParameters().isEmpty() && method.getSimpleName() == componentName) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the type of the record component, whose accessor is {@code accessor}, that the
+     * pattern at {@code nestedPatternPath} is matched against.
+     *
+     * @param atypeFactory the type factory
+     * @param nestedPatternPath the path to a pattern that is nested in a record pattern
+     * @param accessor the accessor of the record component that the pattern is matched against
+     * @return the type of the record component
+     */
+    private static AnnotatedTypeMirror recordComponentType(
+            AnnotatedTypeFactory atypeFactory,
+            TreePath nestedPatternPath,
+            ExecutableElement accessor) {
+        AnnotatedTypeMirror recordType =
+                recordPatternType(atypeFactory, nestedPatternPath.getParentPath());
+        return asMemberOf(atypeFactory.types, atypeFactory, recordType, accessor).getReturnType();
+    }
+
+    /**
+     * Returns the type of the record that the record pattern at {@code recordPatternPath}
+     * deconstructs. If the pattern does not write the type arguments of a generic record, they are
+     * taken from the type of the value that the pattern is matched against, from which javac infers
+     * them (JLS 18.5.5).
+     *
+     * @param atypeFactory the type factory
+     * @param recordPatternPath the path to a record pattern
+     * @return the type of the record that the record pattern deconstructs
+     */
+    private static AnnotatedTypeMirror recordPatternType(
+            AnnotatedTypeFactory atypeFactory, TreePath recordPatternPath) {
+        Tree recordPattern = recordPatternPath.getLeaf();
+        Tree deconstructor = DeconstructionPatternUtils.getDeconstructor(recordPattern);
+        AnnotatedTypeMirror writtenType = atypeFactory.getAnnotatedTypeFromTypeTree(deconstructor);
+        TypeMirror recordTM = TreeUtils.typeOf(recordPattern);
+        if (deconstructor instanceof ParameterizedTypeTree
+                || recordTM.getKind() != TypeKind.DECLARED
+                || ((TypeElement) ((DeclaredType) recordTM).asElement())
+                        .getTypeParameters()
+                        .isEmpty()) {
+            return writtenType;
+        }
+        AnnotatedTypeMirror matchedType = matchedType(atypeFactory, recordPatternPath);
+        Types types = atypeFactory.types;
+        if (matchedType == null
+                || !TypesUtils.isErasedSubtype(matchedType.getUnderlyingType(), recordTM, types)) {
+            return writtenType;
+        }
+        AnnotatedTypeMirror recordType =
+                AnnotatedTypeMirror.createType(recordTM, atypeFactory, false);
+        return asSuper(atypeFactory, matchedType, recordType);
+    }
+
+    /**
+     * Returns the type of the value that the pattern at {@code patternPath} is matched against: the
+     * operand of an {@code instanceof}, the selector of a {@code switch}, or a record component for
+     * a pattern nested in a record pattern. Returns null for a pattern elsewhere.
+     *
+     * @param atypeFactory the type factory
+     * @param patternPath the path to a pattern
+     * @return the type of the value that the pattern is matched against, or null
+     */
+    private static @Nullable AnnotatedTypeMirror matchedType(
+            AnnotatedTypeFactory atypeFactory, TreePath patternPath) {
+        TreePath parentPath = patternPath.getParentPath();
+        if (parentPath == null) {
+            return null;
+        }
+        Tree parent = parentPath.getLeaf();
+        if (parent instanceof InstanceOfTree) {
+            return atypeFactory.getAnnotatedType(((InstanceOfTree) parent).getExpression());
+        }
+        if (TreeUtils.isDeconstructionPatternTree(parent)) {
+            ExecutableElement accessor = recordComponentAccessor(patternPath);
+            return accessor == null
+                    ? null
+                    : recordComponentType(atypeFactory, patternPath, accessor);
+        }
+        if (PatternCaseLabelUtils.isPatternCaseLabelTree(parent)) {
+            TreePath casePath = parentPath.getParentPath();
+            TreePath switchPath = casePath == null ? null : casePath.getParentPath();
+            if (switchPath == null) {
+                return null;
+            }
+            Tree switchTree = switchPath.getLeaf();
+            if (switchTree instanceof SwitchTree) {
+                return atypeFactory.getAnnotatedType(((SwitchTree) switchTree).getExpression());
+            }
+            if (TreeUtils.isSwitchExpression(switchTree)) {
+                return atypeFactory.getAnnotatedType(
+                        SwitchExpressionUtils.getExpression(switchTree));
+            }
+        }
+        return null;
     }
 
     /**
@@ -783,10 +1131,7 @@ public class AnnotatedTypes {
         } else if (expr instanceof MemberReferenceTree) {
             MemberReferenceTree memRef = ((MemberReferenceTree) expr);
             if (inferTypeArgs && TreeUtils.needsTypeArgInference(memRef)) {
-                InferenceResult inferenceResult =
-                        atypeFactory
-                                .getTypeArgumentInference()
-                                .inferTypeArgs(atypeFactory, expr, preType);
+                InferenceResult inferenceResult = atypeFactory.inferTypeArguments(expr, preType);
                 return new TypeArguments(
                         inferenceResult.getTypeArgumentsForExpression(expr),
                         inferenceResult.isUncheckedConversion(),
@@ -802,19 +1147,11 @@ public class AnnotatedTypes {
             throw new BugInCF("AnnotatedTypes.findTypeArguments: unexpected tree: " + expr);
         }
 
-        if (preType.getReceiverType() != null) {
-            DeclaredType receiverTypeMirror = preType.getReceiverType().getUnderlyingType();
-            if (TypesUtils.isRaw(receiverTypeMirror)
-                    && elt.getEnclosingElement().equals(receiverTypeMirror.asElement())) {
-                return emptyFalsePair;
-            }
-        }
-
         // Has the user supplied type arguments?
         if (!targs.isEmpty() && !TreeUtils.isDiamondTree(expr)) {
             List<? extends AnnotatedTypeVariable> tvars = preType.getTypeVariables();
             if (tvars.isEmpty()) {
-                // This happens when the method is invoked with a raw receiver.
+                // The generic method is erased as a member of a raw type (JLS 4.8).
                 return emptyFalsePair;
             }
 
@@ -830,10 +1167,7 @@ public class AnnotatedTypes {
             return new TypeArguments(typeArguments, false, false, false);
         } else {
             if (inferTypeArgs) {
-                InferenceResult inferenceResult =
-                        atypeFactory
-                                .getTypeArgumentInference()
-                                .inferTypeArgs(atypeFactory, expr, preType);
+                InferenceResult inferenceResult = atypeFactory.inferTypeArguments(expr, preType);
                 return new TypeArguments(
                         inferenceResult.getTypeArgumentsForExpression(expr),
                         inferenceResult.isUncheckedConversion(),
@@ -1237,6 +1571,55 @@ public class AnnotatedTypes {
     }
 
     /**
+     * Returns the parameter types of {@code overridden} that correspond to parameters of the
+     * overriding method: for an unbound method reference, all but the first, which is the receiver
+     * of the referenced method.
+     *
+     * @param overriderTree the declaration of the overriding method, or a method reference
+     * @param overridden the type of the overridden method
+     * @return the parameter types of {@code overridden} that correspond to parameters of the
+     *     overriding method
+     */
+    public static List<AnnotatedTypeMirror> overriddenParameters(
+            Tree overriderTree, AnnotatedExecutableType overridden) {
+        List<AnnotatedTypeMirror> overriddenParams = overridden.getParameterTypes();
+        // See https://docs.oracle.com/javase/specs/jls/se17/html/jls-15.html#jls-15.13.1
+        // The functional interface of an unbound member reference has an extra parameter (the
+        // receiver).
+        if (overriderTree instanceof MemberReferenceTree
+                && MemberReferenceKind.getMemberReferenceKind((MemberReferenceTree) overriderTree)
+                        == MemberReferenceKind.UNBOUND) {
+            overriddenParams = new ArrayList<>(overriddenParams);
+            overriddenParams.remove(0);
+        }
+        return overriddenParams;
+    }
+
+    /**
+     * Returns the parameter types of the overriding method that correspond to {@code
+     * overriddenParams}: for a method reference to a varargs method, its variable arity parameter
+     * is expanded to the number of parameters of the functional interface.
+     *
+     * @param overriderTree the declaration of the overriding method, or a method reference
+     * @param overrider the type of the overriding method
+     * @param overriddenParams the result of {@link #overriddenParameters} for {@code overridden}
+     * @param overridden the type of the overridden method
+     * @return the parameter types of {@code overrider}, one for each of {@code overriddenParams}
+     */
+    public static List<AnnotatedTypeMirror> overriderParameters(
+            Tree overriderTree,
+            AnnotatedExecutableType overrider,
+            List<AnnotatedTypeMirror> overriddenParams,
+            AnnotatedExecutableType overridden) {
+        if (overriderTree instanceof MemberReferenceTree
+                && overrider.isVarargs()
+                && !overridden.isVarargs()) {
+            return expandVarargsParametersFromTypes(overrider, overriddenParams);
+        }
+        return overrider.getParameterTypes();
+    }
+
+    /**
      * Given an AnnotatedExecutableType of a method or constructor declaration, get the parameter
      * type expected at the indexth position (unwrapping varargs if necessary).
      *
@@ -1361,8 +1744,11 @@ public class AnnotatedTypes {
     /**
      * Returns true if the underlying type of this atm is a java.lang.annotation.Annotation.
      *
+     * @param atm the type to check
      * @return true if the underlying type of this atm is a java.lang.annotation.Annotation
+     * @deprecated This method is unused and will be removed.
      */
+    @Deprecated // 2026-11-12
     public static boolean isJavaLangAnnotation(AnnotatedTypeMirror atm) {
         return TypesUtils.isDeclaredOfName(atm.getUnderlyingType(), annotationClassName);
     }
@@ -1373,8 +1759,11 @@ public class AnnotatedTypes {
      * implementsAnnotation} returns true when called on an AnnotatedDeclaredType representing a use
      * of MyAnno.
      *
+     * @param atm the type to check
      * @return true if atm is an Annotation interface
+     * @deprecated This method is unused and will be removed.
      */
+    @Deprecated // 2026-11-12
     public static boolean implementsAnnotation(AnnotatedTypeMirror atm) {
         if (atm.getKind() != TypeKind.DECLARED) {
             return false;
@@ -1755,7 +2144,11 @@ public class AnnotatedTypes {
      * @param atypeFactory type factory
      * @param returnType return type to copy annotations to
      * @param constructorType the ATM for the constructor
+     * @deprecated the framework no longer uses this method: {@link
+     *     AnnotatedTypeFactory#getResultingTypeOfConstructorMemberReference} gives a constructor
+     *     reference all qualifiers of the constructor's result, as {@code new} does
      */
+    @Deprecated // 2026-11-08
     public static void copyOnlyExplicitConstructorAnnotations(
             AnnotatedTypeFactory atypeFactory,
             AnnotatedDeclaredType returnType,

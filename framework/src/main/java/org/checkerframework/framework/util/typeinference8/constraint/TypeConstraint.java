@@ -1,6 +1,5 @@
 package org.checkerframework.framework.util.typeinference8.constraint;
 
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -9,8 +8,6 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.UseOfVariable;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.Collections;
@@ -208,33 +205,14 @@ public abstract class TypeConstraint implements Constraint {
                 }
             case PARENTHESIZED:
                 return getInputVariablesForExpression(TreeUtils.withoutParens(tree), T);
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) tree;
-                Set<Variable> inputs = Collections.emptySet();
-                inputs =
-                        addAllLazily(
-                                inputs,
-                                getInputVariablesForExpression(conditional.getTrueExpression(), T));
-                inputs =
-                        addAllLazily(
-                                inputs,
-                                getInputVariablesForExpression(
-                                        conditional.getFalseExpression(), T));
-                return inputs;
             default:
-                if (TreeUtils.isSwitchExpression(tree)) {
-                    Set<Variable> inputs2 = new LinkedHashSet<>();
-
-                    SwitchExpressionScanner<Boolean, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree exTree, Void unused) ->
-                                            inputs2.addAll(
-                                                    getInputVariablesForExpression(exTree, T)),
-                                    (r1, r2) -> null);
-                    scanner.scanSwitchExpression(tree, null);
-                    return inputs2;
+                // The input variables of the result expressions of a conditional or switch
+                // expression; none for any other expression.
+                Set<Variable> inputs = Collections.emptySet();
+                for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
+                    inputs = addAllLazily(inputs, getInputVariablesForExpression(result, T));
                 }
-                return Collections.emptySet();
+                return inputs;
         }
     }
 

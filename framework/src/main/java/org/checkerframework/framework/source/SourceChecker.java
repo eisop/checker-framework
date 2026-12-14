@@ -447,7 +447,8 @@ import javax.tools.Diagnostic;
     // org.checkerframework.common.basetype.BaseTypeVisitor.checkForAnnotatedJdk()
     "permitMissingJdk",
 
-    // Parse all JDK files at startup rather than as needed.
+    // Parse all JDK files at startup rather than as needed. Requires the source files of the
+    // annotated JDK, which a Checker Framework built from source contains but a release does not.
     // org.checkerframework.framework.stub.AnnotationFileElementTypes.AnnotationFileElementTypes
     "parseAllJdk",
 
@@ -458,7 +459,8 @@ import javax.tools.Diagnostic;
     // Test-only: compare the binary JDK stub path against the text parser for every class in
     // the binary stub and report any disagreement as an error. Requires
     // org.checkerframework.framework.stub.BinaryStubDiffChecker, which ships in the framework-test
-    // artifact rather than in checker.jar.
+    // artifact rather than in checker.jar, and the source files of the annotated JDK, which a
+    // release does not contain.
     "binaryStubDiffCheck",
 
     // Progress tracing
@@ -570,9 +572,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     /**
      * Maps error keys to localized/custom error messages. Do not use directly; call {@link
-     * #fullMessageOf} or {@link #processErrorMessageArg}. Is set in {@link #initChecker}.
+     * #fullMessageOf} or {@link #processErrorMessageArg}. Is set in {@link #initChecker} to the
+     * result of {@link #createMessagesProperties}.
      */
-    protected Properties messagesProperties;
+    private Properties messagesProperties;
 
     /**
      * Used to report error messages and warnings via the compiler. Is set in {@link
@@ -603,7 +606,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * (including indirect subcheckers). Do not access this field directly; instead, use {@link
      * #getSuppressWarningsPrefixesOfSubcheckers}.
      */
-    protected @MonotonicNonNull Collection<String> suppressWarningsPrefixesOfSubcheckers = null;
+    private @MonotonicNonNull Collection<String> suppressWarningsPrefixesOfSubcheckers = null;
 
     /**
      * Stores all messages issued by this checker and its subcheckers for the current compilation
@@ -614,7 +617,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * <p>If this checker has no subcheckers and is not a subchecker for any other checker, then
      * messageStore is null and messages will be printed as they are issued by this checker.
      */
-    protected @MonotonicNonNull TreeSet<CheckerMessage> messageStore;
+    private @MonotonicNonNull TreeSet<CheckerMessage> messageStore;
 
     /**
      * An optional destination for this checker's diagnostics. When non-null, findings are reported
@@ -727,7 +730,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * <p>Both the simple and the canonical name of the checker can be used. Superclasses of the
      * current checker are also considered.
      */
-    protected @MonotonicNonNull Map<String, String> activeOptions;
+    private @MonotonicNonNull Map<String, String> activeOptions;
 
     /**
      * Options supplied by a host that embeds the Checker Framework, which {@link
@@ -742,53 +745,53 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * passed to this checker. By contrast, {@link #activeOptions} is a map for options that were
      * passed for this run of the checker.
      */
-    protected @MonotonicNonNull Set<String> supportedOptions = null;
+    private @MonotonicNonNull Set<String> supportedOptions = null;
 
     /**
      * The class hierarchy from this checker's runtime class up to {@link AbstractTypeProcessor}.
      */
-    protected @MonotonicNonNull List<Class<?>> classHierarchy = null;
+    private @MonotonicNonNull List<Class<?>> classHierarchy = null;
 
     /**
      * The raw (unprefixed) options declared directly on this checker's class hierarchy via {@link
      * SupportedOptions} or {@link javax.annotation.processing.SupportedOptions}.
      */
-    protected @MonotonicNonNull Set<String> declaredOptions = null;
+    private @MonotonicNonNull Set<String> declaredOptions = null;
 
     /**
      * The raw stub files declared directly on this checker's class hierarchy via {@link StubFiles}.
      */
-    protected @MonotonicNonNull List<String> declaredStubFiles = null;
+    private @MonotonicNonNull List<String> declaredStubFiles = null;
 
     /** The list of all stub files supported by this checker and its compound checker hierarchy. */
-    protected @MonotonicNonNull List<String> stubFiles = null;
+    private @MonotonicNonNull List<String> stubFiles = null;
 
     /**
      * The raw SuppressWarnings prefixes declared directly on this checker's class hierarchy via
      * {@link SuppressWarningsPrefix}.
      */
-    protected @MonotonicNonNull Set<String> declaredSuppressWarningsPrefixes = null;
+    private @MonotonicNonNull Set<String> declaredSuppressWarningsPrefixes = null;
 
     /** The cached standard SuppressWarnings prefixes for this checker. */
-    protected @MonotonicNonNull NavigableSet<String> standardSuppressWarningsPrefixes = null;
+    private @MonotonicNonNull NavigableSet<String> standardSuppressWarningsPrefixes = null;
 
     /**
      * The raw lint options declared directly on this checker's class hierarchy via {@link
      * SupportedLintOptions}.
      */
-    protected @MonotonicNonNull Set<String> declaredLintOptions = null;
+    private @MonotonicNonNull Set<String> declaredLintOptions = null;
 
     /**
      * The raw mode names declared directly on this checker's class hierarchy via {@link
      * SupportedModes}.
      */
-    protected @MonotonicNonNull Set<String> declaredModes = null;
+    private @MonotonicNonNull Set<String> declaredModes = null;
 
     /**
      * The cached relevant Java types classes for this checker. Null if no {@link RelevantJavaTypes}
      * annotation is present on this checker's class hierarchy.
      */
-    protected @Nullable Set<Class<?>> relevantJavaTypes = null;
+    private @Nullable Set<Class<?>> relevantJavaTypes = null;
 
     /** Whether {@link #relevantJavaTypes} has been initialized. */
     private boolean relevantJavaTypesInitialized = false;
@@ -855,20 +858,20 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * getSubcheckers} sets this field to an immutable list which is empty for all but the ultimate
      * parent checker.
      */
-    protected @MonotonicNonNull List<SourceChecker> subcheckers = null;
+    private @MonotonicNonNull List<SourceChecker> subcheckers = null;
 
     /**
      * The list of subcheckers that are direct dependencies of this checker. This list will be
      * non-empty for any checker that has at least one subchecker.
      */
     // This field is set to non-null when `subcheckers` is.
-    protected @MonotonicNonNull List<SourceChecker> immediateSubcheckers = null;
+    private @MonotonicNonNull List<SourceChecker> immediateSubcheckers = null;
 
     /**
      * TreePathCacher to share between subcheckers. Initialized either in {@link
      * #getTreePathCacher()} or {@link #instantiateSubcheckers(Map)}.
      */
-    protected TreePathCacher treePathCacher = null;
+    private TreePathCacher treePathCacher = null;
 
     /** Creates a source checker. */
     protected SourceChecker() {}
@@ -890,7 +893,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @param sink the diagnostic sink, or {@code null} to print to javac
      */
-    public void setDiagnosticSink(@Nullable DiagnosticSink sink) {
+    public final void setDiagnosticSink(@Nullable DiagnosticSink sink) {
         this.diagnosticSink = sink;
     }
 
@@ -904,7 +907,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @param options the host's options, as unprefixed {@code -A} option names mapped to values
      */
-    public void setHostOptions(Map<String, String> options) {
+    public final void setHostOptions(Map<String, String> options) {
         if (processingEnv != null) {
             throw new BugInCF(
                     "setHostOptions must be called before init(ProcessingEnvironment), which"
@@ -938,7 +941,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * {@code checker-qual} jar of another Checker Framework that is earlier on the annotation
      * processor path shadows them: {@code TypeUseLocation} is then the other jar's, which lacks the
      * constants this release uses, and every compilation unit fails with a {@code
-     * NoSuchFieldError}. Report that once, with the jar, instead (eisop#2372).
+     * NoSuchFieldError}. Report that once, with the jar, instead.
      *
      * @throws UserError if the qualifier classes are not the ones of this release
      */
@@ -1284,7 +1287,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the list of stub files for this checker
      */
-    public List<String> getStubFiles() {
+    public final List<String> getStubFiles() {
         if (stubFiles == null) {
             stubFiles = Collections.unmodifiableList(new ArrayList<>(createStubFiles()));
         }
@@ -1296,7 +1299,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the collection of stub files for this checker
      */
-    protected Collection<String> createStubFiles() {
+    private Collection<String> createStubFiles() {
         Set<String> result = new LinkedHashSet<>(getDeclaredStubFiles());
         result.addAll(getExtraStubFiles());
 
@@ -1321,7 +1324,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the raw stub files declared on this checker's class hierarchy
      */
-    protected List<String> getDeclaredStubFiles() {
+    private List<String> getDeclaredStubFiles() {
         if (declaredStubFiles == null) {
             List<String> list = new ArrayList<>();
             for (Class<?> clazz : getClassHierarchy()) {
@@ -1356,21 +1359,19 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
-     * Provides a mapping of error keys to custom error messages.
+     * Creates the mapping of error keys to custom error messages.
      *
      * <p>As a default, this implementation builds a {@link Properties} out of file {@code
      * messages.properties}. It accumulates all the properties files in the Java class hierarchy
      * from the checker up to {@code SourceChecker}. This permits subclasses to inherit default
      * messages while being able to override them.
      *
+     * <p>{@link #initChecker} calls this method once and uses the result for every diagnostic.
+     *
      * @return a {@link Properties} that maps error keys to error message text
      */
-    public Properties getMessagesProperties() {
-        if (messagesProperties != null) {
-            return messagesProperties;
-        }
-
-        messagesProperties = new Properties();
+    protected Properties createMessagesProperties() {
+        Properties result = new Properties();
 
         ArrayDeque<Class<?>> checkers = new ArrayDeque<>();
         Class<?> currClass = this.getClass();
@@ -1381,9 +1382,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         }
 
         for (Class<?> checker : checkers) {
-            messagesProperties.putAll(getProperties(checker, MSGS_FILE, true));
+            result.putAll(getProperties(checker, MSGS_FILE, true));
         }
-        return messagesProperties;
+        return result;
     }
 
     /**
@@ -1549,13 +1550,14 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         this.trees = trees;
 
         this.messager = processingEnv.getMessager();
-        this.messagesProperties = getMessagesProperties();
+        this.messagesProperties = createMessagesProperties();
 
         // Set the active options for this checker and all subcheckers.
         Map<String, String> options = getOptions();
         if (parentChecker == null) {
             validateMode(options);
             validateAssumeAssertionsOption(options);
+            validateInferenceWorkBudgetOption();
         }
 
         checkPermissiveAndConservativeDefaults();
@@ -1610,7 +1612,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * If true, javac failed to compile the code or a previously-run annotation processor issued an
      * error.
      */
-    protected boolean javacErrored = false;
+    private boolean javacErrored = false;
 
     /** Output the warning about memory at most once. */
     private boolean warnedAboutGarbageCollection = false;
@@ -1622,6 +1624,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * don't process the file, as it contains some Java errors.
      */
     private int errsOnLastExit = 0;
+
+    /** The number of errors that this checker has reported; see {@link #getErrorCount}. */
+    private int errorCount = 0;
 
     /**
      * Returns the requested (immediate) subchecker. A checker of a given class can only be run
@@ -2007,6 +2012,35 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
+     * Returns true if this checker should report its messages. A checker whose messages another
+     * checker reports, too, returns false, and then drops every message that it reports through
+     * {@link #reportError}, {@link #reportWarning}, or {@link #report(Object, DiagMessage)}.
+     * Messages printed through {@link #message} are not affected.
+     *
+     * @return true if this checker should report its messages
+     */
+    protected boolean shouldReportMessages() {
+        return true;
+    }
+
+    /**
+     * Returns the number of errors that this checker has reported so far in this compilation,
+     * through {@link #reportError} or {@link #report(Object, DiagMessage)}. Suppressed errors are
+     * not counted. An error that {@code -Awarns} reports as a warning is counted.
+     *
+     * <p>The count does not include the errors of this checker's subcheckers; see {@link
+     * #getSubcheckers}. Unlike javac's error count, it does not include errors from javac or from
+     * other annotation processors, and it is also correct when a host, such as the Error Prone
+     * plugin, rather than javac receives the checker's diagnostics. For example, an override of
+     * {@link #typeProcessingOver} can use it to print a note if the checker reported an error.
+     *
+     * @return the number of errors that this checker has reported
+     */
+    public int getErrorCount() {
+        return errorCount;
+    }
+
+    /**
      * Reports a diagnostic message. By default, prints it to the screen via the compiler's internal
      * messager.
      *
@@ -2020,7 +2054,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param d the diagnostic message
      */
     public void report(@Nullable Object source, DiagMessage d) {
-        report(source, d.getKind(), d.getMessageKey(), d.getFixes(), d.getArgs());
+        report(source, d.getKind(), d.getMessageKey(), d.getFixes(), d.getNote(), d.getArgs());
     }
 
     /**
@@ -2042,7 +2076,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             Object... args) {
-        report(source, kind, messageKey, Collections.emptyList(), args);
+        report(source, kind, messageKey, Collections.emptyList(), null, args);
     }
 
     /**
@@ -2054,6 +2088,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param kind the type of message
      * @param messageKey the message key
      * @param fixes machine-applicable suggested fixes for this diagnostic (possibly empty)
+     * @param note a note that explains the diagnostic, appended to the message text, or null; see
+     *     {@link DiagMessage#withNote}
      * @param args arguments for interpolation in the string corresponding to the given message key
      */
     @SuppressWarnings("formatter:format.string.invalid") // arg is a format string or a property key
@@ -2062,9 +2098,13 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             Diagnostic.Kind kind,
             @CompilerMessageKey String messageKey,
             List<SuggestedFixData> fixes,
+            @Nullable DiagMessage note,
             Object... args) {
         assert messagesProperties != null : "null messagesProperties";
 
+        if (!shouldReportMessages()) {
+            return;
+        }
         if (shouldSuppressWarnings(source, messageKey)) {
             return;
         }
@@ -2080,6 +2120,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         }
 
         String defaultFormat = "(" + messageKey + ")";
+        // The test framework passes -Anomsgtext, so check here that the key has message text.
+        assert !fullMessageOf(messageKey, defaultFormat).equals(defaultFormat)
+                : "No message text for key \"" + messageKey + "\" in " + getClass().getName();
         String prefix;
         String fmtString;
         if (hasOption("nomsgtext")) {
@@ -2104,9 +2147,16 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                             messageKey, fmtString, Arrays.toString(args)),
                     e);
         }
+        if (note != null && fmtString != null) {
+            // Not with -Anomsgtext, which prints only the message key.
+            messageText += System.lineSeparator() + formatNote(note);
+        }
 
-        if (kind == Diagnostic.Kind.ERROR && warns) {
-            kind = Diagnostic.Kind.MANDATORY_WARNING;
+        if (kind == Diagnostic.Kind.ERROR) {
+            ++errorCount;
+            if (warns) {
+                kind = Diagnostic.Kind.MANDATORY_WARNING;
+            }
         }
 
         if (hasOption("onelinemsg")) {
@@ -2411,6 +2461,26 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         }
     }
 
+    /**
+     * Returns the text of a note that explains a diagnostic.
+     *
+     * @param note a note; see {@link DiagMessage#withNote}
+     * @return the text of the note
+     */
+    @SuppressWarnings("formatter:format.string.invalid") // the note's key is a property key
+    private String formatNote(DiagMessage note) {
+        Object[] noteArgs = note.getArgs().clone();
+        for (int i = 0; i < noteArgs.length; ++i) {
+            noteArgs[i] = processErrorMessageArg(noteArgs[i]);
+        }
+        String noteKey = note.getMessageKey();
+        String defaultFormat = "(" + noteKey + ")";
+        String fmtString = fullMessageOf(noteKey, defaultFormat);
+        assert !fmtString.equals(defaultFormat)
+                : "No message text for note key \"" + noteKey + "\" in " + getClass().getName();
+        return String.format(fmtString, noteArgs);
+    }
+
     /** Separates parts of a "detailed message", to permit easier parsing. */
     public static final String DETAILS_SEPARATOR = " $$ ";
 
@@ -2434,11 +2504,13 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         sj.add(defaultFormat);
 
         // (2) number of additional tokens, and those tokens; this depends on the error message, and
-        // an example is the found and expected types
+        // an example is the found and expected types. A line break in a token is printed as " / ".
         if (args != null) {
             sj.add(Integer.toString(args.length));
             for (Object arg : args) {
-                sj.add(Objects.toString(arg));
+                // Keep each argument on one line, so that the parts before the human-readable
+                // message are on the first line of the message.
+                sj.add(Objects.toString(arg).replace(System.lineSeparator(), " / "));
             }
         } else {
             // Output 0 for null arguments.
@@ -2829,7 +2901,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the raw lint options declared on this checker's class hierarchy
      */
-    protected Set<String> getDeclaredLintOptions() {
+    private Set<String> getDeclaredLintOptions() {
         if (declaredLintOptions == null) {
             Set<String> lintSet = new HashSet<>();
             for (Class<?> clazz : getClassHierarchy()) {
@@ -2858,7 +2930,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return an unmodifiable set of supported mode names
      */
-    public Set<String> getSupportedModes() {
+    public final Set<String> getSupportedModes() {
         if (supportedModes == null) {
             supportedModes = Collections.unmodifiableSet(createSupportedModes());
         }
@@ -2892,7 +2964,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the raw modes declared on this checker's class hierarchy
      */
-    protected Set<String> getDeclaredModes() {
+    private Set<String> getDeclaredModes() {
         if (declaredModes == null) {
             Set<String> result = new HashSet<>();
             for (Class<?> clazz : getClassHierarchy()) {
@@ -3076,6 +3148,27 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                     String.format(
                             "Unsupported mode %s for %s; supported modes: %s.",
                             mode, getClass().getSimpleName(), new TreeSet<>(modes)));
+        }
+    }
+
+    /**
+     * Throws a {@link UserError} if the {@code -AinferenceWorkBudget} command-line option, when
+     * given, is not a positive integer.
+     */
+    private void validateInferenceWorkBudgetOption() {
+        String value = getOption("inferenceWorkBudget");
+        if (value == null) {
+            return;
+        }
+        int budget;
+        try {
+            budget = Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            budget = 0;
+        }
+        if (budget <= 0) {
+            throw new UserError(
+                    "Value of -AinferenceWorkBudget must be a positive integer, not " + value);
         }
     }
 
@@ -3338,7 +3431,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the class hierarchy of this checker
      */
-    public List<Class<?>> getClassHierarchy() {
+    public final List<Class<?>> getClassHierarchy() {
         if (classHierarchy == null) {
             List<Class<?>> hierarchy = new ArrayList<>();
             Class<?> clazz = this.getClass();
@@ -3359,7 +3452,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the raw options declared on this checker's class hierarchy
      */
-    protected Set<String> getDeclaredOptions() {
+    private Set<String> getDeclaredOptions() {
         if (declaredOptions == null) {
             Set<String> declared = new HashSet<>();
             for (Class<?> clazz : getClassHierarchy()) {
@@ -3383,7 +3476,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return all declared options across this checker and its subcheckers
      */
-    protected Set<String> getAllDeclaredOptions() {
+    private Set<String> getAllDeclaredOptions() {
         Set<String> all = new HashSet<>(getDeclaredOptions());
         for (SourceChecker sub : getSubcheckers()) {
             all.addAll(sub.getAllDeclaredOptions());
@@ -3397,7 +3490,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the set of relevant Java classes, or null if unrestricted
      */
-    public @Nullable Set<Class<?>> getRelevantJavaTypes() {
+    public final @Nullable Set<Class<?>> getRelevantJavaTypes() {
         if (!relevantJavaTypesInitialized) {
             relevantJavaTypes = createRelevantJavaTypes();
             relevantJavaTypesInitialized = true;
@@ -3529,13 +3622,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                 parent != null;
                 parent = parent.parentChecker) {
             parent.getOptions()
-                    .forEach(
-                            (parentOptKey, parentOptVal) -> {
-                                if (parentOptVal != null) {
-                                    allOptions.merge(
-                                            parentOptKey, parentOptVal, this::combineOptionValues);
-                                }
-                            });
+                    .forEach((parentOptKey, parentOptVal) -> {
+                        if (parentOptVal != null) {
+                            allOptions.merge(parentOptKey, parentOptVal, this::combineOptionValues);
+                        }
+                    });
         }
         return Collections.unmodifiableMap(allOptions);
     }
@@ -3934,7 +4025,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * Elements with a {@code @SuppressWarnings} that actually suppressed a warning for this
      * checker.
      */
-    protected final Set<Element> elementsWithSuppressedWarnings = new HashSet<>();
+    private final Set<Element> elementsWithSuppressedWarnings = new HashSet<>();
 
     /**
      * Returns true if all the warnings pertaining to a given element should be suppressed. Returns
@@ -4227,7 +4318,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      *
      * @return the raw SuppressWarnings prefixes declared on this checker's class hierarchy
      */
-    protected Set<String> getDeclaredSuppressWarningsPrefixes() {
+    private Set<String> getDeclaredSuppressWarningsPrefixes() {
         if (declaredSuppressWarningsPrefixes == null) {
             Set<String> declared = new TreeSet<>();
             for (Class<?> clazz : getClassHierarchy()) {
@@ -4431,19 +4522,33 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
-     * Returns true if the method definition should not be checked because it matches the {@code
-     * checker.skipDefs} property.
+     * Returns true if the method definition should not be checked. The default implementation
+     * returns false; subclasses may override it.
      *
      * @param tree method to potentially skip
      * @return true if checker should not type-check {@code tree}
      */
     public boolean shouldSkipDefs(MethodTree tree) {
-        return false; // subclasses may override this implementation
+        return false;
     }
 
     /**
-     * Returns true if the method definition should not be checked because it matches the {@code
-     * checker.skipDefs} property.
+     * Returns true if the variable declaration should not be checked: neither the declaration nor
+     * its initializer, including any lambda or class in the initializer. Code that uses the
+     * variable is still checked against its type. The default implementation returns false;
+     * subclasses may override it.
+     *
+     * @param tree variable declaration to potentially skip
+     * @return true if checker should not type-check {@code tree}
+     */
+    public boolean shouldSkipDefs(VariableTree tree) {
+        return false;
+    }
+
+    /**
+     * Returns true if the method definition should not be checked, because {@link
+     * #shouldSkipDefs(ClassTree)} is true for its class or {@link #shouldSkipDefs(MethodTree)} is
+     * true for the method.
      *
      * @param cls class to potentially skip
      * @param meth method to potentially skip
