@@ -34,4 +34,13 @@ required: @Untainted Object
 TypeArgumentReportedOnce.java:39:7: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
 found   : @Tainted String
 required: @Untainted Object
-12 errors
+TypeArgumentReportedOnce.java:51:26: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:52:26: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of I.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:53:28: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+15 errors
