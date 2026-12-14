@@ -2491,6 +2491,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return super.visitMethodInvocation(tree, p);
         }
 
+        validateExplicitTypeArguments(tree.getTypeArguments());
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
@@ -3028,6 +3029,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     @Override
     public Void visitNewClass(NewClassTree tree, Void p) {
+        validateExplicitTypeArguments(tree.getTypeArguments());
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
@@ -3130,8 +3132,49 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
+        validateExplicitTypeArguments(tree.getTypeArguments());
+        // A type before ::, as List<Box<@Nullable String>> in List<Box<@Nullable String>>::size or
+        // Outer<@Nullable String>.Inner in Outer<@Nullable String>.Inner::m, is a written type,
+        // too. A simple name, as Box in Box::m, has no written annotations or type arguments.
+        ExpressionTree qualifier = tree.getQualifierExpression();
+        if (!(qualifier instanceof IdentifierTree) && TreeUtils.isTypeTree(qualifier)) {
+            validateTypeOf(qualifier);
+        }
+        checkMethodReferencePreconditions(tree);
         this.checkMethodReferenceAsOverride(tree, p);
         return super.visitMemberReference(tree, p);
+    }
+
+    /**
+     * Reports each precondition of the method that a method reference refers to: it need not hold
+     * when the function is invoked. This is conservative: the precondition may hold at every
+     * invocation, for example because it holds where the method reference is written and cannot
+     * change, which the analysis of the equivalent lambda can establish, or because a precondition
+     * of the functional interface method implies it. This needs only the referenced method, so it
+     * does not depend on type argument inference or on the functional interface. As for a method
+     * invocation, nothing is reported if {@link #shouldSkipUses(ExpressionTree)} returns true.
+     *
+     * <p>TODO: Allow a precondition that a precondition of the functional interface method implies,
+     * which is checked at every invocation of the function. That needs the precondition translated
+     * into the terms of the functional interface method: for an unbound method reference, {@code
+     * this} is {@code #1} and {@code #i} is {@code #(i+1)}.
+     *
+     * @param tree a method reference
+     */
+    private void checkMethodReferencePreconditions(MemberReferenceTree tree) {
+        if (shouldSkipUses(tree)) {
+            return;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        for (Precondition precondition :
+                atypeFactory.getContractsFromMethod().getPreconditions(method)) {
+            checker.reportError(
+                    tree,
+                    "contracts.precondition.methodref.invalid",
+                    method.getSimpleName(),
+                    precondition.expressionString,
+                    precondition.annotation);
+        }
     }
 
     /** A set containing {@code Tree.Kind.METHOD} and {@code Tree.Kind.LAMBDA_EXPRESSION}. */
@@ -5455,6 +5498,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = atypeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (TreeUtils.isDiamondMemberReference(memberReferenceTree)) {
+                // The type arguments of a constructor reference such as HashMap::new are
+                // inferred, as for a diamond, so use a use of the class with its type parameters
+                // as type arguments, as inference does.
+                enclosingType =
+                        atypeFactory
+                                .getAnnotatedType(
+                                        TypesUtils.getTypeElement(
+                                                enclosingType.getUnderlyingType()))
+                                .asUse();
+            }
             if (memRefKind == MemberReferenceKind.UNBOUND
                     && enclosingType.getKind() == TypeKind.ARRAY) {
                 enclosingType =
@@ -5522,7 +5576,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         // Use the function type's parameters to resolve polymorphic qualifiers.
         QualifierPolymorphism poly = atypeFactory.getQualifierPolymorphism();
-        poly.resolve(functionType, invocationType);
+        poly.resolve(memberReferenceTree, functionType, invocationType);
+
+        List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
+        if (explicitTypeArgs != null
+                && !explicitTypeArgs.isEmpty()
+                && !isErasedGenericMethod
+                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+            // As for an invocation, check the explicit type arguments against the bounds of the
+            // type parameters of the method or constructor, with polymorphic qualifiers resolved,
+            // as in a bound that is a use of a class with a qualifier parameter. For a raw type
+            // before ::, as C in C::<X>m, the type arguments of C come from the function type,
+            // which the bounds here do not have: they would refer to the type parameters of C.
+            List<AnnotatedTypeVariable> typeVars = invocationType.getTypeVariables();
+            checkTypeArguments(
+                    memberReferenceTree,
+                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
+                    preInference.typeArgs,
+                    explicitTypeArgs,
+                    ElementUtils.getSimpleDescription(compileTimeDeclaration),
+                    typeVars);
+        }
 
         AnnotatedTypeMirror invocationReturnType;
         if (compileTimeDeclaration.getKind() == ElementKind.CONSTRUCTOR) {
@@ -5822,13 +5896,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         private boolean checkPreAndPostConditions() {
             String msgKey = isMethodReference ? "methodref" : "override";
             if (isMethodReference) {
-                // TODO: Support postconditions and method references.
+                // Preconditions are checked by checkMethodReferencePreconditions.
+                // TODO: Check postconditions against those of the functional interface method.
                 // The parse context always expects instance methods, but method references can be
                 // static.
                 return true;
             }
 
             ContractsFromMethod contractsUtils = atypeFactory.getContractsFromMethod();
+
             boolean result = true;
 
             // Check preconditions
@@ -6921,6 +6997,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Validates the explicit type arguments of a method or constructor invocation or of a method
+     * reference, as {@code G<@Nullable String>} in {@code this.<G<@Nullable String>>m()}, like
+     * other written types. That they are within the bounds of the type parameters of the method or
+     * constructor is checked separately.
+     *
+     * <p>This is done even if {@link #shouldSkipUses} skips the invoked method: the type arguments
+     * are written in the code being checked, as is the type of a cast in an argument.
+     *
+     * @param typeArgs the explicit type arguments, possibly empty, or null for a method reference
+     *     without them
+     */
+    private void validateExplicitTypeArguments(@Nullable List<? extends Tree> typeArgs) {
+        if (typeArgs == null) {
+            return;
+        }
+        for (Tree typeArg : typeArgs) {
+            validateTypeOf(typeArg);
+        }
+    }
+
+    /**
      * Returns true if the tree expressed by the passed type tree is a valid type, and emits an
      * error if that is not the case (e.g. '@Mutable String'). If the tree is a method or
      * constructor, check the return type.
@@ -6941,6 +7038,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             case ANNOTATED_TYPE:
             case TYPE_PARAMETER:
                 type = atypeFactory.getAnnotatedTypeFromTypeTree(tree);
+                break;
+            case MEMBER_SELECT:
+                // A qualified type, as Outer<@Anno String>.Inner, is a written type, whose
+                // enclosing type arguments the type of the expression does not have.
+                type =
+                        TreeUtils.isTypeTree(tree)
+                                ? atypeFactory.getAnnotatedTypeFromTypeTree(tree)
+                                : atypeFactory.getAnnotatedType(tree);
                 break;
             case METHOD:
                 type = atypeFactory.getMethodReturnType((MethodTree) tree);

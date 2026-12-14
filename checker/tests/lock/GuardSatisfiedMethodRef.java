@@ -98,9 +98,9 @@ public class GuardSatisfiedMethodRef {
 
     void holding() {
         // The function may be invoked when the lock is not held.
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Integer> a = this::held;
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Function<GuardSatisfiedMethodRef, Integer> b = GuardSatisfiedMethodRef::held;
     }
 
@@ -109,9 +109,9 @@ public class GuardSatisfiedMethodRef {
     }
 
     void holdingJcip() {
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Integer> a = this::heldJcip;
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Function<GuardSatisfiedMethodRef, Integer> b = GuardSatisfiedMethodRef::heldJcip;
     }
 }
