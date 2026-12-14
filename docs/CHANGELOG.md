@@ -578,6 +578,9 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -732,6 +735,7 @@ eisop#2916
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2943
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

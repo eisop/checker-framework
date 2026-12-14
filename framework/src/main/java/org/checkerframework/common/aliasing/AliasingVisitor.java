@@ -235,9 +235,11 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
         VariableElement elt = TreeUtils.elementFromDeclaration(tree);
         if (elt.getKind().isField() && varType.hasExplicitAnnotation(Unique.class)) {
             checker.reportError(tree, "unique.location.forbidden");
-        } else if (tree.getType() != null) {
+        } else if (tree.getType() != null && !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
             // VariableTree#getType returns null for binding variables from a
-            // DeconstructionPatternTree.
+            // DeconstructionPatternTree. The type of a `var` variable has no written annotations,
+            // and its tree is javac's type of the variable, which can differ from its annotated
+            // type, the type of the initializer, as for a captured type variable.
             if (tree.getType() instanceof ArrayTypeTree) {
                 AnnotatedArrayType arrayType = (AnnotatedArrayType) varType;
                 if (arrayType.getComponentType().hasAnnotation(Unique.class)) {
