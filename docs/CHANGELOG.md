@@ -561,6 +561,11 @@ for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
+The annotations written in the explicit type arguments of a method or constructor invocation are now
+checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
+`anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
+`new <@GuardSatisfied Object>C()`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -578,6 +583,17 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+An invalid type is reported once instead of once per check that looks at it: in a cast or class
+instance creation that is the value of an assignment, argument, `return`, conditional operand,
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
+pattern; and in a method return type, which was reported again for every `return` statement. The
+Interning Checker likewise reports `interned.object.creation` once for an object creation that is
+the value of an assignment, argument, or `return`.
+
+Type argument inference no longer crashes for a diamond or generic method invocation that is an
+argument of a generic method and has an erased generic method or constructor invocation as an
+argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
+
 Type argument inference no longer crashes for a wildcard type argument `? extends B` of a type
 parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
 of `? super Integer`.
@@ -591,6 +607,12 @@ are tested, and a node that throws a `MatchException` follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
+
+`BaseTypeVisitor#validateTypeOf` validates the type of a tree at most once per compilation unit and
+returns the earlier result for a later call on the same tree. A checker that reports additional
+errors when validating a type should override the new method
+`BaseTypeVisitor#validateTypeOfUncached` instead, so that those errors are also reported once; an
+override must not depend on the visitor's current path.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
@@ -728,8 +750,10 @@ eisop#2873
 eisop#2874
 eisop#2875
 eisop#2877
+eisop#2893
 eisop#2896
 eisop#2900
+eisop#2904
 eisop#2913
 eisop#2915
 eisop#2916
