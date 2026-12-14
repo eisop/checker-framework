@@ -606,6 +606,9 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+A class instance creation of an anonymous class with conflicting annotations, as
+`new @Tainted @Untainted C() {}`, is reported as an invalid type instead of crashing the checker.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
