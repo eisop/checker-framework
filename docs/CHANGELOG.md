@@ -603,6 +603,9 @@ An annotation on a use of a type variable in the bound of a type parameter, as `
 capture of a wildcard type argument for `U` keeps it. This removes false positives and reports
 errors that were missed, such as a dereference of `c.get().second` for a `Cap<?, ?> c`.
 
+An explicit type argument that is not a valid type, as one with conflicting annotations, is no
+longer also reported as outside the bound of its type parameter.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -763,6 +766,7 @@ eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941

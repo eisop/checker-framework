@@ -4818,7 +4818,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * @param toptree the tree for error reporting, only used for inferred type arguments
      * @param paramBounds the bounds of the type parameters from a class or method declaration
      * @param typeargs the type arguments from the type or method invocation
-     * @param typeargTrees the type arguments as trees, used for error reporting
+     * @param typeargTrees the type arguments as trees, used for error reporting; a type argument
+     *     that {@link #validateTypeOf} found not to be a valid type is not compared with its bound
      */
     protected void checkTypeArguments(
             Tree toptree,
@@ -4866,6 +4867,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
             Tree typeArgTree =
                     (typeargTrees == null || typeargTrees.isEmpty()) ? null : typeargTrees.get(i);
+            // The error that the type argument is not a valid type is the actual problem.
+            if (typeArgTree != null && Boolean.FALSE.equals(validatedTypes.get(typeArgTree))) {
+                continue;
+            }
             if (!shouldCheckTypeArgument(
                     toptree, bounds, typeArg, typeArgTree, typeOrMethodName, paramName)) {
                 continue;
