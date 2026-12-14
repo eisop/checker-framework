@@ -2496,6 +2496,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
+        // Scan the annotations in the explicit type arguments, which super would scan.
+        scan(tree.getTypeArguments(), p);
         ParameterizedExecutableType preInference =
                 atypeFactory.methodFromUseWithoutTypeArgInference(tree);
         boolean hasTypeParams =
@@ -3034,6 +3036,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
+        // Scan the annotations in the explicit type arguments, which super would scan.
+        scan(tree.getTypeArguments(), p);
 
         ParameterizedExecutableType preInference =
                 atypeFactory.constructorFromUseWithoutTypeArgInference(tree);
