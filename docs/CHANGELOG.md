@@ -583,6 +583,13 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+An invalid type is reported once instead of once per check that looks at it: in a cast or class
+instance creation that is the value of an assignment, argument, `return`, conditional operand,
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
+pattern; and in a method return type, which was reported again for every `return` statement. The
+Interning Checker likewise reports `interned.object.creation` once for an object creation that is
+the value of an assignment, argument, or `return`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -592,6 +599,12 @@ are tested, and a node that throws a `MatchException` follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
+
+`BaseTypeVisitor#validateTypeOf` validates the type of a tree at most once per compilation unit and
+returns the earlier result for a later call on the same tree. A checker that reports additional
+errors when validating a type should override the new method
+`BaseTypeVisitor#validateTypeOfUncached` instead, so that those errors are also reported once; an
+override must not depend on the visitor's current path.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
