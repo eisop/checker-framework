@@ -1,6 +1,8 @@
 import org.checkerframework.checker.tainting.qual.Tainted;
 import org.checkerframework.checker.tainting.qual.Untainted;
 
+import java.util.List;
+
 class EisopIssue2911 {
     static class Pair<A, B> {
         A first;
@@ -42,4 +44,20 @@ class EisopIssue2911 {
             Second<String, Pair<String, @Untainted String>> c,
             // :: error: (type.argument.type.incompatible)
             Second<String, Pair<String, String>> d) {}
+
+    abstract static class Box<A> {
+        abstract A val();
+    }
+
+    // An annotated use of an F-bounded type parameter: the annotation applies to that use only,
+    // not to the reference to T in its own bound.
+    abstract static class FBounded<T extends Box<T>, U extends List<@Untainted T>> {
+        abstract U get();
+    }
+
+    void fBounded(FBounded<?, ?> c) {
+        @Untainted Object ok = c.get().get(0);
+        // :: error: (assignment.type.incompatible)
+        @Untainted Object o = c.get().get(0).val();
+    }
 }
