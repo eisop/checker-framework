@@ -11,7 +11,9 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 public class InstanceofPatternReportedOnce {
     static class G<T extends @Untainted Object> {}
 
+    static class H<T extends @Untainted Object> extends G<T> {}
+
     void use(G<@Untainted String> gu) {
-        if (gu instanceof G<@Tainted String> g) {}
+        if (gu instanceof H<@Tainted String> h) {}
     }
 }
