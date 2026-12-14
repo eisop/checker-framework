@@ -60,4 +60,16 @@ class EisopIssue2911 {
         // :: error: (assignment.type.incompatible)
         @Untainted Object o = c.get().get(0).val();
     }
+
+    // An annotated direct bound of a type parameter whose bound is F-bounded: the annotation
+    // applies to that use of T only, not to the reference to T in its own bound.
+    abstract static class DirectFBounded<T extends Box<T>, U extends @Untainted T> {
+        abstract U get();
+    }
+
+    void directFBounded(DirectFBounded<?, ?> c) {
+        @Untainted Object a = c.get();
+        // :: error: (assignment.type.incompatible)
+        @Untainted Object b = c.get().val();
+    }
 }

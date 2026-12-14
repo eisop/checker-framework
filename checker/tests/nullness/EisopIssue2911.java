@@ -150,4 +150,83 @@ class EisopIssue2911 {
         // :: error: (dereference.of.nullable)
         c.get().get(0).val().hashCode();
     }
+
+    // An annotated direct bound of a type parameter whose bound is F-bounded: the annotation
+    // applies to that use of T only, not to the reference to T in its own bound.
+    abstract static class DirectFBounded<T extends @Nullable Box<T>, U extends @NonNull T> {
+        abstract U get();
+    }
+
+    abstract static class DirectFBoundedNullable<T extends Box<T>, U extends @Nullable T> {
+        abstract U get();
+    }
+
+    abstract static class DeepFBounded<T extends @Nullable Box<List<T>>, U extends @NonNull T> {
+        abstract U get();
+    }
+
+    abstract static class DirectAndNested<
+            T extends @Nullable Box<T>, U extends @NonNull T, W extends List<@NonNull T>> {
+        abstract U get();
+
+        abstract W list();
+    }
+
+    abstract static class ChainedFBounded<
+            T extends @Nullable Box<T>, V extends T, U extends @NonNull V> {
+        abstract U get();
+    }
+
+    static class Rec extends Box<@Nullable Rec> {
+        @Override
+        @Nullable Rec val() {
+            return null;
+        }
+    }
+
+    // An instantiation for which val() returns null.
+    static class RecDirect extends DirectFBounded<@Nullable Rec, Rec> {
+        @Override
+        Rec get() {
+            return new Rec();
+        }
+    }
+
+    void directFBounded(DirectFBounded<?, ?> c) {
+        c.get().hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().val().hashCode();
+    }
+
+    void directFBoundedWitness() {
+        directFBounded(new RecDirect());
+    }
+
+    void directFBoundedNullable(DirectFBoundedNullable<?, ?> c) {
+        // c.get() may be null, but val() returns the original T, which is non-null.
+        // :: error: (dereference.of.nullable)
+        Object v = c.get().val();
+        v.hashCode();
+    }
+
+    void deepFBounded(DeepFBounded<?, ?> c) {
+        c.get().hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().val().get(0).hashCode();
+    }
+
+    void directAndNested(DirectAndNested<?, ?, ?> c) {
+        c.get().hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().val().hashCode();
+        c.list().get(0).hashCode();
+        // :: error: (dereference.of.nullable)
+        c.list().get(0).val().hashCode();
+    }
+
+    void chainedFBounded(ChainedFBounded<?, ?, ?> c) {
+        c.get().hashCode();
+        // :: error: (dereference.of.nullable)
+        c.get().val().hashCode();
+    }
 }
