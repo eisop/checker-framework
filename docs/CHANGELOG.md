@@ -600,6 +600,12 @@ are tested, and a node that throws a `MatchException` follows it.
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
 
+`BaseTypeVisitor#validateTypeOf` validates the type of a tree at most once per compilation unit and
+returns the earlier result for a later call on the same tree. A checker that reports additional
+errors when validating a type should override the new method
+`BaseTypeVisitor#validateTypeOfUncached` instead, so that those errors are also reported once; an
+override must not depend on the visitor's current path.
+
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
 
