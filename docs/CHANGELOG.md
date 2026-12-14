@@ -606,6 +606,10 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+Conflicting qualifiers on a wildcard written in the target type of a cast, as in
+`(List<@Tainted @Untainted ?>) o`, are reported as `type.invalid.conflicting.annos`, as for the type
+of a variable.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -762,6 +766,7 @@ eisop#2893
 eisop#2896
 eisop#2900
 eisop#2904
+eisop#2907
 eisop#2911
 eisop#2913
 eisop#2915
