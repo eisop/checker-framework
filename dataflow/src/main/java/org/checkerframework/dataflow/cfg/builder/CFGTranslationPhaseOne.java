@@ -1159,7 +1159,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         boolean boxed = TypesUtils.isBoxedPrimitive(boxedType);
         TypeMirror unboxedType = boxed ? types.unboxedType(boxedType) : type;
 
-        boolean bool = TypesUtils.isBooleanType(type);
+        boolean bool = TypesUtils.isBooleanType(boxedType);
         boolean numeric = TypesUtils.isNumeric(unboxedType);
 
         return new TreeInfo() {
@@ -1256,6 +1256,18 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             type = types.unboxedType(type);
         }
         return TypesUtils.isNumeric(type);
+    }
+
+    /**
+     * Returns true if the argument type is boolean or {@code Boolean}, possibly through the bound
+     * of a type variable, wildcard, or intersection type, as {@code X} for {@code <X extends
+     * Boolean>}.
+     *
+     * @param type a type
+     * @return true if {@code type} is boolean, possibly boxed or through a bound
+     */
+    private static boolean isBooleanOrBoxed(TypeMirror type) {
+        return TypesUtils.isBooleanType(TypesUtils.boxedPrimitiveBound(type));
     }
 
     /**
@@ -1686,9 +1698,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         TypeMirror boxedNodeType = TypesUtils.boxedPrimitiveBound(nodeType);
         boolean isBoxedPrimitive = TypesUtils.isBoxedPrimitive(boxedNodeType);
         TypeMirror unboxedNodeType = isBoxedPrimitive ? types.unboxedType(boxedNodeType) : nodeType;
-        TypeMirror unboxedDestType =
-                TypesUtils.isBoxedPrimitive(destType) ? types.unboxedType(destType) : destType;
-        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(unboxedDestType)) {
+        // A numeric conditional expression has a primitive type (JLS 15.25.2). A conditional
+        // expression of a boxed type, as b ? x : null for x of type X extends Integer, is a
+        // reference conditional expression, whose operands are not converted.
+        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(destType)) {
             if (unboxedNodeType.getKind() == TypeKind.BYTE
                     && destType.getKind() == TypeKind.SHORT) {
                 if (isBoxedPrimitive) {
@@ -2302,8 +2315,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     TypeMirror promotedType = binaryPromotedType(leftType, rightType);
                     targetRHS = binaryNumericPromotion(targetLHS, promotedType);
                     value = binaryNumericPromotion(value, promotedType);
-                } else if (TypesUtils.isBooleanType(leftType)
-                        && TypesUtils.isBooleanType(rightType)) {
+                } else if (isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType)) {
                     targetRHS = unbox(targetLHS);
                     value = unbox(value);
                 } else {
@@ -2515,9 +2527,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     // see JLS 15.22
                     TypeMirror leftType = TreeUtils.typeOf(leftTree);
                     TypeMirror rightType = TreeUtils.typeOf(rightTree);
-                    boolean isBooleanOp =
-                            TypesUtils.isBooleanType(leftType)
-                                    && TypesUtils.isBooleanType(rightType);
+                    boolean isBooleanOp = isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType);
 
                     Node left;
                     Node right;
@@ -3507,6 +3517,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return null;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the iterator of an enhanced
+     * {@code for} loop over an {@code Iterable}.
+     *
+     * @param iteratorCall the call of {@code iterator()} on the loop's expression
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary iterator variable
+     */
     protected VariableTree createEnhancedForLoopIteratorVariable(
             MethodInvocationTree iteratorCall, VariableElement variableElement) {
         TypeMirror iteratorType = TreeUtils.typeOf(iteratorCall);
@@ -3521,9 +3539,20 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return iteratorVariable;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the array of an enhanced {@code
+     * for} loop over an array. Its type is the type of {@code expression} or, for a type variable
+     * or wildcard such as the capture of {@code ? extends int[]}, its upper bound.
+     *
+     * @param expression the loop's expression, whose type is an array type or has one as its upper
+     *     bound
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary array variable
+     */
     protected VariableTree createEnhancedForLoopArrayVariable(
             ExpressionTree expression, VariableElement variableElement) {
-        TypeMirror arrayType = TreeUtils.typeOf(expression);
+        // Take the upper bound of a type variable or wildcard, as the capture of ? extends int[].
+        TypeMirror arrayType = TypesUtils.upperBound(TreeUtils.typeOf(expression));
 
         // Declare and initialize a temporary array variable
         VariableTree arrayVariable =
