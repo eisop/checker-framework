@@ -103,6 +103,23 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      */
     private final List<AnnotatedTypeVariable[]> annotatedRecursiveUses = new ArrayList<>(2);
 
+    /**
+     * Returns true if {@code type} is itself one of the type variables whose bounds are being
+     * visited.
+     *
+     * @param type a type
+     * @return true if {@code type} is a type variable whose bounds are being visited
+     */
+    @SuppressWarnings("interning:not.interned") // looking for the type variable itself
+    private boolean isTypeParameterBeingVisited(AnnotatedTypeMirror type) {
+        for (AnnotatedTypeVariable typeVar : visitedTypeParameter.values()) {
+            if (typeVar == type) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public AnnotatedTypeMirror visitAnnotatedType(AnnotatedTypeTree tree, AnnotatedTypeFactory f) {
         AnnotatedTypeMirror type = visit(tree.getUnderlyingType(), f);
@@ -147,7 +164,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         } else {
             if (type.getKind() == TypeKind.TYPEVAR
                     && !annos.isEmpty()
-                    && visitedTypeParameter.containsValue(type)) {
+                    && isTypeParameterBeingVisited(type)) {
                 // An annotation on a reference to a type variable within its own bounds, as in
                 // `T extends Comparable<@Nullable T>`, applies to that reference only, but the
                 // reference is the type variable itself, whose bounds are being visited. Use a
@@ -320,10 +337,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 @SuppressWarnings("interning:not.interned") // looking for the type variable itself
                 boolean isUseOfResult = useAndTypeVar[1] == result;
                 if (isUseOfResult) {
-                    // Shallow copies keep the type finite, and the annotations of the use do not
-                    // change the bounds of the type variable.
-                    useAndTypeVar[0].setLowerBound(result.getLowerBound().shallowCopy());
-                    useAndTypeVar[0].setUpperBound(result.getUpperBound().shallowCopy());
+                    // Copies of only the parts that the annotations of the use change keep the
+                    // type finite, and the annotations of the use do not change the bounds of the
+                    // type variable.
+                    useAndTypeVar[0].setLowerBound(
+                            new QualifiedCopier().visit(result.getLowerBound()));
+                    useAndTypeVar[0].setUpperBound(
+                            new QualifiedCopier().visit(result.getUpperBound()));
                     it.remove();
                 }
             }

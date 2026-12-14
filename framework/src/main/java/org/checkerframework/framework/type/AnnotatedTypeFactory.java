@@ -8348,11 +8348,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 upperBound = copy.getUpperBound();
                 visit(upperBound, mapping);
             }
-            // Shallow copies keep the type finite, and the annotations of the use do not change
-            // the bounds of the capture.
+            // Copies of only the parts that the annotations of the use change keep the type
+            // finite, and the annotations of the use do not change the bounds of the capture.
             for (AnnotatedTypeVariable use : annotatedUsesOfSubstituted) {
-                use.setLowerBound(type.getLowerBound().shallowCopy());
-                use.setUpperBound(type.getUpperBound().shallowCopy());
+                use.setLowerBound(new QualifiedCopier().visit(type.getLowerBound()));
+                use.setUpperBound(new QualifiedCopier().visit(type.getUpperBound()));
             }
             annotatedUsesOfSubstituted.clear();
             this.capturedTypeVarToAnnotatedTypeVar = null;

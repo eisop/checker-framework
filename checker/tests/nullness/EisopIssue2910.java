@@ -167,4 +167,33 @@ class EisopIssue2910 {
         // :: error: (dereference.of.nullable)
         ok.get().b.hashCode();
     }
+
+    // A method type parameter, whose bounds are read from its element.
+    <M extends Pair<M, @Nullable M>> void method(M m) {
+        m.first.hashCode();
+        // :: error: (dereference.of.nullable)
+        m.second.hashCode();
+        m.first.first.hashCode();
+        // :: error: (dereference.of.nullable)
+        m.first.second.hashCode();
+    }
+
+    // An intersection bound: the annotation of the reference does not apply to the type variable.
+    abstract static class Inter<T extends Box<@Nullable T> & Runnable> {
+        abstract T get();
+
+        void m(T t) {
+            t.hashCode();
+            t.run();
+            // :: error: (dereference.of.nullable)
+            t.b.hashCode();
+        }
+    }
+
+    void inter(Inter<?> i, Inter<? extends Comparable<String>> j) {
+        i.get().hashCode();
+        j.get().hashCode();
+        // :: error: (dereference.of.nullable)
+        j.get().b.hashCode();
+    }
 }

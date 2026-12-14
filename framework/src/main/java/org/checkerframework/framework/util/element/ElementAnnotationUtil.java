@@ -20,6 +20,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVari
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.ElementAnnotationApplier;
+import org.checkerframework.framework.type.QualifiedCopier;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -279,14 +280,14 @@ public class ElementAnnotationUtil {
                     && extendsBound.getAnnotations().isEmpty()) {
                 extendsBound =
                         replaceByDistinctUse(
-                                wildcard, (AnnotatedTypeVariable) extendsBound, distinctUses);
+                                wildcard, null, (AnnotatedTypeVariable) extendsBound, distinctUses);
             }
             if (!lowerBoundAnnos.isEmpty()
                     && superBound.getKind() == TypeKind.TYPEVAR
                     && superBound.getAnnotations().isEmpty()) {
                 superBound =
                         replaceByDistinctUse(
-                                wildcard, (AnnotatedTypeVariable) superBound, distinctUses);
+                                wildcard, null, (AnnotatedTypeVariable) superBound, distinctUses);
             }
 
             for (AnnotationMirror extAnno : upperBoundAnnos) {
@@ -346,7 +347,10 @@ public class ElementAnnotationUtil {
                             getTypeAtLocation(type, location.subList(0, location.size() - 1));
                     target =
                             replaceByDistinctUse(
-                                    parent, (AnnotatedTypeVariable) target, distinctUses);
+                                    parent,
+                                    location.get(location.size() - 1),
+                                    (AnnotatedTypeVariable) target,
+                                    distinctUses);
                 }
                 target.addAnnotation(anno);
             }
@@ -362,10 +366,10 @@ public class ElementAnnotationUtil {
             AnnotatedTypeVariable use = useAndReference[0];
             AnnotatedTypeVariable reference = useAndReference[1];
             if (reference.getLowerBoundField() != null) {
-                use.setLowerBound(reference.getLowerBoundField().shallowCopy());
+                use.setLowerBound(new QualifiedCopier().visit(reference.getLowerBoundField()));
             }
             if (reference.getUpperBoundField() != null) {
-                use.setUpperBound(reference.getUpperBoundField().shallowCopy());
+                use.setUpperBound(new QualifiedCopier().visit(reference.getUpperBoundField()));
             }
         }
     }
@@ -383,6 +387,8 @@ public class ElementAnnotationUtil {
      * finite and the annotations of the use do not change the bounds of {@code reference}.
      *
      * @param parent a type with the component {@code reference}
+     * @param entry the last entry of the type path from {@code parent} to {@code reference}, or
+     *     null if {@code parent} is a wildcard
      * @param reference a reference to a type variable without primary annotations
      * @param distinctUses the uses created so far with the references they replaced; side-effected
      *     by this method
@@ -392,6 +398,7 @@ public class ElementAnnotationUtil {
     @SuppressWarnings("interning:not.interned") // looking for the reference itself
     private static AnnotatedTypeVariable replaceByDistinctUse(
             AnnotatedTypeMirror parent,
+            @Nullable TypePathEntry entry,
             AnnotatedTypeVariable reference,
             List<AnnotatedTypeVariable[]> distinctUses) {
         // The bounds of the copy are replaced once all annotations are applied.
@@ -401,8 +408,13 @@ public class ElementAnnotationUtil {
                 AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) parent;
                 List<AnnotatedTypeMirror> typeArgs =
                         new ArrayList<>(declaredType.getTypeArguments());
-                int index = indexOfSame(typeArgs, reference);
-                if (index == -1) {
+                // The same reference can be several type arguments, as in
+                // T extends Pair<T, @Nullable T>, so take the index from the type path.
+                if (entry == null || entry.tag != TypePathEntryKind.TYPE_ARGUMENT) {
+                    return reference;
+                }
+                int index = entry.arg;
+                if (index >= typeArgs.size() || typeArgs.get(index) != reference) {
                     return reference;
                 }
                 typeArgs.set(index, use);
@@ -430,23 +442,6 @@ public class ElementAnnotationUtil {
         }
         distinctUses.add(new AnnotatedTypeVariable[] {use, reference});
         return use;
-    }
-
-    /**
-     * Returns the index of {@code type} itself in {@code types}.
-     *
-     * @param types a list of types
-     * @param type a type
-     * @return the index of {@code type} itself in {@code types}, or -1
-     */
-    @SuppressWarnings("interning:not.interned") // looking for the object itself
-    private static int indexOfSame(List<AnnotatedTypeMirror> types, AnnotatedTypeMirror type) {
-        for (int i = 0; i < types.size(); i++) {
-            if (types.get(i) == type) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     /**
