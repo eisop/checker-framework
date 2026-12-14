@@ -606,6 +606,10 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+The Units Checker uses the units of the upper bound of an operand whose type is a type variable or
+wildcard, as `X` for `<X extends @m Integer>`, in arithmetic and compound assignments, instead of
+reporting false `assignment.type.incompatible` and `compound.assignment.type.incompatible` errors.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -770,6 +774,7 @@ eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2945
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

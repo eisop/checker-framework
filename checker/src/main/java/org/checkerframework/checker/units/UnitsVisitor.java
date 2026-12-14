@@ -24,7 +24,8 @@ public class UnitsVisitor extends BaseTypeVisitor<UnitsAnnotatedTypeFactory> {
         ExpressionTree var = tree.getVariable();
         ExpressionTree expr = tree.getExpression();
         AnnotatedTypeMirror varType = atypeFactory.getAnnotatedType(var);
-        AnnotatedTypeMirror exprType = atypeFactory.getAnnotatedType(expr);
+        AnnotatedTypeMirror exprType =
+                UnitsAnnotatedTypeFactory.operandType(atypeFactory.getAnnotatedType(expr));
 
         Tree.Kind kind = tree.getKind();
 
