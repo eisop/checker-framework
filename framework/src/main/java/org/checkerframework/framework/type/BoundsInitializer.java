@@ -13,10 +13,8 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
@@ -115,9 +113,6 @@ public class BoundsInitializer {
          * other uses of the type variable share. Used to set up recursive type variables.
          */
         private final Map<TypeVariable, AnnotatedTypeVariable> typeVarToAtm = new HashMap<>();
-
-        /** The type variables in {@link #typeVarToAtm} whose bounds are initialized. */
-        private final Set<TypeVariable> initializedTypeVars = new HashSet<>();
 
         /**
          * A map from a Java wildcard to its {@link AnnotatedWildcardType}. Used to set up recursive
@@ -265,9 +260,9 @@ public class BoundsInitializer {
             t = (TypeVariable) TypeAnnotationUtils.unannotatedType(t);
             AnnotatedTypeVariable annotatedTypeVariable = typeVarToAtm.get(t);
             if (annotatedTypeVariable != null) {
-                if (!initializedTypeVars.contains(t)) {
-                    // A reference within the bounds of the type variable itself is the same
-                    // object, which makes the type recursive.
+                if (annotatedTypeVariable.getUpperBoundField() == null) {
+                    // The bounds are being initialized: a reference within the bounds of the type
+                    // variable itself is the same object, which makes the type recursive.
                     return annotatedTypeVariable;
                 }
                 // Another reference is a distinct use, which can have its own annotations, as in
@@ -281,7 +276,6 @@ public class BoundsInitializer {
 
             annotatedTypeVariable = (AnnotatedTypeVariable) createAnnotatedType(t);
             initializeTypeVariable(annotatedTypeVariable);
-            initializedTypeVars.add(t);
 
             return annotatedTypeVariable;
         }
