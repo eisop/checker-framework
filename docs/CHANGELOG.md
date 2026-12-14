@@ -583,8 +583,12 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
-An invalid type in a cast or class instance creation that is the value of an assignment, argument,
-or `return` is reported once instead of twice, as is one in the type of an `instanceof` pattern.
+An invalid type is reported once instead of once per check that looks at it: in a cast or class
+instance creation that is the value of an assignment, argument, `return`, conditional operand,
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
+pattern; and in a method return type, which was reported again for every `return` statement. The
+Interning Checker likewise reports `interned.object.creation` once for an object creation that is
+the value of an assignment, argument, or `return`.
 
 ### Implementation details
 

@@ -1,7 +1,7 @@
 /*
  * @test
- * @summary An invalid type argument in a cast or class instance creation that is also the value
- * of an assignment, argument, or return is reported once.
+ * @summary An invalid type argument in a cast, class instance creation, variable, or return type is
+ * reported once, also when another check looks at the same type.
  * @compile/fail/ref=TypeArgumentReportedOnce.out -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker TypeArgumentReportedOnce.java
  */
 
@@ -10,6 +10,7 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 @SuppressWarnings("unchecked")
 public class TypeArgumentReportedOnce {
@@ -19,16 +20,26 @@ public class TypeArgumentReportedOnce {
         return u;
     }
 
-    void use(Object o) {
+    void use(Object o, boolean b, List<G<@Untainted String>> gs) {
         Object a = new ArrayList<G<@Tainted String>>();
-        Object b = (List<G<@Tainted String>>) o;
-        Object c = (G<@Tainted String>) o;
+        Object c = (List<G<@Tainted String>>) o;
+        Object d = (G<@Tainted String>) o;
         Object e = new G<@Tainted String>();
         id((G<@Tainted String>) o);
         a = (G<@Tainted String>) o;
+        Object f = b ? (G<@Tainted String>) o : null;
+        Callable<Object> l = () -> (G<@Tainted String>) o;
+        for (G<@Tainted String> g : gs) {}
     }
 
     Object r(Object o) {
         return (G<@Tainted String>) o;
+    }
+
+    G<@Tainted String> twoReturns(boolean b) {
+        if (b) {
+            return null;
+        }
+        return null;
     }
 }

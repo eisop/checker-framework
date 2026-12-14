@@ -7052,12 +7052,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     /**
      * Validates the type of the tree as {@link #validateTypeOf} does, without looking up an earlier
-     * result.
+     * result. {@link #validateTypeOf} calls this at most once per tree and reuses the result for
+     * later calls, which may come from a different position of the visitor; so an override must not
+     * depend on {@link #getCurrentPath()} or other state of the visitor.
      *
      * @param tree the AST type supplied by the user
      * @return true if the tree is a valid type
      */
-    private boolean validateTypeOfUncached(Tree tree) {
+    protected boolean validateTypeOfUncached(Tree tree) {
         AnnotatedTypeMirror type;
         // It's quite annoying that there is no TypeTree.
         switch (tree.getKind()) {
