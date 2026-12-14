@@ -8305,6 +8305,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         private AnnotatedTypeVariable substituted;
 
         /**
+         * The copies of captures that are the direct upper bounds of {@link #substituted}, as the
+         * copy of the capture for {@code T} in the bound of the capture for {@code U
+         * extends @NonNull T}, whose bounds are being substituted.
+         */
+        private final List<AnnotatedTypeVariable> directBoundCopies = new ArrayList<>();
+
+        /**
          * Substitutes references to captured type variable in {@code type} using {@code
          * capturedTypeVarToAnnotatedTypeVar}.
          *
@@ -8338,12 +8345,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 if (!isCopy) {
                     break;
                 }
+                directBoundCopies.add(copy);
                 visit(copy.getLowerBound(), mapping);
                 upperBound = copy.getUpperBound();
                 visit(upperBound, mapping);
             }
             this.capturedTypeVarToAnnotatedTypeVar = null;
             this.substituted = null;
+            directBoundCopies.clear();
         }
 
         @Override
@@ -8379,6 +8388,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
          * yet, does not have its bounds, so no such use can be made of it. That is only the case
          * for a reference to a type parameter in its own bound and for cyclic nested references.
          *
+         * <p>A copy that is a direct upper bound of the capture whose bounds are being substituted,
+         * as the copy of {@code T} for {@code U extends @NonNull T}, is not such a use either where
+         * it occurs in its own bounds, as in the bound {@code Box<T>} of {@code T extends Box<T>}.
+         * There it has the annotations of the direct bound only because the copy is recursive, so
+         * it is replaced with the capture.
+         *
          * @param typeVar a type variable whose underlying type is that of {@code capture}
          * @param capture a captured type variable
          * @return true if {@code typeVar} is replaced with a use of {@code capture} with its
@@ -8387,12 +8402,31 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         private boolean isAnnotatedUseOfAnnotatedCapture(
                 AnnotatedTypeVariable typeVar, AnnotatedTypeVariable capture) {
             @SuppressWarnings("interning:not.interned") // reference comparisons of types
-            boolean isCopyOfOther = typeVar != capture && capture != substituted;
+            boolean isCopyOfOther =
+                    typeVar != capture && capture != substituted && !isDirectBoundCopy(typeVar);
             return isCopyOfOther
                     && capture.getUpperBoundField() != null
                     && !typeVar.getAnnotationsField().isEmpty()
                     && !AnnotationUtils.areSame(
                             typeVar.getAnnotationsField(), capture.getAnnotationsField());
+        }
+
+        /**
+         * Returns true if {@code typeVar} is one of {@link #directBoundCopies}, compared by
+         * reference.
+         *
+         * @param typeVar a type variable
+         * @return true if {@code typeVar} is one of {@link #directBoundCopies}
+         */
+        private boolean isDirectBoundCopy(AnnotatedTypeVariable typeVar) {
+            for (AnnotatedTypeVariable copy : directBoundCopies) {
+                @SuppressWarnings("interning:not.interned") // reference comparison of types
+                boolean same = copy == typeVar;
+                if (same) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @SuppressWarnings({
