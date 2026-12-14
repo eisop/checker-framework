@@ -461,6 +461,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     public void setRoot(CompilationUnitTree newRoot) {
         atypeFactory.setRoot(newRoot);
         super.setRoot(newRoot);
+        validatedTypes.clear();
         testJointJavacJavaParserVisitor();
         testAnnotationInsertion();
     }
@@ -2495,6 +2496,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
+        // Scan the annotations in the explicit type arguments, which super would scan.
+        scan(tree.getTypeArguments(), p);
         ParameterizedExecutableType preInference =
                 atypeFactory.methodFromUseWithoutTypeArgInference(tree);
         boolean hasTypeParams =
@@ -3033,6 +3036,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
+        // Scan the annotations in the explicit type arguments, which super would scan.
+        scan(tree.getTypeArguments(), p);
 
         ParameterizedExecutableType preInference =
                 atypeFactory.constructorFromUseWithoutTypeArgInference(tree);
@@ -7022,10 +7027,39 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * error if that is not the case (e.g. '@Mutable String'). If the tree is a method or
      * constructor, check the return type.
      *
+     * <p>A tree is validated at most once: a later call for the same tree, as for a cast that is
+     * the right-hand side of an assignment, returns the earlier result and does not report the
+     * errors again.
+     *
      * @param tree the AST type supplied by the user
      * @return true if the tree is a valid type
      */
     public boolean validateTypeOf(Tree tree) {
+        Boolean previous = validatedTypes.get(tree);
+        if (previous != null) {
+            return previous;
+        }
+        boolean valid = validateTypeOfUncached(tree);
+        validatedTypes.put(tree, valid);
+        return valid;
+    }
+
+    /**
+     * The result of {@link #validateTypeOf} for each tree of the current compilation unit that it
+     * validated.
+     */
+    private final IdentityHashMap<Tree, Boolean> validatedTypes = new IdentityHashMap<>();
+
+    /**
+     * Validates the type of the tree as {@link #validateTypeOf} does, without looking up an earlier
+     * result. {@link #validateTypeOf} calls this at most once per tree and reuses the result for
+     * later calls, which may come from a different position of the visitor; so an override must not
+     * depend on {@link #getCurrentPath()} or other state of the visitor.
+     *
+     * @param tree the AST type supplied by the user
+     * @return true if the tree is a valid type
+     */
+    protected boolean validateTypeOfUncached(Tree tree) {
         AnnotatedTypeMirror type;
         // It's quite annoying that there is no TypeTree.
         switch (tree.getKind()) {
