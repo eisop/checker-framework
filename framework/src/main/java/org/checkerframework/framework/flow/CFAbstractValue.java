@@ -1038,7 +1038,7 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
      * <p>If {@code typeMirror} is a type variable, then the {@link AnnotatedTypeVariable} of its
      * declaration is returned. If {@code typeMirror} is a wildcard whose extends bounds is a type
      * variable, then the {@link AnnotatedTypeVariable} for its declaration is returned. Otherwise,
-     * {@code null} is returned.
+     * {@code null} is returned. The result is {@linkplain AnnotatedTypeMirror#freeze() frozen}.
      *
      * @param typeMirror a type mirror
      * @return the AnnotatedTypeVariable associated with the given TypeMirror or null
@@ -1052,7 +1052,7 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
         } else if (typeMirror.getKind() == TypeKind.TYPEVAR) {
             TypeVariable typevar = ((TypeVariable) typeMirror);
             AnnotatedTypeMirror atm =
-                    analysis.getTypeFactory().getAnnotatedType(typevar.asElement());
+                    analysis.getTypeFactory().getFrozenAnnotatedType(typevar.asElement());
             return (AnnotatedTypeVariable) atm;
         } else {
             return null;

@@ -134,7 +134,7 @@ public class DefaultInferredTypesApplier {
 
         TypeVariable typeVar = (TypeVariable) inferredTypeMirror;
         AnnotatedTypeVariable typeVariableDecl =
-                (AnnotatedTypeVariable) atypeFactory.getAnnotatedType(typeVar.asElement());
+                (AnnotatedTypeVariable) atypeFactory.getFrozenAnnotatedType(typeVar.asElement());
         AnnotationMirror upperBound = typeVariableDecl.getEffectiveAnnotationInHierarchy(top);
 
         if (omitSubtypingCheck
@@ -171,7 +171,8 @@ public class DefaultInferredTypesApplier {
             // against it applies whatever this checker defaults "no source" code to, which need
             // not match a bare capture's own qualifier.
             bareCapturedTypeParameter = true;
-            typeVariableDecl = (AnnotatedTypeVariable) atypeFactory.getAnnotatedType(bareElement);
+            typeVariableDecl =
+                    (AnnotatedTypeVariable) atypeFactory.getFrozenAnnotatedType(bareElement);
         } else if (TypesUtils.isCapturedTypeVariable(typeVar)) {
             bareCapturedTypeParameter = false;
             typeVariableDecl =
@@ -181,7 +182,8 @@ public class DefaultInferredTypesApplier {
         } else {
             bareCapturedTypeParameter = false;
             typeVariableDecl =
-                    (AnnotatedTypeVariable) atypeFactory.getAnnotatedType(typeVar.asElement());
+                    (AnnotatedTypeVariable)
+                            atypeFactory.getFrozenAnnotatedType(typeVar.asElement());
         }
         AnnotationMirror upperBound = typeVariableDecl.getEffectiveAnnotationInHierarchy(top);
         if (omitSubtypingCheck

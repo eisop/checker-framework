@@ -165,6 +165,7 @@ import javax.tools.Diagnostic;
  *   <li>{@link #getAnnotatedType(TypeElement)}
  *   <li>{@link #getAnnotatedType(ExecutableElement)}
  *   <li>{@link #getAnnotatedType(Element)}
+ *   <li>{@link #getFrozenAnnotatedType(Element)}, which returns a frozen, possibly shared type
  * </ul>
  *
  * This implementation only adds qualifiers explicitly specified by the programmer. Subclasses
@@ -681,13 +682,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from an Element to its fully-computed annotated type: the result of {@link
-     * #getAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
+     * #getFrozenAnnotatedType(Element)}, <em>after</em> {@link #addComputedTypeAnnotations(Element,
      * AnnotatedTypeMirror)} (type annotators, qualifier-parameter defaults, and qualifier
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
      * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
      * function of the element for checkers where {@link #shouldCacheElementType} holds. Null when
-     * {@code !shouldCache}. Stores and returns deep copies, since callers mutate the result.
+     * {@code !shouldCache}. Stores frozen types, which {@link #getFrozenAnnotatedType(Element)}
+     * returns; {@link #getAnnotatedType(Element)} returns deep copies, since callers mutate the
+     * result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -2294,25 +2297,61 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}.
+     * Returns an AnnotatedTypeMirror representing the annotated type of {@code elt}. The result is
+     * not shared, so the caller may modify it; {@link #getFrozenAnnotatedType(Element)} avoids a
+     * copy for a caller that only reads the type.
      *
      * @param elt the element
      * @return the annotated type of {@code elt}
      */
     public AnnotatedTypeMirror getAnnotatedType(Element elt) {
+        AnnotatedTypeMirror type = getOrComputeAnnotatedType(elt);
+        // A frozen result of getOrComputeAnnotatedType is the shared, cached type.
+        return type.isFrozen() ? type.deepCopy() : type;
+    }
+
+    /**
+     * Returns the annotated type of {@code elt}, as {@link #getAnnotatedType(Element)} does, but
+     * {@linkplain AnnotatedTypeMirror#freeze() frozen}. When the type is cached, the result is the
+     * cached type itself, not a copy. Use this method for a type that is only read; call {@link
+     * AnnotatedTypeMirror#deepCopy()} on the result before modifying it.
+     *
+     * <p>Freezing makes changing the primary annotations of the result or of its components throw,
+     * but setters of components, such as {@code setTypeArguments} or {@code setReturnType}, are not
+     * checked. This method does not call {@link #getAnnotatedType(Element)}, so an override of that
+     * method does not affect the result.
+     *
+     * @param elt the element
+     * @return the frozen annotated type of {@code elt}
+     */
+    public AnnotatedTypeMirror getFrozenAnnotatedType(Element elt) {
+        AnnotatedTypeMirror type = getOrComputeAnnotatedType(elt);
+        // Cached types are already frozen; uncached types still need freezing. freeze() is
+        // idempotent.
+        type.freeze();
+        return type;
+    }
+
+    /**
+     * Returns the annotated type of {@code elt}. When the cache of fully computed element types
+     * applies, the result is the shared, frozen, cached type. Otherwise, it is a newly computed,
+     * mutable type.
+     *
+     * @param elt the element
+     * @return the annotated type of {@code elt}: shared and frozen if cached, else new and mutable
+     */
+    private AnnotatedTypeMirror getOrComputeAnnotatedType(Element elt) {
         if (elt == null) {
             throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
         }
-        // Cache the fully-computed (post-defaults) declaration type. The declaration type is
-        // flow-insensitive, so for checkers where shouldCacheElementType() holds it is a pure
-        // function of the element; a hit skips the whole fromElement + addComputedTypeAnnotations
-        // pipeline (JFR shows it is dominated by the defaulting walk). Deep-copy on store/return,
-        // since callers mutate the result.
+        // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
+        // holds it is a pure function of the element; a hit skips the whole fromElement +
+        // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
         boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
             if (cached != null) {
-                return cached.deepCopy();
+                return cached;
             }
         }
         // Annotations explicitly written in the source code,
@@ -2323,16 +2362,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (type.getKind() == TypeKind.EXECUTABLE) {
             setEnclosingInstanceType((AnnotatedExecutableType) type, implicitEnclosingInstance);
         }
-        // Do not cache a result computed while an annotation file is being parsed: a fake
-        // override (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
-        // reentrantly calls this method on the overridden method while that method's own
-        // declaring class may not have been processed yet, e.g. when it appears later in the same
-        // stub file. `elementTypeCache` is intentionally never cleared between compilation units
-        // (see the comment in setRoot), so caching such an incomplete result here would freeze it
-        // for the rest of the compilation. `fromElement`'s `elementCache` already applies this
-        // same guard, for the same reason; see `isParsingAnnotationFile`'s Javadoc.
+        // Do not cache a type computed while an annotation file is parsed: a fake override
+        // (AnnotationFileParser#processFakeOverride, BinaryStubReader#applyFakeOverride)
+        // reentrantly asks for the overridden method while its declaring class may not have been
+        // processed yet, and `elementTypeCache` is never cleared between compilation units (see
+        // setRoot). Reading the cache then is safe: it holds only types computed outside parsing.
+        // `fromElement`'s `elementCache` applies the same guard; see `isParsingAnnotationFile`.
         if (useCache && !isParsingAnnotationFile()) {
-            elementTypeCache.put(elt, frozenDeepCopy(type));
+            // The type becomes shared once it is cached.
+            type.freeze();
+            elementTypeCache.put(elt, type);
         }
         return type;
     }
@@ -2554,6 +2593,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             throw new BugInCF("AnnotatedTypeFactory.getAnnotatedTypeFromTypeTree: null tree");
         }
         AnnotatedTypeMirror type = fromTypeTree(tree);
+        addComputedTypeAnnotations(tree, type);
+        return type;
+    }
+
+    /**
+     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
+     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
+     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
+     * is known only for a tree in the compilation unit being checked, this also works for the
+     * header of a class in another compilation unit. The result is not cached.
+     *
+     * @param tree a type tree in the header of a class
+     * @param scope the class that encloses that class, or null for a top-level class
+     * @return the annotated type of {@code tree}
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
+            Tree tree, @Nullable TypeElement scope) {
+        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
         addComputedTypeAnnotations(tree, type);
         return type;
     }
@@ -3445,7 +3502,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public List<AnnotatedTypeParameterBounds> typeVariablesFromUse(
             AnnotatedDeclaredType type, TypeElement element) {
-        AnnotatedDeclaredType generic = getAnnotatedType(element);
+        // The declarations are only read: the substitution below copies the bounds.
+        AnnotatedDeclaredType generic = getFrozenAnnotatedType(element);
         List<AnnotatedTypeMirror> targs = type.getTypeArguments();
         List<AnnotatedTypeMirror> tvars = generic.getTypeArguments();
 
@@ -3460,7 +3518,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         while (enclosing != null) {
             List<AnnotatedTypeMirror> enclosingTArgs = enclosing.getTypeArguments();
             AnnotatedDeclaredType declaredType =
-                    getAnnotatedType((TypeElement) enclosing.getUnderlyingType().asElement());
+                    getFrozenAnnotatedType((TypeElement) enclosing.getUnderlyingType().asElement());
             List<AnnotatedTypeMirror> enclosingTVars = declaredType.getTypeArguments();
             for (int i = 0; i < enclosingTArgs.size(); i++) {
                 AnnotatedTypeVariable enclosingTVar = (AnnotatedTypeVariable) enclosingTVars.get(i);
@@ -4851,7 +4909,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             // If the method reference is missing type arguments, e.g. LinkedHashMap::new, then the
             // constructorReturnType will be raw.  So, use the return type from the constructor
             // instead.
-            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy(false);
+            // Keep the annotations of the inferred type arguments; the primary annotations are
+            // those of the expression, as for a `new` expression.
+            AnnotatedTypeMirror re = constructorType.getReturnType().deepCopy();
             re.clearAnnotations();
             re.addAnnotations(constructorReturnType.getAnnotationsField());
             constructorReturnType = re;
@@ -5086,6 +5146,18 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected AnnotationMirrorSet getEnumConstructorQualifiers() {
         return new AnnotationMirrorSet();
+    }
+
+    /**
+     * Returns the annotations written on the constructed type of the constructor reference {@code
+     * memberReferenceTree}, as {@code @A} in {@code @A C::new}, without defaults.
+     *
+     * @param memberReferenceTree a constructor reference
+     * @return the annotations written on its constructed type
+     */
+    public AnnotationMirrorSet getExplicitConstructorReferenceAnnos(
+            MemberReferenceTree memberReferenceTree) {
+        return fromTypeTree(memberReferenceTree.getQualifierExpression()).getAnnotations();
     }
 
     /**
@@ -5714,6 +5786,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public final AnnotatedExecutableType getAnnotatedType(ExecutableElement elt) {
         return (AnnotatedExecutableType) getAnnotatedType((Element) elt);
+    }
+
+    /**
+     * See {@link #getFrozenAnnotatedType(Element)}.
+     *
+     * @see #getFrozenAnnotatedType(Element)
+     */
+    public final AnnotatedDeclaredType getFrozenAnnotatedType(TypeElement elt) {
+        return (AnnotatedDeclaredType) getFrozenAnnotatedType((Element) elt);
+    }
+
+    /**
+     * See {@link #getFrozenAnnotatedType(Element)}.
+     *
+     * @see #getFrozenAnnotatedType(Element)
+     */
+    public final AnnotatedExecutableType getFrozenAnnotatedType(ExecutableElement elt) {
+        return (AnnotatedExecutableType) getFrozenAnnotatedType((Element) elt);
     }
 
     /**
@@ -7817,7 +7907,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Set the annotations of each captured type variable.
         List<AnnotatedTypeVariable> orderToCapture =
-                order(capturedTypeVarToAnnotatedTypeVar.values());
+                orderByDeclaredBounds(typeDeclaration, uncapturedType, capturedType);
         for (AnnotatedTypeVariable capturedTypeArg : orderToCapture) {
             int i =
                     capturedTypeMirror
@@ -7838,6 +7928,91 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         capturedType.setTypeArguments(newTypeArgs);
         capturedType.addAnnotations(uncapturedType.getAnnotationsField());
         return capturedType;
+    }
+
+    /**
+     * Returns the captured type variables among the type arguments of {@code capturedType} in the
+     * order in which {@link #annotateCapturedTypeVar} must annotate them.
+     *
+     * <p>A capture comes after the capture for a type parameter that is its declared upper bound:
+     * for {@code Pair<X, Y extends X>}, the upper bound of the capture for {@code Y} is a copy of
+     * the capture for {@code X}, so the capture for {@code X} must have its annotations by then.
+     * Such direct dependencies are acyclic, because JLS 4.4 forbids a type variable to depend on
+     * itself.
+     *
+     * <p>A reference nested in a declared upper bound, as in {@code Y extends Comparable<X>}, is
+     * replaced with the capture itself after annotation, also in the bound of such a copy (see
+     * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
+     * whatever the order. Still, a capture whose declared upper bound refers to no other remaining
+     * type parameter comes first, so that where possible the captures that a bound refers to have
+     * their annotations when the bound is computed. Only when nested references are cyclic, as in
+     * {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it refers
+     * to in a nested position; the earliest declared one without a remaining direct dependency is
+     * picked.
+     *
+     * <p>The order is taken from the declared bounds rather than from the bounds of the captured
+     * type variables: for the result of {@link Types#capture} on a type that javac did not
+     * attribute as such, the upper bound of a captured type variable can be an error type, which
+     * refers to no other captured type variable.
+     *
+     * @param typeDeclaration the declared type of the generic class, with its type parameters as
+     *     type arguments
+     * @param uncapturedType the type that is captured
+     * @param capturedType the result of capture conversion, whose captured type variables are not
+     *     annotated yet
+     * @return the captured type variables of {@code capturedType} in the order to annotate them
+     */
+    private List<AnnotatedTypeVariable> orderByDeclaredBounds(
+            AnnotatedDeclaredType typeDeclaration,
+            AnnotatedDeclaredType uncapturedType,
+            AnnotatedDeclaredType capturedType) {
+        List<AnnotatedTypeMirror> typeParams = typeDeclaration.getTypeArguments();
+        List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < typeParams.size(); i++) {
+            if (uncapturedType.getTypeArguments().get(i).getKind() == TypeKind.WILDCARD
+                    && TypesUtils.isCapturedTypeVariable(
+                            capturedType.getTypeArguments().get(i).getUnderlyingType())) {
+                todo.add(i);
+            }
+        }
+        List<AnnotatedTypeVariable> ordered = new ArrayList<>(todo.size());
+        while (!todo.isEmpty()) {
+            // The first one whose bound refers to no other remaining one, or else the first one
+            // whose bound is not another remaining one. One of the latter always exists, because
+            // direct dependencies are acyclic.
+            int pick = -1;
+            for (int i : todo) {
+                AnnotatedTypeMirror bound =
+                        ((AnnotatedTypeVariable) typeParams.get(i)).getUpperBound();
+                boolean refersToOther = false;
+                boolean isOther = false;
+                for (int j : todo) {
+                    TypeVariable other = (TypeVariable) typeParams.get(j).getUnderlyingType();
+                    if (j != i && captureScanner.visit(bound, other)) {
+                        refersToOther = true;
+                        if (bound.getKind() == TypeKind.TYPEVAR
+                                && types.isSameType(bound.getUnderlyingType(), other)) {
+                            isOther = true;
+                            break;
+                        }
+                    }
+                }
+                if (!refersToOther) {
+                    pick = i;
+                    break;
+                }
+                if (!isOther && pick == -1) {
+                    pick = i;
+                }
+            }
+            if (pick == -1) {
+                // Only for cyclic type parameter bounds, which javac rejects.
+                pick = todo.get(0);
+            }
+            todo.remove(Integer.valueOf(pick));
+            ordered.add((AnnotatedTypeVariable) capturedType.getTypeArguments().get(pick));
+        }
+        return ordered;
     }
 
     /**
@@ -7991,67 +8166,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the list of type variables such that a type variable in the list only references type
-     * variables at a lower index than itself.
-     *
-     * @param collection a collection of type variables
-     * @return the type variables ordered so that each type variable only references earlier type
-     *     variables
-     */
-    public List<AnnotatedTypeVariable> order(Collection<AnnotatedTypeVariable> collection) {
-        List<AnnotatedTypeVariable> list = new ArrayList<>(collection);
-        List<AnnotatedTypeVariable> ordered = new ArrayList<>();
-        while (!list.isEmpty()) {
-            AnnotatedTypeVariable free = doesNotContainOthers(list);
-            list.remove(free);
-            ordered.add(free);
-        }
-        return ordered;
-    }
-
-    /**
-     * Returns the first TypeVariable in {@code collection} that does not lexically contain any
-     * other type in the collection. Or if all the TypeVariables contain another, then it returns
-     * the first TypeVariable in {@code collection}.
-     *
-     * @param collection a collection of type variables
-     * @return the first TypeVariable in {@code collection} that does not contain any other type in
-     *     the collection, except possibly itself
-     */
-    @SuppressWarnings("interning:not.interned") // must be the same object from collection
-    private AnnotatedTypeVariable doesNotContainOthers(
-            Collection<? extends AnnotatedTypeVariable> collection) {
-        AnnotatedTypeVariable first = null;
-        for (AnnotatedTypeVariable candidate : collection) {
-            if (first == null) {
-                first = candidate;
-            }
-            boolean doesNotContain = true;
-            for (AnnotatedTypeVariable other : collection) {
-                if (candidate != other
-                        && captureScanner.visit(candidate, other.getUnderlyingType())) {
-                    doesNotContain = false;
-                    break;
-                }
-            }
-            if (doesNotContain) {
-                return candidate;
-            }
-        }
-        return first;
-    }
-
-    /**
      * Scanner that returns true if the underlying type of any part of an {@link
-     * AnnotatedTypeMirror} is the passed captured type variable.
-     *
-     * <p>The second argument to visit must be a captured type variable.
+     * AnnotatedTypeMirror} is the passed type variable.
      */
-    // Captured type vars can be compared with ==.
-    @SuppressWarnings({"interning:not.interned", "TypeEquals"})
     private final SimpleAnnotatedTypeScanner<Boolean, TypeVariable> captureScanner =
             new SimpleAnnotatedTypeScanner<>(
-                    (type, other) -> type.getUnderlyingType() == other, Boolean::logicalOr, false);
+                    (type, other) -> {
+                        // Type variables can be compared with ==.
+                        @SuppressWarnings({"interning:not.interned", "TypeEquals"})
+                        boolean same = type.getUnderlyingType() == other;
+                        return same;
+                    },
+                    Boolean::logicalOr,
+                    false);
 
     /**
      * Whether to throw if, after recomputing the captured type variable's upper bound in javac's
@@ -8109,8 +8236,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // type, so recompute the glb in the order that javac uses.
         AnnotatedTypeMirror upperBound =
                 AnnotatedTypes.annotatedGLB(this, typeVarUpperBound, wildcard.getExtendsBound());
-        TypeMirror javacUpperBound = capturedTypeVar.getUpperBound().getUnderlyingType();
-        if (!types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
+        // Read javac's bound from the type variable: getUpperBound() would build an annotated type
+        // for it, which fails if it is an error type, as it can be for the result of
+        // Types#capture on a type that javac did not attribute as such (see
+        // orderByDeclaredBounds).
+        TypeMirror javacUpperBound = capturedTypeVar.getUnderlyingType().getUpperBound();
+        if (javacUpperBound.getKind() != TypeKind.ERROR
+                && !types.isSameType(upperBound.getUnderlyingType(), javacUpperBound)) {
             upperBound =
                     AnnotatedTypes.annotatedGLB(
                             this, wildcard.getExtendsBound(), typeVarUpperBound);
@@ -8184,7 +8316,25 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> mapping =
                     new IdentityHashMap<>();
             visit(type.getLowerBound(), mapping);
-            visit(type.getUpperBound(), mapping);
+            AnnotatedTypeMirror upperBound = type.getUpperBound();
+            visit(upperBound, mapping);
+            // An upper bound that is itself a captured type variable is not replaced, because it
+            // is a copy that carries the annotations of the use in the declared bound. The bounds
+            // of the copy were copied when other captures were not annotated yet, so substitute
+            // the captures in them, too.
+            while (upperBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeVariable copy = (AnnotatedTypeVariable) upperBound;
+                AnnotatedTypeVariable capture =
+                        capturedTypeVarToAnnotatedTypeVar.get(copy.getUnderlyingType());
+                @SuppressWarnings("interning:not.interned") // a copy is not the capture itself
+                boolean isCopy = capture != null && capture != copy;
+                if (!isCopy) {
+                    break;
+                }
+                visit(copy.getLowerBound(), mapping);
+                upperBound = copy.getUpperBound();
+                visit(upperBound, mapping);
+            }
             this.capturedTypeVarToAnnotatedTypeVar = null;
         }
 

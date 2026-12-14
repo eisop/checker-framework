@@ -50,54 +50,6 @@ public class TestUtilities {
     private static final Pattern JDK_SKIP_TEST =
             Pattern.compile("@(below|above)-java(\\d+)-jdk-skip-test");
 
-    /** True if the JVM is version 9 or above. */
-    public static final boolean IS_AT_LEAST_9_JVM = SystemUtil.jreVersion >= 9;
-
-    /** True if the JVM is version 10 or above. */
-    public static final boolean IS_AT_LEAST_10_JVM = SystemUtil.jreVersion >= 10;
-
-    /** True if the JVM is version 11 or above. */
-    public static final boolean IS_AT_LEAST_11_JVM = SystemUtil.jreVersion >= 11;
-
-    /** True if the JVM is version 11 or lower. */
-    public static final boolean IS_AT_MOST_11_JVM = SystemUtil.jreVersion <= 11;
-
-    /** True if the JVM is version 14 or above. */
-    public static final boolean IS_AT_LEAST_14_JVM = SystemUtil.jreVersion >= 14;
-
-    /** True if the JVM is version 14 or lower. */
-    public static final boolean IS_AT_MOST_14_JVM = SystemUtil.jreVersion <= 14;
-
-    /** True if the JVM is version 16 or above. */
-    public static final boolean IS_AT_LEAST_16_JVM = SystemUtil.jreVersion >= 16;
-
-    /** True if the JVM is version 16 or lower. */
-    public static final boolean IS_AT_MOST_16_JVM = SystemUtil.jreVersion <= 16;
-
-    /** True if the JVM is version 17 or above. */
-    public static final boolean IS_AT_LEAST_17_JVM = SystemUtil.jreVersion >= 17;
-
-    /** True if the JVM is version 17 or lower. */
-    public static final boolean IS_AT_MOST_17_JVM = SystemUtil.jreVersion <= 17;
-
-    /** True if the JVM is version 18 or above. */
-    public static final boolean IS_AT_LEAST_18_JVM = SystemUtil.jreVersion >= 18;
-
-    /** True if the JVM is version 18 or lower. */
-    public static final boolean IS_AT_MOST_18_JVM = SystemUtil.jreVersion <= 18;
-
-    /** True if the JVM is version 21 or above. */
-    public static final boolean IS_AT_LEAST_21_JVM = SystemUtil.jreVersion >= 21;
-
-    /** True if the JVM is version 22 or above. */
-    public static final boolean IS_AT_LEAST_22_JVM = SystemUtil.jreVersion >= 22;
-
-    /** True if the JVM is version 25 or above. */
-    public static final boolean IS_AT_LEAST_25_JVM = SystemUtil.jreVersion >= 25;
-
-    /** True if the JVM is version 25 or lower. */
-    public static final boolean IS_AT_MOST_25_JVM = SystemUtil.jreVersion <= 25;
-
     /**
      * Find test java sources within currentDir/tests.
      *
