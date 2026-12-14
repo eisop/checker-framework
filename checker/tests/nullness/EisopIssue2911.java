@@ -128,4 +128,26 @@ class EisopIssue2911 {
         // :: error: (dereference.of.nullable)
         c.get().second.hashCode();
     }
+
+    abstract static class Box<A extends @Nullable Object> {
+        abstract A val();
+    }
+
+    // An annotated use of an F-bounded type parameter: the annotation applies to that use only,
+    // not to the reference to T in its own bound.
+    abstract static class FBounded<T extends Box<T>, U extends List<@Nullable T>> {
+        abstract U get();
+    }
+
+    abstract static class MyBox extends Box<MyBox> {}
+
+    void fBounded(FBounded<?, ?> c) {
+        // :: error: (dereference.of.nullable)
+        c.get().get(0).val().hashCode();
+    }
+
+    void fBoundedControl(FBounded<MyBox, ?> c) {
+        // :: error: (dereference.of.nullable)
+        c.get().get(0).val().hashCode();
+    }
 }

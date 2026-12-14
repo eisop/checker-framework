@@ -7944,14 +7944,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * replaced with the capture itself after annotation, also in the bound of such a copy (see
      * {@link CapturedTypeVarSubstitutor#substitute}), so it gets that capture's annotations
      * whatever the order. An annotated nested reference, as in {@code Y extends
-     * Comparable<@Nullable X>}, is a copy of the capture that keeps the annotations of the use,
-     * which requires that the capture has its annotations when the bound is computed; otherwise it
-     * is replaced with the capture, too. So a capture whose declared upper bound refers to no other
-     * remaining type parameter comes first, so that where possible the captures that a bound refers
-     * to have their annotations when the bound is computed. Only when nested references are cyclic,
-     * as in {@code Pair<Y extends X, X extends Comparable<Y>>}, does a capture come before one it
-     * refers to in a nested position; the earliest declared one without a remaining direct
-     * dependency is picked.
+     * Comparable<@Nullable X>}, is replaced with a use of the capture that keeps the annotations of
+     * the use, which requires that the capture has its annotations when the bound is computed;
+     * otherwise it is replaced with the capture, too. So a capture whose declared upper bound
+     * refers to no other remaining type parameter comes first, so that where possible the captures
+     * that a bound refers to have their annotations when the bound is computed. Only when nested
+     * references are cyclic, as in {@code Pair<Y extends X, X extends Comparable<Y>>}, does a
+     * capture come before one it refers to in a nested position; the earliest declared one without
+     * a remaining direct dependency is picked.
      *
      * <p>The order is taken from the declared bounds rather than from the bounds of the captured
      * type variables: for the result of {@link Types#capture} on a type that javac did not
@@ -8358,17 +8358,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             if (!isAnnotatedUseOfAnnotatedCapture(original, cap)) {
                 return cap;
             }
-            // Keep the copy, which carries the annotations of the use, and substitute the
-            // captures in its bounds.
-            if (originalToCopy.put(original, original) == null) {
-                if (original.getUpperBoundField() != null) {
-                    original.setUpperBound(visit(original.getUpperBoundField(), originalToCopy));
-                }
-                if (original.getLowerBoundField() != null) {
-                    original.setLowerBound(visit(original.getLowerBoundField(), originalToCopy));
-                }
-            }
-            return original;
+            // A use of the capture with the annotations of the use. It shares the parts of the
+            // bounds of the capture that its annotations do not change, so a reference to the
+            // capture in them, as in the bound of the capture for T extends Box<T>, stays the
+            // capture.
+            AnnotatedTypeMirror use = new QualifiedCopier().visit(cap);
+            use.replaceAnnotations(original.getAnnotationsField());
+            return use;
         }
 
         /**
@@ -8376,16 +8372,17 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
          * capture} was annotated and whose primary annotations differ from those of {@code
          * capture}. Such a copy is the substitute for an annotated use of a type parameter, as
          * {@code @Nullable T} in {@code U extends List<@Nullable T>}; replacing it with the capture
-         * would lose the annotations of the use.
+         * would lose the annotations of the use, so it is replaced with a use of the capture with
+         * those annotations.
          *
-         * <p>A copy of the capture whose bounds are being substituted, or of a capture that is not
-         * annotated yet, was made before that capture had its bounds, so it cannot be kept. That is
-         * only the case for a reference to a type parameter in its own bound and for cyclic nested
-         * references.
+         * <p>The capture whose bounds are being substituted, or a capture that is not annotated
+         * yet, does not have its bounds, so no such use can be made of it. That is only the case
+         * for a reference to a type parameter in its own bound and for cyclic nested references.
          *
          * @param typeVar a type variable whose underlying type is that of {@code capture}
          * @param capture a captured type variable
-         * @return true if {@code typeVar} must be kept rather than replaced with {@code capture}
+         * @return true if {@code typeVar} is replaced with a use of {@code capture} with its
+         *     annotations rather than with {@code capture}
          */
         private boolean isAnnotatedUseOfAnnotatedCapture(
                 AnnotatedTypeVariable typeVar, AnnotatedTypeVariable capture) {
