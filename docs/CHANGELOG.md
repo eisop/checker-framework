@@ -598,6 +598,11 @@ Type argument inference no longer crashes for a wildcard type argument `? extend
 parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
 of `? super Integer`.
 
+An annotation on a use of a type variable in the bound of a type parameter, as `@Nullable T` in
+`U extends Pair<T, @Nullable T>`, no longer applies to the other uses of `T` in that bound, and the
+capture of a wildcard type argument for `U` keeps it. This removes false positives and reports
+errors that were missed, such as a dereference of `c.get().second` for a `Cap<?, ?> c`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -754,6 +759,7 @@ eisop#2893
 eisop#2896
 eisop#2900
 eisop#2904
+eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
