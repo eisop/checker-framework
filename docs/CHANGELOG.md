@@ -594,6 +594,10 @@ Type argument inference no longer crashes for a diamond or generic method invoca
 argument of a generic method and has an erased generic method or constructor invocation as an
 argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
 
+Type argument inference no longer crashes for a wildcard type argument `? extends B` of a type
+parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
+of `? super Integer`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
