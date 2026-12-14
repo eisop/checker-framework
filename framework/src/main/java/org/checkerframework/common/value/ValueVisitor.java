@@ -507,8 +507,11 @@ public class ValueVisitor extends BaseTypeVisitor<ValueAnnotatedTypeFactory> {
             return false;
         }
 
+        // A value of a type-variable or wildcard type, as X for <X extends Integer>, is converted
+        // through its boxed primitive bound.
+        TypeMirror numericType = TypesUtils.boxedPrimitiveBound(type.getUnderlyingType());
         if (AnnotationUtils.areSameByName(anno, ValueAnnotatedTypeFactory.INTRANGE_NAME)) {
-            if (TypesUtils.isIntegralPrimitiveOrBoxed(type.getUnderlyingType())) {
+            if (TypesUtils.isIntegralPrimitiveOrBoxed(numericType)) {
                 long from = atypeFactory.getFromValueFromIntRange(type);
                 long to = atypeFactory.getToValueFromIntRange(type);
                 if (from > to) {
@@ -516,10 +519,9 @@ public class ValueVisitor extends BaseTypeVisitor<ValueAnnotatedTypeFactory> {
                     return false;
                 }
             } else {
-                TypeMirror utype = type.getUnderlyingType();
-                if (!TypesUtils.isObject(utype)
-                        && !TypesUtils.isDeclaredOfName(utype, "java.lang.Number")
-                        && !TypesUtils.isFloatingPoint(utype)) {
+                if (!TypesUtils.isObject(numericType)
+                        && !TypesUtils.isDeclaredOfName(numericType, "java.lang.Number")
+                        && !TypesUtils.isFloatingPoint(numericType)) {
                     checker.reportError(tree, "annotation.intrange.on.noninteger");
                     return false;
                 }
