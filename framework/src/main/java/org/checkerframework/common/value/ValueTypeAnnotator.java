@@ -87,13 +87,21 @@ class ValueTypeAnnotator extends TypeAnnotator {
                         typeFactory.createArrayLenRangeAnnotation(Range.create(values)));
             }
         } else if (AnnotationUtils.areSameByName(anno, ValueAnnotatedTypeFactory.INTRANGE_NAME)) {
-            TypeMirror underlyingType = atm.getUnderlyingType();
+            // A type-variable or wildcard type, as X for <X extends Integer>, is converted through
+            // its boxed primitive bound.
+            TypeMirror underlyingType = TypesUtils.boxedPrimitiveBound(atm.getUnderlyingType());
             // If the underlying type is neither a primitive integral type nor boxed integral type,
             // return without making changes. TypesUtils.isIntegralPrimitiveOrBoxed fails if passed
             // a non-primitive type that is not a declared type, so it cannot be called directly.
             if (!TypeKindUtils.isIntegral(underlyingType.getKind())
                     && (underlyingType.getKind() != TypeKind.DECLARED
                             || !TypesUtils.isIntegralPrimitiveOrBoxed(underlyingType))) {
+                // There are no defaults to compute, but a range with `from > to` would crash a
+                // computation with it, such as the glb with the bound of a type parameter for the
+                // capture of `@IntRange(from = 10, to = 0) ?`.
+                if (typeFactory.getIntRangeFromValue(anno) > typeFactory.getIntRangeToValue(anno)) {
+                    atm.replaceAnnotation(typeFactory.BOTTOMVAL);
+                }
                 return;
             }
 
