@@ -26,6 +26,22 @@ public class EisopIssue2903 {
         throw new Error();
     }
 
+    static class Tri<X, Z extends X, Y extends Z> {}
+
+    static <B> Tri<? extends B, ?, ? extends B> ext3(Cell<B> c) {
+        throw new Error();
+    }
+
+    static class ComparablePair<X extends Comparable<X>, Y extends X> {}
+
+    static <B extends Comparable<B>> ComparablePair<? extends B, ? extends B> cmp(Cell<B> c) {
+        throw new Error();
+    }
+
+    static <T> T id(T t) {
+        return t;
+    }
+
     static <A> A first(Pair<? extends A, ? extends A> p) {
         return p.x;
     }
@@ -36,5 +52,13 @@ public class EisopIssue2903 {
         Object o = first(ext2(c));
         take(ext2(c));
         List<?> l = Arrays.asList(ext2(c));
+        // The bound of Y is the bound of Z, which is the capture of `? extends B`.
+        take(ext3(c));
+        Object[] a =
+                Arrays.asList(ext2(c)).stream().map(Pair::getY).map(EisopIssue2903::id).toArray();
+    }
+
+    static <B extends Comparable<B>> void comparable(Cell<B> c) {
+        Object o = id(cmp(c));
     }
 }
