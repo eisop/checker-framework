@@ -590,6 +590,10 @@ pattern; and in a method return type, which was reported again for every `return
 Interning Checker likewise reports `interned.object.creation` once for an object creation that is
 the value of an assignment, argument, or `return`.
 
+Type argument inference no longer crashes for a diamond or generic method invocation that is an
+argument of a generic method and has an erased generic method or constructor invocation as an
+argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -742,6 +746,7 @@ eisop#2873
 eisop#2874
 eisop#2875
 eisop#2877
+eisop#2893
 eisop#2896
 eisop#2900
 eisop#2904

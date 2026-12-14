@@ -34,6 +34,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -182,7 +183,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
                     // it as part of its problem, and inferring expressionTree on its own would
                     // take its target type from that invocation's method type before type
                     // argument inference. So infer the enclosing invocations first.
-                    result = inferEnclosingInvocations(typeFactory, expressionTree, outerTree);
+                    result =
+                            inferEnclosingInvocations(
+                                    typeFactory, expressionTree, outerTree, result);
                     if (result == null) {
                         // Infer expressionTree on its own, now that the lambda parameters it
                         // uses have their types.
@@ -245,15 +248,21 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
      * needs the enclosing invocation to be inferred. The type of the method as a member of the
      * receiver type may have no type variables at all, for example when the receiver is raw (JLS
      * 4.8). The problem of such an invocation does not include its arguments, so the generic
-     * invocations between it and {@code expressionTree} are inferred here, each on its own. Each
-     * has a proper target type: the invocation enclosing it is {@code outerTree} or was inferred
-     * already, and did not include it in its problem. An erased invocation (see {@link
-     * #isErasedInvocation}) has no type arguments and is skipped.
+     * invocations between it and {@code expressionTree} are inferred here, each on its own. An
+     * invocation that was part of the problem of {@code outerTree}, or of an invocation inferred
+     * here, is skipped: its type arguments are inferred already, and on its own its target type
+     * would be the type of a parameter of the enclosing method before type argument inference. So
+     * each invocation inferred here has a proper target type: the invocation enclosing it is
+     * erased, or is {@code outerTree} or an invocation inferred here whose problem did not include
+     * it. An erased invocation (see {@link #isErasedInvocation}) has no type arguments and is
+     * skipped, too.
      *
      * @param typeFactory the type factory
      * @param expressionTree a method or constructor invocation
      * @param outerTree the outermost invocation whose type arguments were inferred for {@code
      *     expressionTree}, which encloses {@code expressionTree}
+     * @param outerResult the result of inferring {@code outerTree}, which does not include {@code
+     *     expressionTree}
      * @return the result of inferring the outermost enclosing invocation whose problem includes
      *     {@code expressionTree}, or null if none does
      */
@@ -261,10 +270,14 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
     private @Nullable InferenceResult inferEnclosingInvocations(
             AnnotatedTypeFactory typeFactory,
             ExpressionTree expressionTree,
-            ExpressionTree outerTree) {
+            ExpressionTree outerTree,
+            InferenceResult outerResult) {
         if (outerTree == expressionTree) {
             return null;
         }
+        // The invocations whose type arguments were inferred as part of an enclosing problem.
+        Set<Tree> inferred = Collections.newSetFromMap(new IdentityHashMap<>());
+        inferred.addAll(outerResult.getResults().keySet());
         List<TreePath> enclosing = new ArrayList<>();
         for (TreePath path = typeFactory.getPath(expressionTree).getParentPath();
                 path != null && path.getLeaf() != outerTree;
@@ -276,6 +289,9 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         for (int i = enclosing.size() - 1; i >= 0; i--) {
             TreePath path = enclosing.get(i);
             ExpressionTree invocation = (ExpressionTree) path.getLeaf();
+            if (inferred.contains(invocation)) {
+                continue;
+            }
             AnnotatedExecutableType invocationType =
                     methodTypeWithoutTypeArgInference(typeFactory, invocation);
             if (isErasedInvocation(invocation, invocationType)) {
@@ -286,6 +302,7 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
             if (result.getResults().containsKey(expressionTree)) {
                 return result;
             }
+            inferred.addAll(result.getResults().keySet());
         }
         return null;
     }
