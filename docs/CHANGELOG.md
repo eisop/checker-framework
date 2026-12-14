@@ -578,6 +578,12 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+The Value Checker, and the checkers that use it, no longer crash on a conversion of an expression
+whose Value annotation does not fit its Java type, as a string concatenation with an
+`@IntVal(3) Object`, `(boolean) x` for an `@IntVal(1) X` with `<X extends Boolean>`, or a cast of an
+`@StringVal("a") X` with `<X extends Integer>`. A string conversion of such an expression has an
+unknown value.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -645,6 +651,10 @@ annotations written on the constructed type of a constructor reference. Its defa
 and that of `AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override
 of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
 returns those annotations.
+
+`NumberUtils.castNumbers` returns null, for an unknown value, instead of throwing an
+`UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
+given range for such a type.
 
 ### Closed issues
 
@@ -732,6 +742,7 @@ eisop#2916
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2942
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
