@@ -252,8 +252,10 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
      * invocation that was part of the problem of {@code outerTree}, or of an invocation inferred
      * here, is skipped: its type arguments are inferred already, and on its own its target type
      * would be the type of a parameter of the enclosing method before type argument inference. So
-     * each invocation inferred here has a proper target type. An erased invocation (see {@link
-     * #isErasedInvocation}) has no type arguments and is skipped, too.
+     * each invocation inferred here has a proper target type: the invocation enclosing it is
+     * erased, or is {@code outerTree} or an invocation inferred here whose problem did not include
+     * it. An erased invocation (see {@link #isErasedInvocation}) has no type arguments and is
+     * skipped, too.
      *
      * @param typeFactory the type factory
      * @param expressionTree a method or constructor invocation

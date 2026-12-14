@@ -32,7 +32,35 @@ class EisopIssue2893 {
         }
     }
 
+    static class GenF<T> {
+        <M> GenF(Function<T, M> f, T t) {}
+    }
+
+    static class GenV<T> {
+        <M> GenV(T t, M... ms) {}
+
+        T get() {
+            throw new RuntimeException();
+        }
+    }
+
+    class Inner<T> {
+        <M> Inner(M m, T t) {}
+
+        T get() {
+            throw new RuntimeException();
+        }
+    }
+
     static <T> T id(T t) {
+        return t;
+    }
+
+    static <T extends Object> T nonNull(T t) {
+        return t;
+    }
+
+    static <T extends Gen<String>> T wrapGen(T t) {
         return t;
     }
 
@@ -83,6 +111,21 @@ class EisopIssue2893 {
         id(new Gen<>(rb.gf(id(String::valueOf)), "y"));
         id(new Gen<>(rb.gf(EisopIssue2893::id), "y"));
         Supplier<Gen<String>> s = id(() -> new Gen<>(rb.gm(id("x")), "y"));
+    }
+
+    void varargsAndInnerClass(Box rb) {
+        id(new GenV<>("y", rb.gm(id("x")), rb.gm(id("z")))).get().toString();
+        id(this.new Inner<>(rb.gm(id("x")), "s")).get().toString();
+    }
+
+    void failingProblems(Box rb) {
+        // :: error: (type.arguments.not.inferred)
+        id(rb.gm(wrapGen(new Gen<>(rb.gm(id("x")), null))));
+        id(rb.gm(wrapGen(new Gen<>(rb.gm(id("x")), "y"))));
+        // The lambda parameter has the type argument of the diamond, @Nullable String.
+        // :: error: (type.arguments.not.inferred)
+        id(new GenF<>(x -> rb.gm(nonNull(x)), (String) null));
+        id(new GenF<>(x -> rb.gm(nonNull(x)), "y"));
     }
 
     void inferredTypes(Box rb) {

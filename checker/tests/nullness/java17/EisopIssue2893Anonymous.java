@@ -1,5 +1,8 @@
 // @below-java17-jdk-skip-test
 
+// Test case for EISOP issue #2893:
+// https://github.com/eisop/checker-framework/issues/2893
+
 // An anonymous diamond, which needs Java 9, whose argument is an erased generic method invocation.
 @SuppressWarnings({"unchecked", "rawtypes"})
 class EisopIssue2893Anonymous {

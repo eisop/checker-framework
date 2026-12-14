@@ -590,9 +590,9 @@ pattern; and in a method return type, which was reported again for every `return
 Interning Checker likewise reports `interned.object.creation` once for an object creation that is
 the value of an assignment, argument, or `return`.
 
-Type argument inference no longer crashes for a diamond or generic method invocation whose argument
-is an erased generic method invocation, as `rb.gm(id("x"))` for a raw `rb`, when the diamond is
-itself an argument of a generic method.
+Type argument inference no longer crashes for a diamond or generic method invocation that is an
+argument of a generic method and has an erased generic method or constructor invocation as an
+argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
 
 ### Implementation details
 
