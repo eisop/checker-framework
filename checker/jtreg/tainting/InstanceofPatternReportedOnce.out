@@ -1,0 +1,4 @@
+InstanceofPatternReportedOnce.java:17:29: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of H.
+found   : @Tainted String
+required: @Untainted Object
+1 error
