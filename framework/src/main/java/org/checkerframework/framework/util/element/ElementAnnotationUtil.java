@@ -319,6 +319,11 @@ public class ElementAnnotationUtil {
      * <@HERE ?>}) should apply to only the super bound or both the super bound and the extends
      * bound.
      *
+     * <p>Every annotated reference to a type variable that is a component of {@code type}, not only
+     * a reference within the bound of that type variable, is replaced by a distinct use (see {@link
+     * #replaceByDistinctUse}): whether a reference is shared with other references is not known
+     * here.
+     *
      * @see org.checkerframework.framework.util.element.ElementAnnotationUtil.WildcardBoundAnnos
      * @param type the type in which annos should be placed
      * @param annos all of the element annotations, TypeCompounds, for type
@@ -401,30 +406,34 @@ public class ElementAnnotationUtil {
             @Nullable TypePathEntry entry,
             AnnotatedTypeVariable reference,
             List<AnnotatedTypeVariable[]> distinctUses) {
-        // The bounds of the copy are replaced once all annotations are applied.
-        AnnotatedTypeVariable use = reference.deepCopy(false);
+        // The checks below find the position of reference in parent, which getTypeAtLocation
+        // took it from, so they fail only if the type path does not describe parent.
+        AnnotatedTypeVariable use;
         switch (parent.getKind()) {
             case DECLARED:
                 AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) parent;
-                List<AnnotatedTypeMirror> typeArgs =
-                        new ArrayList<>(declaredType.getTypeArguments());
                 // The same reference can be several type arguments, as in
                 // T extends Pair<T, @Nullable T>, so take the index from the type path.
                 if (entry == null || entry.tag != TypePathEntryKind.TYPE_ARGUMENT) {
                     return reference;
                 }
                 int index = entry.arg;
-                if (index >= typeArgs.size() || typeArgs.get(index) != reference) {
+                List<? extends AnnotatedTypeMirror> oldTypeArgs = declaredType.getTypeArguments();
+                if (index >= oldTypeArgs.size() || oldTypeArgs.get(index) != reference) {
                     return reference;
                 }
+                use = distinctUse(reference);
+                List<AnnotatedTypeMirror> typeArgs = new ArrayList<>(oldTypeArgs);
                 typeArgs.set(index, use);
                 declaredType.setTypeArguments(typeArgs);
                 break;
             case WILDCARD:
                 AnnotatedWildcardType wildcard = (AnnotatedWildcardType) parent;
                 if (wildcard.getSuperBound() == reference) {
+                    use = distinctUse(reference);
                     wildcard.setSuperBound(use);
                 } else if (wildcard.getExtendsBound() == reference) {
+                    use = distinctUse(reference);
                     wildcard.setExtendsBound(use);
                 } else {
                     return reference;
@@ -435,6 +444,7 @@ public class ElementAnnotationUtil {
                 if (arrayType.getComponentType() != reference) {
                     return reference;
                 }
+                use = distinctUse(reference);
                 arrayType.setComponentType(use);
                 break;
             default:
@@ -442,6 +452,19 @@ public class ElementAnnotationUtil {
         }
         distinctUses.add(new AnnotatedTypeVariable[] {use, reference});
         return use;
+    }
+
+    /**
+     * Returns a type variable with the underlying type of {@code reference} and no annotations,
+     * whose bounds {@link #annotateViaTypeAnnoPosition} replaces once all annotations are applied.
+     *
+     * @param reference a reference to a type variable
+     * @return a distinct use of the type variable of {@code reference}
+     */
+    private static AnnotatedTypeVariable distinctUse(AnnotatedTypeVariable reference) {
+        // There is no type factory here to create the type, so copy the reference without its
+        // annotations.
+        return reference.deepCopy(false);
     }
 
     /**

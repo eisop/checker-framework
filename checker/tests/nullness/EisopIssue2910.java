@@ -196,4 +196,44 @@ class EisopIssue2910 {
         // :: error: (dereference.of.nullable)
         j.get().b.hashCode();
     }
+
+    abstract static class BothAnnotated<T extends Pair<@Nullable T, @NonNull T>> {
+        abstract T get();
+
+        void m(T t, BothAnnotated<?> c) {
+            // :: error: (dereference.of.nullable)
+            t.first.hashCode();
+            t.second.hashCode();
+            t.second.second.hashCode();
+            // :: error: (dereference.of.nullable)
+            t.second.first.hashCode();
+            c.get().second.hashCode();
+            // :: error: (dereference.of.nullable)
+            c.get().first.hashCode();
+        }
+    }
+
+    abstract static class ArrayOfUse<T extends Box<@Nullable T[]>> {
+        void m(T t) {
+            t.b.hashCode();
+            // :: error: (dereference.of.nullable)
+            t.b[0].hashCode();
+        }
+    }
+
+    // The use of T in the bound of U and the annotated reference in the bound of T.
+    abstract static class WithDirectBound<T extends Box<@Nullable T>, U extends @NonNull T> {
+        abstract T t();
+
+        abstract U u();
+
+        void m(WithDirectBound<?, ?> c) {
+            c.t().hashCode();
+            c.u().hashCode();
+            // :: error: (dereference.of.nullable)
+            c.u().b.hashCode();
+            // :: error: (dereference.of.nullable)
+            c.t().b.hashCode();
+        }
+    }
 }

@@ -330,6 +330,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 // each bound has been defaulted on its own.
         }
 
+        // Usually there are none; checking first avoids allocating an iterator.
         if (!annotatedRecursiveUses.isEmpty()) {
             for (Iterator<AnnotatedTypeVariable[]> it = annotatedRecursiveUses.iterator();
                     it.hasNext(); ) {

@@ -607,7 +607,8 @@ An explicit type argument that is not a valid type, as one with conflicting anno
 longer also reported as outside the bound of its type parameter.
 
 An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
-`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable.
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
+source code and class files. A stub file still applies it to the type variable.
 
 ### Implementation details
 
