@@ -5597,33 +5597,52 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             List<AnnotatedTypeVariable> typeVars = invocationType.getTypeVariables();
             List<? extends AnnotatedTypeMirror> typeArgs = preInference.typeArgs;
             List<? extends ExpressionTree> typeArgTrees = explicitTypeArgs;
+            List<AnnotatedTypeParameterBounds> bounds =
+                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars);
             if (TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
                 // For a raw type before ::, as C in C::<X>m, the type arguments of C come from
                 // the function type, which the bounds here do not have: they would refer to the
                 // type parameters of C. So check only the type arguments whose bounds refer to no
-                // type variable.
-                List<TypeVariable> inScope = typeVariablesInScope(compileTimeDeclaration);
+                // type parameter of C or of a class that encloses C. The bounds here are those of
+                // the declaration, so substitute the explicit type arguments for the type
+                // parameters of the method in them.
+                List<TypeVariable> classTypeVars =
+                        enclosingClassTypeVariables(compileTimeDeclaration);
+                Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
+                for (int i = 0; i < typeVars.size(); i++) {
+                    typeVarToTypeArg.put(typeVars.get(i).getUnderlyingType(), typeArgs.get(i));
+                }
+                TypeVariableSubstitutor substitutor = atypeFactory.getTypeVarSubstitutor();
                 List<AnnotatedTypeVariable> checkedTypeVars = new ArrayList<>();
                 List<AnnotatedTypeMirror> checkedTypeArgs = new ArrayList<>();
                 List<ExpressionTree> checkedTypeArgTrees = new ArrayList<>();
+                List<AnnotatedTypeParameterBounds> checkedBounds = new ArrayList<>();
                 for (int i = 0; i < typeVars.size(); i++) {
                     TypeVariable typeVar = typeVars.get(i).getUnderlyingType();
                     if (!ContainsInferenceVariable.hasAnyTypeVariable(
-                                    inScope, typeVar.getUpperBound())
+                                    classTypeVars, typeVar.getUpperBound())
                             && !ContainsInferenceVariable.hasAnyTypeVariable(
-                                    inScope, typeVar.getLowerBound())) {
+                                    classTypeVars, typeVar.getLowerBound())) {
                         checkedTypeVars.add(typeVars.get(i));
                         checkedTypeArgs.add(typeArgs.get(i));
                         checkedTypeArgTrees.add(explicitTypeArgs.get(i));
+                        AnnotatedTypeParameterBounds declared = bounds.get(i);
+                        checkedBounds.add(
+                                new AnnotatedTypeParameterBounds(
+                                        substitutor.substitute(
+                                                typeVarToTypeArg, declared.getUpperBound()),
+                                        substitutor.substitute(
+                                                typeVarToTypeArg, declared.getLowerBound())));
                     }
                 }
                 typeVars = checkedTypeVars;
                 typeArgs = checkedTypeArgs;
                 typeArgTrees = checkedTypeArgTrees;
+                bounds = checkedBounds;
             }
             checkTypeArguments(
                     memberReferenceTree,
-                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
+                    bounds,
                     typeArgs,
                     typeArgTrees,
                     ElementUtils.getSimpleDescription(compileTimeDeclaration),
@@ -7029,25 +7048,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
-     * Returns the type variables that are in scope in the declaration of {@code element}: its own
-     * type parameters and those of the methods and classes that enclose it.
+     * Returns the type parameters of the classes that enclose {@code element}.
      *
      * @param element a method or constructor
-     * @return the type variables in scope in the declaration of {@code element}
+     * @return the type parameters of the classes that enclose {@code element}
      */
-    private static List<TypeVariable> typeVariablesInScope(Element element) {
+    private static List<TypeVariable> enclosingClassTypeVariables(Element element) {
         List<TypeVariable> typeVars = new ArrayList<>();
-        for (Element e = element; e != null; e = e.getEnclosingElement()) {
-            List<? extends TypeParameterElement> typeParams;
-            if (e instanceof ExecutableElement) {
-                typeParams = ((ExecutableElement) e).getTypeParameters();
-            } else if (e instanceof TypeElement) {
-                typeParams = ((TypeElement) e).getTypeParameters();
-            } else {
-                continue;
-            }
-            for (TypeParameterElement typeParam : typeParams) {
-                typeVars.add((TypeVariable) typeParam.asType());
+        for (Element e = element.getEnclosingElement(); e != null; e = e.getEnclosingElement()) {
+            if (e instanceof TypeElement) {
+                for (TypeParameterElement typeParam : ((TypeElement) e).getTypeParameters()) {
+                    typeVars.add((TypeVariable) typeParam.asType());
+                }
             }
         }
         return typeVars;

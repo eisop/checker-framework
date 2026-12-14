@@ -608,7 +608,7 @@ longer also reported as outside the bound of its type parameter.
 
 The explicit type arguments of a method reference with a raw type before `::`, as
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
-to no type variable.
+to no type parameter of the class.
 
 ### Implementation details
 
