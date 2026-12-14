@@ -127,9 +127,6 @@ public class ValueTransfer extends CFTransfer {
         CFValue value = p.getValueOfSubNode(subNode);
 
         AnnotationMirror anno = getValueAnnotation(value);
-        if (anno == null) {
-            return null;
-        }
         String annoName = AnnotationUtils.annotationName(anno);
         if (annoName == ValueAnnotatedTypeFactory.ARRAYLENRANGE_NAME) {
             return atypeFactory.getRange(anno);
@@ -165,9 +162,6 @@ public class ValueTransfer extends CFTransfer {
 
         CFValue value = p.getValueOfSubNode(subNode);
         AnnotationMirror anno = getValueAnnotation(value);
-        if (anno == null) {
-            return null;
-        }
         String annoName = AnnotationUtils.annotationName(anno);
         if (annoName == ValueAnnotatedTypeFactory.ARRAYLEN_NAME) {
             return atypeFactory.getArrayLength(anno);
@@ -213,9 +207,6 @@ public class ValueTransfer extends CFTransfer {
             Node subNode, TransferInput<CFValue, CFStore> p) {
         CFValue value = p.getValueOfSubNode(subNode);
         AnnotationMirror anno = getValueAnnotation(value);
-        if (anno == null) {
-            return null;
-        }
         String annoName = AnnotationUtils.annotationName(anno);
         switch (annoName) {
             case ValueAnnotatedTypeFactory.UNKNOWN_NAME:
@@ -323,14 +314,18 @@ public class ValueTransfer extends CFTransfer {
     }
 
     /**
-     * Extract the Value Checker annotation from a CFValue object.
+     * Extract the Value Checker annotation from a CFValue object. The value of a type variable need
+     * not have one, as for {@code x} in {@code <X extends Character> ... x == 'a'}; then this
+     * returns {@code @UnknownVal}.
      *
      * @param cfValue a CFValue object
-     * @return the Value Checker annotation within cfValue
+     * @return the Value Checker annotation within cfValue, or {@code @UnknownVal} if it has none
      */
     private AnnotationMirror getValueAnnotation(CFValue cfValue) {
-        return qualHierarchy.findAnnotationInHierarchy(
-                cfValue.getAnnotations(), atypeFactory.UNKNOWNVAL);
+        AnnotationMirror anno =
+                qualHierarchy.findAnnotationInHierarchy(
+                        cfValue.getAnnotations(), atypeFactory.UNKNOWNVAL);
+        return anno != null ? anno : atypeFactory.UNKNOWNVAL;
     }
 
     /**
@@ -357,9 +352,7 @@ public class ValueTransfer extends CFTransfer {
     private @Nullable List<? extends Number> getNumericalValues(
             Node subNode, AnnotationMirror valueAnno) {
 
-        if (valueAnno == null
-                || AnnotationUtils.areSameByName(
-                        valueAnno, ValueAnnotatedTypeFactory.UNKNOWN_NAME)) {
+        if (AnnotationUtils.areSameByName(valueAnno, ValueAnnotatedTypeFactory.UNKNOWN_NAME)) {
             return null;
         } else if (AnnotationUtils.areSameByName(
                 valueAnno, ValueAnnotatedTypeFactory.BOTTOMVAL_NAME)) {
@@ -394,8 +387,7 @@ public class ValueTransfer extends CFTransfer {
      */
     private Range getIntRangeFromAnnotation(Node node, AnnotationMirror val) {
         Range range;
-        if (val == null
-                || AnnotationUtils.areSameByName(val, ValueAnnotatedTypeFactory.UNKNOWN_NAME)) {
+        if (AnnotationUtils.areSameByName(val, ValueAnnotatedTypeFactory.UNKNOWN_NAME)) {
             range = Range.EVERYTHING;
         } else if (atypeFactory.isIntRange(val)) {
             range = atypeFactory.getRange(val);
@@ -571,9 +563,6 @@ public class ValueTransfer extends CFTransfer {
         }
 
         AnnotationMirror lengthAnno = getValueAnnotation(value);
-        if (lengthAnno == null) {
-            return;
-        }
         JavaExpression receiverJE = JavaExpression.fromNode(receiverNode);
         if (AnnotationUtils.areSameByName(lengthAnno, ValueAnnotatedTypeFactory.BOTTOMVAL_NAME)) {
             // If the length is bottom, then this is dead code, so the receiver type
