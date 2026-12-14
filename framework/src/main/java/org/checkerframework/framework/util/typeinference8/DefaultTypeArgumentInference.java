@@ -289,9 +289,12 @@ public class DefaultTypeArgumentInference implements TypeArgumentInference {
         for (int i = enclosing.size() - 1; i >= 0; i--) {
             TreePath path = enclosing.get(i);
             ExpressionTree invocation = (ExpressionTree) path.getLeaf();
+            if (inferred.contains(invocation)) {
+                continue;
+            }
             AnnotatedExecutableType invocationType =
                     methodTypeWithoutTypeArgInference(typeFactory, invocation);
-            if (inferred.contains(invocation) || isErasedInvocation(invocation, invocationType)) {
+            if (isErasedInvocation(invocation, invocationType)) {
                 continue;
             }
             java8Inference = new InvocationTypeInference(typeFactory, path);
