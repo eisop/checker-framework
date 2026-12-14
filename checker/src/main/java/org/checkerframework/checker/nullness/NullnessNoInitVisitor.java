@@ -548,7 +548,10 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
      */
     @Override
     public Void visitEnhancedForLoop(EnhancedForLoopTree tree, Void p) {
-        if (TreeUtils.typeOf(tree.getExpression()).getKind() == TypeKind.ARRAY) {
+        // The upper bound of a type variable or wildcard, as the capture of ? extends int[], can
+        // be an array type.
+        if (TypesUtils.upperBound(TreeUtils.typeOf(tree.getExpression())).getKind()
+                == TypeKind.ARRAY) {
             checkForNullability(tree.getExpression(), ITERATING_NULLABLE);
         }
         return super.visitEnhancedForLoop(tree, p);
