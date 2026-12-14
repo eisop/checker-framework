@@ -5608,9 +5608,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 // parameters of the method in them.
                 List<TypeVariable> classTypeVars =
                         enclosingClassTypeVariables(compileTimeDeclaration);
+                List<TypeVariable> methodTypeVars = new ArrayList<>(typeVars.size());
                 Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
                 for (int i = 0; i < typeVars.size(); i++) {
-                    typeVarToTypeArg.put(typeVars.get(i).getUnderlyingType(), typeArgs.get(i));
+                    TypeVariable typeVar = typeVars.get(i).getUnderlyingType();
+                    methodTypeVars.add(typeVar);
+                    typeVarToTypeArg.put(typeVar, typeArgs.get(i));
                 }
                 TypeVariableSubstitutor substitutor = atypeFactory.getTypeVarSubstitutor();
                 List<AnnotatedTypeVariable> checkedTypeVars = new ArrayList<>();
@@ -5618,11 +5621,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 List<ExpressionTree> checkedTypeArgTrees = new ArrayList<>();
                 List<AnnotatedTypeParameterBounds> checkedBounds = new ArrayList<>();
                 for (int i = 0; i < typeVars.size(); i++) {
-                    TypeVariable typeVar = typeVars.get(i).getUnderlyingType();
+                    // The type parameters of the method are replaced by the explicit type
+                    // arguments, so what their own bounds mention does not matter here. The
+                    // lower bound of a type parameter is the null type.
                     if (!ContainsInferenceVariable.hasAnyTypeVariable(
-                                    classTypeVars, typeVar.getUpperBound())
-                            && !ContainsInferenceVariable.hasAnyTypeVariable(
-                                    classTypeVars, typeVar.getLowerBound())) {
+                            classTypeVars, methodTypeVars, methodTypeVars.get(i).getUpperBound())) {
                         checkedTypeVars.add(typeVars.get(i));
                         checkedTypeArgs.add(typeArgs.get(i));
                         checkedTypeArgTrees.add(explicitTypeArgs.get(i));
@@ -5631,8 +5634,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 new AnnotatedTypeParameterBounds(
                                         substitutor.substitute(
                                                 typeVarToTypeArg, declared.getUpperBound()),
-                                        substitutor.substitute(
-                                                typeVarToTypeArg, declared.getLowerBound())));
+                                        declared.getLowerBound()));
                     }
                 }
                 typeVars = checkedTypeVars;

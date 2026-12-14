@@ -40,6 +40,25 @@ public class ContainsInferenceVariable {
     }
 
     /**
+     * Returns true if {@code type} contains any of the type variables in {@code typeVariables}, not
+     * counting those that appear only in the bounds of a type variable in {@code leaves}.
+     *
+     * @param typeVariables a collection of type variables
+     * @param leaves type variables whose bounds are not searched
+     * @param type a type to check
+     * @return true if {@code type} contains any of the type variables in {@code typeVariables},
+     *     other than in the bounds of {@code leaves}
+     */
+    public static boolean hasAnyTypeVariable(
+            Collection<? extends TypeVariable> typeVariables,
+            Collection<? extends TypeVariable> leaves,
+            TypeMirror type) {
+        Visitor visitor = new Visitor(typeVariables);
+        visitor.visitedTypes.addAll(leaves);
+        return visitor.visit(type);
+    }
+
+    /**
      * Returns the type variables in {@code typeVariables} that appear in {@code type}.
      *
      * @param typeVariables a collection of type variables
@@ -64,7 +83,8 @@ public class ContainsInferenceVariable {
         final LinkedHashSet<TypeVariable> foundVariables = new LinkedHashSet<>();
 
         /** A set of types that have been visited. Used to prevent infinite recursion. */
-        private final Set<TypeMirror> visitedTypes = new HashSet<>();
+        // default visibility to allow direct access from hasAnyTypeVariable
+        final Set<TypeMirror> visitedTypes = new HashSet<>();
 
         /**
          * Creates the visitor.

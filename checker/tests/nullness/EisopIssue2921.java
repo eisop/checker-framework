@@ -16,6 +16,8 @@ public class EisopIssue2921<T> {
 
     <U extends Comparable<U>> void fBound() {}
 
+    <U extends T, V extends U> void transitive() {}
+
     // :: error: (type.argument.type.incompatible)
     Consumer<EisopIssue2921<String>> raw = EisopIssue2921::<@Nullable String>unused;
 
@@ -45,4 +47,12 @@ public class EisopIssue2921<T> {
 
     // :: error: (type.argument.type.incompatible)
     Consumer<EisopIssue2921<String>> rawFBoundBad = EisopIssue2921::<@Nullable String>fBound;
+
+    // A bound that refers to a type parameter of the method whose bound refers to a type parameter
+    // of the class is checked: the explicit type argument replaces the method's type parameter.
+    Consumer<EisopIssue2921<String>> rawTransitive = EisopIssue2921::<String, String>transitive;
+
+    Consumer<EisopIssue2921<String>> rawTransitiveBad =
+            // :: error: (type.argument.type.incompatible)
+            EisopIssue2921::<String, @Nullable String>transitive;
 }
