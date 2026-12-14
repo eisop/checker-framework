@@ -5603,9 +5603,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 // For a raw type before ::, as C in C::<X>m, the type arguments of C come from
                 // the function type, which the bounds here do not have: they would refer to the
                 // type parameters of C. So check only the type arguments whose bounds refer to no
-                // type parameter of C or of a class that encloses C. The bounds here are those of
-                // the declaration, so substitute the explicit type arguments for the type
-                // parameters of the method in them.
+                // type parameter of the class that declares the method (C or a supertype of C) or
+                // of a class that encloses that class. The bounds here are those of the
+                // declaration, so substitute the explicit type arguments for the type parameters
+                // of the method in them.
                 List<TypeVariable> classTypeVars =
                         enclosingClassTypeVariables(compileTimeDeclaration);
                 List<TypeVariable> methodTypeVars = new ArrayList<>(typeVars.size());
