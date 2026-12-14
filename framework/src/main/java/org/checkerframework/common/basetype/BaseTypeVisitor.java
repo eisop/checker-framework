@@ -797,11 +797,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
         atypeFactory.getDependentTypesHelper().checkClassForErrorExpressions(classTree, classType);
-        validateType(classTree, classType);
-
-        // The extends or implements clause of an anonymous class is the type written in its
-        // class instance creation expression, which visitNewClass validates.
+        // The type of an anonymous class and its extends or implements clause come from the
+        // type written in its class instance creation expression, which visitNewClass validates.
         if (!TreeUtils.isAnonymousClass(classTree)) {
+            validateType(classTree, classType);
+
             Tree ext = classTree.getExtendsClause();
             if (ext != null) {
                 AnnotatedTypeMirror superClass = atypeFactory.getTypeOfExtendsImplements(ext);
