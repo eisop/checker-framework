@@ -35,17 +35,17 @@ public class MethodRefHolding {
     }
 
     void notHolding() {
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Integer> a = this::held;
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Function<MethodRefHolding, Integer> b = MethodRefHolding::held;
         // :: error: (contracts.precondition.not.satisfied)
         Supplier<Integer> c = () -> held();
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Integer> d = MethodRefHolding::heldStatic;
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Integer> e = this::heldJcip;
-        // :: error: (contracts.precondition.not.satisfied)
+        // :: error: (contracts.precondition.methodref.invalid)
         Supplier<Inner> f = Inner::new;
     }
 
@@ -53,7 +53,7 @@ public class MethodRefHolding {
         synchronized (lock) {
             held();
             // The function can be invoked after the lock is released.
-            // :: error: (contracts.precondition.not.satisfied)
+            // :: error: (contracts.precondition.methodref.invalid)
             Supplier<Integer> a = this::held;
             // :: error: (contracts.precondition.not.satisfied)
             Supplier<Integer> c = () -> held();
