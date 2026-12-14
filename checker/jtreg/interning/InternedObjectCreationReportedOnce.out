@@ -1,0 +1,6 @@
+InternedObjectCreationReportedOnce.java:26:20: compiler.err.proc.messager: [interned.object.creation] Cannot statically verify that a new object of an @Interned class is @Interned
+InternedObjectCreationReportedOnce.java:30:22: compiler.err.proc.messager: [interned.object.creation] Cannot statically verify that a new object of an @Interned class is @Interned
+InternedObjectCreationReportedOnce.java:31:11: compiler.err.proc.messager: [interned.object.creation] Cannot statically verify that a new object of an @Interned class is @Interned
+InternedObjectCreationReportedOnce.java:32:9: compiler.err.proc.messager: [interned.object.creation] Cannot statically verify that a new object of an @Interned class is @Interned
+InternedObjectCreationReportedOnce.java:33:16: compiler.err.proc.messager: [interned.object.creation] Cannot statically verify that a new object of an @Interned class is @Interned
+5 errors
