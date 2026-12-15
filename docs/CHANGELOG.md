@@ -561,6 +561,10 @@ for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
+The least upper bound of a conditional expression whose operands javac considers members of a raw
+type no longer crashes when the type argument of the lub is a type variable with an intersection
+bound, as `X extends Object & Comparable<X>`.
+
 The annotations written in the explicit type arguments of a method or constructor invocation are now
 checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
 `anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
@@ -582,6 +586,22 @@ The Value and Index Checkers no longer crash with "Invalid Range" for an `@IntRa
 greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
+
+A method reference to a varargs method no longer crashes when a parameter of the function type that
+the varargs parameter is expanded to is incompatible with it, as `TwoNullable t = C::va` for
+`void run(String a, @Nullable String b)` and `static void va(String... xs)`; it is reported as
+`methodref.param.invalid`.
+
+The Value Checker, and the checkers that use it, no longer crash on a conversion of an expression
+whose Value annotation does not fit its Java type, as a string concatenation with an
+`@IntVal(3) Object`, `(boolean) x` for an `@IntVal(1) X` with `<X extends Boolean>`, or a cast of an
+`@StringVal("a") X` with `<X extends Integer>`. A string conversion of such an expression has an
+unknown value.
+
+The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
+`unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
+`@Unique Object @MaybeAliased []`.
 
 An invalid type is reported once instead of once per check that looks at it: in a cast or class
 instance creation that is the value of an assignment, argument, `return`, conditional operand,
@@ -609,6 +629,14 @@ longer also reported as outside the bound of its type parameter.
 Conflicting qualifiers on a wildcard written in the target type of a cast, as in
 `(List<@Tainted @Untainted ?>) o`, are reported as `type.invalid.conflicting.annos`, as for the type
 of a variable.
+
+An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
+source code and class files. A stub file still applies it to the type variable.
+
+The explicit type arguments of a method reference with a raw type before `::`, as
+`C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
+to no type parameter of the class.
 
 ### Implementation details
 
@@ -684,6 +712,10 @@ and that of `AbstractQualifierPolymorphism`, calls the existing two-argument ove
 of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
 returns those annotations.
 
+`NumberUtils.castNumbers` returns null, for an unknown value, instead of throwing an
+`UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
+given range for such a type.
+
 ### Closed issues
 
 eisop#2390
@@ -694,6 +726,7 @@ eisop#2396
 eisop#2397
 eisop#2398
 eisop#2446
+eisop#2524
 eisop#2555
 eisop#2691
 eisop#2692
@@ -763,18 +796,23 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2893
+eisop#2894
 eisop#2896
 eisop#2900
 eisop#2904
 eisop#2907
+eisop#2910
 eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2921
 eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2942
+eisop#2943
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

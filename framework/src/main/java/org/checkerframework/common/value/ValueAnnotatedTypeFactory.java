@@ -938,8 +938,15 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
             return UNKNOWNVAL;
         }
 
+        // The values of a Value annotation that does not fit the Java type, as @StringVal on an
+        // Integer, are not values of the result type: any value is possible.
         switch (primitiveKind) {
             case BOOLEAN:
+                for (Object o : values) {
+                    if (!(o instanceof Boolean)) {
+                        return UNKNOWNVAL;
+                    }
+                }
                 List<Boolean> boolVals =
                         CollectionsPlume.mapList((Object o) -> (Boolean) o, values);
                 return createBooleanAnnotation(boolVals);
@@ -954,8 +961,10 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 for (Object o : values) {
                     if (o instanceof Character) {
                         characterVals.add((Character) o);
-                    } else {
+                    } else if (o instanceof Number) {
                         numberVals.add((Number) o);
+                    } else {
+                        return UNKNOWNVAL;
                     }
                 }
                 if (numberVals.isEmpty()) {
@@ -968,8 +977,10 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 for (Object o : values) {
                     if (o instanceof Number) {
                         charVals.add((char) ((Number) o).intValue());
-                    } else {
+                    } else if (o instanceof Character) {
                         charVals.add((char) o);
+                    } else {
+                        return UNKNOWNVAL;
                     }
                 }
                 return createCharAnnotation(charVals);
