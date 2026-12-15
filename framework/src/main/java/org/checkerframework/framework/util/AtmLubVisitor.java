@@ -558,29 +558,16 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             AnnotatedIntersectionType type2,
             AnnotatedTypeMirror lub) {
         AnnotatedIntersectionType castedLub = castLub(type1, lub);
-        int n = castedLub.getBounds().size();
-        if (type1.getBounds().size() != n || type2.getBounds().size() != n) {
-            // The bounds do not correspond, as when javac computed the lub for operands that it
-            // considers members of a raw type, and the bound of a type variable X extends
-            // Comparable<X> & CharSequence in the lub is compared with the bound of a known type
-            // argument W extends Comparable<W> viewed as X. Use the lub of the primary annotations;
-            // such an intersection need not have the bounds to compute effective annotations from.
-            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
-                AnnotationMirror anno1 = type1.getAnnotationInHierarchy(top);
-                AnnotationMirror anno2 = type2.getAnnotationInHierarchy(top);
-                lub.replaceAnnotation(
-                        anno1 == null || anno2 == null
-                                ? top
-                                : qualHierarchy.leastUpperBoundShallow(
-                                        anno1,
-                                        type1.getUnderlyingType(),
-                                        anno2,
-                                        type2.getUnderlyingType()));
-            }
-            return null;
-        }
         lubPrimaryAnnotations(type1, type2, lub);
 
+        int n = castedLub.getBounds().size();
+        if (type1.getBounds().size() != n || type2.getBounds().size() != n) {
+            // The bounds do not correspond. This happens when javac computed the lub for operands
+            // that it considers members of a raw type: for a type argument ? extends X of the lub,
+            // with X extends Comparable<X> & CharSequence, and a known type argument String,
+            // AnnotatedTypes#asSuper views String as a use of X whose bound lacks the bounds of X.
+            return null;
+        }
         for (int i = 0; i < n; i++) {
             AnnotatedTypeMirror lubST = castedLub.getBounds().get(i);
             visit(type1.getBounds().get(i), type2.getBounds().get(i), lubST);
