@@ -36,6 +36,12 @@ public class EisopIssue2945 {
         @m int comp = ~x;
         // :: error: (assignment.type.incompatible)
         @s int bad = -x;
+        X inc = x++;
+        X dec = --x;
+    }
+
+    <X extends @m Integer> X increment(X x) {
+        return x++;
     }
 
     <Y extends Integer> void scalar(Y y, @m int i) {

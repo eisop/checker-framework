@@ -299,10 +299,10 @@ public class PropagationTreeAnnotator extends TreeAnnotator {
         }
 
         AnnotatedTypeMirror exp = atypeFactory.getAnnotatedType(tree.getExpression());
-        // A numeric or boolean operator unboxes an operand of a type-variable or wildcard type, as
-        // X
-        // for <X extends Integer>, through its upper bound, so its result has the annotations of
-        // that bound, as for a binary operator.
+        // A numeric or boolean operator unboxes an operand of a type-variable or wildcard type,
+        // as X for <X extends Integer>, through its upper bound, so a primitive result has the
+        // annotations of that bound, as for a binary operator. The result of an increment or
+        // decrement has the type of its variable, as X for x++, and keeps its primary annotations.
         type.addMissingAnnotations(
                 type.getKind().isPrimitive()
                         ? exp.getEffectiveAnnotations()
