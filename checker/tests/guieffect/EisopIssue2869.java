@@ -17,6 +17,12 @@ public class EisopIssue2869 {
 
     static class Q {
         @UIEffect
+        Q() {}
+
+        @SafeEffect
+        Q(String s) {}
+
+        @UIEffect
         void ui() {}
 
         @SafeEffect
@@ -36,6 +42,48 @@ public class EisopIssue2869 {
         void run();
     }
 
+    interface SafeOnUI {
+        @SafeEffect
+        void run(@UI P p);
+    }
+
+    interface UIOnUI {
+        @UIEffect
+        void run(@UI P p);
+    }
+
+    interface SafeOnSafe {
+        @SafeEffect
+        void run(@AlwaysSafe P p);
+    }
+
+    interface SafeMake {
+        @SafeEffect
+        Object make();
+    }
+
+    static class R extends Q {
+        @SafeEffect
+        R() {
+            super("");
+        }
+
+        @SafeEffect
+        void viaSuper() {
+            // :: error: (call.invalid.ui)
+            Runnable r = super::ui;
+        }
+    }
+
+    @SafeEffect
+    void take(Runnable r) {}
+
+    @SafeEffect
+    Runnable give(Q q) {
+        // :: error: (call.invalid.ui)
+        return q::ui;
+    }
+
     @UIEffect
     void uiContext(@UI P up, @AlwaysSafe P sp, Q q) {
         // Must be rejected: a @UIEffect method becomes a safe Runnable.
@@ -52,6 +100,16 @@ public class EisopIssue2869 {
 
         // :: error: (call.invalid.ui)
         Runnable r6 = up::m;
+        // An unbound method reference instantiates a polymorphic effect by its receiver parameter.
+        // :: error: (call.invalid.ui)
+        SafeOnUI o1 = P::m;
+        // :: error: (call.invalid.ui)
+        SafeMake m1 = Q::new;
+        // :: error: (call.invalid.ui)
+        take(q::ui);
+        Runnable r7;
+        // :: error: (call.invalid.ui)
+        r7 = q::ui;
 
         // Must remain accepted.
         @UI Runnable u3 = up::m;
@@ -62,5 +120,9 @@ public class EisopIssue2869 {
         SafeTask s3 = q::safe;
         SafeTask s4 = sp::m;
         Runnable r5 = sp::m;
+        UIOnUI o2 = P::m;
+        SafeOnSafe o3 = P::m;
+        @UI Runnable u4;
+        u4 = q::ui;
     }
 }

@@ -350,19 +350,29 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
 
     /**
      * Returns the effect of the method that a method reference refers to. A polymorphic effect is
-     * instantiated by the type of the receiver expression of a bound method reference, as for a
-     * method invocation; otherwise it stays polymorphic.
+     * instantiated by the type of the receiver, as for a method invocation: the receiver expression
+     * of a bound or {@code super} method reference, or the first parameter of the function type of
+     * an unbound one. For a static method or a constructor, it stays polymorphic.
      *
      * @param tree a method reference
      * @return the effect of the referenced method
      */
     public Effect getComputedEffectOfMemberReference(MemberReferenceTree tree) {
         Effect effect = getDeclaredEffect(TreeUtils.elementFromUse(tree));
-        if (effect.isPoly()
-                && MemberReferenceKind.getMemberReferenceKind(tree) == MemberReferenceKind.BOUND) {
-            effect = instantiatePolyEffect(effect, getAnnotatedType(tree.getQualifierExpression()));
+        if (!effect.isPoly()) {
+            return effect;
         }
-        return effect;
+        switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
+            case BOUND:
+            case SUPER:
+                return instantiatePolyEffect(
+                        effect, getAnnotatedType(tree.getQualifierExpression()));
+            case UNBOUND:
+                return instantiatePolyEffect(
+                        effect, getFunctionTypeFromTree(tree).getParameterTypes().get(0));
+            default:
+                return effect;
+        }
     }
 
     /**
