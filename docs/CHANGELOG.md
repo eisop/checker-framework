@@ -588,7 +588,9 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `from.greater.than.to`, as elsewhere.
 
 The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
-captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`.
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
+`unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
+`@Unique Object @MaybeAliased []`.
 
 An invalid type is reported once instead of once per check that looks at it: in a cast or class
 instance creation that is the value of an assignment, argument, `return`, conditional operand,

@@ -1,13 +1,11 @@
 package org.checkerframework.common.aliasing;
 
-import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
-import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -33,6 +31,7 @@ import java.util.List;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeKind;
 
 /**
  * This visitor ensures that every constructor whose result is annotated as {@literal @}Unique does
@@ -235,22 +234,19 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
         VariableElement elt = TreeUtils.elementFromDeclaration(tree);
         if (elt.getKind().isField() && varType.hasExplicitAnnotation(Unique.class)) {
             checker.reportError(tree, "unique.location.forbidden");
-        } else if (tree.getType() != null && !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
-            // VariableTree#getType returns null for binding variables from a
-            // DeconstructionPatternTree. The type of a `var` variable has no written annotations,
-            // and its tree is javac's type of the variable, which can differ from its annotated
-            // type, the type of the initializer, as for a captured type variable.
-            if (tree.getType() instanceof ArrayTypeTree) {
-                AnnotatedArrayType arrayType = (AnnotatedArrayType) varType;
-                if (arrayType.getComponentType().hasAnnotation(Unique.class)) {
+        } else if (varType.getKind() == TypeKind.ARRAY) {
+            // Check the annotated type rather than the type tree: the tree of a `var` variable is
+            // javac's type of the variable, which differs from its annotated type, the type of the
+            // initializer, if that is a captured type variable.
+            AnnotatedArrayType arrayType = (AnnotatedArrayType) varType;
+            if (arrayType.getComponentType().hasAnnotation(Unique.class)) {
+                checker.reportError(tree, "unique.location.forbidden");
+            }
+        } else if (varType.getKind() == TypeKind.DECLARED) {
+            AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) varType;
+            for (AnnotatedTypeMirror atm : declaredType.getTypeArguments()) {
+                if (atm.hasAnnotation(Unique.class)) {
                     checker.reportError(tree, "unique.location.forbidden");
-                }
-            } else if (tree.getType() instanceof ParameterizedTypeTree) {
-                AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) varType;
-                for (AnnotatedTypeMirror atm : declaredType.getTypeArguments()) {
-                    if (atm.hasAnnotation(Unique.class)) {
-                        checker.reportError(tree, "unique.location.forbidden");
-                    }
                 }
             }
         }
