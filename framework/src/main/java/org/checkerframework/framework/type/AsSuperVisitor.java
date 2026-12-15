@@ -240,7 +240,7 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
      *     underlying, erased Java type of {@code supertype}
      */
     private boolean isErasedJavaSubtype(
-            AnnotatedDeclaredType subtype, AnnotatedDeclaredType supertype) {
+            AnnotatedTypeMirror subtype, AnnotatedTypeMirror supertype) {
         TypeMirror javaSubtype = types.erasure(subtype.getUnderlyingType());
         TypeMirror javaSupertype = types.erasure(supertype.getUnderlyingType());
         return types.isSubtype(javaSubtype, javaSupertype);
@@ -664,7 +664,16 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
                 && superType.getLowerBound().getKind() == TypeKind.NULL) {
             lowerBound = copyPrimaryAnnos(type.getLowerBound(), superType.getLowerBound());
         } else if (type.getLowerBound().getKind() == TypeKind.NULL) {
-            lowerBound = visit(type, superType.getLowerBound(), p);
+            AnnotatedTypeMirror superLowerBound = superType.getLowerBound();
+            if (isErasedJavaSubtype(type, superLowerBound)) {
+                lowerBound = visit(type, superLowerBound, p);
+            } else {
+                // type is a subtype of superType through its upper bound rather than through the
+                // lower bound of superType: for example, the capture of `? extends CAP` where CAP
+                // is the capture of `? super Integer`.  type cannot be converted to the lower
+                // bound, so just copy the annotations of its own lower bound.
+                lowerBound = copyPrimaryAnnos(type.getLowerBound(), superLowerBound);
+            }
         } else {
             lowerBound = asSuperTypevarLowerBound(type.getLowerBound(), superType, p);
         }
