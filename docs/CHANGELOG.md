@@ -626,11 +626,11 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
-The Units Checker uses the units of the upper bound of an operand whose type is a type variable or
-wildcard, as `X` for `<X extends @m Integer>`, in arithmetic and compound assignments, instead of
-reporting false `assignment.type.incompatible` and `compound.assignment.type.incompatible` errors.
-In every checker, a unary numeric or boolean operator, as `-x`, gives its result the annotations of
-the upper bound of such an operand, as a binary operator does.
+In every checker, a unary numeric or boolean operator, as `-x`, on an operand whose type is a type
+variable or wildcard, as `X` for `<X extends @m Integer>`, gives its result the annotations of the
+upper bound of the operand, as a binary operator does. The Units Checker likewise uses the units of
+that upper bound in binary arithmetic and compound assignments, instead of reporting false
+`assignment.type.incompatible` and `compound.assignment.type.incompatible` errors.
 
 A wildcard with an extends bound for a type parameter that is bounded by another type parameter, as
 `? extends @NonNull Object` for `X` in `C<X extends Y, Y>`, is no longer reported as outside the
