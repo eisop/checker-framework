@@ -587,6 +587,11 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+A method reference to a varargs method no longer crashes when a parameter of the function type that
+the varargs parameter is expanded to is incompatible with it, as `TwoNullable t = C::va` for
+`void run(String a, @Nullable String b)` and `static void va(String... xs)`; it is reported as
+`methodref.param.invalid`.
+
 The Value Checker, and the checkers that use it, no longer crash on a conversion of an expression
 whose Value annotation does not fit its Java type, as a string concatenation with an
 `@IntVal(3) Object`, `(boolean) x` for an `@IntVal(1) X` with `<X extends Boolean>`, or a cast of an
@@ -717,6 +722,7 @@ eisop#2396
 eisop#2397
 eisop#2398
 eisop#2446
+eisop#2524
 eisop#2555
 eisop#2691
 eisop#2692

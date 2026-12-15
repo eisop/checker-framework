@@ -6404,10 +6404,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (!success) {
                 FoundRequired pair =
                         FoundRequired.of(overriderParams.get(index), overriddenParams.get(index));
+                // For a method reference to a varargs method, overriderParams has the varargs
+                // parameter expanded to the parameters of the function type, so an index past the
+                // declared parameters is that of the varargs parameter.
+                List<? extends VariableElement> declaredParams =
+                        overrider.getElement().getParameters();
+                VariableElement param =
+                        declaredParams.get(Math.min(index, declaredParams.size() - 1));
                 checker.reportError(
                         posTree,
                         msgKey,
-                        overrider.getElement().getParameters().get(index).toString(),
+                        param.toString(),
                         pair.found,
                         pair.required,
                         overriderType,
