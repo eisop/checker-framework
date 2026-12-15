@@ -587,6 +587,12 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+The Value Checker, and the checkers that use it, no longer crash on a conversion of an expression
+whose Value annotation does not fit its Java type, as a string concatenation with an
+`@IntVal(3) Object`, `(boolean) x` for an `@IntVal(1) X` with `<X extends Boolean>`, or a cast of an
+`@StringVal("a") X` with `<X extends Integer>`. A string conversion of such an expression has an
+unknown value.
+
 The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
 captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
 `unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
@@ -697,6 +703,10 @@ and that of `AbstractQualifierPolymorphism`, calls the existing two-argument ove
 of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
 returns those annotations.
 
+`NumberUtils.castNumbers` returns null, for an unknown value, instead of throwing an
+`UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
+given range for such a type.
+
 ### Closed issues
 
 eisop#2390
@@ -790,6 +800,7 @@ eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2942
 eisop#2943
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
