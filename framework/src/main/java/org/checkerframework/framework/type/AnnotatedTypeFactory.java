@@ -5052,15 +5052,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                 superAnnos, superUnderlyingType, bounds, superType);
                 superUnderlyingType = superType;
             }
-            Set<? extends AnnotationMirror> lub =
-                    // TODO: should we use getAnnotationsField() even though it flows to the
-                    // QualifierHierarchy?
-                    qualHierarchy.leastUpperBoundsShallow(
-                            type.getAnnotations(),
-                            type.getUnderlyingType(),
-                            superAnnos,
-                            superUnderlyingType);
-            con.getReturnType().replaceAnnotations(lub);
+            // A type with conflicting annotations, as in `new @A @B C() {}`, which the visitor
+            // reports, keeps them.
+            if (type.getAnnotations().size() == superAnnos.size()) {
+                Set<? extends AnnotationMirror> lub =
+                        // TODO: should we use getAnnotationsField() even though it flows to the
+                        // QualifierHierarchy?
+                        qualHierarchy.leastUpperBoundsShallow(
+                                type.getAnnotations(),
+                                type.getUnderlyingType(),
+                                superAnnos,
+                                superUnderlyingType);
+                con.getReturnType().replaceAnnotations(lub);
+            }
         } else {
             // Store varargType before calling setParameterTypes, otherwise we may lose the
             // varargType as it is the last element of the original parameterTypes.
@@ -8312,6 +8316,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         private final List<AnnotatedTypeVariable> directBoundCopies = new ArrayList<>();
 
         /**
+         * The annotated uses of {@link #substituted} in its own bounds, which get their bounds once
+         * the bounds of {@link #substituted} are substituted.
+         */
+        private final List<AnnotatedTypeVariable> annotatedUsesOfSubstituted = new ArrayList<>(2);
+
+        /**
          * Substitutes references to captured type variable in {@code type} using {@code
          * capturedTypeVarToAnnotatedTypeVar}.
          *
@@ -8350,6 +8360,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 upperBound = copy.getUpperBound();
                 visit(upperBound, mapping);
             }
+            // Copies of only the parts that the annotations of the use change keep the type
+            // finite, and the annotations of the use do not change the bounds of the capture.
+            for (AnnotatedTypeVariable use : annotatedUsesOfSubstituted) {
+                use.setLowerBound(new QualifiedCopier().visit(type.getLowerBound()));
+                use.setUpperBound(new QualifiedCopier().visit(type.getUpperBound()));
+            }
+            annotatedUsesOfSubstituted.clear();
             this.capturedTypeVarToAnnotatedTypeVar = null;
             this.substituted = null;
             directBoundCopies.clear();
@@ -8364,6 +8381,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             if (cap == null) {
                 return super.visitTypeVariable(original, originalToCopy);
             }
+            if (isAnnotatedUseOfSubstituted(original, cap)) {
+                // Keep the copy, which carries the annotations of the use. It was made before
+                // the capture had its bounds, so #substitute gives it its bounds.
+                if (originalToCopy.put(original, original) == null) {
+                    annotatedUsesOfSubstituted.add(original);
+                }
+                return original;
+            }
             if (!isAnnotatedUseOfAnnotatedCapture(original, cap)) {
                 return cap;
             }
@@ -8374,6 +8399,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             AnnotatedTypeMirror use = new QualifiedCopier().visit(cap);
             use.replaceAnnotations(original.getAnnotationsField());
             return use;
+        }
+
+        /**
+         * Returns true if {@code typeVar} is a copy of the capture whose bounds are being
+         * substituted and its primary annotations differ from those of the capture. Such a copy is
+         * the substitute for an annotated reference to a type parameter within its own bound, as
+         * {@code @Nullable T} in {@code T extends Comparable<@Nullable T>}.
+         *
+         * @param typeVar a type variable whose underlying type is that of {@code capture}
+         * @param capture a captured type variable
+         * @return true if {@code typeVar} is an annotated use of the capture being substituted
+         */
+        private boolean isAnnotatedUseOfSubstituted(
+                AnnotatedTypeVariable typeVar, AnnotatedTypeVariable capture) {
+            @SuppressWarnings("interning:not.interned") // reference comparisons of types
+            boolean isCopyOfSubstituted = typeVar != capture && capture == substituted;
+            return isCopyOfSubstituted
+                    && !typeVar.getAnnotationsField().isEmpty()
+                    && !AnnotationUtils.areSame(
+                            typeVar.getAnnotationsField(), capture.getAnnotationsField());
         }
 
         /**

@@ -136,7 +136,8 @@ public class ReflectiveEvaluator {
                     return null;
                 } catch (IllegalArgumentException e) {
                     if (reportWarnings) {
-                        String args = StringsPlume.join(", ", arguments);
+                        // arguments is null for a method without parameters.
+                        String args = arguments == null ? "" : StringsPlume.join(", ", arguments);
                         checker.reportWarning(
                                 tree,
                                 "method.evaluation.exception",
