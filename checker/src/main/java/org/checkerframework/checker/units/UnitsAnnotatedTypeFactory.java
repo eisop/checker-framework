@@ -451,7 +451,7 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
      * @param type the type of an operand
      * @return the type of the operand with its units as primary annotations
      */
-    /*package-private*/ static AnnotatedTypeMirror operandType(AnnotatedTypeMirror type) {
+    private static AnnotatedTypeMirror operandType(AnnotatedTypeMirror type) {
         while (true) {
             switch (type.getKind()) {
                 case TYPEVAR:

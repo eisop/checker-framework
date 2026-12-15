@@ -24,8 +24,7 @@ public class UnitsVisitor extends BaseTypeVisitor<UnitsAnnotatedTypeFactory> {
         ExpressionTree var = tree.getVariable();
         ExpressionTree expr = tree.getExpression();
         AnnotatedTypeMirror varType = atypeFactory.getAnnotatedType(var);
-        AnnotatedTypeMirror exprType =
-                UnitsAnnotatedTypeFactory.operandType(atypeFactory.getAnnotatedType(expr));
+        AnnotatedTypeMirror exprType = atypeFactory.getAnnotatedType(expr);
 
         Tree.Kind kind = tree.getKind();
 
@@ -34,7 +33,7 @@ public class UnitsVisitor extends BaseTypeVisitor<UnitsAnnotatedTypeFactory> {
                 checker.reportError(
                         tree, "compound.assignment.type.incompatible", varType, exprType);
             }
-        } else if (!exprType.hasAnnotation(UnknownUnits.class)) {
+        } else if (!exprType.hasEffectiveAnnotation(UnknownUnits.class)) {
             // Only allow mul/div with unqualified units
             checker.reportError(tree, "compound.assignment.type.incompatible", varType, exprType);
         }
