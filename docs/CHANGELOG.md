@@ -626,6 +626,12 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+In every checker, a unary numeric or boolean operator, as `-x`, on an operand whose type is a type
+variable or wildcard, as `X` for `<X extends @m Integer>`, gives its result the annotations of the
+upper bound of the operand, as a binary operator does. The Units Checker likewise uses the units of
+that upper bound in binary arithmetic and compound assignments, instead of reporting false
+`assignment.type.incompatible` and `compound.assignment.type.incompatible` errors.
+
 A wildcard with an extends bound for a type parameter that is bounded by another type parameter, as
 `? extends @NonNull Object` for `X` in `C<X extends Y, Y>`, is no longer reported as outside the
 bound of its type parameter when its capture is within that bound.
@@ -827,6 +833,7 @@ eisop#2940
 eisop#2941
 eisop#2942
 eisop#2943
+eisop#2945
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

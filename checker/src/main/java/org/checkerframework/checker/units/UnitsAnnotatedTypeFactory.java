@@ -24,6 +24,8 @@ import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeFormatter;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.AnnotationClassLoader;
 import org.checkerframework.framework.type.MostlyNoElementQualifierHierarchy;
 import org.checkerframework.framework.type.QualifierHierarchy;
@@ -441,6 +443,29 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
         }
     }
 
+    /**
+     * Returns the type of {@code type} as an operand of an arithmetic operation: for a type
+     * variable or wildcard, as {@code X} for {@code <X extends @m Integer>}, the type of its upper
+     * bound, through which it is unboxed; otherwise {@code type} itself.
+     *
+     * @param type the type of an operand
+     * @return the type of the operand with its units as primary annotations
+     */
+    private static AnnotatedTypeMirror operandType(AnnotatedTypeMirror type) {
+        while (true) {
+            switch (type.getKind()) {
+                case TYPEVAR:
+                    type = ((AnnotatedTypeVariable) type).getUpperBound();
+                    break;
+                case WILDCARD:
+                    type = ((AnnotatedWildcardType) type).getExtendsBound();
+                    break;
+                default:
+                    return type;
+            }
+        }
+    }
+
     /** A class for adding annotations based on tree. */
     private class UnitsTreeAnnotator extends TreeAnnotator {
 
@@ -455,8 +480,8 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
 
         @Override
         public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
-            AnnotatedTypeMirror lht = getAnnotatedType(tree.getLeftOperand());
-            AnnotatedTypeMirror rht = getAnnotatedType(tree.getRightOperand());
+            AnnotatedTypeMirror lht = operandType(getAnnotatedType(tree.getLeftOperand()));
+            AnnotatedTypeMirror rht = operandType(getAnnotatedType(tree.getRightOperand()));
             Tree.Kind kind = tree.getKind();
 
             // Remove Prefix.one
