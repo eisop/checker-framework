@@ -561,6 +561,15 @@ for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
+The least upper bound of a conditional expression whose operands javac considers members of a raw
+type no longer crashes when the type argument of the lub is a type variable with an intersection
+bound, as `X extends Object & Comparable<X>`.
+
+The annotations written in the explicit type arguments of a method or constructor invocation are now
+checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
+`anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
+`new <@GuardSatisfied Object>C()`.
+
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
 lambda or method reference that returns a nested upper-bounded wildcard, as
 `Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
@@ -584,6 +593,42 @@ whose Value annotation does not fit its Java type, as a string concatenation wit
 `@StringVal("a") X` with `<X extends Integer>`. A string conversion of such an expression has an
 unknown value.
 
+The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
+`unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
+`@Unique Object @MaybeAliased []`.
+
+An invalid type is reported once instead of once per check that looks at it: in a cast or class
+instance creation that is the value of an assignment, argument, `return`, conditional operand,
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
+pattern; and in a method return type, which was reported again for every `return` statement. The
+Interning Checker likewise reports `interned.object.creation` once for an object creation that is
+the value of an assignment, argument, or `return`.
+
+Type argument inference no longer crashes for a diamond or generic method invocation that is an
+argument of a generic method and has an erased generic method or constructor invocation as an
+argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
+
+Type argument inference no longer crashes for a wildcard type argument `? extends B` of a type
+parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
+of `? super Integer`.
+
+An annotation on a use of a type variable in the bound of a type parameter, as `@Nullable T` in
+`U extends Pair<T, @Nullable T>`, no longer applies to the other uses of `T` in that bound, and the
+capture of a wildcard type argument for `U` keeps it. This removes false positives and reports
+errors that were missed, such as a dereference of `c.get().second` for a `Cap<?, ?> c`.
+
+An explicit type argument that is not a valid type, as one with conflicting annotations, is no
+longer also reported as outside the bound of its type parameter.
+
+An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
+source code and class files. A stub file still applies it to the type variable.
+
+The explicit type arguments of a method reference with a raw type before `::`, as
+`C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
+to no type parameter of the class.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -593,6 +638,12 @@ are tested, and a node that throws a `MatchException` follows it.
 
 `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
 `skipReceiverSubtypeCheck` for the receiver of a method reference.
+
+`BaseTypeVisitor#validateTypeOf` validates the type of a tree at most once per compilation unit and
+returns the earlier result for a later call on the same tree. A checker that reports additional
+errors when validating a type should override the new method
+`BaseTypeVisitor#validateTypeOfUncached` instead, so that those errors are also reported once; an
+override must not depend on the visitor's current path.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
 variable-arity invocation.
@@ -734,15 +785,23 @@ eisop#2873
 eisop#2874
 eisop#2875
 eisop#2877
+eisop#2893
+eisop#2894
 eisop#2896
 eisop#2900
+eisop#2904
+eisop#2910
+eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2921
+eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941
 eisop#2942
+eisop#2943
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
