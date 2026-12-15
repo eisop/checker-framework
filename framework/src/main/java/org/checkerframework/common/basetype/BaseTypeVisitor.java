@@ -108,6 +108,7 @@ import org.checkerframework.framework.util.ContractsFromMethod;
 import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.JavaParserUtil;
 import org.checkerframework.framework.util.StringToJavaExpression;
+import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.framework.util.typeinference8.InferenceResult;
 import org.checkerframework.framework.util.typeinference8.types.ContainsInferenceVariable;
 import org.checkerframework.javacutil.AnnotationBuilder;
@@ -2493,7 +2494,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return super.visitMethodInvocation(tree, p);
         }
 
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
@@ -3033,7 +3034,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     @Override
     public Void visitNewClass(NewClassTree tree, Void p) {
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
@@ -3138,7 +3139,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         // A type before ::, as List<Box<@Nullable String>> in List<Box<@Nullable String>>::size or
         // Outer<@Nullable String>.Inner in Outer<@Nullable String>.Inner::m, is a written type,
         // too. A simple name, as Box in Box::m, has no written annotations or type arguments.
@@ -7084,15 +7085,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * <p>This is done even if {@link #shouldSkipUses} skips the invoked method: the type arguments
      * are written in the code being checked, as is the type of a cast in an argument.
      *
+     * <p>An expression in a dependent type annotation of a type argument, as {@code map} in {@code
+     * this.<@KeyFor("map") String>m()}, is reported if it cannot be parsed at {@code tree}.
+     *
+     * @param tree the method or constructor invocation or the method reference
      * @param typeArgs the explicit type arguments, possibly empty, or null for a method reference
      *     without them
      */
-    private void validateExplicitTypeArguments(@Nullable List<? extends Tree> typeArgs) {
+    private void validateExplicitTypeArguments(
+            ExpressionTree tree, @Nullable List<? extends Tree> typeArgs) {
         if (typeArgs == null) {
             return;
         }
+        DependentTypesHelper dependentTypesHelper = atypeFactory.getDependentTypesHelper();
+        boolean hasDependentAnnotations = dependentTypesHelper.hasDependentAnnotations();
         for (Tree typeArg : typeArgs) {
             validateTypeOf(typeArg);
+            if (hasDependentAnnotations) {
+                AnnotatedTypeMirror type = atypeFactory.getAnnotatedTypeFromTypeTree(typeArg);
+                dependentTypesHelper.atExpression(type, tree);
+                dependentTypesHelper.checkTypeForErrorExpressions(type, typeArg);
+            }
         }
     }
 

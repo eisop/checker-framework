@@ -626,6 +626,11 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+An expression in a dependent type annotation in an explicit type argument, as `map` in
+`this.<@KeyFor("map") String>m()`, is now reported if it cannot be parsed. In the type arguments of
+a method or constructor invocation it is now standardized as in other written types, so
+`@KeyFor("map")` and `@KeyFor("this.map")` are the same type there.
+
 Conflicting qualifiers on a wildcard written in the target type of a cast, as in
 `(List<@Tainted @Untainted ?>) o`, are reported as `type.invalid.conflicting.annos`, as for the type
 of a variable.
@@ -800,6 +805,7 @@ eisop#2894
 eisop#2896
 eisop#2900
 eisop#2904
+eisop#2905
 eisop#2907
 eisop#2910
 eisop#2911
