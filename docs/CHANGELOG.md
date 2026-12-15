@@ -626,6 +626,10 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+A wildcard with an extends bound for a type parameter that is bounded by another type parameter, as
+`? extends @NonNull Object` for `X` in `C<X extends Y, Y>`, is no longer reported as outside the
+bound of its type parameter when its capture is within that bound.
+
 A class instance creation of an anonymous class with conflicting annotations, as
 `new @Tainted @Untainted C() {}`, is reported as an invalid type instead of crashing the checker.
 
@@ -815,6 +819,7 @@ eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2918
 eisop#2921
 eisop#2922
 eisop#2939
