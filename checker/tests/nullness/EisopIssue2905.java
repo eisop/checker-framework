@@ -23,6 +23,8 @@ public class EisopIssue2905 {
 
     EisopIssue2905(int i) {}
 
+    // A @KeyFor type argument is also reported as type.argument.type.incompatible, valid or not:
+    // the lower bound of a type parameter U defaults to @UnknownKeyFor.
     void invalidExpressions() {
         // :: error: (expression.unparsable.type.invalid)
         this.<List<@KeyFor("nonexistent") String>>gm();

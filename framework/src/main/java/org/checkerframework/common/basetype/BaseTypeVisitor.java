@@ -7098,9 +7098,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return;
         }
         DependentTypesHelper dependentTypesHelper = atypeFactory.getDependentTypesHelper();
+        boolean hasDependentAnnotations = dependentTypesHelper.hasDependentAnnotations();
         for (Tree typeArg : typeArgs) {
             validateTypeOf(typeArg);
-            if (dependentTypesHelper.hasDependentAnnotations()) {
+            if (hasDependentAnnotations) {
                 AnnotatedTypeMirror type = atypeFactory.getAnnotatedTypeFromTypeTree(typeArg);
                 dependentTypesHelper.atExpression(type, tree);
                 dependentTypesHelper.checkTypeForErrorExpressions(type, typeArg);
