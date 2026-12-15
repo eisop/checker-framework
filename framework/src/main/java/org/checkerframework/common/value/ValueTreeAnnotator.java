@@ -271,8 +271,8 @@ class ValueTreeAnnotator extends TreeAnnotator {
                 if (newClass == String.class) {
                     newAnno = atypeFactory.UNKNOWNVAL;
                 } else if (newClass == Boolean.class || newClass == boolean.class) {
-                    throw new UnsupportedOperationException(
-                            "ValueAnnotatedTypeFactory: can't convert int to boolean");
+                    // An integral Value annotation on a boolean type: any value is possible.
+                    newAnno = atypeFactory.UNKNOWNVAL;
                 } else {
                     // This re-computes a value from the condition above, but the code is easier to
                     // read like this.
