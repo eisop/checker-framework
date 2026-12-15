@@ -30,6 +30,14 @@ public class EisopIssue2945 {
         t += x;
     }
 
+    <X extends @m Integer> void unary(X x, @s int t) {
+        @m int neg = -x;
+        @m int pos = +x;
+        @m int comp = ~x;
+        // :: error: (assignment.type.incompatible)
+        @s int bad = -x;
+    }
+
     <Y extends Integer> void scalar(Y y, @m int i) {
         @m int r = i * y;
         @m int r2 = i / y;
