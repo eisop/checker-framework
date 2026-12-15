@@ -610,6 +610,10 @@ An annotation on a reference to a type variable in its own bound, as `@Nullable 
 `T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
 source code and class files. A stub file still applies it to the type variable.
 
+The explicit type arguments of a method reference with a raw type before `::`, as
+`C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
+to no type parameter of the class.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -771,6 +775,7 @@ eisop#2911
 eisop#2913
 eisop#2915
 eisop#2916
+eisop#2921
 eisop#2922
 eisop#2939
 eisop#2940
