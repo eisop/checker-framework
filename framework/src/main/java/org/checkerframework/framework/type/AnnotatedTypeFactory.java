@@ -5052,15 +5052,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                 superAnnos, superUnderlyingType, bounds, superType);
                 superUnderlyingType = superType;
             }
-            Set<? extends AnnotationMirror> lub =
-                    // TODO: should we use getAnnotationsField() even though it flows to the
-                    // QualifierHierarchy?
-                    qualHierarchy.leastUpperBoundsShallow(
-                            type.getAnnotations(),
-                            type.getUnderlyingType(),
-                            superAnnos,
-                            superUnderlyingType);
-            con.getReturnType().replaceAnnotations(lub);
+            // A type with conflicting annotations, as in `new @A @B C() {}`, which the visitor
+            // reports, keeps them.
+            if (type.getAnnotations().size() == superAnnos.size()) {
+                Set<? extends AnnotationMirror> lub =
+                        // TODO: should we use getAnnotationsField() even though it flows to the
+                        // QualifierHierarchy?
+                        qualHierarchy.leastUpperBoundsShallow(
+                                type.getAnnotations(),
+                                type.getUnderlyingType(),
+                                superAnnos,
+                                superUnderlyingType);
+                con.getReturnType().replaceAnnotations(lub);
+            }
         } else {
             // Store varargType before calling setParameterTypes, otherwise we may lose the
             // varargType as it is the last element of the original parameterTypes.
