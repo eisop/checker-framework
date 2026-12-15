@@ -354,7 +354,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
     }
 
     @Override
-    public boolean validateTypeOf(Tree tree) {
+    protected boolean validateTypeOfUncached(Tree tree) {
         // Don't check the result type of a constructor, because it must be @UnknownInterned, even
         // if the type on the class declaration is @Interned.
         if (tree instanceof MethodTree && TreeUtils.isConstructor((MethodTree) tree)) {
@@ -373,7 +373,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                 }
             }
         }
-        return super.validateTypeOf(tree);
+        return super.validateTypeOfUncached(tree);
     }
 
     /**
@@ -388,7 +388,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         if (constructor.getReturnType().hasAnnotation(Interned.class)) {
             return true;
         }
-        TreePath path = getCurrentPath();
+        TreePath path = atypeFactory.getPath(newInternedObject);
         if (path != null) {
             TreePath parentPath = path.getParentPath();
             while (parentPath != null && parentPath.getLeaf() instanceof ParenthesizedTree) {
