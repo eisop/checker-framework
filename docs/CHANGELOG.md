@@ -606,6 +606,10 @@ errors that were missed, such as a dereference of `c.get().second` for a `Cap<?,
 An explicit type argument that is not a valid type, as one with conflicting annotations, is no
 longer also reported as outside the bound of its type parameter.
 
+An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
+source code and class files. A stub file still applies it to the type variable.
+
 The explicit type arguments of a method reference with a raw type before `::`, as
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
@@ -766,6 +770,7 @@ eisop#2893
 eisop#2896
 eisop#2900
 eisop#2904
+eisop#2910
 eisop#2911
 eisop#2913
 eisop#2915
