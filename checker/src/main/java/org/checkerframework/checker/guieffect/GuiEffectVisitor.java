@@ -269,23 +269,25 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      * Checks that the effect of the method that a method reference refers to is permitted by the
      * effect of its functional interface method, as for a call in the body of a lambda expression.
      * A polymorphic effect of the functional interface method is instantiated by the type of the
-     * functional interface: it is the UI effect only for a {@code @UI} functional interface type.
+     * functional interface: the UI effect for a {@code @UI} type, the safe effect for an
+     * {@code @AlwaysSafe} type, and the polymorphic effect for a {@code @PolyUI} type.
      */
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
-        // Only the UI effect can exceed the effect of the functional interface method.
         Effect targetEffect = atypeFactory.getComputedEffectOfMemberReference(tree);
-        if (targetEffect.isUI()) {
+        if (!targetEffect.isSafe()) {
             Effect functionEffect =
                     atypeFactory.getDeclaredEffect(
                             TreeUtils.findFunction(tree, checker.getProcessingEnvironment()));
             if (functionEffect.isPoly()) {
-                // A polymorphic effect is the UI effect only for a @UI functional interface type.
-                boolean isUIInterface =
-                        atypeFactory.getFnInterfaceFromTree(tree).first.hasAnnotation(UI.class);
-                functionEffect = new Effect(isUIInterface ? UIEffect.class : SafeEffect.class);
+                AnnotatedTypeMirror fnInterface = atypeFactory.getFnInterfaceFromTree(tree).first;
+                if (fnInterface.hasAnnotation(UI.class)) {
+                    functionEffect = new Effect(UIEffect.class);
+                } else if (!fnInterface.hasAnnotation(PolyUI.class)) {
+                    functionEffect = new Effect(SafeEffect.class);
+                }
             }
-            if (!functionEffect.isUI()) {
+            if (!Effect.lessThanOrEqualTo(targetEffect, functionEffect)) {
                 checker.reportError(tree, "call.invalid.ui", targetEffect, functionEffect);
             }
         }

@@ -2,6 +2,7 @@
 // functional interface method, as for a lambda expression that calls the method.
 
 import org.checkerframework.checker.guieffect.qual.AlwaysSafe;
+import org.checkerframework.checker.guieffect.qual.PolyUI;
 import org.checkerframework.checker.guieffect.qual.PolyUIEffect;
 import org.checkerframework.checker.guieffect.qual.PolyUIType;
 import org.checkerframework.checker.guieffect.qual.SafeEffect;
@@ -13,6 +14,39 @@ public class EisopIssue2869 {
     static class P {
         @PolyUIEffect
         void m() {}
+
+        // A polymorphic effect that a polymorphic receiver does not instantiate is not safe.
+        @SafeEffect
+        void safeThis() {
+            // :: error: (call.invalid.ui)
+            SafeTask c = this::m;
+        }
+
+        void polyParam(@PolyUI P pp) {
+            // :: error: (call.invalid.ui)
+            SafeTask c = pp::m;
+            // :: error: (call.invalid.ui)
+            SafeOnPoly e = P::m;
+            @PolyUI PolyTask ok = pp::m;
+            @UI PolyTask ui = pp::m;
+        }
+    }
+
+    @PolyUIType
+    interface PolyTask {
+        @PolyUIEffect
+        void run();
+    }
+
+    interface SafeOnPoly {
+        @SafeEffect
+        void run(@PolyUI P p);
+    }
+
+    @SafeEffect
+    <T extends @UI P> void typeVariable(T t) {
+        // :: error: (call.invalid.ui)
+        SafeTask a = t::m;
     }
 
     static class Q {
