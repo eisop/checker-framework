@@ -29,6 +29,18 @@ public class EisopIssue2524 {
         @NonNull String get(String a, @Nullable String b);
     }
 
+    interface NullableIntegers {
+        void run(@Nullable Integer a, @Nullable Integer b);
+    }
+
+    interface NullableArray {
+        void run(String @Nullable [] a);
+    }
+
+    interface NullableArrayElements {
+        void run(@Nullable String[] a);
+    }
+
     static void va(String... xs) {}
 
     static void nullableArray(String @Nullable ... xs) {}
@@ -40,6 +52,11 @@ public class EisopIssue2524 {
     static @Nullable String nullableReturn(String... xs) {
         return null;
     }
+
+    @SafeVarargs
+    static <T> void generic(T... xs) {}
+
+    static void ints(int... xs) {}
 
     void instance(String... xs) {}
 
@@ -69,6 +86,19 @@ public class EisopIssue2524 {
     NullableResult nullableReturnRef = EisopIssue2524::nullableReturn;
 
     TwoNullable nullableElementsRef = EisopIssue2524::nullableElements;
+
+    TwoNullable genericRef = EisopIssue2524::generic;
+
+    // An expanded int varargs parameter unboxes a @Nullable Integer.
+    // :: error: (methodref.param.invalid)
+    NullableIntegers intsRef = EisopIssue2524::ints;
+
+    // A function type with an array parameter does not expand the varargs parameter.
+    // :: error: (methodref.param.invalid)
+    NullableArray arrayRef = EisopIssue2524::va;
+
+    // :: error: (methodref.param.invalid)
+    NullableArrayElements arrayElementsRef = EisopIssue2524::va;
 
     TwoNonNull ok = EisopIssue2524::va;
 }
