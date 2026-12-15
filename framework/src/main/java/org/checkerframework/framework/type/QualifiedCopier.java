@@ -17,10 +17,10 @@ import java.util.IdentityHashMap;
  * <p>So replacing the primary annotations of the copy does not change the original, and the copy is
  * linear in the size of the original even if its type arguments are shared, as in a DAG.
  */
-/*package-private*/ class QualifiedCopier extends AnnotatedTypeCopier {
+public class QualifiedCopier extends AnnotatedTypeCopier {
 
     /** Creates a QualifiedCopier. */
-    /*package-private*/ QualifiedCopier() {
+    public QualifiedCopier() {
         super(true);
     }
 
