@@ -561,6 +561,10 @@ for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type
 includes the bound of the type parameter as the implicit upper bound, as for
 `(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
 
+The least upper bound of a conditional expression whose operands javac considers members of a raw
+type no longer crashes when the type argument of the lub is a type variable with an intersection
+bound, as `X extends Object & Comparable<X>`.
+
 The annotations written in the explicit type arguments of a method or constructor invocation are now
 checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
 `anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
@@ -767,6 +771,7 @@ eisop#2874
 eisop#2875
 eisop#2877
 eisop#2893
+eisop#2894
 eisop#2896
 eisop#2900
 eisop#2904
