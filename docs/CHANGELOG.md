@@ -587,6 +587,11 @@ greater than its `to` on a non-integral type, as an unbounded wildcard in
 `List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
 `from.greater.than.to`, as elsewhere.
 
+The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
+`unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
+`@Unique Object @MaybeAliased []`.
+
 An invalid type is reported once instead of once per check that looks at it: in a cast or class
 instance creation that is the value of an assignment, argument, `return`, conditional operand,
 lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
@@ -785,6 +790,7 @@ eisop#2922
 eisop#2939
 eisop#2940
 eisop#2941
+eisop#2943
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
