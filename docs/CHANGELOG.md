@@ -656,6 +656,12 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+The Key For Checker, which runs as part of the Nullness Checker, checks a type argument only against
+the upper bound of its type parameter, not against its lower bound. A captured wildcard of a JDK
+type, as when a `List<?>` is passed to `<U> void process(List<U> l)`, and a `@KeyFor` type argument
+of a type parameter without `@KeyForBottom`, as in `MySet<@KeyFor("m") String>` for `class
+MySet<T>`, are no longer reported as `type.argument.type.incompatible`.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -780,9 +786,11 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2787
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2800
 eisop#2804
 eisop#2805
 eisop#2806
