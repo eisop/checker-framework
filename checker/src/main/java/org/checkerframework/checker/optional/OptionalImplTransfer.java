@@ -30,6 +30,7 @@ import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.Arrays;
@@ -140,7 +141,10 @@ public class OptionalImplTransfer extends CFTransfer {
                                 TreeUtils.withoutParens(invok.getMethodSelect());
                         ExpressionTree receiverTree =
                                 ((MemberSelectTree) methodSelectTree).getExpression();
-                        JavaExpression receiverJe = JavaExpression.fromTree(receiverTree);
+                        JavaExpression receiverJe =
+                                JavaExpression.fromTree(
+                                        receiverTree,
+                                        TreeUtils.typeOf(TreePathUtil.enclosingClass(lambdaPath)));
                         result.insertValue(receiverJe, PRESENT);
                     }
                 }

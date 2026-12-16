@@ -816,25 +816,14 @@ public class MustCallConsistencyAnalyzer {
 
     /**
      * Returns true if the two JavaExpressions are the same. This is identical to calling equals()
-     * on one of them, with two exceptions: the second expression can be null, and {@code this}
-     * references are compared using their underlying type. (ThisReference#equals always returns
-     * true, which is probably a bug and isn't accurate in the case of nested classes.)
+     * on one of them, except that the second expression can be null.
      *
      * @param target a JavaExpression
      * @param enclosingTarget another, possibly null, JavaExpression
      * @return true iff they represent the same program element
      */
     private boolean areSame(JavaExpression target, @Nullable JavaExpression enclosingTarget) {
-        if (enclosingTarget == null) {
-            return false;
-        }
-        if (enclosingTarget instanceof ThisReference && target instanceof ThisReference) {
-            return checker.getProcessingEnvironment()
-                    .getTypeUtils()
-                    .isSameType(enclosingTarget.getType(), target.getType());
-        } else {
-            return enclosingTarget.equals(target);
-        }
+        return enclosingTarget != null && enclosingTarget.equals(target);
     }
 
     /**
