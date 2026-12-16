@@ -1,0 +1,6 @@
+RecursiveTypeVarFromClassFile.java:15:18: compiler.err.proc.messager: (dereference.of.nullable)
+RecursiveTypeVarFromClassFile.java:20:22: compiler.err.proc.messager: (dereference.of.nullable)
+RecursiveTypeVarFromClassFile.java:26:21: compiler.err.proc.messager: (dereference.of.nullable)
+RecursiveTypeVarFromClassFile.java:31:16: compiler.err.proc.messager: (dereference.of.nullable)
+RecursiveTypeVarFromClassFile.java:37:30: compiler.err.proc.messager: (dereference.of.nullable)
+5 errors

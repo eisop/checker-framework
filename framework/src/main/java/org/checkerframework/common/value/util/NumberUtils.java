@@ -24,9 +24,10 @@ public class NumberUtils {
      * @param type the type to cast to; a type variable, wildcard, or intersection type stands for
      *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param numbers the numbers to cast to the given type
-     * @return a list of numbers of the given type
+     * @return a list of numbers of the given type, or null if {@code type} is not a numeric type,
+     *     as for a Value annotation on an {@code Object}
      */
-    public static List<? extends Number> castNumbers(
+    public static @Nullable List<? extends Number> castNumbers(
             TypeMirror type, List<? extends Number> numbers) {
         return castNumbers(type, false, numbers);
     }
@@ -38,7 +39,8 @@ public class NumberUtils {
      *     the boxed primitive type among its bounds (see {@link TypesUtils#boxedPrimitiveBound})
      * @param isUnsigned if true, treat {@code type} as unsigned
      * @param numbers the numbers to cast to the given type
-     * @return a list of numbers of the given type
+     * @return a list of numbers of the given type, or null if {@code numbers} is null or {@code
+     *     type} is not a numeric type, as for a Value annotation on an {@code Object}
      */
     @SuppressWarnings("unchecked")
     public static @Nullable List<? extends Number> castNumbers(
@@ -49,8 +51,9 @@ public class NumberUtils {
         // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
         TypeKind typeKind =
                 TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
-        if (typeKind == null) {
-            throw new UnsupportedOperationException(type.toString());
+        if (typeKind == null || typeKind == TypeKind.BOOLEAN) {
+            // Any value is possible.
+            return null;
         }
         switch (typeKind) {
             case BYTE:
@@ -137,14 +140,16 @@ public class NumberUtils {
      *     or intersection type stands for the boxed primitive type among its bounds (see {@link
      *     TypesUtils#boxedPrimitiveBound})
      * @param range the original range; the result will be within it
-     * @return the intersection of the given range and the possible values of the given type
+     * @return the intersection of the given range and the possible values of the given type, or the
+     *     given range if the type is not numeric
      */
     public static Range castRange(TypeMirror type, Range range) {
         // A type variable or wildcard, as X for <X extends Integer>, is unboxed through its bound.
         TypeKind typeKind =
                 TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
-        if (typeKind == null) {
-            throw new UnsupportedOperationException(type.toString());
+        if (typeKind == null || typeKind == TypeKind.BOOLEAN) {
+            // A cast to a type that is not numeric, as Object, does not convert the value.
+            return range;
         }
         switch (typeKind) {
             case BYTE:

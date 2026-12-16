@@ -108,7 +108,9 @@ import org.checkerframework.framework.util.ContractsFromMethod;
 import org.checkerframework.framework.util.FieldInvariants;
 import org.checkerframework.framework.util.JavaParserUtil;
 import org.checkerframework.framework.util.StringToJavaExpression;
+import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.framework.util.typeinference8.InferenceResult;
+import org.checkerframework.framework.util.typeinference8.types.ContainsInferenceVariable;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -2497,7 +2499,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return super.visitMethodInvocation(tree, p);
         }
 
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         if (shouldSkipUses(tree)) {
             return super.visitMethodInvocation(tree, p);
         }
@@ -3037,7 +3039,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     @Override
     public Void visitNewClass(NewClassTree tree, Void p) {
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
@@ -3142,7 +3144,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
-        validateExplicitTypeArguments(tree.getTypeArguments());
+        validateExplicitTypeArguments(tree, tree.getTypeArguments());
         // A type before ::, as List<Box<@Nullable String>> in List<Box<@Nullable String>>::size or
         // Outer<@Nullable String>.Inner in Outer<@Nullable String>.Inner::m, is a written type,
         // too. A simple name, as Box in Box::m, has no written annotations or type arguments.
@@ -5594,21 +5596,64 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         poly.resolve(memberReferenceTree, functionType, invocationType);
 
         List<? extends ExpressionTree> explicitTypeArgs = memberReferenceTree.getTypeArguments();
-        if (explicitTypeArgs != null
-                && !explicitTypeArgs.isEmpty()
-                && !isErasedGenericMethod
-                && !TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+        if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty() && !isErasedGenericMethod) {
             // As for an invocation, check the explicit type arguments against the bounds of the
             // type parameters of the method or constructor, with polymorphic qualifiers resolved,
-            // as in a bound that is a use of a class with a qualifier parameter. For a raw type
-            // before ::, as C in C::<X>m, the type arguments of C come from the function type,
-            // which the bounds here do not have: they would refer to the type parameters of C.
+            // as in a bound that is a use of a class with a qualifier parameter.
             List<AnnotatedTypeVariable> typeVars = invocationType.getTypeVariables();
+            List<? extends AnnotatedTypeMirror> typeArgs = preInference.typeArgs;
+            List<? extends ExpressionTree> typeArgTrees = explicitTypeArgs;
+            List<AnnotatedTypeParameterBounds> bounds =
+                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars);
+            if (TreeUtils.isLikeDiamondMemberReference(memberReferenceTree)) {
+                // For a raw type before ::, as C in C::<X>m, the type arguments of C come from
+                // the function type, which the bounds here do not have: they would refer to the
+                // type parameters of C. So check only the type arguments whose bounds refer to no
+                // type parameter of the class that declares the method (C or a supertype of C) or
+                // of a class that encloses that class. The bounds here are those of the
+                // declaration, so substitute the explicit type arguments for the type parameters
+                // of the method in them.
+                List<TypeVariable> classTypeVars =
+                        enclosingClassTypeVariables(compileTimeDeclaration);
+                List<TypeVariable> methodTypeVars = new ArrayList<>(typeVars.size());
+                Map<TypeVariable, AnnotatedTypeMirror> typeVarToTypeArg = new HashMap<>();
+                for (int i = 0; i < typeVars.size(); i++) {
+                    TypeVariable typeVar = typeVars.get(i).getUnderlyingType();
+                    methodTypeVars.add(typeVar);
+                    typeVarToTypeArg.put(typeVar, typeArgs.get(i));
+                }
+                TypeVariableSubstitutor substitutor = atypeFactory.getTypeVarSubstitutor();
+                List<AnnotatedTypeVariable> checkedTypeVars = new ArrayList<>();
+                List<AnnotatedTypeMirror> checkedTypeArgs = new ArrayList<>();
+                List<ExpressionTree> checkedTypeArgTrees = new ArrayList<>();
+                List<AnnotatedTypeParameterBounds> checkedBounds = new ArrayList<>();
+                for (int i = 0; i < typeVars.size(); i++) {
+                    // The type parameters of the method are replaced by the explicit type
+                    // arguments, so what their own bounds mention does not matter here. The
+                    // lower bound of a type parameter is the null type.
+                    if (!ContainsInferenceVariable.hasAnyTypeVariable(
+                            classTypeVars, methodTypeVars, methodTypeVars.get(i).getUpperBound())) {
+                        checkedTypeVars.add(typeVars.get(i));
+                        checkedTypeArgs.add(typeArgs.get(i));
+                        checkedTypeArgTrees.add(explicitTypeArgs.get(i));
+                        AnnotatedTypeParameterBounds declared = bounds.get(i);
+                        checkedBounds.add(
+                                new AnnotatedTypeParameterBounds(
+                                        substitutor.substitute(
+                                                typeVarToTypeArg, declared.getUpperBound()),
+                                        declared.getLowerBound()));
+                    }
+                }
+                typeVars = checkedTypeVars;
+                typeArgs = checkedTypeArgs;
+                typeArgTrees = checkedTypeArgTrees;
+                bounds = checkedBounds;
+            }
             checkTypeArguments(
                     memberReferenceTree,
-                    CollectionsPlume.mapList(AnnotatedTypeVariable::getBounds, typeVars),
-                    preInference.typeArgs,
-                    explicitTypeArgs,
+                    bounds,
+                    typeArgs,
+                    typeArgTrees,
                     ElementUtils.getSimpleDescription(compileTimeDeclaration),
                     typeVars);
         }
@@ -6365,10 +6410,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (!success) {
                 FoundRequired pair =
                         FoundRequired.of(overriderParams.get(index), overriddenParams.get(index));
+                // For a method reference to a varargs method, overriderParams has the varargs
+                // parameter expanded to the parameters of the function type, so an index past the
+                // declared parameters is that of the varargs parameter.
+                List<? extends VariableElement> declaredParams =
+                        overrider.getElement().getParameters();
+                VariableElement param =
+                        declaredParams.get(Math.min(index, declaredParams.size() - 1));
                 checker.reportError(
                         posTree,
                         msgKey,
-                        overrider.getElement().getParameters().get(index).toString(),
+                        param.toString(),
                         pair.found,
                         pair.required,
                         overriderType,
@@ -7012,6 +7064,24 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Returns the type parameters of the classes that enclose {@code element}.
+     *
+     * @param element a method or constructor
+     * @return the type parameters of the classes that enclose {@code element}
+     */
+    private static List<TypeVariable> enclosingClassTypeVariables(Element element) {
+        List<TypeVariable> typeVars = new ArrayList<>();
+        for (Element e = element.getEnclosingElement(); e != null; e = e.getEnclosingElement()) {
+            if (e instanceof TypeElement) {
+                for (TypeParameterElement typeParam : ((TypeElement) e).getTypeParameters()) {
+                    typeVars.add((TypeVariable) typeParam.asType());
+                }
+            }
+        }
+        return typeVars;
+    }
+
+    /**
      * Validates the explicit type arguments of a method or constructor invocation or of a method
      * reference, as {@code G<@Nullable String>} in {@code this.<G<@Nullable String>>m()}, like
      * other written types. That they are within the bounds of the type parameters of the method or
@@ -7020,15 +7090,27 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * <p>This is done even if {@link #shouldSkipUses} skips the invoked method: the type arguments
      * are written in the code being checked, as is the type of a cast in an argument.
      *
+     * <p>An expression in a dependent type annotation of a type argument, as {@code map} in {@code
+     * this.<@KeyFor("map") String>m()}, is reported if it cannot be parsed at {@code tree}.
+     *
+     * @param tree the method or constructor invocation or the method reference
      * @param typeArgs the explicit type arguments, possibly empty, or null for a method reference
      *     without them
      */
-    private void validateExplicitTypeArguments(@Nullable List<? extends Tree> typeArgs) {
+    private void validateExplicitTypeArguments(
+            ExpressionTree tree, @Nullable List<? extends Tree> typeArgs) {
         if (typeArgs == null) {
             return;
         }
+        DependentTypesHelper dependentTypesHelper = atypeFactory.getDependentTypesHelper();
+        boolean hasDependentAnnotations = dependentTypesHelper.hasDependentAnnotations();
         for (Tree typeArg : typeArgs) {
             validateTypeOf(typeArg);
+            if (hasDependentAnnotations) {
+                AnnotatedTypeMirror type = atypeFactory.getAnnotatedTypeFromTypeTree(typeArg);
+                dependentTypesHelper.atExpression(type, tree);
+                dependentTypesHelper.checkTypeForErrorExpressions(type, typeArg);
+            }
         }
     }
 
