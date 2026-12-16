@@ -731,6 +731,11 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                 // receiver
                 // when calling a static method"?
                 receiverExpr = new ClassName(receiverExpr.getType());
+            } else if (isInstance && receiverExpr instanceof ThisReference) {
+                // As for a field, `this.method()` may name a method of a class that encloses the
+                // class of `this`: `Outer.this` is formatted as `this`.
+                receiverExpr =
+                        JavaExpression.getImplicitReceiver(methodElement, receiverExpr.getType());
             }
         } else if (methodSelect instanceof IdentifierTree) {
             // Static or instance method call with implicit receiver, like `method()`.
