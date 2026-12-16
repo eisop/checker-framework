@@ -659,6 +659,11 @@ to no type parameter of the class.
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.
 
+The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
+such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
+`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
+of such a type does not terminate in javac, so the checkers compare it without capturing it.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -830,6 +835,7 @@ eisop#2893
 eisop#2894
 eisop#2896
 eisop#2900
+eisop#2903
 eisop#2904
 eisop#2905
 eisop#2907
