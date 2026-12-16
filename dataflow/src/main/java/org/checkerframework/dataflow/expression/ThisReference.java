@@ -44,6 +44,9 @@ public class ThisReference extends JavaExpression {
 
     @Override
     public int hashCode() {
+        // FieldAccess#equals treats accesses of a field through any `this` or `super` as equal,
+        // and FieldAccess#hashCode uses the hash code of the receiver, so every `this` and
+        // `super` must have the same hash code.
         return 0;
     }
 
