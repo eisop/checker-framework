@@ -669,9 +669,9 @@ of such a type does not terminate in javac, so the checkers compare it without c
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
 compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
 innermost class that encloses the tree to the new overloads
-`JavaExpression.fromTree(ExpressionTree, TypeMirror)`, `getReceiver(ExpressionTree, TypeMirror)`,
-`getImplicitReceiver(Element, TypeMirror)`, `atMethodInvocation(MethodInvocationTree, TypeMirror)`,
-or `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
+`JavaExpression.fromTree(ExpressionTree, TypeMirror)`,
+`atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
+`atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
 gives it.  `SourceChecker.pathToTree` is public.
 

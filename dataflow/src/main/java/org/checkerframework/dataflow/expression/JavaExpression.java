@@ -454,8 +454,11 @@ public abstract class JavaExpression {
 
     /**
      * Converts a javac {@link ExpressionTree} to a CF JavaExpression, as {@link
-     * #fromTree(ExpressionTree)} does. The receiver of an unqualified access to an instance member
-     * is the one that the CFG uses; see {@link #getImplicitReceiver(Element, TypeMirror)}.
+     * #fromTree(ExpressionTree)} does, except for the receiver of an unqualified access to an
+     * instance member. That receiver is the {@code this} of the innermost class, among {@code
+     * enclosingType} and the classes that enclose it, that is the class that declares the member or
+     * a subclass of it. The CFG uses the same {@code this} for an {@link
+     * org.checkerframework.dataflow.cfg.node.ImplicitThisNode}.
      *
      * @param tree a javac tree
      * @param enclosingType the type of the innermost class that encloses {@code tree}; if null, the
@@ -753,7 +756,7 @@ public abstract class JavaExpression {
      *     null, the result is that of {@link #getReceiver(ExpressionTree)}
      * @return the receiver of the given invocation
      */
-    public static JavaExpression getReceiver(
+    private static JavaExpression getReceiver(
             ExpressionTree accessTree, @Nullable TypeMirror enclosingType) {
         // TODO: Handle field accesses too?
         assert accessTree instanceof MethodInvocationTree || accessTree instanceof NewClassTree;
@@ -811,7 +814,7 @@ public abstract class JavaExpression {
      *     null, the result is that of {@link #getImplicitReceiver(Element)}
      * @return the implicit receiver of an unqualified use of {@code ele} in {@code enclosingType}
      */
-    public static JavaExpression getImplicitReceiver(
+    /*package-private*/ static JavaExpression getImplicitReceiver(
             Element ele, @Nullable TypeMirror enclosingType) {
         ElementKind kind = ele.getKind();
         if (enclosingType == null
@@ -823,15 +826,11 @@ public abstract class JavaExpression {
         if (declaringClass == null) {
             throw new BugInCF("getImplicitReceiver's arg has no enclosing type: " + ele);
         }
-        TypeElement innermostClass = TypesUtils.getTypeElement(enclosingType);
-        TypeElement thisClass = innermostEnclosingSubclass(innermostClass, declaringClass);
-        if (thisClass == null) {
-            return new ThisReference(declaringClass.asType());
-        } else if (innermostClass != null && thisClass.equals(innermostClass)) {
-            return new ThisReference(enclosingType);
-        } else {
-            return new ThisReference(thisClass.asType());
-        }
+        TypeElement thisClass =
+                innermostEnclosingSubclass(
+                        TypesUtils.getTypeElement(enclosingType), declaringClass);
+        // As in the CFG, the type of the `this` is the type of the class declaration.
+        return new ThisReference((thisClass == null ? declaringClass : thisClass).asType());
     }
 
     /**
@@ -938,6 +937,10 @@ public abstract class JavaExpression {
     /**
      * Viewpoint-adapts {@code this} to the {@code methodInvocationTree}.
      *
+     * <p>The receiver and the arguments are converted as {@link #fromTree(ExpressionTree)} does;
+     * use {@link #atMethodInvocation(MethodInvocationTree, TypeMirror)} for a JavaExpression that
+     * is compared with those in a store.
+     *
      * @param methodInvocationTree method invocation
      * @return viewpoint-adapted version of this
      */
@@ -984,6 +987,10 @@ public abstract class JavaExpression {
 
     /**
      * Viewpoint-adapts {@code this} to the {@code newClassTree}.
+     *
+     * <p>The enclosing expression and the arguments are converted as {@link
+     * #fromTree(ExpressionTree)} does; use {@link #atConstructorInvocation(NewClassTree,
+     * TypeMirror)} for a JavaExpression that is compared with those in a store.
      *
      * @param newClassTree constructor invocation
      * @return viewpoint-adapted version of this
