@@ -586,6 +586,28 @@ public class Resolution {
     }
 
     /**
+     * Returns the proper lower bounds of {@code ai}, with the lower bound of the wildcard that it
+     * captures if it is a capture variable and that bound is a proper type once the instantiations
+     * are applied: the fresh type variable of a capture variable has the lower bound of the
+     * wildcard that it captures, as a captured type variable does (JLS 5.1.10).
+     *
+     * @param ai a variable
+     * @return the proper lower bounds of {@code ai}
+     */
+    private static Set<ProperType> lowerBoundsWithWildcard(Variable ai) {
+        Set<ProperType> lowerBounds = ai.getBounds().findProperLowerBounds();
+        AbstractType wildcard =
+                ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
+        if (wildcard != null && wildcard.isLowerBoundedWildcard()) {
+            AbstractType wildcardBound = wildcard.getWildcardLowerBound().applyInstantiations();
+            if (wildcardBound.isProper()) {
+                lowerBounds.add((ProperType) wildcardBound);
+            }
+        }
+        return lowerBounds;
+    }
+
+    /**
      * Returns true if {@code type} is a captured type variable with a lower bound, such as the
      * capture of {@code ? super Integer}.
      *
@@ -713,7 +735,7 @@ public class Resolution {
                 continue;
             }
             asList.add(ai);
-            Set<ProperType> lowerBounds = ai.getBounds().findProperLowerBounds();
+            Set<ProperType> lowerBounds = lowerBoundsWithWildcard(ai);
             ProperType lowerBound = context.inferenceTypeFactory.lub(lowerBounds);
 
             QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();

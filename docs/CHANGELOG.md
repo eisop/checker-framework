@@ -656,12 +656,12 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
-Type argument inference keeps the bound of a captured wildcard, as `? extends List<T>`, in the return
+Type argument inference keeps the lower bound of a captured wildcard, as `? super T`, in the return
 type of a generic method invocation that is an argument of another generic method, and resolves an
-F-bounded type parameter in such an invocation. This fixes a crash, false
-`type.argument.inference.crashed` errors, and false `dereference.of.nullable` and
-`method.invocation.invalid` errors, as for `id(entryF(...)).getValue()` with a return type
-`Map.Entry<K, ? extends V>`.
+F-bounded type parameter in such an invocation. This fixes false `argument.type.incompatible`
+errors, as for `id(sup("a")).add("b")` with a return type `List<? super T>`, and false
+`type.argument.inference.crashed` errors, as for `use(fb(), x -> x.toString())` with
+`<T extends Comparable<T>> Coll<T, ?, List<T>> fb()` and a parameter type `Coll<? extends U, A, R>`.
 
 ### Implementation details
 
