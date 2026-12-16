@@ -3848,7 +3848,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param tree a tree in the current compilation unit
      * @return the path to {@code tree}, or null if it is not in the current compilation unit
      */
-    private @Nullable TreePath pathToTree(Tree tree) {
+    public @Nullable TreePath pathToTree(Tree tree) {
         TreePath hint = visitor == null ? null : visitor.getCurrentPath();
         if (hint != null && hint.getCompilationUnit() == currentRoot) {
             return getTreePathCacher().getPath(hint, tree);

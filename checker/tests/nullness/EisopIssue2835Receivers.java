@@ -50,6 +50,10 @@ public class EisopIssue2835Receivers {
         boolean hasM() {
             return m() != null;
         }
+
+        @SideEffectFree
+        @RequiresNonNull("#1")
+        void needArg(@Nullable Object o) {}
     }
 
     static class Sub extends Super {
@@ -125,6 +129,17 @@ public class EisopIssue2835Receivers {
             }
         }
 
+        void arguments() {
+            if (m() != null) {
+                needArg(m());
+                needArg(this.m());
+                this.needArg(m());
+            }
+            if (this.m() != null) {
+                needArg(m());
+            }
+        }
+
         void anonymous() {
             Object o =
                     new Super() {
@@ -190,6 +205,10 @@ public class EisopIssue2835Receivers {
                 }
                 if (Sub.this.hasM()) {
                     m().toString();
+                }
+                if (m() != null) {
+                    needArg(m());
+                    needArg(Sub.this.m());
                 }
             }
         }
@@ -299,11 +318,15 @@ public class EisopIssue2835Receivers {
             void use() {
                 ens();
                 f.toString();
-                if (f != null) {
-                    req();
-                }
+                req();
                 if (has()) {
                     m().toString();
+                }
+            }
+
+            void refine() {
+                if (f != null) {
+                    req();
                 }
             }
         }
