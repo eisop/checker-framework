@@ -664,6 +664,11 @@ such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declare
 `Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
 of such a type does not terminate in javac, so the checkers compare it without capturing it.
 
+An override whose receiver narrows a type argument that the extends or implements clause passes
+only with a written qualifier, as `void poke(ListC<@NonNull X> this)` in
+`class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
+constrains only `@NonNull X`, not `X`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -760,6 +765,7 @@ eisop#2395
 eisop#2396
 eisop#2397
 eisop#2398
+eisop#2420
 eisop#2446
 eisop#2524
 eisop#2555
