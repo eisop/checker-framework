@@ -249,8 +249,8 @@ public class ValueCheckerUtils {
         } else if (newClass == Character.class || newClass == char.class) {
             return CollectionsPlume.mapList((Long l) -> (char) l.longValue(), longs);
         } else if (newClass == Boolean.class) {
-            throw new UnsupportedOperationException(
-                    "ValueAnnotatedTypeFactory: can't convert integral type to boolean");
+            // A numeric Value annotation on a boolean type: any value is possible.
+            return null;
         }
         return NumberUtils.castNumbers(newType, isUnsigned, longs);
     }
@@ -278,8 +278,8 @@ public class ValueCheckerUtils {
         } else if (newClass == Character.class || newClass == char.class) {
             return CollectionsPlume.mapList((Double l) -> (char) l.doubleValue(), doubles);
         } else if (newClass == Boolean.class) {
-            throw new UnsupportedOperationException(
-                    "ValueAnnotatedTypeFactory: can't convert double to boolean");
+            // A numeric Value annotation on a boolean type: any value is possible.
+            return null;
         }
         return NumberUtils.castNumbers(newType, doubles);
     }

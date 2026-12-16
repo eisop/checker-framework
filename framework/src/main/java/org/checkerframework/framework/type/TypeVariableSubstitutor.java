@@ -1,11 +1,6 @@
 package org.checkerframework.framework.type;
 
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNoType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -352,7 +347,7 @@ public class TypeVariableSubstitutor {
                 }
                 incomplete.put(use, argument);
             } else {
-                use = new QualifiedCopier().visit(argument);
+                use = new CompletingCopier().visit(argument);
                 use.replaceAnnotations(annos);
             }
             byAnnos.put(new AnnotationMirrorSet(annos), use);
@@ -387,7 +382,7 @@ public class TypeVariableSubstitutor {
             if (argument == null) {
                 return;
             }
-            QualifiedCopier copier = new QualifiedCopier();
+            CompletingCopier copier = new CompletingCopier();
             if (argument.getKind() == TypeKind.TYPEVAR) {
                 AnnotatedTypeVariable typeVarArgument = (AnnotatedTypeVariable) argument;
                 AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) use;
@@ -412,21 +407,19 @@ public class TypeVariableSubstitutor {
         }
 
         /**
-         * Copies the parts of a type that a primary annotation is propagated to, and shares the
-         * other parts with the original: see {@link #substituteWithoutCopyingTypeArguments}.
+         * A {@link QualifiedCopier} that first sets the bounds of a qualified copy made by this
+         * visitor, since the bound of a type argument can be a qualified copy of another type
+         * argument.
          */
-        private class QualifiedCopier extends AnnotatedTypeCopier {
+        private class CompletingCopier extends QualifiedCopier {
 
-            /** Creates a QualifiedCopier. */
-            QualifiedCopier() {
-                super(true);
-            }
+            /** Creates a CompletingCopier. */
+            CompletingCopier() {}
 
             @Override
             public AnnotatedTypeMirror visitTypeVariable(
                     AnnotatedTypeVariable original,
                     IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                // The bound of a type argument can be a qualified copy of another type argument.
                 complete(original);
                 return super.visitTypeVariable(original, originalToCopy);
             }
@@ -437,45 +430,6 @@ public class TypeVariableSubstitutor {
                     IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
                 complete(original);
                 return super.visitWildcard(original, originalToCopy);
-            }
-
-            @Override
-            public AnnotatedTypeMirror visitDeclared(
-                    AnnotatedDeclaredType original,
-                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                AnnotatedDeclaredType copy = original.shallowCopy(true);
-                if (original.isUnderlyingTypeRaw()) {
-                    copy.setIsUnderlyingTypeRaw();
-                }
-                return copy;
-            }
-
-            @Override
-            public AnnotatedTypeMirror visitArray(
-                    AnnotatedArrayType original,
-                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                return original.shallowCopy(true);
-            }
-
-            @Override
-            public AnnotatedTypeMirror visitPrimitive(
-                    AnnotatedPrimitiveType original,
-                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                return original.shallowCopy(true);
-            }
-
-            @Override
-            public AnnotatedTypeMirror visitNull(
-                    AnnotatedNullType original,
-                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                return original.shallowCopy(true);
-            }
-
-            @Override
-            public AnnotatedTypeMirror visitNoType(
-                    AnnotatedNoType original,
-                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-                return original.shallowCopy(true);
             }
         }
     }

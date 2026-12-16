@@ -472,12 +472,21 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                         && wildcardTree instanceof WildcardTree) {
                     // The type of a cast is capture converted, so the type argument for a wildcard
                     // tree is a captured type variable, whose bounds do not correspond to the
-                    // written ones. Validate the written wildcard as the type of its own tree,
-                    // which checks its bounds against each other and the type arguments written
-                    // in its bound. Standardize its dependent-type expressions first, as for the
-                    // type of a cast, so that "map" and "this.map" are the same.
+                    // written ones. Validate the written wildcard as the type of its own tree:
+                    // check that it is structurally valid, as for conflicting qualifiers, and its
+                    // bounds against each other and the type arguments written in its bound.
+                    // Standardize its dependent-type expressions first, as for the type of a cast,
+                    // so that "map" and "this.map" are the same.
                     AnnotatedTypeMirror wildcardType =
                             atypeFactory.getAnnotatedTypeFromTypeTree(argTree);
+                    List<DiagMessage> diagMessages = isValidStructurally(wildcardType);
+                    if (!diagMessages.isEmpty()) {
+                        for (DiagMessage d : diagMessages) {
+                            checker.report(argTree, d);
+                        }
+                        isValid = false;
+                        continue;
+                    }
                     visitor.getTypeFactory()
                             .getDependentTypesHelper()
                             .atExpression(wildcardType, (ExpressionTree) wildcardTree);
@@ -984,14 +993,28 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 continue;
             }
             AnnotatedTypeVariable capturedTypeVar = (AnnotatedTypeVariable) captureTypeArg;
-            // Substitute the captured type variables with their wildcards. Without
-            // this, the isSubtype check crashes because wildcards aren't comparable
-            // with type variables.
-            AnnotatedTypeMirror captureTypeVarUB =
-                    atypeFactory
-                            .getTypeVarSubstitutor()
-                            .substituteWithoutCopyingTypeArguments(
-                                    typeVarToWildcard, capturedTypeVar.getUpperBound());
+            AnnotatedTypeMirror upperBound = capturedTypeVar.getUpperBound();
+            AnnotatedTypeMirror captureTypeVarUB;
+            if (upperBound.getKind() == TypeKind.TYPEVAR
+                    && typeVarToWildcard.containsKey(upperBound.getUnderlyingType())
+                    && withoutAnnotations(tree.getTypeArguments().get(i)).getKind()
+                            == Tree.Kind.EXTENDS_WILDCARD) {
+                // The upper bound is the capture of another wildcard, as for X in
+                // C<? extends @NonNull Object, ?> with C<X extends Y, Y>. Its annotations are
+                // those of the greatest lower bound with the extends bound of the wildcard, which
+                // replacing it with its wildcard would lose, and comparing it with the extends
+                // bound compares its bounds.
+                captureTypeVarUB = upperBound;
+            } else {
+                // Substitute the captured type variables with their wildcards. Without
+                // this, the isSubtype check crashes because wildcards aren't comparable
+                // with type variables.
+                captureTypeVarUB =
+                        atypeFactory
+                                .getTypeVarSubstitutor()
+                                .substituteWithoutCopyingTypeArguments(
+                                        typeVarToWildcard, upperBound);
+            }
             if (!atypeFactory
                     .getTypeHierarchy()
                     .isSubtype(captureTypeVarUB, wildcard.getExtendsBound())) {
