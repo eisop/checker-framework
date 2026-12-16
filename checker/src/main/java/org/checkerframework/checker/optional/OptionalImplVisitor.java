@@ -941,7 +941,10 @@ public class OptionalImplVisitor
      * @return true if the given type is a subtype of Collection
      */
     private boolean isCollectionType(TypeMirror tm) {
-        return tm.getKind() == TypeKind.DECLARED && types.isSubtype(tm, collectionType);
+        // Compare the erasure: javac does not terminate when it captures some types, such as
+        // `Pair<? extends B, ? extends I>` for `class Pair<X, Y extends X>`.
+        return tm.getKind() == TypeKind.DECLARED
+                && types.isSubtype(types.erasure(tm), collectionType);
     }
 
     /** The fully-qualified names of the 4 optional classes in java.util. */
