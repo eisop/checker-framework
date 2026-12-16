@@ -343,8 +343,10 @@ public class OptionalImplVisitor
      * @return true if the two trees represent the same expression
      */
     private boolean sameExpression(ExpressionTree tree1, ExpressionTree tree2) {
-        JavaExpression r1 = JavaExpression.fromTree(tree1);
-        JavaExpression r2 = JavaExpression.fromTree(tree2);
+        // An implicit receiver depends on the class that encloses the trees.
+        TypeMirror enclosingType = TreeUtils.typeOf(TreePathUtil.enclosingClass(getCurrentPath()));
+        JavaExpression r1 = JavaExpression.fromTree(tree1, enclosingType);
+        JavaExpression r2 = JavaExpression.fromTree(tree2, enclosingType);
         // What is a better way to do this than string comparison?
         // Use transfer functions and Store entries.
         if (!r1.containsUnknown() && !r2.containsUnknown()) {
