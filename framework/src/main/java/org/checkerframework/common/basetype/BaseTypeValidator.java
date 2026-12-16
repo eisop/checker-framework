@@ -570,14 +570,10 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
             case NEW_CLASS:
                 NewClassTree nct = (NewClassTree) tree;
                 ExpressionTree nctid = nct.getIdentifier();
-                if (nctid instanceof ParameterizedTypeTree) {
+                // The type arguments written for an anonymous class are those of its extends or
+                // implements clause, which BaseTypeVisitor#processClassTree validates.
+                if (nctid instanceof ParameterizedTypeTree && nct.getClassBody() == null) {
                     typeargtree = (ParameterizedTypeTree) nctid;
-                    /*
-                     * This is quite tricky... for anonymous class instantiations,
-                     * the type at this point has no type arguments. By doing the
-                     * following, we get the type arguments again.
-                     */
-                    type = (AnnotatedDeclaredType) atypeFactory.getAnnotatedType(typeargtree);
                 }
                 break;
             case ANNOTATED_TYPE:
