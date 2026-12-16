@@ -13,6 +13,7 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -109,8 +110,9 @@ public class BoundsInitializer {
         private final AnnotatedTypeFactory atypeFactory;
 
         /**
-         * A map from a Java type variable to its {@link AnnotatedTypeVariable}. Used to set up
-         * recursive type variables.
+         * A map from a Java type variable to its {@link AnnotatedTypeVariable}, whose bounds the
+         * bounds of the other uses of the type variable are made from. Used to set up recursive
+         * type variables.
          */
         private final Map<TypeVariable, AnnotatedTypeVariable> typeVarToAtm = new HashMap<>();
 
@@ -260,13 +262,48 @@ public class BoundsInitializer {
             t = (TypeVariable) TypeAnnotationUtils.unannotatedType(t);
             AnnotatedTypeVariable annotatedTypeVariable = typeVarToAtm.get(t);
             if (annotatedTypeVariable != null) {
-                return annotatedTypeVariable;
+                if (annotatedTypeVariable.getUpperBoundField() == null) {
+                    // The bounds are being initialized: a reference within the bounds of the type
+                    // variable itself is the same object, which makes the type recursive.
+                    return annotatedTypeVariable;
+                }
+                // Another reference is a distinct use, which can have its own annotations, as in
+                // `U extends Pair<T, @Nullable T>`. Its bounds are copies of only the parts that
+                // a primary annotation of a use is propagated to, so that an annotation on one use
+                // does not change the bounds of another, and the rest of the bounds is created
+                // once per type variable.
+                AnnotatedTypeVariable use = (AnnotatedTypeVariable) createAnnotatedType(t);
+                UseBoundCopier copier = new UseBoundCopier();
+                use.setLowerBound(copier.visit(annotatedTypeVariable.getLowerBoundField()));
+                use.setUpperBound(copier.visit(annotatedTypeVariable.getUpperBoundField()));
+                return use;
             }
 
             annotatedTypeVariable = (AnnotatedTypeVariable) createAnnotatedType(t);
             initializeTypeVariable(annotatedTypeVariable);
 
             return annotatedTypeVariable;
+        }
+
+        /**
+         * A {@link QualifiedCopier} for the bounds of a use of a type variable. A type variable
+         * whose bounds are being initialized is not copied: it stays the same object, which makes
+         * the type recursive, and a copy of it would never get its bounds.
+         */
+        private static class UseBoundCopier extends QualifiedCopier {
+
+            /** Creates a UseBoundCopier. */
+            UseBoundCopier() {}
+
+            @Override
+            public AnnotatedTypeMirror visitTypeVariable(
+                    AnnotatedTypeVariable original,
+                    IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+                if (original.getUpperBoundField() == null) {
+                    return original;
+                }
+                return super.visitTypeVariable(original, originalToCopy);
+            }
         }
 
         @Override

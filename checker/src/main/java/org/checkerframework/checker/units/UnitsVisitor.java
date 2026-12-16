@@ -33,7 +33,7 @@ public class UnitsVisitor extends BaseTypeVisitor<UnitsAnnotatedTypeFactory> {
                 checker.reportError(
                         tree, "compound.assignment.type.incompatible", varType, exprType);
             }
-        } else if (!exprType.hasAnnotation(UnknownUnits.class)) {
+        } else if (!exprType.hasEffectiveAnnotation(UnknownUnits.class)) {
             // Only allow mul/div with unqualified units
             checker.reportError(tree, "compound.assignment.type.incompatible", varType, exprType);
         }
