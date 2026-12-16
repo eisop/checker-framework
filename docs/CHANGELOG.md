@@ -656,6 +656,11 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
+such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
+`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. javac does not terminate when
+it captures such a type, so the checkers compare it without capturing it.
+
 ### Implementation details
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
@@ -817,6 +822,7 @@ eisop#2893
 eisop#2894
 eisop#2896
 eisop#2900
+eisop#2903
 eisop#2904
 eisop#2905
 eisop#2907

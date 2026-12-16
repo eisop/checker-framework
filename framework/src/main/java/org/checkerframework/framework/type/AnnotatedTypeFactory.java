@@ -7787,12 +7787,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>If {@code type} is not a declared type or if it does not have any wildcard type arguments,
      * this method returns {@code type}.
      *
+     * <p>javac does not terminate when it captures some types that it never captures itself, such
+     * as {@code Pair<? extends CAP#1, ? extends I>} for {@code class Pair<X, Y extends X>}, where
+     * {@code CAP#1} is the capture of {@code ? super Integer}: computing the bound of the capture
+     * of {@code Y} overflows the stack. The Checker Framework captures the type arguments of a type
+     * when it compares them, so it can meet such a type in code that javac accepts. This method
+     * then returns {@code typeToCapture} unchanged.
+     *
      * @param typeToCapture type to capture
      * @return the result of applying capture conversion to {@code typeToCapture}
      */
     public AnnotatedTypeMirror applyCaptureConversion(AnnotatedTypeMirror typeToCapture) {
-        TypeMirror capturedTypeMirror = types.capture(typeToCapture.getUnderlyingType());
-        return applyCaptureConversion(typeToCapture, capturedTypeMirror);
+        try {
+            TypeMirror capturedTypeMirror = types.capture(typeToCapture.getUnderlyingType());
+            return applyCaptureConversion(typeToCapture, capturedTypeMirror);
+        } catch (StackOverflowError e) {
+            return typeToCapture;
+        }
     }
 
     /**
