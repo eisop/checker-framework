@@ -1,7 +1,8 @@
 // A type parameter bounded by another type parameter, with wildcard arguments over the capture of a
-// lower-bounded wildcard. javac does not terminate when it captures
-// Pair<? extends CAP, ? extends I>, where CAP is the capture of `? super Integer`, so the Checker
-// Framework does not capture it.
+// lower-bounded wildcard. A subtype test on the capture of Pair<? extends CAP, ? extends I>, where
+// CAP is the capture of `? super Integer`, does not terminate in javac, so the Checker Framework
+// does
+// not capture it.
 
 import java.util.function.Function;
 

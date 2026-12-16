@@ -658,8 +658,8 @@ to no type parameter of the class.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
-`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. javac does not terminate when
-it captures such a type, so the checkers compare it without capturing it.
+`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
+of such a type does not terminate in javac, so the checkers compare it without capturing it.
 
 ### Implementation details
 
