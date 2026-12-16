@@ -1,12 +1,22 @@
 package org.checkerframework.dataflow.expression;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.List;
+
+import javax.lang.model.element.TypeElement;
 
 /**
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
+ *
+ * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, a
+ * {@link ThisReference} of a class that is not a superclass of its class, such as {@code
+ * Outer.this}, denotes an enclosing instance. It is replaced by the {@code this} of the
+ * corresponding class that encloses the class of the replacement, or kept if that is the same
+ * class.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -27,8 +37,9 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     }
 
     /**
-     * Replace {@link ThisReference} with {@code thisReference} in {@code javaExpr}. ({@link
-     * FormalParameter} are not replaced.
+     * Replace {@link ThisReference} with {@code thisReference} in {@code javaExpr}, except for the
+     * {@code this} of an enclosing class as described in {@link ViewpointAdaptJavaExpression}.
+     * ({@link FormalParameter}s are not replaced.)
      *
      * @param javaExpr the expression to viewpoint-adapt
      * @param thisReference the expression that replaces occurrences of {@link ThisReference}; if
@@ -42,7 +53,8 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
     /**
      * Replace {@link FormalParameter}s with {@code args} and {@link ThisReference} with {@code
-     * thisReference} in {@code javaExpr}.
+     * thisReference} in {@code javaExpr}, except for the {@code this} of an enclosing class as
+     * described in {@link ViewpointAdaptJavaExpression}.
      *
      * @param javaExpr the expression to viewpoint-adapt
      * @param thisReference the expression that replaces occurrences of {@link ThisReference}; if
@@ -85,10 +97,31 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
     @Override
     protected JavaExpression visitThisReference(ThisReference thisExpr, Void unused) {
-        if (thisReference != null) {
-            return thisReference;
+        if (thisReference == null) {
+            return super.visitThisReference(thisExpr, unused);
         }
-        return super.visitThisReference(thisExpr, unused);
+        if (thisReference instanceof ThisReference) {
+            TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
+            TypeElement receiverClass = TypesUtils.getTypeElement(thisReference.getType());
+            if (exprClass != null
+                    && receiverClass != null
+                    && !JavaExpression.isSubclassOrSame(receiverClass, exprClass)) {
+                // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
+                // a class that encloses the declaration, as `Outer.this`.  For a receiver that is a
+                // `this` reference itself, that is the `this` of a class that encloses the class
+                // of the receiver: the same class, or a subclass of it if the class of the
+                // receiver is a subclass of the class of the declaration.  This assumes the
+                // lexically enclosing instance, not one passed explicitly as in `o.super()`.
+                TypeElement enclosingClass =
+                        JavaExpression.innermostEnclosingSubclass(
+                                ElementUtils.strictEnclosingTypeElement(receiverClass), exprClass);
+                if (enclosingClass == null || enclosingClass.equals(exprClass)) {
+                    return thisExpr;
+                }
+                return new ThisReference(enclosingClass.asType());
+            }
+        }
+        return thisReference;
     }
 
     @Override
