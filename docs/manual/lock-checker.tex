@@ -317,6 +317,16 @@ the following additional rules.
   \<@GuardSatisfied>).  The function may be invoked after the method
   returns, when the locks that guard the value are no longer held.  The
   Lock Checker reports a \<guardsatisfied.capture.disallowed> error.
+
+  The enclosing instance of a local or anonymous class is the receiver of
+  the method that declares the class, and it has the type of that
+  receiver, whether it is used as \<Outer.this> or through an implicit
+  \<this>.  If the receiver is \<@GuardedBy("\emph{lock}")>, the class
+  may use its enclosing instance only where it holds the lock.  A lock
+  that is the receiver itself or one of its fields, as in
+  \<@GuardedBy("this")>, is never known to be held in the class, because
+  the Lock Checker does not distinguish \<this> from \<Outer.this> in a
+  lock expression.
 \end{description}
 
 \subsectionAndLabel{Dereferences}{lock-type-checking-rules-dereferences}
