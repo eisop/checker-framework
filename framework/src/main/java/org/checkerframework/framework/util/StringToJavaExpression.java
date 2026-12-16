@@ -2,6 +2,7 @@ package org.checkerframework.framework.util;
 
 // This class uses SourceChecker, so it must be in the framework project.
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -11,6 +12,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
@@ -196,7 +198,14 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(methodInvocationTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atMethodInvocation(methodInvocationTree);
+        // An implicit receiver depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(methodInvocationTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atMethodInvocation(methodInvocationTree, enclosingType);
     }
 
     /**
@@ -236,7 +245,14 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atConstructorInvocation(newClassTree);
+        // An implicit receiver in an argument depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(newClassTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
     }
 
     /**

@@ -656,10 +656,28 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
+`this`, and vice versa: the two `this` references denote different objects.
+
+The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
+such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
+`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
+of such a type does not terminate in javac, so the checkers compare it without capturing it.
+
 An invalid type argument in the class instance creation of an anonymous class, as in
-`new G<@Tainted String>() {}`, is reported once rather than twice.
+`new G<@Tainted String>() {}`, and conflicting annotations on it, as in
+`new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
 ### Implementation details
+
+A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
+compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
+innermost class that encloses the tree to the new overloads
+`JavaExpression.fromTree(ExpressionTree, TypeMirror)`,
+`atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
+`atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
+inherited member, or to a member of an enclosing class, the `this` that the control flow graph
+gives it.
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
@@ -804,6 +822,7 @@ eisop#2827
 eisop#2828
 eisop#2830
 eisop#2833
+eisop#2835
 eisop#2837
 eisop#2849
 eisop#2852
@@ -820,6 +839,7 @@ eisop#2893
 eisop#2894
 eisop#2896
 eisop#2900
+eisop#2903
 eisop#2904
 eisop#2905
 eisop#2907
