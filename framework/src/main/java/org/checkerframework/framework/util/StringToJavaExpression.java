@@ -3,6 +3,7 @@ package org.checkerframework.framework.util;
 // This class uses SourceChecker, so it must be in the framework project.
 
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -237,6 +238,27 @@ public interface StringToJavaExpression {
         ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
         return javaExpr.atConstructorInvocation(newClassTree);
+    }
+
+    /**
+     * Parses a string as if it were written at the declaration of the referenced method or
+     * constructor and then viewpoint-adapts the result to the method or constructor reference; see
+     * {@link JavaExpression#atMemberReference(MemberReferenceTree)}.
+     *
+     * @param expression a Java expression to parse
+     * @param memberReferenceTree method or constructor reference
+     * @param checker checker used to get the {@link
+     *     javax.annotation.processing.ProcessingEnvironment} and current {@link
+     *     com.sun.source.tree.CompilationUnitTree}
+     * @return a {@code JavaExpression} for {@code expression}
+     * @throws JavaExpressionParseException if {@code expression} cannot be parsed
+     */
+    static JavaExpression atMemberReference(
+            String expression, MemberReferenceTree memberReferenceTree, SourceChecker checker)
+            throws JavaExpressionParseException {
+        ExecutableElement ee = TreeUtils.elementFromUse(memberReferenceTree);
+        JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
+        return javaExpr.atMemberReference(memberReferenceTree);
     }
 
     /**

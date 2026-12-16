@@ -1037,6 +1037,7 @@ public class InferenceFactory {
                 || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            typeFactory.standardizeDependentTypes(enclosingType, memRef);
             if (TreeUtils.isDiamondMemberReference(memRef)
                     || TreeUtils.isLikeDiamondMemberReference(memRef)) {
                 // For a raw type, as in HashMap::new or Outer.Inner::m, the type arguments are

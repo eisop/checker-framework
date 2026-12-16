@@ -644,6 +644,20 @@ An expression in a dependent type annotation in an explicit type argument, as `m
 a method or constructor invocation it is now standardized as in other written types, so
 `@KeyFor("map")` and `@KeyFor("this.map")` are the same type there.
 
+The types of a method reference and of the functional interface type of a method reference or lambda
+expression are now compared with the expressions in their dependent type annotations standardized,
+so `@KeyFor("map")` and `@KeyFor("this.map")` are the same type there, too. An expression in the
+type of the referenced method is viewpoint-adapted to the expression before `::`, as `map` to
+`other.map` for `other::m`, and the explicit type arguments and the type before `::` of a method
+reference are standardized like other written types. This fixes false `methodref.param.invalid`,
+`methodref.return.invalid`, `lambda.param.type.incompatible`, and `return.type.incompatible` errors,
+as for `Function<List<@KeyFor("map") String>, String> f = (List<@KeyFor("map") String> l) -> "";`
+and for `this::m` where a type in the signature of `m` is written with `@KeyFor("map")`. In the type
+of a method that is referenced as `Type::instanceMethod`, an expression that mentions the receiver
+of the method cannot be expressed, because the receiver is the first argument of the function: the
+KeyFor Checker reports a parameter type with such an expression and uses `@UnknownKeyFor` in the
+return type, as for a method invocation whose receiver expression cannot be parsed.
+
 Conflicting qualifiers on a wildcard written in the target type of a cast, as in
 `(List<@Tainted @Untainted ?>) o`, are reported as `type.invalid.conflicting.annos`, as for the type
 of a variable.
@@ -697,6 +711,13 @@ New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the an
 element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New method `DependentTypesHelper#atMemberReference` viewpoint-adapts the dependent type annotations
+of the type of a referenced method or constructor to a method reference, as `atMethodInvocation`
+does for an invocation; `GenericAnnotatedTypeFactory` applies it in `methodFromUse` for a method
+reference. New method `JavaExpression#atMemberReference`. New method
+`AnnotatedTypeFactory#standardizeDependentTypes` standardizes the dependent type annotations of a
+type that is written at an expression; it does nothing in a factory without dependent types.
 
 New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
 `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
@@ -834,6 +855,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2955
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

@@ -5,6 +5,7 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -41,6 +42,7 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
@@ -838,6 +840,40 @@ public abstract class JavaExpression {
                 CollectionsPlume.mapList(
                         JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code memberReferenceTree}, by replacing {@link
+     * ThisReference}s by the receiver of the referenced method:
+     *
+     * <ul>
+     *   <li>the expression before {@code ::}, as {@code expr} in {@code expr::method};
+     *   <li>an {@link Unknown}, if the receiver is the first argument of the function, as in {@code
+     *       Type::instanceMethod}.
+     * </ul>
+     *
+     * For {@code super::method} and for a constructor reference, {@link ThisReference}s are not
+     * replaced. {@link FormalParameter}s are never replaced: a method reference has no argument
+     * expressions.
+     *
+     * @param memberReferenceTree method or constructor reference
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atMemberReference(MemberReferenceTree memberReferenceTree) {
+        ExpressionTree qualifierTree = memberReferenceTree.getQualifierExpression();
+        JavaExpression receiverJe;
+        switch (MemberReferenceKind.getMemberReferenceKind(memberReferenceTree)) {
+            case BOUND:
+                receiverJe = fromTree(qualifierTree);
+                break;
+            case UNBOUND:
+                receiverJe = new Unknown(TreeUtils.typeOf(qualifierTree));
+                break;
+            default:
+                receiverJe = null;
+                break;
+        }
+        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe);
     }
 
     /**
