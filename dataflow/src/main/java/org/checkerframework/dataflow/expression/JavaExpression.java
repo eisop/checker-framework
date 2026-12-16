@@ -827,7 +827,7 @@ public abstract class JavaExpression {
         TypeElement thisClass = innermostEnclosingSubclass(innermostClass, declaringClass);
         if (thisClass == null) {
             return new ThisReference(declaringClass.asType());
-        } else if (thisClass.equals(innermostClass)) {
+        } else if (innermostClass != null && thisClass.equals(innermostClass)) {
             return new ThisReference(enclosingType);
         } else {
             return new ThisReference(thisClass.asType());
