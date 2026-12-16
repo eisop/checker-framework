@@ -1330,7 +1330,7 @@ public abstract class CFAbstractTransfer<
             if (analysis.atypeFactory.getTypeHierarchy().isSubtype(refType, exprType)
                     && !refType.getAnnotations().equals(exprType.getAnnotations())
                     && !exprType.getAnnotations().isEmpty()) {
-                JavaExpression expr = JavaExpression.fromTree(exprTree);
+                JavaExpression expr = JavaExpression.fromNode(node.getOperand());
                 for (AnnotationMirror anno : refType.getAnnotations()) {
                     in.getRegularStore().insertOrRefine(expr, anno);
                 }
