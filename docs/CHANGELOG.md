@@ -673,7 +673,7 @@ innermost class that encloses the tree to the new overloads
 `atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
-gives it.  `SourceChecker.pathToTree` is public.
+gives it.
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
