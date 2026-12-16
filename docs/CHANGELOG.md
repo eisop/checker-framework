@@ -664,6 +664,12 @@ such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declare
 `Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
 of such a type does not terminate in javac, so the checkers compare it without capturing it.
 
+The implicit receiver of an unqualified access to a private field or method, or to one with
+package access that a class in another package does not inherit, is the `this` of the innermost
+enclosing class of which it is a member, as in javac.  In an inner class that extends its enclosing
+class, this removes false errors about flow refinements, preconditions, and the initialization of
+the receiver.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -674,6 +680,8 @@ innermost class that encloses the tree to the new overloads
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
 gives it.
+
+New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
@@ -853,6 +861,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2974
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

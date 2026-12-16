@@ -2074,12 +2074,13 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             return node;
         }
 
-        // Access through an implicit `this`
+        // Access through an implicit `this`: that of the innermost enclosing class of which `ele`
+        // is a member.
         TreePath enclClassPath = TreePathUtil.pathTillClass(getCurrentPath());
         ClassTree enclClassTree = (ClassTree) enclClassPath.getLeaf();
         TypeElement enclClassElem = TreeUtils.elementFromDeclaration(enclClassTree);
         TypeMirror enclClassType = enclClassElem.asType();
-        while (!TypesUtils.isErasedSubtype(enclClassType, declClassType, types)) {
+        while (!ElementUtils.isMemberOf(ele, enclClassElem)) {
             enclClassPath = TreePathUtil.pathTillClass(enclClassPath.getParentPath());
             if (enclClassPath == null) {
                 enclClassType = declClassType;

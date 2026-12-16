@@ -1222,6 +1222,69 @@ public class ElementUtils {
     }
 
     /**
+     * Returns true if {@code member} is a member of {@code type}: {@code type} declares it, or
+     * inherits it from a supertype (JLS 8.2, 8.4.8, 9.2). A private member is not inherited, and a
+     * member with package access is inherited only through classes in its package.
+     *
+     * @param member a field, method, or member class
+     * @param type a class or interface
+     * @return true if {@code member} is declared in or inherited by {@code type}
+     */
+    public static boolean isMemberOf(Element member, TypeElement type) {
+        TypeElement declaringType = enclosingTypeElement(member);
+        if (declaringType == null) {
+            return false;
+        }
+        if (type.equals(declaringType)) {
+            return true;
+        }
+        Set<Modifier> modifiers = member.getModifiers();
+        if (modifiers.contains(Modifier.PRIVATE)) {
+            return false;
+        }
+        boolean packageAccess =
+                !modifiers.contains(Modifier.PUBLIC)
+                        && !modifiers.contains(Modifier.PROTECTED)
+                        && declaringType.getKind() != ElementKind.INTERFACE
+                        && declaringType.getKind() != ElementKind.ANNOTATION_TYPE;
+        return inheritsFrom(
+                type, declaringType, packageAccess ? enclosingPackage(declaringType) : null);
+    }
+
+    /**
+     * Returns true if {@code type} is {@code supertype} or a subtype of it, through classes and
+     * interfaces that are all in {@code pkg}, if it is non-null.
+     *
+     * @param type a class or interface
+     * @param supertype a class or interface
+     * @param pkg the package that every type between {@code type} and {@code supertype} must be in,
+     *     or null
+     * @return true if {@code type} is {@code supertype} or, through types in {@code pkg} if it is
+     *     non-null, a subtype of it
+     */
+    private static boolean inheritsFrom(
+            TypeElement type, TypeElement supertype, @Nullable PackageElement pkg) {
+        if (type.equals(supertype)) {
+            return true;
+        }
+        if (pkg != null && !enclosingPackage(type).equals(pkg)) {
+            return false;
+        }
+        List<TypeMirror> directSupertypes = new ArrayList<>(type.getInterfaces());
+        directSupertypes.add(type.getSuperclass());
+        for (TypeMirror directSupertype : directSupertypes) {
+            if (directSupertype.getKind() == TypeKind.DECLARED
+                    && inheritsFrom(
+                            (TypeElement) ((DeclaredType) directSupertype).asElement(),
+                            supertype,
+                            pkg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Determine whether the given element is of Kind RECORD, in a way that works on all versions of
      * Java.
      *
