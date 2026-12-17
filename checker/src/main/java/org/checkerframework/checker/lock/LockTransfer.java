@@ -6,7 +6,9 @@ import com.sun.source.tree.MethodTree;
 import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.UnderlyingAST;
+import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGLambda;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
+import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGStatement;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.Kind;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
@@ -15,6 +17,7 @@ import org.checkerframework.dataflow.expression.ClassName;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
 import org.checkerframework.framework.flow.CFValue;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.List;
@@ -22,6 +25,8 @@ import java.util.List;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -117,6 +122,12 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
 
         Kind astKind = underlyingAST.getKind();
 
+        // The code of a local or anonymous class may run after the locks that are held where the
+        // class is declared have been released, so it starts with no lock held.
+        if (isInLocalOrAnonymousClass(underlyingAST)) {
+            store.forgetHeldLocks();
+        }
+
         // Methods with the 'synchronized' modifier are holding the 'this' lock.
 
         // There is a subtle difference between synchronized methods and constructors/initializers.
@@ -157,6 +168,39 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
         }
 
         return store;
+    }
+
+    /**
+     * Returns true if {@code underlyingAST} is code of a local or anonymous class, or of a class
+     * that is nested in one.
+     *
+     * @param underlyingAST a method, lambda expression, or initializer
+     * @return true if {@code underlyingAST} is in a local or anonymous class
+     */
+    private static boolean isInLocalOrAnonymousClass(UnderlyingAST underlyingAST) {
+        ClassTree classTree;
+        switch (underlyingAST.getKind()) {
+            case METHOD:
+                classTree = ((CFGMethod) underlyingAST).getClassTree();
+                break;
+            case LAMBDA:
+                classTree = ((CFGLambda) underlyingAST).getClassTree();
+                break;
+            case ARBITRARY_CODE:
+                classTree = ((CFGStatement) underlyingAST).getClassTree();
+                break;
+            default:
+                return false;
+        }
+        for (TypeElement classElt = TreeUtils.elementFromDeclaration(classTree);
+                classElt != null;
+                classElt = ElementUtils.strictEnclosingTypeElement(classElt)) {
+            if (classElt.getNestingKind() == NestingKind.LOCAL
+                    || classElt.getNestingKind() == NestingKind.ANONYMOUS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

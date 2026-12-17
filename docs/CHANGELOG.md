@@ -338,6 +338,10 @@ receiver itself or one of its fields, as in `@GuardedBy("this")` or `@GuardedBy(
 known to be held in the class. The type of `Outer.this` in the method itself no longer has the
 invalid lock expression `Outer.lock` or `Outer.class`.
 
+In the Lock Checker, the code of a local or anonymous class starts with no lock held, as a lambda
+expression does. Locks that are held where the class is declared may be released before the code
+runs.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,

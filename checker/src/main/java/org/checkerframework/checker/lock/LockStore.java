@@ -20,6 +20,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 
 import java.util.ArrayList;
+import java.util.Map;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
@@ -153,6 +154,33 @@ public class LockStore extends CFAbstractStore<CFValue, LockStore> {
             newSet.add(gb);
         }
         return analysis.createAbstractValue(newSet, currentValue.getUnderlyingType());
+    }
+
+    /**
+     * Forgets which locks are held: every expression in this store becomes {@code
+     * LockPossiblyHeld}. The annotations in the {@code @GuardedBy} hierarchy are kept.
+     */
+    void forgetHeldLocks() {
+        forgetHeldLocks(localVariableValues);
+        forgetHeldLocks(fieldValues);
+        forgetHeldLocks(methodCallExpressions);
+        forgetHeldLocks(arrayValues);
+        forgetHeldLocks(classValues);
+        if (thisValue != null) {
+            thisValue = changeLockAnnoToTop(null, thisValue);
+        }
+    }
+
+    /**
+     * Makes every value in {@code values} {@code LockPossiblyHeld}.
+     *
+     * @param <K> the type of the expressions
+     * @param values a map from expressions to their values in this store
+     */
+    private <K extends JavaExpression> void forgetHeldLocks(Map<K, CFValue> values) {
+        for (Map.Entry<K, CFValue> entry : new ArrayList<>(values.entrySet())) {
+            values.put(entry.getKey(), changeLockAnnoToTop(entry.getKey(), entry.getValue()));
+        }
     }
 
     public void setInConstructorOrInitializer() {
