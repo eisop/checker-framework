@@ -183,6 +183,10 @@ public class LockStore extends CFAbstractStore<CFValue, LockStore> {
         }
     }
 
+    /**
+     * Records that this store is for a constructor or initializer, where {@code this} is considered
+     * to be held.
+     */
     public void setInConstructorOrInitializer() {
         inConstructorOrInitializer = true;
     }
