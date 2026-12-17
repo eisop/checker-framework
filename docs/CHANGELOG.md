@@ -335,12 +335,14 @@ its lock. A local or anonymous class that uses a `@GuardSatisfied` receiver gets
 `Outer.this`. For a receiver that is `@GuardedBy` a lock, the class gets a
 `method.invocation.invalid` or `lock.not.held` error unless it holds the lock; a lock that is the
 receiver itself or one of its fields, as in `@GuardedBy("this")` or `@GuardedBy("lock")`, is never
-known to be held in the class. The type of `Outer.this` in the method itself no longer has the
-invalid lock expression `Outer.lock` or `Outer.class`.
+known to be held in the class.
 
-In the Lock Checker, the code of a local or anonymous class starts with no lock held, as a lambda
-expression does. Locks that are held where the class is declared may be released before the code
-runs.
+In the Lock Checker, a lambda expression and the code of a local or anonymous class start with no
+lock held, except for the preconditions of a method, such as `@Holding`, and the lock of a
+`synchronized` method. The code may run after the locks that are held where it is declared have
+been released. Before, a lambda expression kept the locks held on `this` and on local variables,
+and a local or anonymous class kept all held locks. A field initializer of a local or anonymous
+class no longer makes the methods of the class treat every lock as held.
 
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from

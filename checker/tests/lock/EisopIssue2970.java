@@ -1,7 +1,8 @@
-// The code of a local or anonymous class may run after the locks that are held where the class is
-// declared have been released, so it starts with no lock held.
+// A lambda expression or the code of a local or anonymous class may run after the locks that are
+// held where it is declared have been released, so it starts with no lock held.
 
 import org.checkerframework.checker.lock.qual.GuardedBy;
+import org.checkerframework.checker.lock.qual.Holding;
 
 public class EisopIssue2970 {
     final Object lock = new Object();
@@ -43,16 +44,33 @@ public class EisopIssue2970 {
         }
     }
 
-    void lambdaInAnonymous() {
+    // A precondition and the `synchronized` modifier of a method hold on entry.
+    void preconditions() {
         synchronized (lock) {
-            Runnable r =
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            // :: error: (lock.not.held)
-                            Runnable l = () -> f.toString();
+            Object r =
+                    new Object() {
+                        @Holding("lock")
+                        void holding() {
+                            f.toString();
+                        }
+
+                        @Holding("EisopIssue2970.STATIC_LOCK")
+                        void holdingStatic() {
+                            sf.toString();
                         }
                     };
+            class L {
+                @GuardedBy("this") Object g = new Object();
+
+                synchronized void synchronizedMethod() {
+                    g.toString();
+                }
+
+                void notSynchronized() {
+                    // :: error: (lock.not.held)
+                    g.toString();
+                }
+            }
         }
     }
 
@@ -88,6 +106,36 @@ public class EisopIssue2970 {
         synchronized (lock) {
             // :: error: (lock.not.held)
             Runnable l = () -> f.toString();
+        }
+    }
+
+    @GuardedBy("this") Object g = new Object();
+
+    synchronized void lambdaInSynchronizedMethod() {
+        g.toString();
+        // :: error: (lock.not.held)
+        Runnable l = () -> g.toString();
+    }
+
+    void lambdaWithParameterLock(final Object l, @GuardedBy("#1") Object o) {
+        synchronized (l) {
+            o.toString();
+            // :: error: (lock.not.held)
+            Runnable r = () -> o.toString();
+            Runnable held =
+                    () -> {
+                        synchronized (l) {
+                            o.toString();
+                        }
+                    };
+            Runnable anonymous =
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            // :: error: (lock.not.held)
+                            o.toString();
+                        }
+                    };
         }
     }
 }

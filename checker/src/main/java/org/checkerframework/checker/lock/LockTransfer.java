@@ -6,7 +6,6 @@ import com.sun.source.tree.MethodTree;
 import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.UnderlyingAST;
-import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGLambda;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGStatement;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.Kind;
@@ -121,11 +120,27 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
         LockStore store = super.initialStore(underlyingAST, parameters);
 
         Kind astKind = underlyingAST.getKind();
+        if (astKind == Kind.ARBITRARY_CODE) {
+            // The initial store of an initializer is the store of the enclosing code, not a copy.
+            // Copy it before it is changed below.
+            store = store.copy();
+        }
 
-        // The code of a local or anonymous class may run after the locks that are held where the
-        // class is declared have been released, so it starts with no lock held.
-        if (isInLocalOrAnonymousClass(underlyingAST)) {
+        // A lambda expression or the code of a local or anonymous class may run after the locks
+        // that are held where it is declared have been released, so it starts with no lock held.
+        if (astKind == Kind.LAMBDA || isInLocalOrAnonymousClass(underlyingAST)) {
             store.forgetHeldLocks();
+            if (astKind == Kind.METHOD) {
+                // The preconditions of the method, such as @Holding, hold on entry.
+                CFGMethod method = (CFGMethod) underlyingAST;
+                MethodTree methodTree = method.getMethod();
+                addInformationFromPreconditions(
+                        store,
+                        atypeFactory,
+                        method,
+                        methodTree,
+                        TreeUtils.elementFromDeclaration(methodTree));
+            }
         }
 
         // Methods with the 'synchronized' modifier are holding the 'this' lock.
@@ -171,20 +186,18 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
     }
 
     /**
-     * Returns true if {@code underlyingAST} is code of a local or anonymous class, or of a class
-     * that is nested in one.
+     * Returns true if {@code underlyingAST} is a method or initializer of a local or anonymous
+     * class, or of a class that is nested in one.
      *
      * @param underlyingAST a method, lambda expression, or initializer
-     * @return true if {@code underlyingAST} is in a local or anonymous class
+     * @return true if {@code underlyingAST} is a method or initializer in a local or anonymous
+     *     class
      */
     private static boolean isInLocalOrAnonymousClass(UnderlyingAST underlyingAST) {
         ClassTree classTree;
         switch (underlyingAST.getKind()) {
             case METHOD:
                 classTree = ((CFGMethod) underlyingAST).getClassTree();
-                break;
-            case LAMBDA:
-                classTree = ((CFGLambda) underlyingAST).getClassTree();
                 break;
             case ARBITRARY_CODE:
                 classTree = ((CFGStatement) underlyingAST).getClassTree();

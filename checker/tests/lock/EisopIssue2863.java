@@ -235,6 +235,12 @@ public class EisopIssue2863 {
                             // :: error: (lock.not.held)
                             satisfied();
                         }
+                        synchronized (this) {
+                            // :: error: (lock.not.held)
+                            Object o = EisopIssue2863.this.field;
+                            // :: error: (lock.not.held)
+                            Object p = (EisopIssue2863.this).field;
+                        }
                     }
                 };
     }
@@ -290,5 +296,18 @@ public class EisopIssue2863 {
                         }
                     };
         }
+    }
+}
+
+interface EisopIssue2863Interface {
+    default void satisfied(@GuardSatisfied EisopIssue2863Interface this) {}
+}
+
+// `I.super` is `this`.
+class EisopIssue2863Implementation implements EisopIssue2863Interface {
+    void lambda(@GuardSatisfied EisopIssue2863Implementation this) {
+        // :: error: (guardsatisfied.capture.disallowed)
+        Runnable r = () -> EisopIssue2863Interface.super.satisfied();
+        EisopIssue2863Interface.super.satisfied();
     }
 }
