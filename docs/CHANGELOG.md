@@ -664,6 +664,10 @@ such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declare
 `Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
 of such a type does not terminate in javac, so the checkers compare it without capturing it.
 
+An invalid type argument in the class instance creation of an anonymous class, as in
+`new G<@Tainted String>() {}`, and conflicting annotations on it, as in
+`new @Tainted @Untainted I() {}`, are reported once rather than twice.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that

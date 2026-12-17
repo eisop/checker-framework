@@ -801,7 +801,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
         atypeFactory.getDependentTypesHelper().checkClassForErrorExpressions(classTree, classType);
-        validateType(classTree, classType);
+        // The type of an anonymous class gets the annotations written in its class instance
+        // creation expression, whose type visitNewClass validates.
+        if (!TreeUtils.isAnonymousClass(classTree)) {
+            validateType(classTree, classType);
+        }
 
         Tree ext = classTree.getExtendsClause();
         if (ext != null) {
