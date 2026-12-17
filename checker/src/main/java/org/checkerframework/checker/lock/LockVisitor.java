@@ -1646,7 +1646,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         if (implicitThis) {
             self = pseudoReceiver;
         } else if (TreeUtils.isExpressionTree(tree)) {
-            self = JavaExpression.fromTree((ExpressionTree) tree);
+            self = JavaExpression.fromTree((ExpressionTree) tree, enclosingType);
         } else {
             self = new Unknown(tree);
         }

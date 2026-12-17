@@ -62,6 +62,8 @@ import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.ThisReference;
+import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.dataflow.qual.Deterministic;
 import org.checkerframework.dataflow.qual.Impure;
 import org.checkerframework.dataflow.qual.Pure;
@@ -799,7 +801,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         AnnotatedDeclaredType classType = atypeFactory.getAnnotatedType(classTree);
         atypeFactory.getDependentTypesHelper().checkClassForErrorExpressions(classTree, classType);
-        validateType(classTree, classType);
+        // The type of an anonymous class gets the annotations written in its class instance
+        // creation expression, whose type visitNewClass validates.
+        if (!TreeUtils.isAnonymousClass(classTree)) {
+            validateType(classTree, classType);
+        }
 
         Tree ext = classTree.getExtendsClause();
         if (ext != null) {
@@ -6837,6 +6843,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // where the contract was defined.  For example, methodTree might be an overriding
         // definition, and the contract might be for a superclass.
         MethodTree methodTree = this.methodTree;
+        // The `this` of the class of methodTree, for a contract of an overridden method.
+        ThisReference thisOfMethodTree =
+                new ThisReference(
+                        ElementUtils.enclosingTypeElement(
+                                        TreeUtils.elementFromDeclaration(methodTree))
+                                .asType());
 
         StringToJavaExpression stringToJavaExpr =
                 expression -> {
@@ -6845,7 +6857,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                     expression, methodType.getElement(), checker);
                     // methodType.getElement() is not necessarily the same method as methodTree, so
                     // viewpoint-adapt it to methodTree.
-                    return javaExpr.atMethodBody(methodTree);
+                    return ViewpointAdaptJavaExpression.viewpointAdapt(
+                            javaExpr.atMethodBody(methodTree), thisOfMethodTree);
                 };
 
         Set<Pair<JavaExpression, AnnotationMirror>> result =
