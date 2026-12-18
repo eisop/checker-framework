@@ -26,6 +26,7 @@ import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
+import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
@@ -6246,7 +6247,30 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Returns true if javac has already erased the declaration tree of the class that contains
+     * {@code element}.
+     *
+     * <p>javac erases a class when it desugars the class or one of its subclasses. The tree of an
+     * erased class has no type parameters, and the types in it are erased, so it does not give the
+     * types that were written in the source code; the element still does. javac usually discards
+     * the tree of an erased class right away. It keeps the erased tree of a class that it does not
+     * generate a class file for, such as a superclass that is read from the source path when {@code
+     * -implicit:none} is given.
+     *
+     * @param element an element
+     * @return true if the declaration tree of the class that contains {@code element} is erased
+     */
+    /*package-private*/ static boolean isInTypeErasedClass(Element element) {
+        Symbol.ClassSymbol enclosingClass = ((Symbol) element).enclClass();
+        return enclosingClass != null && (enclosingClass.flags_field & Flags.TYPE_TRANSLATED) != 0;
+    }
+
+    /**
      * Gets the declaration tree for the element, if the source is available.
+     *
+     * <p>Returns null for an element in a class whose tree javac has already erased, because such a
+     * tree does not give the types written in the source code; see {@link
+     * #isInTypeErasedClass(Element)}.
      *
      * <p>TODO: would be nice to move this to InternalUtils/TreeUtils.
      *
