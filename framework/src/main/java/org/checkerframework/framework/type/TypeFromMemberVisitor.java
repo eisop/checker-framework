@@ -3,6 +3,7 @@ package org.checkerframework.framework.type;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
@@ -10,11 +11,14 @@ import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
@@ -63,6 +67,11 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // VariableTree#getType returns null for binding variables from a
             // DeconstructionPatternTree.
             result = f.type(variableTree);
+            AnnotatedTypeMirror elementType =
+                    enhancedForVarElementType(variableTree, result.getKind(), f);
+            if (elementType != null) {
+                result = elementType;
+            }
         } else {
             // (variableTree.getType() does not include the annotation before the type, so those
             // are added to the type below).
@@ -399,5 +408,50 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return funcTypeParam;
         }
         return null;
+    }
+
+    /**
+     * Returns the type of an element of the expression of the enhanced for loop that declares
+     * {@code variableTree} using {@code var}, without its primary annotations, or null if {@code
+     * variableTree} is not such a variable.
+     *
+     * @param variableTree a variable declared using {@code var}
+     * @param varKind the kind of javac's type of {@code variableTree}
+     * @param f the type factory
+     * @return the element type, or null
+     */
+    private static @Nullable AnnotatedTypeMirror enhancedForVarElementType(
+            VariableTree variableTree, TypeKind varKind, AnnotatedTypeFactory f) {
+        if (variableTree.getType() == null) {
+            return null;
+        }
+        TreePath path = f.getPath(variableTree);
+        if (path == null) {
+            return null;
+        }
+        Tree parent = path.getParentPath().getLeaf();
+        if (!(parent instanceof EnhancedForLoopTree)) {
+            return null;
+        }
+        EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
+        if (loop.getVariable() != variableTree) {
+            return null;
+        }
+        AnnotatedTypeMirror elementType = f.getIterableElementType(loop.getExpression());
+        // javac's type of the variable is the upward projection of the element type.
+        while (elementType.getKind() != varKind) {
+            if (elementType.getKind() == TypeKind.WILDCARD) {
+                elementType = ((AnnotatedWildcardType) elementType).getExtendsBound();
+            } else if (elementType.getKind() == TypeKind.TYPEVAR) {
+                elementType = ((AnnotatedTypeVariable) elementType).getUpperBound();
+            } else {
+                return null;
+            }
+        }
+        elementType = elementType.deepCopy();
+        // Let normal defaulting happen for the primary annotation, as for a variable with an
+        // initializer.
+        elementType.clearAnnotations();
+        return elementType;
     }
 }

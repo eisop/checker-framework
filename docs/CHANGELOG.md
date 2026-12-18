@@ -685,6 +685,10 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The variable of an enhanced for loop declared using `var`, as in `for (var x : list)`, has the type
+arguments of the element type of the loop expression, like a `var` variable with an initializer.
+Previously the type arguments were defaulted, which caused false positives.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -774,6 +778,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#2318
 eisop#2390
 eisop#2392
 eisop#2393
