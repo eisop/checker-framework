@@ -221,7 +221,7 @@ which make GitHub post a cross-reference into that project's tracker.
 
 See [`maven-central-publishing.md`](maven-central-publishing.md) for how
 publishing is wired, how `release_push.py` publishes a release on Maven Central,
-and what it would take to publish nightly snapshots.
+and how nightly snapshots are published.
 
 See [`release/README-release-process.html`](release/README-release-process.html) for the
 release process.

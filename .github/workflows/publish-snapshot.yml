@@ -3,17 +3,16 @@ name: Publish snapshot
 # Publishes the current -SNAPSHOT version to the Central Portal snapshot
 # repository, so consumers can track master without waiting for a release.
 #
-# Inert until the repository has the publishing secrets: the first job checks
-# for SONATYPE_NEXUS_USERNAME and everything else is skipped when it is absent,
-# so merging this file publishes nothing on its own.  See
-# docs/developer/maven-central-publishing.md for the one-time setup.
+# The first job checks for the SONATYPE_NEXUS_USERNAME secret and everything
+# else is skipped when it is absent, as in a fork.  See
+# docs/developer/maven-central-publishing.md for the setup.
 #
 # Snapshots are unsigned (gradle-mvn-push.gradle signs releases only), so no
 # GPG key is needed here.
 
 on:  # yamllint disable-line rule:truthy
   schedule:
-    - cron: '0 9 * * *'  # Daily at 09:00 UTC, after the 07:00 CI run.
+    - cron: '0 9 * * *'  # Daily at 09:00 UTC.  It does not wait for or depend on CI.
   workflow_dispatch:
 
 permissions:
