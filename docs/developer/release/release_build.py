@@ -32,6 +32,7 @@ from release_utils import (
     check_release_dir,
     check_release_version,
     check_tools,
+    ci_passed,
     clone_or_reset,
     commit_and_tag,
     continue_or_exit,
@@ -239,19 +240,8 @@ def check_master(cf_version: str) -> None:
     last release, and that there is no open Dependabot alert.
     """
     commit = execute_output(["git", "rev-parse", "HEAD"], CHECKER_FRAMEWORK).strip()
-    runs = json.loads(
-        execute_output(
-            [
-                *["gh", "run", "list", "--repo", GITHUB_REPO, "--workflow", "ci.yml"],
-                *["--commit", commit, "--json", "conclusion,status,url"],
-            ]
-        )
-        or "[]"
-    )
-    if not any(run.get("conclusion") == "success" for run in runs):
-        states = [
-            f"{run.get('status')} {run.get('conclusion') or ''} {run.get('url')}" for run in runs
-        ]
+    passed, states = ci_passed(commit)
+    if not passed:
         continue_or_exit(f"CI has not passed on master, {commit}: {states or 'no run'}.", False)
 
     since = execute_output(

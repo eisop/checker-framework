@@ -101,6 +101,52 @@ def check_tools(tools: list[str]) -> None:
         raise ReleaseError(msg)
 
 
+def ci_passed(commit: str) -> tuple[bool, list[str]]:
+    """Return whether CI passed on the given commit, and a description of each CI run on it.
+
+    A run passed if it succeeded, or if every job in it succeeded or was skipped except "otheros"
+    jobs that were cancelled: GitHub cancels the macOS job of about half of the runs for lack of
+    runners, which makes the whole run fail.
+
+    Args:
+        commit: the SHA of a commit
+
+    Returns:
+        whether a CI run passed on the commit, and the status, conclusion, and URL of each run
+    """
+    runs = json.loads(
+        execute_output(
+            [
+                *["gh", "run", "list", "--repo", GITHUB_REPO, "--workflow", "ci.yml"],
+                *["--commit", commit, "--json", "conclusion,databaseId,status,url"],
+            ]
+        )
+        or "[]"
+    )
+    states = [f"{run.get('status')} {run.get('conclusion') or ''} {run.get('url')}" for run in runs]
+    for run in runs:
+        if run.get("conclusion") == "success":
+            return True, states
+        if run.get("status") != "completed":
+            continue
+        jobs = json.loads(
+            execute_output(
+                [
+                    *["gh", "run", "view", str(run["databaseId"]), "--repo", GITHUB_REPO],
+                    *["--json", "jobs", "--jq", ".jobs"],
+                ]
+            )
+            or "[]"
+        )
+        if jobs and all(
+            job.get("conclusion") in ("success", "skipped")
+            or (job.get("conclusion") == "cancelled" and job.get("name", "").startswith("otheros"))
+            for job in jobs
+        ):
+            return True, states
+    return False, states
+
+
 def changelog_section_span(text: str, version: str) -> tuple[int, int]:
     """Return where the section of the changelog for the given version starts and ends.
 
