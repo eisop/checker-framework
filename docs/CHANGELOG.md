@@ -818,9 +818,11 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2780
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2801
 eisop#2804
 eisop#2805
 eisop#2806
