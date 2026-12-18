@@ -19,6 +19,7 @@ public class MethodTypeVars {
 class A {
     public static <T extends @NonNull Object> T badMethod(T t) {
         // :: warning: [unchecked] unchecked cast
+        // :: warning: (cast.unsafe)
         return (T) new Object();
     }
 

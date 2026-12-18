@@ -685,6 +685,18 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The Key For Checker, which runs as part of the Nullness Checker, does not compare a type argument
+with the lower bound of its type parameter when that lower bound is `@UnknownKeyFor`, the default.
+A captured wildcard of a JDK type, as when a `List<?>` is passed to `<U> void process(List<U> l)`,
+and an explicit `@KeyFor` type argument of a type parameter without `@KeyForBottom`, as in
+`MySet<@KeyFor("m") String>` for `class MySet<T>`, are no longer reported as
+`type.argument.type.incompatible`, and a method can override a generic JDK method, such as
+`<T> T[] toArray(T[] a)`, without `override.typaram.invalid`. A lower bound that is written as
+`@KeyFor` is still checked, and type argument inference still uses the lower bound. So that a
+generic class cannot convert any value to a `@KeyFor` type argument, a use of a type variable that is
+written as `@UnknownKeyFor T` is the type argument itself for a client, and a downcast `(T) o` to a
+type variable whose lower bound is `@UnknownKeyFor` is reported as `cast.unsafe`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -774,6 +786,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#1972
 eisop#2390
 eisop#2392
 eisop#2393
@@ -818,9 +831,11 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2787
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2800
 eisop#2804
 eisop#2805
 eisop#2806

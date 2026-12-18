@@ -23,6 +23,7 @@ class Issue6393 {
         }
         // The cast is typed @Nullable T, which is not a subtype of T.
         // :: error: (return.type.incompatible)
+        // :: warning: (cast.unsafe)
         return (T) z;
     }
 }

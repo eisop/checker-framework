@@ -37,7 +37,6 @@ public class KeyForFlowSources {
         }
     }
 
-    // :: error: (type.argument.type.incompatible)
     static class KeyBox extends Box<@KeyFor("KeyForFlowSources.m") String> {
         KeyBox(@KeyFor("KeyForFlowSources.m") String v) {
             super(v);

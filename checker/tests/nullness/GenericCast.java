@@ -2,6 +2,7 @@
 public class GenericCast<T> {
 
     @SuppressWarnings("unchecked")
+    // :: warning: (cast.unsafe)
     T tObject = (T) new Object();
 
     T field1 = tObject;
