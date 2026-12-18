@@ -327,6 +327,23 @@ method reference, or a local or anonymous class captures a `@GuardSatisfied` ref
 variable, a formal parameter, or the receiver of the enclosing method, as in `this::m` or
 `() -> this.m()`. The function can be invoked when the locks are no longer held.
 
+In the Lock Checker, the enclosing instance of a local or anonymous class has the type of the
+receiver of the method that declares the class, whether it is used as `Outer.this` or through an
+implicit `this`. It was `@GuardedBy({})`, so the class could use a guarded receiver without holding
+its lock. A local or anonymous class that uses a `@GuardSatisfied` receiver gets a
+`guardsatisfied.capture.disallowed` error, as does a lambda expression that uses it as
+`Outer.this`. For a receiver that is `@GuardedBy` a lock, the class gets a
+`method.invocation.invalid` or `lock.not.held` error unless it holds the lock; a lock that is the
+receiver itself or one of its fields, as in `@GuardedBy("this")` or `@GuardedBy("lock")`, is never
+known to be held in the class.
+
+In the Lock Checker, a lambda expression and the code of a local or anonymous class start with no
+lock held, except for the preconditions of a method, such as `@Holding`, and the lock of a
+`synchronized` method. The code may run after the locks that are held where it is declared have
+been released. Before, a lambda expression kept the locks held on `this` and on local variables,
+and a local or anonymous class kept all held locks. A field initializer of a local or anonymous
+class no longer makes the methods of the class treat every lock as held.
+
 Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
 expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
 applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
@@ -828,6 +845,7 @@ eisop#2849
 eisop#2852
 eisop#2853
 eisop#2860
+eisop#2863
 eisop#2864
 eisop#2870
 eisop#2871
@@ -857,6 +875,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2984
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
