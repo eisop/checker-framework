@@ -468,7 +468,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return null;
         }
         EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
-        if (loop.getVariable() != variableTree) {
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isLoopVariable = loop.getVariable() == variableTree;
+        if (!isLoopVariable) {
             return null;
         }
         return f.getIterableElementType(loop.getExpression());
