@@ -963,13 +963,15 @@ public abstract class JavaExpression {
     public final JavaExpression atMethodInvocation(
             MethodInvocationTree methodInvocationTree, @Nullable TypeMirror enclosingType) {
         JavaExpression receiverJe = getReceiver(methodInvocationTree, enclosingType);
+        ExecutableElement method = TreeUtils.elementFromUse(methodInvocationTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         methodInvocationTree,
-                        TreeUtils.elementFromUse(methodInvocationTree),
+                        method,
                         methodInvocationTree.getArguments(),
                         enclosingType);
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(method));
     }
 
     /**
@@ -983,7 +985,11 @@ public abstract class JavaExpression {
         List<JavaExpression> argumentsJe =
                 CollectionsPlume.mapList(
                         JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this,
+                receiverJe,
+                argumentsJe,
+                ElementUtils.enclosingTypeElement(invocationNode.getTarget().getMethod()));
     }
 
     /**

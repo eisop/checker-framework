@@ -1,6 +1,5 @@
 // A private method is not inherited, so the receiver of an unqualified call of one in an inner
-// class
-// that extends the class that declares it is `Outer.this`, which is initialized, not `this`.
+// class that extends the class that declares it is `Outer.this`, which is initialized, not `this`.
 
 public class EisopIssue2974Receiver {
     Object g = "";

@@ -704,6 +704,10 @@ gives it.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
+A new overload of `ViewpointAdaptJavaExpression.viewpointAdapt` takes the class whose member's
+declaration the adapted expression belongs to, so that the `this` of a class that encloses it is
+not replaced by the receiver, also if it is a superclass of the receiver's class.
+
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
 exhaustive switch has a guard that is not a constant expression with the value `true`, its labels

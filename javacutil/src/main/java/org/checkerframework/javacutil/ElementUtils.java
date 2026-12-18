@@ -1223,15 +1223,33 @@ public class ElementUtils {
 
     /**
      * Returns true if {@code member} is a member of {@code type}: {@code type} declares it, or
-     * inherits it from a supertype (JLS 8.2, 8.4.8, 9.2). A private member is not inherited, and a
-     * member with package access is inherited only through classes in its package.
+     * inherits it from a supertype (JLS 8.2, 8.3, 8.4.8, 8.5, 9.2).
+     *
+     * <ul>
+     *   <li>Constructors and initializers are not members.
+     *   <li>A private member is not inherited.
+     *   <li>A member with package access is inherited only through classes in its package.
+     *   <li>A static method of an interface is not inherited.
+     *   <li>A field or member class is not inherited through a class that declares a field or
+     *       member class of the same name, which hides it.
+     *   <li>An interface has a member for each public instance method of {@code Object}.
+     * </ul>
+     *
+     * <p>A method is assumed not to be overridden on the way to {@code type}; this holds for the
+     * method that javac resolves for a use of a method name in {@code type}.
      *
      * @param member a field, method, or member class
      * @param type a class or interface
      * @return true if {@code member} is declared in or inherited by {@code type}
      */
     public static boolean isMemberOf(Element member, TypeElement type) {
-        TypeElement declaringType = enclosingTypeElement(member);
+        ElementKind kind = member.getKind();
+        if (kind == ElementKind.CONSTRUCTOR
+                || kind == ElementKind.STATIC_INIT
+                || kind == ElementKind.INSTANCE_INIT) {
+            return false;
+        }
+        TypeElement declaringType = strictEnclosingTypeElement(member);
         if (declaringType == null) {
             return false;
         }
@@ -1242,39 +1260,56 @@ public class ElementUtils {
         if (modifiers.contains(Modifier.PRIVATE)) {
             return false;
         }
+        boolean declaredInInterface = declaringType.getKind().isInterface();
+        if (declaredInInterface
+                && kind == ElementKind.METHOD
+                && modifiers.contains(Modifier.STATIC)) {
+            return false;
+        }
+        if (type.getKind().isInterface() && isObject(declaringType)) {
+            return kind == ElementKind.METHOD
+                    && modifiers.contains(Modifier.PUBLIC)
+                    && !modifiers.contains(Modifier.STATIC);
+        }
         boolean packageAccess =
                 !modifiers.contains(Modifier.PUBLIC)
                         && !modifiers.contains(Modifier.PROTECTED)
-                        && declaringType.getKind() != ElementKind.INTERFACE
-                        && declaringType.getKind() != ElementKind.ANNOTATION_TYPE;
+                        && !declaredInInterface;
         return inheritsFrom(
-                type, declaringType, packageAccess ? enclosingPackage(declaringType) : null);
+                type,
+                declaringType,
+                member,
+                packageAccess ? enclosingPackage(declaringType) : null);
     }
 
     /**
-     * Returns true if {@code type} is {@code supertype} or a subtype of it, through classes and
-     * interfaces that are all in {@code pkg}, if it is non-null.
+     * Returns true if {@code type} is {@code supertype}, or inherits {@code member} from it: it is
+     * a subtype of {@code supertype} through classes and interfaces that are all in {@code pkg}, if
+     * it is non-null, and none of which, other than {@code supertype}, hides {@code member}.
      *
      * @param type a class or interface
-     * @param supertype a class or interface
+     * @param supertype the class or interface that declares {@code member}
+     * @param member a field, method, or member class of {@code supertype}
      * @param pkg the package that every type between {@code type} and {@code supertype} must be in,
      *     or null
-     * @return true if {@code type} is {@code supertype} or, through types in {@code pkg} if it is
-     *     non-null, a subtype of it
+     * @return true if {@code type} is {@code supertype} or inherits {@code member} from it
      */
     private static boolean inheritsFrom(
-            TypeElement type, TypeElement supertype, @Nullable PackageElement pkg) {
+            TypeElement type, TypeElement supertype, Element member, @Nullable PackageElement pkg) {
         if (type.equals(supertype)) {
             return true;
         }
         if (pkg != null && !enclosingPackage(type).equals(pkg)) {
             return false;
         }
-        if (inheritsFromDirectSupertype(type.getSuperclass(), supertype, pkg)) {
+        if (hides(type, member)) {
+            return false;
+        }
+        if (inheritsFromDirectSupertype(type.getSuperclass(), supertype, member, pkg)) {
             return true;
         }
         for (TypeMirror directSupertype : type.getInterfaces()) {
-            if (inheritsFromDirectSupertype(directSupertype, supertype, pkg)) {
+            if (inheritsFromDirectSupertype(directSupertype, supertype, member, pkg)) {
                 return true;
             }
         }
@@ -1283,20 +1318,50 @@ public class ElementUtils {
 
     /**
      * Returns true if {@code directSupertype} is a declared type whose element {@link #inheritsFrom
-     * inherits from} {@code supertype} through types in {@code pkg}, if it is non-null.
+     * inherits} {@code member} from {@code supertype}.
      *
      * @param directSupertype a direct supertype of a class or interface; may be of kind {@code
      *     NONE}
-     * @param supertype a class or interface
+     * @param supertype the class or interface that declares {@code member}
+     * @param member a field, method, or member class of {@code supertype}
      * @param pkg the package that every type between {@code directSupertype} and {@code supertype}
      *     must be in, or null
-     * @return true if {@code directSupertype} inherits from {@code supertype}
+     * @return true if {@code directSupertype} inherits {@code member} from {@code supertype}
      */
     private static boolean inheritsFromDirectSupertype(
-            TypeMirror directSupertype, TypeElement supertype, @Nullable PackageElement pkg) {
+            TypeMirror directSupertype,
+            TypeElement supertype,
+            Element member,
+            @Nullable PackageElement pkg) {
         return directSupertype.getKind() == TypeKind.DECLARED
                 && inheritsFrom(
-                        (TypeElement) ((DeclaredType) directSupertype).asElement(), supertype, pkg);
+                        (TypeElement) ((DeclaredType) directSupertype).asElement(),
+                        supertype,
+                        member,
+                        pkg);
+    }
+
+    /**
+     * Returns true if {@code type} declares a field or member class of the same name as {@code
+     * member}, which is a field or member class, respectively.
+     *
+     * @param type a class or interface
+     * @param member a field, method, or member class of a supertype of {@code type}
+     * @return true if {@code type} hides {@code member}
+     */
+    private static boolean hides(TypeElement type, Element member) {
+        boolean isField = member.getKind().isField();
+        if (!isField && !(member instanceof TypeElement)) {
+            return false;
+        }
+        Name name = member.getSimpleName();
+        for (Element enclosed : type.getEnclosedElements()) {
+            if ((isField ? enclosed.getKind().isField() : enclosed instanceof TypeElement)
+                    && enclosed.getSimpleName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

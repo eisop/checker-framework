@@ -3743,9 +3743,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     getSelfType(tree), elementOfImplicitReceiver.asType(), types);
         }
 
+        AnnotatedDeclaredType result = getSelfType(tree);
+        if (element.getKind() == ElementKind.CONSTRUCTOR) {
+            // `this()` or `super()`: the object under construction.
+            return result;
+        }
         // The implicit receiver of a field or method is the `this` of the innermost enclosing class
         // of which it is a member.
-        AnnotatedDeclaredType result = getSelfType(tree);
         while (result != null
                 && !ElementUtils.isMemberOf(
                         element, (TypeElement) result.getUnderlyingType().asElement())) {
