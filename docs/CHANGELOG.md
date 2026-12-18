@@ -685,6 +685,11 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
+a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
+`Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
+generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -869,6 +874,7 @@ eisop#2916
 eisop#2918
 eisop#2921
 eisop#2922
+eisop#2923
 eisop#2939
 eisop#2940
 eisop#2941
