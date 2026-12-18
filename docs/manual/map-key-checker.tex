@@ -116,13 +116,21 @@ A lower bound that is written as \<@KeyFor>, as in
 
 This lets a generic class or method store \code{null} into a collection
 whose element type has a \<@KeyFor> qualifier.  The Nullness Checker
-prevents that unless the element type is \<@Nullable>, and it does not
-permit passing such a \<@Nullable> value to \sunjavadoc{java.base/java/util/Map.html\#get(java.lang.Object)}{\code{Map.get}}
-without a null check.
-It also lets a use of a type variable that is written as
-\<@UnknownKeyFor>, as in \code{T weaken(@UnknownKeyFor T t) \{ return t; \}},
-convert any value to a \<@KeyFor> type argument; the Map Key Checker does
-not report it.
+prevents that unless the element type is \<@Nullable>.
+
+So that a generic class or method cannot convert any other value to a
+\<@KeyFor> type argument, the Map Key Checker treats two constructs
+specially:
+\begin{itemize}
+\item
+  A use of a type variable that is written as \<@UnknownKeyFor>, as in
+  \code{T weaken(@UnknownKeyFor T t) \{ return t; \}}, is the type argument
+  itself for a client.  For \code{Weaken<@KeyFor("m") String> w}, the call
+  \code{w.weaken("x")} is an error.
+\item
+  A downcast to a type variable whose lower bound is \<@UnknownKeyFor>,
+  as in \code{(T) o} for an \<Object o>, is reported as \<cast.unsafe>.
+\end{itemize}
 
 
 \subsectionAndLabel{Inferring @KeyFor type arguments}{map-key-lowerbound-explicit}

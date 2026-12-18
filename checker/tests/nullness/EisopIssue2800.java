@@ -95,16 +95,31 @@ class EisopIssue2800 {
         new KeysOfSm<@KeyFor("EisopIssue2800.sm") String>().widen(k);
     }
 
-    // Not reported: a use of a type variable that is written as @UnknownKeyFor converts any value
-    // to the type argument.
+    // A use of a type variable that is written as @UnknownKeyFor is the type argument at a call,
+    // and
+    // a downcast to a type variable is unsafe, so neither converts any value to the type argument.
     static class Weaken<T> {
         T weaken(@UnknownKeyFor T t) {
             return t;
         }
+
+        @SuppressWarnings("unchecked")
+        T cast(Object o) {
+            // :: warning: (cast.unsafe)
+            return (T) o;
+        }
+
+        T upcast(T t) {
+            return (T) t;
+        }
     }
 
-    void unknownKeyForUse() {
-        @KeyFor("EisopIssue2800.sm") String k = new Weaken<@KeyFor("EisopIssue2800.sm") String>().weaken("not a key");
+    void unknownKeyForUse(@KeyFor("EisopIssue2800.sm") String key) {
+        Weaken<@KeyFor("EisopIssue2800.sm") String> w =
+                new Weaken<@KeyFor("EisopIssue2800.sm") String>();
+        @KeyFor("EisopIssue2800.sm") String k = w.weaken(key);
+        // :: error: (argument.type.incompatible)
+        k = w.weaken("not a key");
     }
 
     // A method can override a generic JDK method, whose type parameter has a @KeyForBottom lower

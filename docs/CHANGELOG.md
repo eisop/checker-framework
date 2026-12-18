@@ -692,7 +692,10 @@ and an explicit `@KeyFor` type argument of a type parameter without `@KeyForBott
 `MySet<@KeyFor("m") String>` for `class MySet<T>`, are no longer reported as
 `type.argument.type.incompatible`, and a method can override a generic JDK method, such as
 `<T> T[] toArray(T[] a)`, without `override.typaram.invalid`. A lower bound that is written as
-`@KeyFor` is still checked, and type argument inference still uses the lower bound.
+`@KeyFor` is still checked, and type argument inference still uses the lower bound. So that a
+generic class cannot convert any value to a `@KeyFor` type argument, a use of a type variable that is
+written as `@UnknownKeyFor T` is the type argument itself for a client, and a downcast `(T) o` to a
+type variable whose lower bound is `@UnknownKeyFor` is reported as `cast.unsafe`.
 
 ### Implementation details
 
@@ -783,6 +786,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#1972
 eisop#2390
 eisop#2392
 eisop#2393

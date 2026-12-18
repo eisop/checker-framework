@@ -22,9 +22,11 @@ import org.checkerframework.framework.flow.CFAbstractAnalysis.FieldInitialValue;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.SubtypeIsSupersetQualifierHierarchy;
+import org.checkerframework.framework.type.TypeVariableSubstitutor;
 import org.checkerframework.framework.type.treeannotator.ListTreeAnnotator;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.util.StringToJavaExpression;
@@ -214,6 +216,33 @@ public class KeyForAnnotatedTypeFactory
     protected QualifierHierarchy createQualifierHierarchy() {
         return new SubtypeIsSupersetQualifierHierarchy(
                 getSupportedTypeQualifiers(), processingEnv, KeyForAnnotatedTypeFactory.this);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A use of a type variable that is written as {@code @UnknownKeyFor T} is replaced by the
+     * type argument itself, so a value of that type is a value of the type argument. The lower
+     * bound of a type parameter that is {@code @UnknownKeyFor} is not compared with a type argument
+     * (see {@link KeyForVisitor}), so replacing the type argument's qualifier by
+     * {@code @UnknownKeyFor} would let a method convert any value to a {@code @KeyFor} type
+     * argument.
+     */
+    @Override
+    protected TypeVariableSubstitutor createTypeVariableSubstitutor() {
+        return new TypeVariableSubstitutor() {
+            @Override
+            protected AnnotatedTypeMirror substituteTypeVariable(
+                    AnnotatedTypeMirror argument,
+                    AnnotatedTypeVariable use,
+                    boolean argumentIsInferred) {
+                AnnotationMirror useAnno = use.getAnnotationInHierarchy(UNKNOWNKEYFOR);
+                if (useAnno != null && AnnotationUtils.areSame(useAnno, UNKNOWNKEYFOR)) {
+                    return argument.deepCopy(true);
+                }
+                return super.substituteTypeVariable(argument, use, argumentIsInferred);
+            }
+        };
     }
 
     /** Returns true if the node is an invocation of Map.containsKey. */

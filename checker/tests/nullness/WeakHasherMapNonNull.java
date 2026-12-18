@@ -12,6 +12,7 @@ public abstract class WeakHasherMapNonNull<K, V> extends AbstractMap<K, V> imple
     @org.checkerframework.dataflow.qual.Pure
     public boolean containsKey(@NonNull Object key) {
         // :: warning: [unchecked] unchecked cast
+        // :: warning: (cast.unsafe)
         K kkey = (K) key;
         // :: error: (argument.type.incompatible)
         hash.containsKey(null);

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.type.TypeKind;
 
 /** The visitor for the KeyFor Checker. */
 public class KeyForVisitor extends BaseTypeVisitor<KeyForAnnotatedTypeFactory> {
@@ -37,10 +38,12 @@ public class KeyForVisitor extends BaseTypeVisitor<KeyForAnnotatedTypeFactory> {
      * variable whose type is a type variable, but comparing it with the type argument would reject
      * every {@code @KeyFor} type argument and every captured wildcard of a JDK type, whose lower
      * bound is {@code @KeyForBottom}. The Nullness Checker prevents storing {@code null} where the
-     * type argument is non-null, but a use of a type variable that is written as
-     * {@code @UnknownKeyFor} converts any value to the type argument without an error. A lower
-     * bound that is written as {@code @KeyFor}, as in {@code class C<@KeyFor("m") T>}, is still
-     * checked.
+     * type argument is non-null. A use of a type variable that is written as {@code @UnknownKeyFor}
+     * is the type argument for a client (see {@link
+     * KeyForAnnotatedTypeFactory#createTypeVariableSubstitutor}), and a downcast to the type
+     * variable is unsafe (see {@link #isTypeCastSafe}), so neither converts any value to the type
+     * argument. A lower bound that is written as {@code @KeyFor}, as in {@code class C<@KeyFor("m")
+     * T>}, is still checked.
      */
     @Override
     protected void checkTypeArguments(
@@ -73,6 +76,24 @@ public class KeyForVisitor extends BaseTypeVisitor<KeyForAnnotatedTypeFactory> {
                 typeargTrees,
                 typeOrMethodName,
                 paramNames);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A downcast to a type variable whose lower bound is {@code @UnknownKeyFor} is unsafe: the
+     * lower bound is not compared with the type argument, so the cast could convert any value to a
+     * {@code @KeyFor} type argument.
+     */
+    @Override
+    protected boolean isTypeCastSafe(AnnotatedTypeMirror castType, AnnotatedTypeMirror exprType) {
+        if (castType.getKind() == TypeKind.TYPEVAR
+                && exprType.getKind() != TypeKind.NULL
+                && isUnknownKeyFor(((AnnotatedTypeVariable) castType).getLowerBound())
+                && !types.isSubtype(exprType.getUnderlyingType(), castType.getUnderlyingType())) {
+            return false;
+        }
+        return super.isTypeCastSafe(castType, exprType);
     }
 
     /**
