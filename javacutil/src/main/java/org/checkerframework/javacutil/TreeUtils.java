@@ -3138,7 +3138,19 @@ public final class TreeUtils {
             return true;
         }
         JCExpression type = variableDecl.vartype;
-        return type != null && type.pos == Position.NOPOS;
+        if (type == null) {
+            return false;
+        }
+        if (type.pos == Position.NOPOS) {
+            return true;
+        }
+        // javac 25 does not record that a pattern variable is declared using `var`, and gives the
+        // type that it synthesizes for it the start position of the declaration, which it records
+        // only for such a pattern variable.
+        return variableDecl.sym != null
+                && ElementUtils.isBindingVariable(variableDecl.sym)
+                && variableDecl.startPos != Position.NOPOS
+                && type.pos == variableDecl.startPos;
     }
 
     /**

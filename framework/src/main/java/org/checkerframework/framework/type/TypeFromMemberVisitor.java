@@ -67,10 +67,10 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // VariableTree#getType returns null for binding variables from a
             // DeconstructionPatternTree.
             result = f.type(variableTree);
-            AnnotatedTypeMirror elementType =
-                    enhancedForVarElementType(variableTree, result.getKind(), f);
-            if (elementType != null) {
-                result = elementType;
+            AnnotatedTypeMirror varType =
+                    varTypeWithoutInitializer(variableTree, result.getKind(), f);
+            if (varType != null) {
+                result = varType;
             }
         } else {
             // (variableTree.getType() does not include the annotation before the type, so those
@@ -411,22 +411,56 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Returns the type of an element of the expression of the enhanced for loop that declares
-     * {@code variableTree} using {@code var}, without its primary annotations, or null if {@code
-     * variableTree} is not such a variable.
+     * Returns the type from which javac computes the type of {@code variableTree}, without its
+     * primary annotations. This is the type of an element of the expression of an enhanced for
+     * loop, or the type of the record component that a pattern variable is bound to. Returns null
+     * for another variable.
      *
-     * @param variableTree a variable declared using {@code var}
+     * @param variableTree a variable without an initializer that is declared using {@code var} or
+     *     has no type tree
      * @param varKind the kind of javac's type of {@code variableTree}
+     * @param f the type factory
+     * @return the type from which javac computes the type of {@code variableTree}, or null
+     */
+    private static @Nullable AnnotatedTypeMirror varTypeWithoutInitializer(
+            VariableTree variableTree, TypeKind varKind, AnnotatedTypeFactory f) {
+        AnnotatedTypeMirror type = AnnotatedTypes.getRecordComponentType(f, variableTree);
+        if (type == null) {
+            type = enhancedForElementType(variableTree, f);
+            if (type == null) {
+                return null;
+            }
+        }
+        // javac's type of the variable is the upward projection of the type.
+        while (type.getKind() != varKind) {
+            if (type.getKind() == TypeKind.WILDCARD) {
+                type = ((AnnotatedWildcardType) type).getExtendsBound();
+            } else if (type.getKind() == TypeKind.TYPEVAR) {
+                type = ((AnnotatedTypeVariable) type).getUpperBound();
+            } else {
+                return null;
+            }
+        }
+        type = type.deepCopy();
+        // Let normal defaulting happen for the primary annotation, as for a variable with an
+        // initializer.
+        type.clearAnnotations();
+        return type;
+    }
+
+    /**
+     * Returns the type of an element of the expression of the enhanced for loop whose variable is
+     * {@code variableTree}, or null if {@code variableTree} is not the variable of an enhanced for
+     * loop.
+     *
+     * @param variableTree a variable
      * @param f the type factory
      * @return the element type, or null
      */
-    private static @Nullable AnnotatedTypeMirror enhancedForVarElementType(
-            VariableTree variableTree, TypeKind varKind, AnnotatedTypeFactory f) {
-        if (variableTree.getType() == null) {
-            return null;
-        }
+    private static @Nullable AnnotatedTypeMirror enhancedForElementType(
+            VariableTree variableTree, AnnotatedTypeFactory f) {
         TreePath path = f.getPath(variableTree);
-        if (path == null) {
+        if (path == null || path.getParentPath() == null) {
             return null;
         }
         Tree parent = path.getParentPath().getLeaf();
@@ -437,21 +471,6 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         if (loop.getVariable() != variableTree) {
             return null;
         }
-        AnnotatedTypeMirror elementType = f.getIterableElementType(loop.getExpression());
-        // javac's type of the variable is the upward projection of the element type.
-        while (elementType.getKind() != varKind) {
-            if (elementType.getKind() == TypeKind.WILDCARD) {
-                elementType = ((AnnotatedWildcardType) elementType).getExtendsBound();
-            } else if (elementType.getKind() == TypeKind.TYPEVAR) {
-                elementType = ((AnnotatedTypeVariable) elementType).getUpperBound();
-            } else {
-                return null;
-            }
-        }
-        elementType = elementType.deepCopy();
-        // Let normal defaulting happen for the primary annotation, as for a variable with an
-        // initializer.
-        elementType.clearAnnotations();
-        return elementType;
+        return f.getIterableElementType(loop.getExpression());
     }
 }
