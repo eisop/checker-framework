@@ -2,6 +2,7 @@ package org.checkerframework.checker.nullness;
 
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.Tree;
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -29,6 +30,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutab
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
+import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypeSystemError;
 import org.checkerframework.javacutil.TypesUtils;
@@ -401,13 +403,18 @@ public class NullnessNoInitTransfer
             }
         }
 
-        // Refine result to @NonNull if n is an invocation of Map.get, the argument is a key for
-        // the map, and the map's value type is not @Nullable.
+        // Refine result to @NonNull if n is an invocation of Map.get, the argument is a non-null
+        // key for the map, and the map's value type is not @Nullable. A @KeyFor value may be null,
+        // as an element of a collection of @Nullable @KeyFor values; a map that permits a null
+        // argument to get, such as HashMap, returns null for it if null is not a key.
         if (nullnessTypeFactory.isMapGet(n)) {
             boolean isKeyFor;
             if (keyForTypeFactory != null) {
                 String mapName = JavaExpression.fromNode(receiver).toString();
-                isKeyFor = keyForTypeFactory.isKeyForMap(mapName, methodArgs.get(0));
+                isKeyFor =
+                        keyForTypeFactory.isKeyForMap(mapName, methodArgs.get(0))
+                                && (methodParams.get(0).hasAnnotation(NONNULL)
+                                        || isNonNull(in, n.getArgument(0)));
             } else {
                 isKeyFor = assumeKeyFor;
             }
@@ -444,6 +451,31 @@ public class NullnessNoInitTransfer
         }
 
         return result;
+    }
+
+    /**
+     * Returns true if the value of {@code node} is non-null: either dataflow refined it to
+     * {@code @NonNull}, or its type is {@code @NonNull}, as for a type variable with a non-null
+     * upper bound.
+     *
+     * @param in the transfer input
+     * @param node a node
+     * @return true if the value of {@code node} is non-null
+     */
+    private boolean isNonNull(TransferInput<CFValue, NullnessNoInitStore> in, Node node) {
+        CFValue value = in.getValueOfSubNode(node);
+        if (value != null && AnnotationUtils.containsSame(value.getAnnotations(), NONNULL)) {
+            return true;
+        }
+        Tree tree = node.getTree();
+        if (tree == null) {
+            return false;
+        }
+        AnnotationMirror anno =
+                nullnessTypeFactory
+                        .getAnnotatedType(tree)
+                        .getEffectiveAnnotationInHierarchy(NONNULL);
+        return anno != null && AnnotationUtils.areSame(anno, NONNULL);
     }
 
     /**
