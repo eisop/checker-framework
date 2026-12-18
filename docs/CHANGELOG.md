@@ -685,6 +685,11 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The Nullness Checker treats the result of `get` on a map as non-null for a `@KeyFor` key only if
+the key is non-null. A `@KeyFor` value may be null, and a map such as `HashMap` returns null for a
+null argument that is not a key, so `hm.get(dq.poll())` for a `Deque<@KeyFor("hm") String> dq` was
+accepted and threw a `NullPointerException`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
