@@ -1,6 +1,7 @@
 /*
  * @test
- * @summary An invalid type argument in a cast, class instance creation, variable, or return type is
+ * @summary An invalid type argument in a cast, class instance creation (also of an anonymous class),
+ * variable, or return type, and conflicting annotations on the type of an anonymous class, are
  * reported once, also when another check looks at the same type.
  * @compile/fail/ref=TypeArgumentReportedOnce.out -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker TypeArgumentReportedOnce.java
  */
@@ -41,5 +42,18 @@ public class TypeArgumentReportedOnce {
             return null;
         }
         return null;
+    }
+
+    interface I<T extends @Untainted Object> {}
+
+    static class H<T> {}
+
+    void anonymous() {
+        Object x = new G<@Tainted String>() {};
+        Object y = new I<@Tainted String>() {};
+        Object z = new H<G<@Tainted String>>() {};
+        Object v = new G<@Untainted String>() {};
+        Object w = new @Tainted @Untainted I<@Untainted String>() {};
+        Object u = new @Tainted @Untainted H<String>() {};
     }
 }
