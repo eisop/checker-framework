@@ -228,7 +228,15 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      */
     private void registerInputFiles() {
         Context ctx = ((JavacProcessingEnvironment) processingEnv).getContext();
-        Set<JavaFileObject> inputFiles = Arguments.instance(ctx).getFileObjects();
+        Set<JavaFileObject> inputFiles;
+        try {
+            inputFiles = Arguments.instance(ctx).getFileObjects();
+        } catch (IllegalStateException e) {
+            // javac 28 throws this if its arguments were never initialized, as when a tool
+            // creates a JavaCompiler and calls its compile method directly. The root elements of
+            // the first round are then all that this processor can know about.
+            return;
+        }
         if (inputFiles.isEmpty()) {
             return;
         }
