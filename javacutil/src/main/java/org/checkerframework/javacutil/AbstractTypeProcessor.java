@@ -8,9 +8,15 @@ import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
+import com.sun.tools.javac.comp.AttrContext;
 import com.sun.tools.javac.comp.CompileStates.CompileState;
+import com.sun.tools.javac.comp.Env;
+import com.sun.tools.javac.comp.Todo;
+import com.sun.tools.javac.main.Arguments;
 import com.sun.tools.javac.main.JavaCompiler;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
+import com.sun.tools.javac.tree.JCTree.JCClassDecl;
+import com.sun.tools.javac.tree.JCTree.JCPackageDecl;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.Log;
 
@@ -30,6 +36,7 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
+import javax.tools.JavaFileObject;
 
 /**
  * This class is an abstract annotation processor designed to be a convenient superclass for
@@ -101,6 +108,9 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      * {@link #typeProcess(TypeElement, TreePath)}.
      */
     private boolean hasInvokedTypeProcessingOver = false;
+
+    /** Whether {@link #process} has registered the types declared in the input files. */
+    private boolean hasRegisteredInputFiles = false;
 
     /** The TaskListener registered for completion of attribution. */
     private final AttributionTaskListener listener = new AttributionTaskListener();
@@ -190,6 +200,12 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
     @Override
     public final boolean process(
             Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        if (!hasRegisteredInputFiles) {
+            hasRegisteredInputFiles = true;
+            if (SystemUtil.jreVersion >= 9) {
+                registerInputFiles();
+            }
+        }
         for (TypeElement elem : ElementFilter.typesIn(roundEnv.getRootElements())) {
             elements.add(elem.getQualifiedName());
         }
@@ -197,6 +213,35 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
             packageElements.add(elem.getQualifiedName());
         }
         return false;
+    }
+
+    /**
+     * Registers the names of the types and packages declared in the source files that are given to
+     * javac, which are the root elements of the first round of annotation processing.
+     *
+     * <p>javac calls a processor in the first round only if another processor has not claimed all
+     * annotations of that round, as Lombok does, so {@link #process} cannot rely on seeing the root
+     * elements of the first round. The classes that javac has entered include those of a source
+     * file that is not given to javac but found on the source path; they are not root elements.
+     *
+     * <p>Only called on JDK 9 and later, which have {@link Arguments#getFileObjects}.
+     */
+    private void registerInputFiles() {
+        Context ctx = ((JavacProcessingEnvironment) processingEnv).getContext();
+        Set<JavaFileObject> inputFiles = Arguments.instance(ctx).getFileObjects();
+        if (inputFiles.isEmpty()) {
+            return;
+        }
+        for (Env<AttrContext> env : Todo.instance(ctx)) {
+            if (!inputFiles.contains(env.toplevel.sourcefile)) {
+                continue;
+            }
+            if (env.tree instanceof JCClassDecl) {
+                elements.add(((JCClassDecl) env.tree).sym.getQualifiedName());
+            } else if (env.tree instanceof JCPackageDecl) {
+                packageElements.add(((JCPackageDecl) env.tree).packge.getQualifiedName());
+            }
+        }
     }
 
     /**
