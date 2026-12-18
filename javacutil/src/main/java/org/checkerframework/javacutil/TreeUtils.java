@@ -91,6 +91,7 @@ import org.plumelib.util.UniqueIdMap;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -3147,10 +3148,37 @@ public final class TreeUtils {
         // javac 25 does not record that a pattern variable is declared using `var`, and gives the
         // type that it synthesizes for it the start position of the declaration, which it records
         // only for such a pattern variable.
-        return variableDecl.sym != null
-                && ElementUtils.isBindingVariable(variableDecl.sym)
-                && variableDecl.startPos != Position.NOPOS
-                && type.pos == variableDecl.startPos;
+        if (JCVARIABLEDECL_STARTPOS == null
+                || variableDecl.sym == null
+                || !ElementUtils.isBindingVariable(variableDecl.sym)) {
+            return false;
+        }
+        int startPos;
+        try {
+            startPos = JCVARIABLEDECL_STARTPOS.getInt(variableDecl);
+        } catch (IllegalAccessException e) {
+            throw new BugInCF("Cannot read JCVariableDecl.startPos", e);
+        }
+        return startPos != Position.NOPOS && type.pos == startPos;
+    }
+
+    /**
+     * The {@code JCVariableDecl.startPos} field on javac 25, and null on other versions, which
+     * either record that a pattern variable is declared using {@code var} or give its synthesized
+     * type no position. Later versions of javac do not have this field.
+     */
+    private static final @Nullable Field JCVARIABLEDECL_STARTPOS;
+
+    static {
+        if (SystemUtil.jreVersion == 25) {
+            try {
+                JCVARIABLEDECL_STARTPOS = JCVariableDecl.class.getField("startPos");
+            } catch (NoSuchFieldException e) {
+                throw new BugInCF("Cannot access JCVariableDecl.startPos", e);
+            }
+        } else {
+            JCVARIABLEDECL_STARTPOS = null;
+        }
     }
 
     /**
