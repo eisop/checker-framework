@@ -685,6 +685,14 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The GuiEffect Checker checks the effect of the method that a method reference refers to, as it does
+for a lambda expression that calls the method: `Runnable r = q::ui` for a `@UIEffect` method `ui`
+is now reported as `call.invalid.ui`. The receiver of such a method reference is no longer checked
+as a type, as for a method invocation.
+
+The target type of a lambda expression or method reference that initializes a variable now has the
+annotations written before the type of the variable, as `@UI` in `@UI Runnable r = q::ui`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -847,6 +855,7 @@ eisop#2853
 eisop#2860
 eisop#2863
 eisop#2864
+eisop#2869
 eisop#2870
 eisop#2871
 eisop#2873
