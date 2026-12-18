@@ -22,6 +22,7 @@ import org.checkerframework.framework.flow.CFAbstractAnalysis.FieldInitialValue;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.SubtypeIsSupersetQualifierHierarchy;
@@ -42,7 +43,10 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 
 public class KeyForAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
@@ -117,7 +121,42 @@ public class KeyForAnnotatedTypeFactory
     @Override
     protected boolean isFlowAnalysisRedundant(
             CFGMethod method, List<FieldInitialValue<KeyForValue>> fieldValues) {
-        return flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues);
+        return !hasKeyForLowerBound(TreeUtils.elementFromDeclaration(method.getMethod()))
+                && flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues);
+    }
+
+    /**
+     * Returns true if a type parameter of {@code method}, or of a class that encloses it, has a
+     * lower bound other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>}. A local
+     * variable whose type is such a type variable has the lower bound of the type variable only
+     * through the dataflow analysis; without it, the local variable has the default
+     * {@code @UnknownKeyFor}.
+     *
+     * @param method a method
+     * @return true if a type parameter of {@code method} or of an enclosing class has a lower bound
+     *     other than {@code @UnknownKeyFor}
+     */
+    private boolean hasKeyForLowerBound(ExecutableElement method) {
+        for (Element e = method; e != null; e = e.getEnclosingElement()) {
+            List<? extends TypeParameterElement> typeParameters;
+            if (e instanceof ExecutableElement) {
+                typeParameters = ((ExecutableElement) e).getTypeParameters();
+            } else if (e instanceof TypeElement) {
+                typeParameters = ((TypeElement) e).getTypeParameters();
+            } else {
+                continue;
+            }
+            for (TypeParameterElement typeParameter : typeParameters) {
+                AnnotatedTypeVariable typeVariable =
+                        (AnnotatedTypeVariable) getAnnotatedType(typeParameter);
+                AnnotationMirror lowerBound =
+                        typeVariable.getLowerBound().getAnnotationInHierarchy(UNKNOWNKEYFOR);
+                if (lowerBound != null && !AnnotationUtils.areSame(lowerBound, UNKNOWNKEYFOR)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override
