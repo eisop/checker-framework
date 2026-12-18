@@ -685,6 +685,13 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The type variable that type argument inference creates for the capture of a wildcard in the return
+type of a generic method has the lower bound of that capture, rather than the lower bound of the
+type parameter that it is inferred for. In the KeyFor hierarchy, `first(gen())` for
+`<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)` no longer gives a false
+`argument.type.incompatible` error; its type argument is checked as for `first(p)` with a
+`List<? extends List<String>> p`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -875,6 +882,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2981
 eisop#2984
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

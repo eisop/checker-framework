@@ -666,6 +666,16 @@ public class Resolution {
             } else {
                 lowerBoundAnnos = Collections.emptySet();
             }
+            if (lowerBound == null && ai.isCaptureVariable()) {
+                // The fresh type variable of a capture variable has the lower bound of the
+                // captured type variable, whatever the lower bounds of the type parameters that
+                // it is inferred for; the type argument check compares it with those.
+                Set<AnnotationMirror> capturedLowerBoundAnnos =
+                        ((CaptureVariable) ai).getCapturedLowerBoundAnnotations();
+                if (capturedLowerBoundAnnos != null && !capturedLowerBoundAnnos.isEmpty()) {
+                    lowerBoundAnnos = capturedLowerBoundAnnos;
+                }
+            }
 
             AbstractType upperBound =
                     glbOfUpperBounds(upperBoundsWithWildcard(ai, as), as, context);

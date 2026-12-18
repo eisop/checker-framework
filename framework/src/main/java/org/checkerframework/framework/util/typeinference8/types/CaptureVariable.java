@@ -5,10 +5,16 @@ import com.sun.source.tree.ExpressionTree;
 import org.checkerframework.checker.interning.qual.Interned;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
+import org.checkerframework.javacutil.AnnotationMirrorMap;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeVariable;
 
 /** Variables created as a part of a capture bound. */
@@ -50,6 +56,43 @@ import javax.lang.model.type.TypeVariable;
      */
     public @Nullable AbstractType getCapturedWildcard() {
         return capturedWildcard;
+    }
+
+    /**
+     * Returns the annotations of the lower bound of the captured type variable that this variable
+     * stands for, if this variable captures a wildcard without an explicit lower bound: the least
+     * upper bound of the annotations of the lower bound of the type parameter and of the lower
+     * bound of the wildcard, as for the capture of a proper type (see {@link
+     * org.checkerframework.framework.type.AnnotatedTypeFactory#applyCaptureConversion}).
+     *
+     * <p>Unlike the qualifier lower bounds of this variable, these annotations do not include the
+     * lower bounds of the variables that this variable is a bound of: the lower bound of a captured
+     * type variable depends only on the captured type.
+     *
+     * @return the annotations of the lower bound of the captured type variable, or null if this
+     *     variable does not capture a wildcard, the wildcard has an explicit lower bound, or the
+     *     annotations of the wildcard are ignored
+     */
+    public @Nullable Set<AnnotationMirror> getCapturedLowerBoundAnnotations() {
+        if (capturedWildcard == null
+                || capturedWildcard.ignoreAnnotations
+                || capturedWildcard.isLowerBoundedWildcard()) {
+            return null;
+        }
+        AnnotatedWildcardType wildcard =
+                (AnnotatedWildcardType) capturedWildcard.getAnnotatedType();
+        Set<AbstractQualifier> quals =
+                new LinkedHashSet<>(
+                        AbstractQualifier.create(
+                                typeVariable.getLowerBound().getAnnotations(),
+                                AnnotationMirrorMap.emptyMap(),
+                                context));
+        quals.addAll(
+                AbstractQualifier.create(
+                        wildcard.getSuperBound().getAnnotations(),
+                        AnnotationMirrorMap.emptyMap(),
+                        context));
+        return AbstractQualifier.lub(quals, context);
     }
 
     @Override
