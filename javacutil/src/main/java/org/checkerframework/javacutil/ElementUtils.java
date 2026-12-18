@@ -1270,18 +1270,33 @@ public class ElementUtils {
         if (pkg != null && !enclosingPackage(type).equals(pkg)) {
             return false;
         }
-        List<TypeMirror> directSupertypes = new ArrayList<>(type.getInterfaces());
-        directSupertypes.add(type.getSuperclass());
-        for (TypeMirror directSupertype : directSupertypes) {
-            if (directSupertype.getKind() == TypeKind.DECLARED
-                    && inheritsFrom(
-                            (TypeElement) ((DeclaredType) directSupertype).asElement(),
-                            supertype,
-                            pkg)) {
+        if (inheritsFromDirectSupertype(type.getSuperclass(), supertype, pkg)) {
+            return true;
+        }
+        for (TypeMirror directSupertype : type.getInterfaces()) {
+            if (inheritsFromDirectSupertype(directSupertype, supertype, pkg)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Returns true if {@code directSupertype} is a declared type whose element {@link #inheritsFrom
+     * inherits from} {@code supertype} through types in {@code pkg}, if it is non-null.
+     *
+     * @param directSupertype a direct supertype of a class or interface; may be of kind {@code
+     *     NONE}
+     * @param supertype a class or interface
+     * @param pkg the package that every type between {@code directSupertype} and {@code supertype}
+     *     must be in, or null
+     * @return true if {@code directSupertype} inherits from {@code supertype}
+     */
+    private static boolean inheritsFromDirectSupertype(
+            TypeMirror directSupertype, TypeElement supertype, @Nullable PackageElement pkg) {
+        return directSupertype.getKind() == TypeKind.DECLARED
+                && inheritsFrom(
+                        (TypeElement) ((DeclaredType) directSupertype).asElement(), supertype, pkg);
     }
 
     /**

@@ -15,7 +15,28 @@ public class EisopIssue2974PackageA {
         return f;
     }
 
+    @Pure
+    protected @Nullable Object protectedPm() {
+        return f;
+    }
+
     public class Inner extends eisopissue2974b.EisopIssue2974PackageB {
+        // A protected member is inherited from a class in another package, so the receiver of an
+        // unqualified use is the `this` of Inner, not EisopIssue2974PackageA.this.
+        void protectedImplicitThenOuter() {
+            if (protectedPm() != null) {
+                // :: error: (dereference.of.nullable)
+                EisopIssue2974PackageA.this.protectedPm().toString();
+            }
+        }
+
+        void protectedOuterThenImplicit() {
+            if (EisopIssue2974PackageA.this.protectedPm() != null) {
+                // :: error: (dereference.of.nullable)
+                protectedPm().toString();
+            }
+        }
+
         void implicitThenOuter() {
             if (pm() != null) {
                 EisopIssue2974PackageA.this.pm().toString();
