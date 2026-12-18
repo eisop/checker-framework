@@ -685,11 +685,14 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
-The Key For Checker, which runs as part of the Nullness Checker, checks a type argument only against
-the upper bound of its type parameter, not against its lower bound. A captured wildcard of a JDK
-type, as when a `List<?>` is passed to `<U> void process(List<U> l)`, and a `@KeyFor` type argument
-of a type parameter without `@KeyForBottom`, as in `MySet<@KeyFor("m") String>` for `class
-MySet<T>`, are no longer reported as `type.argument.type.incompatible`.
+The Key For Checker, which runs as part of the Nullness Checker, does not compare a type argument
+with the lower bound of its type parameter when that lower bound is `@UnknownKeyFor`, the default.
+A captured wildcard of a JDK type, as when a `List<?>` is passed to `<U> void process(List<U> l)`,
+and an explicit `@KeyFor` type argument of a type parameter without `@KeyForBottom`, as in
+`MySet<@KeyFor("m") String>` for `class MySet<T>`, are no longer reported as
+`type.argument.type.incompatible`, and a method can override a generic JDK method, such as
+`<T> T[] toArray(T[] a)`, without `override.typaram.invalid`. A lower bound that is written as
+`@KeyFor` is still checked, and type argument inference still uses the lower bound.
 
 ### Implementation details
 

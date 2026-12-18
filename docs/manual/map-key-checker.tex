@@ -102,22 +102,33 @@ Because the lower bound of a type variable is \code{@UnknownKeyFor},
 \code{null} can be assigned to a variable whose type is the type variable,
 as in \code{class MyClass<T> \{ @Nullable T var = null; \}}.
 
-The Map Key Checker does not compare the lower bound of a type parameter
-with a type argument; it checks only the upper bound.  For example, given
-\code{class MySet<T> \{\}}, the type \code{MySet<@KeyFor("m") String>} is
-valid, and so is a captured wildcard of a \<java.*> type, such as the
-type argument inferred for \<U> when a \code{List<?>} is passed to
-\code{<U> void process(List<U> l)}.
+The Map Key Checker does not compare a lower bound that is
+\<@UnknownKeyFor> with a type argument; it checks only the upper bound.
+For example, given \code{class MySet<T> \{\}}, the type
+\code{MySet<@KeyFor("m") String>} is valid, and so is a captured wildcard
+of a \<java.*> type, such as the type argument for \<U> when a
+\code{List<?>} is passed to \code{<U> void process(List<U> l)}.
+Likewise, a method whose type parameter has the default lower bound can
+override a generic method of a \<java.*> type, such as
+\code{<T> T[] toArray(T[] a)}.
+A lower bound that is written as \<@KeyFor>, as in
+\code{class C<@KeyFor("m") T>}, is still checked.
+
 This lets a generic class or method store \code{null} into a collection
 whose element type has a \<@KeyFor> qualifier.  The Nullness Checker
 prevents that unless the element type is \<@Nullable>, and it does not
 permit passing such a \<@Nullable> value to \sunjavadoc{java.base/java/util/Map.html\#get(java.lang.Object)}{\code{Map.get}}
 without a null check.
+It also lets a use of a type variable that is written as
+\<@UnknownKeyFor>, as in \code{T weaken(@UnknownKeyFor T t) \{ return t; \}},
+convert any value to a \<@KeyFor> type argument; the Map Key Checker does
+not report it.
 
 
-\subsectionAndLabel{Diagnosing the need for explicit @KeyFor on lower bounds}{map-key-lowerbound-explicit}
+\subsectionAndLabel{Inferring @KeyFor type arguments}{map-key-lowerbound-explicit}
 
-Type argument inference does use the lower bound of a type parameter.
+Type argument inference, for a method invocation or a diamond
+\code{new C<>()}, does use the lower bound of a type parameter.
 Suppose you write this code:
 
 \begin{Verbatim}

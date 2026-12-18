@@ -1,14 +1,21 @@
-// The lower bound of a type parameter is not compared with a type argument in the KeyFor
-// hierarchy: neither a captured wildcard of a JDK type nor a @KeyFor type argument is an error.
+// A lower bound that is @UnknownKeyFor, the default, is not compared with a type argument in the
+// KeyFor hierarchy: neither a captured wildcard of a JDK type nor a @KeyFor type argument is an
+// error. A lower bound that is written as @KeyFor is still checked, and type argument inference
+// still uses the lower bound.
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.checker.nullness.qual.KeyForBottom;
+import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.checker.nullness.qual.PolyNull;
+import org.checkerframework.checker.nullness.qual.UnknownKeyFor;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 class EisopIssue2800 {
@@ -54,6 +61,71 @@ class EisopIssue2800 {
         EisopIssue2800.<@KeyFor("m") String>id(s);
     }
 
+    static class GenericConstructor {
+        <V> GenericConstructor(V v) {}
+    }
+
+    void explicitSites(@KeyFor("EisopIssue2800.sm") String k) {
+        new <@KeyFor("EisopIssue2800.sm") String>GenericConstructor(k);
+        Consumer<@KeyFor("EisopIssue2800.sm") String> c =
+                EisopIssue2800::<@KeyFor("EisopIssue2800.sm") String>id;
+    }
+
+    // Type argument inference uses the lower bound.
+    void inferred(List<@KeyFor("EisopIssue2800.sm") String> ks) {
+        // :: error: (type.arguments.not.inferred)
+        one(ks);
+        EisopIssue2800.<@KeyFor("EisopIssue2800.sm") String>one(ks);
+        // :: error: (type.arguments.not.inferred)
+        Graph<@KeyFor("EisopIssue2800.sm") String> g2 = new Graph<>();
+    }
+
+    // A lower bound that is written as @KeyFor is checked.
+    static Map<String, Integer> sn = new HashMap<>();
+
+    static class KeysOfSm<@KeyFor("EisopIssue2800.sm") T> {
+        T widen(@KeyFor("EisopIssue2800.sm") T t) {
+            return t;
+        }
+    }
+
+    void writtenLowerBound(@KeyFor("EisopIssue2800.sm") String k) {
+        // :: error: (type.argument.type.incompatible)
+        new KeysOfSm<@KeyFor({"EisopIssue2800.sm", "EisopIssue2800.sn"}) String>().widen(k);
+        new KeysOfSm<@KeyFor("EisopIssue2800.sm") String>().widen(k);
+    }
+
+    // Not reported: a use of a type variable that is written as @UnknownKeyFor converts any value
+    // to the type argument.
+    static class Weaken<T> {
+        T weaken(@UnknownKeyFor T t) {
+            return t;
+        }
+    }
+
+    void unknownKeyForUse() {
+        @KeyFor("EisopIssue2800.sm") String k = new Weaken<@KeyFor("EisopIssue2800.sm") String>().weaken("not a key");
+    }
+
+    // A method can override a generic JDK method, whose type parameter has a @KeyForBottom lower
+    // bound, with the default @UnknownKeyFor lower bound.
+    static class Strings extends AbstractList<String> {
+        @Override
+        public String get(int i) {
+            return "";
+        }
+
+        @Override
+        public int size() {
+            return 0;
+        }
+
+        @Override
+        public <T> @Nullable T[] toArray(@PolyNull T[] a) {
+            return a;
+        }
+    }
+
     // The upper bound is still checked.
     static Map<String, Integer> sm = new HashMap<>();
 
@@ -63,7 +135,8 @@ class EisopIssue2800 {
     // :: error: (type.argument.type.incompatible)
     OnlyKeys<String> notKeys;
 
-    // The Nullness Checker prevents storing null where the type argument is non-null.
+    // The Nullness Checker, not the KeyFor Checker, prevents storing null where the type argument
+    // is non-null.
     static <U> void addNull(List<U> l) {
         // :: error: (argument.type.incompatible)
         l.add(null);
