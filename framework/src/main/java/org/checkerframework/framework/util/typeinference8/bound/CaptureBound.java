@@ -213,7 +213,7 @@ public class CaptureBound {
      */
     public boolean isCaptureMentionsAny(Collection<Variable> variables) {
         for (Variable a : variables) {
-            if (map.containsValue(a)) {
+            if (wildcardVariables.contains(a)) {
                 return true;
             }
         }

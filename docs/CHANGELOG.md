@@ -685,6 +685,13 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+Type argument inference keeps the lower bound of a captured wildcard, as `? super T`, in the return
+type of a generic method invocation that is an argument of another generic method, and resolves an
+F-bounded type parameter in such an invocation. This fixes false `argument.type.incompatible`
+errors, as for `id(sup("a")).add("b")` with a return type `List<? super T>`, and false
+`type.argument.inference.crashed` errors, as for `use(fb(), x -> x.toString())` with
+`<T extends Comparable<T>> Coll<T, ?, List<T>> fb()` and a parameter type `Coll<? extends U, A, R>`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -800,6 +807,9 @@ eisop#2735
 eisop#2736
 eisop#2737
 eisop#2738
+eisop#2740
+eisop#2741
+eisop#2742
 eisop#2743
 eisop#2745
 eisop#2746

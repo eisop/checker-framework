@@ -200,7 +200,7 @@ public class BoundSet implements ReductionResult {
         }
         Set<Variable> asSet = (as instanceof Set) ? (Set<Variable>) as : new HashSet<>(as);
         for (CaptureBound c : captures) {
-            for (Variable v : c.getAllVariablesOnLHS()) {
+            for (Variable v : c.getWildcardVariablesOnLHS()) {
                 if (asSet.contains(v)) {
                     return true;
                 }
@@ -426,6 +426,20 @@ public class BoundSet implements ReductionResult {
             var.getBounds().markDirty();
         }
         return false;
+    }
+
+    /**
+     * Returns the variables on the left-hand side of the capture bounds in this bound set that
+     * capture a wildcard.
+     *
+     * @return the variables that capture a wildcard
+     */
+    public Set<Variable> getWildcardCaptureVariables() {
+        Set<Variable> result = new HashSet<>();
+        for (CaptureBound c : captures) {
+            result.addAll(c.getWildcardVariablesOnLHS());
+        }
+        return result;
     }
 
     /**
