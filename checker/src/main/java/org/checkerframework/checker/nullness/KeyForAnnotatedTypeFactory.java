@@ -48,6 +48,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 
+/** The annotated type factory for the Key For Checker. */
 public class KeyForAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
                 KeyForValue, KeyForStore, KeyForTransfer, KeyForAnalysis> {
@@ -255,32 +256,62 @@ public class KeyForAnnotatedTypeFactory
                 getSupportedTypeQualifiers(), processingEnv, KeyForAnnotatedTypeFactory.this);
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.containsKey}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.get}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.put}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapPut, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.containsKey}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Node node) {
         return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.get}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.put}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Node node) {
         return NodeUtils.isMethodInvocation(node, mapPut, getProcessingEnv());
     }
