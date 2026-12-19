@@ -1,5 +1,6 @@
-// An extends clause that passes a type variable with a written qualifier, as `Base<@NonNull X>`,
-// constrains only that copy of X. An override whose receiver narrows X itself is reported.
+// An extends clause that passes a nullable type variable with a narrower qualifier, as
+// `Base<@NonNull X>`, constrains only that copy of X. An override whose receiver narrows X itself
+// is reported.
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -71,5 +72,44 @@ public class EisopIssue2420 {
         @Override
         // :: error: (override.receiver.invalid)
         void poke(BothWrong<@NonNull X> this) {}
+    }
+
+    // Through a class in between.
+    static class Mid<Y extends @Nullable Object> extends Base<@NonNull Y> {}
+
+    static class Leaf<X extends @Nullable Object> extends Mid<X> {
+        @Override
+        // :: error: (override.receiver.invalid)
+        void poke(Leaf<@NonNull X> this) {}
+    }
+
+    static class Mid2<Y extends @Nullable Object> extends Base<Y> {}
+
+    static class Leaf2<X extends @Nullable Object> extends Mid2<@NonNull X> {
+        @Override
+        // :: error: (override.receiver.invalid)
+        void poke(Leaf2<@NonNull X> this) {}
+    }
+
+    static class Leaf3<X extends @Nullable Object> extends Mid2<X> {
+        @Override
+        void poke(Leaf3<@NonNull X> this) {}
+    }
+
+    // Through an implements clause.
+    interface I<Z extends @Nullable Object> {
+        void poke(I<@NonNull Z> this);
+    }
+
+    static class Impl<X extends @Nullable Object> implements I<@NonNull X> {
+        @Override
+        // :: error: (override.receiver.invalid)
+        public void poke(Impl<@NonNull X> this) {}
+    }
+
+    // For a non-null X, `@NonNull X` is X as in the type of this, so it pins X.
+    static class NonNullBound<X extends Object> extends Base<@NonNull X> {
+        @Override
+        void poke(NonNullBound<@NonNull X> this) {}
     }
 }

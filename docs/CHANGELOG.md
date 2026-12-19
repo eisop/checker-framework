@@ -686,7 +686,7 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
 An override whose receiver narrows a type argument that the extends or implements clause passes
-only with a written qualifier, as `void poke(ListC<@NonNull X> this)` in
+only with a narrower qualifier, as `void poke(ListC<@NonNull X> this)` in
 `class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
 constrains only `@NonNull X`, not `X`.
 

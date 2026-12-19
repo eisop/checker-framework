@@ -6200,9 +6200,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          *   <li>It equals the overridden receiver's type argument at every position that pins it,
          *       and at least one position does. A position of the overrider's class viewed as the
          *       overridden class pins a type parameter if its argument is the type variable as in
-         *       the type of this. An argument with a written qualifier, as in {@code extends
-         *       Parent<@NonNull E>}, does not pin {@code E}: the overridden receiver then
-         *       constrains only {@code @NonNull E}, not {@code E}.
+         *       the type of this. An argument that differs from it, as {@code @NonNull E} in {@code
+         *       extends Parent<@NonNull E>} for a nullable {@code E}, does not pin {@code E}: the
+         *       overridden receiver then constrains only {@code @NonNull E}, not {@code E}.
          * </ol>
          *
          * A type parameter that nothing pins is fixed by nothing, so any annotation on it that the
@@ -6252,8 +6252,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                             overriddenReceiver.getTypeArguments();
                     boolean pinned = false;
                     for (int j = 0; j < pinningArgs.size(); j++) {
-                        // In the extends or implements clause, only the type variable itself
-                        // pins it: an argument such as `@NonNull X` fixes only that copy of X.
+                        // In the extends or implements clause, only the type variable as in the
+                        // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
+                        // fixes only that copy of X.
                         boolean pinsHere =
                                 isReceiver
                                         ? isTypeVariableFor(pinningArgs.get(j), params.get(i))
