@@ -685,6 +685,12 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+A generic record pattern without type arguments, as `L(var v)`, that is matched against a value
+whose type is a parameterized supertype of the record, as `S<@Nullable String>` for
+`record L<T>(T v) implements S<T>`, gets its type arguments from that supertype, as javac infers
+them. Previously the checkers used the declaration of the record and could miss errors for the
+pattern variables.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -876,6 +882,7 @@ eisop#2942
 eisop#2943
 eisop#2945
 eisop#2984
+eisop#3003
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
