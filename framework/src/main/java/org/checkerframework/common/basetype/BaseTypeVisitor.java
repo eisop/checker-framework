@@ -6198,7 +6198,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          *       type of this, from {@link AnnotatedTypeFactory#getSelfType(TypeElement)}, accepts
          *       every instance of the class, so it cannot narrow the overridden receiver.
          *   <li>It equals the overridden receiver's type argument at every position that pins it,
-         *       and at least one position does.
+         *       and at least one position does. For the receiver's own type arguments, a position
+         *       of the overrider's class viewed as the overridden class, through every class in
+         *       between, pins a type parameter if its argument is the type variable as in the type
+         *       of this. An argument that differs from it, as {@code @NonNull E} or
+         *       {@code @Nullable E} in {@code extends Parent<@NonNull E>} or {@code extends
+         *       Parent<@Nullable E>} for a nullable {@code E}, does not pin {@code E}: the
+         *       overridden receiver then constrains only that type, not {@code E}. This is
+         *       conservative if no instance of the overrider's class is an instance of the
+         *       overridden receiver's type, as for {@code Parent<@NonNull E>} and a class that
+         *       extends {@code Parent<@Nullable E>}. For the type arguments of an enclosing type,
+         *       the position of the type parameter in the overridden receiver's enclosing type of
+         *       the same class pins it.
          * </ol>
          *
          * A type parameter that nothing pins is fixed by nothing, so any annotation on it that the
@@ -6215,6 +6226,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The overrider's class viewed as the overridden class, such as Parent<E>.
             AnnotatedDeclaredType seen =
                     AnnotatedTypes.asSuper(atypeFactory, overriderType, overriddenType);
+            List<? extends AnnotatedTypeMirror> overriddenArgs =
+                    overriddenReceiver.getTypeArguments();
             boolean isReceiver = true;
             for (AnnotatedDeclaredType type = overriderReceiver;
                     type != null;
@@ -6230,12 +6243,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 ? seen
                                 : AnnotatedTypes.enclosingTypeOfClass(
                                         overriddenReceiver.getEnclosingType(), typeElt);
+                List<? extends AnnotatedTypeMirror> selfArgs =
+                        atypeFactory.getSelfType(typeElt).getTypeArguments();
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
-                    if (isTypeVariableFor(arg, params.get(i))
-                            && isEqualType(
-                                    arg,
-                                    atypeFactory.getSelfType(typeElt).getTypeArguments().get(i))) {
+                    if (isSelfTypeArgument(arg, params.get(i), selfArgs.get(i))) {
                         // The type of "this" accepts every instance of the class.
                         continue;
                     }
@@ -6244,13 +6256,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                         return false;
                     }
                     List<? extends AnnotatedTypeMirror> pinningArgs = pinning.getTypeArguments();
-                    List<? extends AnnotatedTypeMirror> overriddenArgs =
-                            overriddenReceiver.getTypeArguments();
                     boolean pinned = false;
                     for (int j = 0; j < pinningArgs.size(); j++) {
+                        // In the extends or implements clause, only the type variable as in the
+                        // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
+                        // constrains only `@NonNull X`.  An enclosing type is pinned positionally.
                         boolean pinsHere =
                                 isReceiver
-                                        ? isTypeVariableFor(pinningArgs.get(j), params.get(i))
+                                        ? isSelfTypeArgument(
+                                                pinningArgs.get(j), params.get(i), selfArgs.get(i))
                                         : j == i;
                         if (pinsHere) {
                             pinned = true;
@@ -6281,19 +6295,26 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         /**
-         * Returns true if {@code typeArg} is the type variable for {@code param}, with or without a
-         * primary annotation.
+         * Returns true if {@code typeArg} is the type variable for {@code param} as it is in the
+         * type of this, {@code selfArg}: a primary annotation that differs from that of {@code
+         * selfArg}, as in {@code @NonNull E} for a nullable {@code E}, makes it a different type.
          *
          * @param typeArg a type argument
          * @param param a type parameter
-         * @return true if {@code typeArg} is a type variable for {@code param}
+         * @param selfArg the type argument for {@code param} in the type of this
+         * @return true if {@code typeArg} is the type variable for {@code param} as in the type of
+         *     this
          */
-        private boolean isTypeVariableFor(AnnotatedTypeMirror typeArg, TypeParameterElement param) {
+        private boolean isSelfTypeArgument(
+                AnnotatedTypeMirror typeArg,
+                TypeParameterElement param,
+                AnnotatedTypeMirror selfArg) {
             return typeArg.getKind() == TypeKind.TYPEVAR
                     && ((AnnotatedTypeVariable) typeArg)
                             .getUnderlyingType()
                             .asElement()
-                            .equals(param);
+                            .equals(param)
+                    && isEqualType(typeArg, selfArg);
         }
 
         /**
@@ -6858,7 +6879,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     // methodType.getElement() is not necessarily the same method as methodTree, so
                     // viewpoint-adapt it to methodTree.
                     return ViewpointAdaptJavaExpression.viewpointAdapt(
-                            javaExpr.atMethodBody(methodTree), thisOfMethodTree);
+                            javaExpr.atMethodBody(methodTree),
+                            thisOfMethodTree,
+                            null,
+                            ElementUtils.enclosingTypeElement(methodType.getElement()));
                 };
 
         Set<Pair<JavaExpression, AnnotationMirror>> result =
