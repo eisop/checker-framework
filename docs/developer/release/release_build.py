@@ -331,6 +331,9 @@ def reflow_closed_issues(changelog: Path, version: str) -> None:
     if issues is None:
         return
     numbers = [issue.rstrip(",.") for issue in issues.group(1).split()]
+    numbers = [number for number in numbers if number]
+    if not numbers:
+        return
     filled = textwrap.fill(
         ", ".join(numbers) + ".", width=100, break_long_words=False, break_on_hyphens=False
     )

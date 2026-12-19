@@ -104,9 +104,10 @@ def check_tools(tools: list[str]) -> None:
 def ci_passed(commit: str) -> tuple[bool, list[str]]:
     """Return whether CI passed on the given commit, and a description of each CI run on it.
 
-    A run passed if it succeeded, or if every job in it succeeded or was skipped except "otheros"
-    jobs that were cancelled: GitHub cancels the macOS job of about half of the runs for lack of
-    runners, which makes the whole run fail.
+    A run passed if it succeeded, or if every job in it succeeded or was skipped except macOS
+    "otheros" jobs that were cancelled before they started: GitHub cancels the macOS job of about
+    half of the runs for lack of runners, which makes the whole run fail.  Such a run does not count
+    if an "otheros" job failed in another run on the commit.
 
     Args:
         commit: the SHA of a commit
@@ -124,6 +125,23 @@ def ci_passed(commit: str) -> tuple[bool, list[str]]:
         or "[]"
     )
     states = [f"{run.get('status')} {run.get('conclusion') or ''} {run.get('url')}" for run in runs]
+
+    def is_otheros(job: dict) -> bool:
+        return job.get("name", "").startswith("otheros")
+
+    def passed_or_unstarted_macos(job: dict) -> bool:
+        if job.get("conclusion") in ("success", "skipped"):
+            return True
+        # A job that GitHub cancelled for lack of a runner has no steps.
+        return (
+            job.get("conclusion") == "cancelled"
+            and is_otheros(job)
+            and job.get("name", "").endswith("macos-latest")
+            and not job.get("steps")
+        )
+
+    without_macos = None
+    otheros_failed = False
     for run in runs:
         if run.get("conclusion") == "success":
             return True, states
@@ -138,12 +156,14 @@ def ci_passed(commit: str) -> tuple[bool, list[str]]:
             )
             or "[]"
         )
-        if jobs and all(
-            job.get("conclusion") in ("success", "skipped")
-            or (job.get("conclusion") == "cancelled" and job.get("name", "").startswith("otheros"))
-            for job in jobs
-        ):
-            return True, states
+        failed = ("failure", "timed_out")
+        if any(is_otheros(job) and job.get("conclusion") in failed for job in jobs):
+            otheros_failed = True
+        if without_macos is None and jobs and all(passed_or_unstarted_macos(job) for job in jobs):
+            without_macos = run
+    if without_macos is not None and not otheros_failed:
+        print(f"CI passed on {commit}, but the macOS job did not run: {without_macos.get('url')}")
+        return True, states
     return False, states
 
 
