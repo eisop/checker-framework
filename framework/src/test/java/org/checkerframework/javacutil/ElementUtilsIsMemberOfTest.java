@@ -197,8 +197,9 @@ public class ElementUtilsIsMemberOfTest {
 
     /**
      * Tests that {@link ElementUtils#isMemberOf} agrees with javac's {@code Symbol.isMemberOf} for
-     * every member of the test classes and of {@code Object} other than constructors, which are not
-     * members (JLS 8.2) but which javac treats as members.
+     * every member of the test classes and of {@code Object} other than constructors and
+     * initializers, which are not members (JLS 8.2) but which javac treats as members. Some JDKs
+     * give {@code Object} a static initializer.
      */
     @Test
     public void testAgreesWithJavac() {
@@ -219,7 +220,10 @@ public class ElementUtilsIsMemberOfTest {
         int compared = 0;
         for (TypeElement declaring : types) {
             for (Element member : declaring.getEnclosedElements()) {
-                if (member.getKind() == ElementKind.CONSTRUCTOR) {
+                ElementKind kind = member.getKind();
+                if (kind == ElementKind.CONSTRUCTOR
+                        || kind == ElementKind.STATIC_INIT
+                        || kind == ElementKind.INSTANCE_INIT) {
                     continue;
                 }
                 for (TypeElement type : types) {
