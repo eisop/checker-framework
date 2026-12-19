@@ -430,11 +430,9 @@ public class NullnessNoInitTransfer
         // containsKey returns true is non-null.
         if (nullnessTypeFactory.isMapContainsKey(n)
                 && isKeyTypeNonNull(nullnessTypeFactory.getReceiverType(tree))) {
+            // For a regular result, getElseStore returns a copy of the store.
             NullnessNoInitStore thenStore = result.getThenStore();
             NullnessNoInitStore elseStore = result.getElseStore();
-            if (thenStore == elseStore) {
-                thenStore = thenStore.copy();
-            }
             makeNonNull(thenStore, n.getArgument(0));
             result = new ConditionalTransferResult<>(result.getResultValue(), thenStore, elseStore);
         }
