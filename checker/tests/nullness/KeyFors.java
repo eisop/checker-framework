@@ -95,8 +95,6 @@ public class KeyFors {
             addNode(parent);
             @SuppressWarnings("cast.unsafe")
             @KeyFor("childMap") T parent2 = (@KeyFor("childMap") T) parent;
-            // T may be null, and a HashMap returns null for a null argument that is not a key.
-            // :: error: (assignment.type.incompatible)
             @NonNull List<@KeyFor("childMap") T> l = childMap.get(parent2);
         }
 

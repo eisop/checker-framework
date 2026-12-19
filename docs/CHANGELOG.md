@@ -696,10 +696,11 @@ only with a different qualifier, as `void poke(ListC<@NonNull X> this)` in
 `class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
 constrains only `@NonNull X`, not `X`.
 
-The Nullness Checker treats the result of `get` on a map as non-null for a `@KeyFor` key only if
-the key is non-null. A `@KeyFor` value may be null, and a map such as `HashMap` returns null for a
-null argument that is not a key, so `hm.get(dq.poll())` for a `Deque<@KeyFor("hm") String> dq` was
-accepted and threw a `NullPointerException`.
+For a map whose key type is non-null, such as `HashMap<String, Integer>`, the Nullness Checker
+treats the result of `get` as non-null for a `@KeyFor` argument only if the argument is non-null.
+A null can have a `@KeyFor` type without being a key, so `hm.get(dq.poll())` for a
+`Deque<@KeyFor("hm") String> dq` was accepted and threw a `NullPointerException`. After
+`m.containsKey(k)` returns true on such a map, `k` is non-null.
 
 ### Implementation details
 
