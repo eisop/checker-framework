@@ -112,4 +112,47 @@ public class EisopIssue2420 {
         @Override
         void poke(NonNullBound<@NonNull X> this) {}
     }
+
+    // A wider qualifier in the clause does not pin X either: a call through Base<@Nullable Data>
+    // reaches a Widen<@NonNull Data>, whose field must not become null.
+    static class WideBase<Z extends @Nullable Object> {
+        void wide(WideBase<@Nullable Z> this) {}
+    }
+
+    static class Widen<X extends @Nullable Object> extends WideBase<@Nullable X> {
+        X elem;
+
+        Widen(X elem) {
+            this.elem = elem;
+        }
+
+        @Override
+        // :: error: (override.receiver.invalid)
+        void wide(Widen<@Nullable X> this) {
+            this.elem = null;
+        }
+    }
+
+    static class WidenOk<X extends @Nullable Object> extends WideBase<X> {
+        @Override
+        void wide(WidenOk<@Nullable X> this) {}
+    }
+
+    // A generic inner class: the receiver's own type arguments are checked the same way.
+    static class Outer<T extends @Nullable Object> {
+        class A<Z extends @Nullable Object> {
+            void m(Outer<T>.A<@NonNull Z> this) {}
+        }
+
+        class B<X extends @Nullable Object> extends A<@NonNull X> {
+            @Override
+            // :: error: (override.receiver.invalid)
+            void m(Outer<T>.B<@NonNull X> this) {}
+        }
+
+        class B2<X extends @Nullable Object> extends A<X> {
+            @Override
+            void m(Outer<T>.B2<@NonNull X> this) {}
+        }
+    }
 }

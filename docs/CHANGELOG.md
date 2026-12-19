@@ -691,8 +691,8 @@ superclass hides, is the `this` of the innermost enclosing class of which it is 
 javac.  In an inner class that extends its enclosing class, this removes false errors about flow
 refinements, pre- and postconditions, and the initialization of the receiver.
 
-An override whose receiver narrows a type argument that the extends or implements clause passes
-only with a narrower qualifier, as `void poke(ListC<@NonNull X> this)` in
+An override whose receiver annotates a type argument that the extends or implements clause passes
+only with a different qualifier, as `void poke(ListC<@NonNull X> this)` in
 `class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
 constrains only `@NonNull X`, not `X`.
 

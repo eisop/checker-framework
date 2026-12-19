@@ -6198,11 +6198,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          *       type of this, from {@link AnnotatedTypeFactory#getSelfType(TypeElement)}, accepts
          *       every instance of the class, so it cannot narrow the overridden receiver.
          *   <li>It equals the overridden receiver's type argument at every position that pins it,
-         *       and at least one position does. A position of the overrider's class viewed as the
-         *       overridden class pins a type parameter if its argument is the type variable as in
-         *       the type of this. An argument that differs from it, as {@code @NonNull E} in {@code
-         *       extends Parent<@NonNull E>} for a nullable {@code E}, does not pin {@code E}: the
-         *       overridden receiver then constrains only {@code @NonNull E}, not {@code E}.
+         *       and at least one position does. For the receiver's own type arguments, a position
+         *       of the overrider's class viewed as the overridden class, through every class in
+         *       between, pins a type parameter if its argument is the type variable as in the type
+         *       of this. An argument that differs from it, as {@code @NonNull E} or
+         *       {@code @Nullable E} in {@code extends Parent<@NonNull E>} or {@code extends
+         *       Parent<@Nullable E>} for a nullable {@code E}, does not pin {@code E}: the
+         *       overridden receiver then constrains only that type, not {@code E}. This is
+         *       conservative if no instance of the overrider's class is an instance of the
+         *       overridden receiver's type, as for {@code Parent<@NonNull E>} and a class that
+         *       extends {@code Parent<@Nullable E>}. For the type arguments of an enclosing type,
+         *       the position of the type parameter in the overridden receiver's enclosing type of
+         *       the same class pins it.
          * </ol>
          *
          * A type parameter that nothing pins is fixed by nothing, so any annotation on it that the
@@ -6253,7 +6260,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     for (int j = 0; j < pinningArgs.size(); j++) {
                         // In the extends or implements clause, only the type variable as in the
                         // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
-                        // constrains only `@NonNull X`.
+                        // constrains only `@NonNull X`.  An enclosing type is pinned positionally.
                         boolean pinsHere =
                                 isReceiver
                                         ? isSelfTypeArgument(
