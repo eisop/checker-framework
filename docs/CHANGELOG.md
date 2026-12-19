@@ -685,6 +685,12 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The implicit receiver of an unqualified access to a field or method that a class does not inherit,
+such as a private member, a member with package access in another package, or a field that a
+superclass hides, is the `this` of the innermost enclosing class of which it is a member, as in
+javac.  In an inner class that extends its enclosing class, this removes false errors about flow
+refinements, pre- and postconditions, and the initialization of the receiver.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -695,6 +701,12 @@ innermost class that encloses the tree to the new overloads
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
 gives it.
+
+New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
+
+A new overload of `ViewpointAdaptJavaExpression.viewpointAdapt` takes the class whose member's
+declaration the adapted expression belongs to, so that the `this` of a class that encloses it is
+not replaced by the receiver, also if it is a superclass of the receiver's class.
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
@@ -875,6 +887,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2974
 eisop#2984
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
