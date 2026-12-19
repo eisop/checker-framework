@@ -112,10 +112,13 @@ public class FieldAccess extends JavaExpression {
             return true;
         }
 
+        // `super.f` is `this.f`.  The `this` of two different classes are different objects, also
+        // if
+        // one class extends the other.
         return (fa.getReceiver() instanceof SuperReference
-                        || fa.getReceiver() instanceof ThisReference)
-                && (this.getReceiver() instanceof SuperReference
-                        || this.getReceiver() instanceof ThisReference);
+                        && this.getReceiver() instanceof ThisReference)
+                || (fa.getReceiver() instanceof ThisReference
+                        && this.getReceiver() instanceof SuperReference);
     }
 
     /** Cache the hashCode. Recomputed if zero. */

@@ -674,7 +674,8 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 to no type parameter of the class.
 
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
-`this`, and vice versa: the two `this` references denote different objects.
+`this`, and vice versa: the two `this` references denote different objects.  The same now holds
+for a field access, as `Outer.this.f` and `this.f` in an inner class that extends `Outer`.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -694,7 +695,8 @@ innermost class that encloses the tree to the new overloads
 `atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
-gives it.
+gives it.  A `FieldAccess` through the `this` of one class does not equal one through the `this`
+of another class; one through `super` still equals one through `this`.
 
 In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
 labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
