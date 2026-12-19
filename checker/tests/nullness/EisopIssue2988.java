@@ -29,6 +29,20 @@ class EisopIssue2988<@KeyForBottom T> {
         };
     }
 
+    T conditional(boolean b, T p, T q) {
+        T r = b ? p : q;
+        return r;
+    }
+
+    T tryFinally(T p) {
+        T r;
+        try {
+            r = p;
+        } finally {
+        }
+        return r;
+    }
+
     class Inner {
         T inner(T p) {
             T r = p;
@@ -39,6 +53,16 @@ class EisopIssue2988<@KeyForBottom T> {
     static <@KeyForBottom U> U method(U p) {
         U r = p;
         return r;
+    }
+
+    static <@KeyForBottom U> Supplier<U> localClass(U p) {
+        class L implements Supplier<U> {
+            public U get() {
+                U r = p;
+                return r;
+            }
+        }
+        return new L();
     }
 
     static Map<String, Integer> m = new HashMap<>();
