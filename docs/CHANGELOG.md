@@ -127,18 +127,19 @@ generic method.
 Type argument inference no longer crashes on a method reference whose type before `::` is a raw
 type, such as `args.map(Arg::get).toArray(String[]::new)` for a `Stream<Arg>`. As in `javac`, the
 return type of the referenced method is erased, and the enclosing invocation is not an unchecked
-invocation unless that erased type needs an unchecked conversion. The type arguments of the raw
-type are their bounds, as for an invocation of the method on the raw type: with a `Stream<Arg>` for
+invocation unless that erased type needs an unchecked conversion. The type arguments of the raw type
+are their bounds, as for an invocation of the method on the raw type: with a `Stream<Arg>` for
 `interface Arg<T> { T get(); }`, the Nullness Checker types `args.map(Arg::get)` as
-`Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports `Function<Arg,
-Object> f = Arg::get`.
+`Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports
+`Function<Arg, Object> f = Arg::get`.
 
 Type argument inference no longer crashes or infers `Object` for nested `Collectors` with lambdas,
-such as `groupingBy(e -> e, groupingBy(it -> it))`, `groupingBy(a -> a.list(), mapping(a -> a.get(),
-toList()))`, or `collectingAndThen` and `partitioningBy` with `mapping`, nor for an F-bounded type
-parameter in a captured return type with a target type. As in `javac`, a type argument that is not a
-wildcard does not make its capture variable depend on the other type arguments, so the variables of
-the other type arguments are not resolved before the lambdas are.
+such as `groupingBy(e -> e, groupingBy(it -> it))`,
+`groupingBy(a -> a.list(), mapping(a -> a.get(), toList()))`, or `collectingAndThen` and
+`partitioningBy` with `mapping`, nor for an F-bounded type parameter in a captured return type with
+a target type. As in `javac`, a type argument that is not a wildcard does not make its capture
+variable depend on the other type arguments, so the variables of the other type arguments are not
+resolved before the lambdas are.
 
 The checkers no longer crash or report false errors on the members of an inner class that extends
 its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
@@ -157,16 +158,16 @@ different qualifiers on its type arguments than the enclosing type of the superc
 instance creation, this check does not need `-AcheckEnclosingExpr`.
 
 A lambda expression or a method reference that is an operand of a conditional expression gets the
-target type of the conditional expression, and a lambda expression or method reference result of
-a conditional or switch expression is checked against the target type. This removes false
-`argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible`
-errors, as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
+target type of the conditional expression, and a lambda expression or method reference result of a
+conditional or switch expression is checked against the target type. This removes false
+`argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible` errors,
+as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
 `Supplier<List<@Nullable String>>`. An error for such a conditional or switch expression is now
 reported at the result expression that is not compatible with the target type. The body of such a
 lambda expression and the receiver of such a method reference are now checked against the target
-type, which can report new errors, as for `Function<@Nullable String, Integer> f = b ?
-String::length : s -> 1;`. A parenthesized lambda expression or method reference argument no longer
-gets a false `argument.type.incompatible` error.
+type, which can report new errors, as for
+`Function<@Nullable String, Integer> f = b ? String::length : s -> 1;`. A parenthesized lambda
+expression or method reference argument no longer gets a false `argument.type.incompatible` error.
 
 A switch expression is treated like a conditional expression in three more places:
 
@@ -240,8 +241,8 @@ parameter of type `Function<T, Collector<Object, ? extends R, List<Object>>>`.
 Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
 instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
 
-Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass` for
-a `Function<Arg, Class<?>>`.
+Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass`
+for a `Function<Arg, Class<?>>`.
 
 Fixed a crash of type argument inference, or a false `type.arguments.not.inferred` or
 `methodref.return.invalid` error, for an unbound method reference to a member of an inner class of a
@@ -270,11 +271,11 @@ so does a constructor of `Inner`, also for an anonymous class.
 
 A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
 as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
-type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for `<U extends
-Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)` is now that
-of the superclass, independent of the type of `o`: it is erased if the superclass is a member of a
-raw type, and an `o` with other type arguments than the enclosing type of the superclass is
-reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
+type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for
+`<U extends Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)`
+is now that of the superclass, independent of the type of `o`: it is erased if the superclass is a
+member of a raw type, and an `o` with other type arguments than the enclosing type of the superclass
+is reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
 
 A bound method reference to a generic method whose receiver has a raw type, or a member type of a
 raw type, as `raw::id` for a `Box raw` and a method `<U> U id(U)` of `Box<T>`, now has the erased
@@ -395,7 +396,8 @@ A parenthesized literal is treated like the plain literal in these places:
 
 Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
 member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
-`Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of `Sub<A, B>`.
+`Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of
+`Sub<A, B>`.
 
 Fixed two crashes for a variable whose declared type names a member class through a class that
 inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
@@ -416,7 +418,8 @@ Fixed a crash of type argument inference for an unbound method reference whose t
 parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
 parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
 non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
-`app(listOfInteger, Collection<?>::iterator)` or `Comparator.comparing(Map.Entry<String, ?>::getKey)`.
+`app(listOfInteger, Collection<?>::iterator)` or
+`Comparator.comparing(Map.Entry<String, ?>::getKey)`.
 
 Type argument inference no longer crashes with "StructuralEqualityComparer: unexpected
 combination", or reports false errors, when it infers the least upper bound of two parameterized
@@ -440,8 +443,8 @@ An inner class instance creation whose enclosing instance was itself created thr
 instance of a type variable or intersection type, as `u.new Inner().new Deeper()` for
 `<U extends Outer<String>>`, now has the type arguments of the bound of the type variable, as
 `u.new Inner()` has. The Checker Framework used `javac`'s type of such a creation, which is a member
-type of a raw type, so the fields, constructors, and methods of `Deeper` had their erased types. This
-fixes false positives, such as a `dereference.of.nullable` error for the result of a method of
+type of a raw type, so the fields, constructors, and methods of `Deeper` had their erased types.
+This fixes false positives, such as a `dereference.of.nullable` error for the result of a method of
 `Deeper` that returns the type parameter of `Outer`, and missed errors, such as a `null` argument
 for a parameter of that type. Code that `javac` accepts only with an unchecked conversion, because
 it considers the creation raw, can now get errors, as for assigning a `Supplier<V>` of `Deeper` to a
@@ -454,10 +457,10 @@ conversion of a type that `javac` considers raw, no longer crashes the subtype c
 `AsSuperVisitor` error; the types are not subtypes. Likewise, type argument inference reports
 `type.arguments.not.inferred` instead of crashing for an invocation, constructor invocation, or
 method reference whose Java types do not fit the type arguments of an expression in it that `javac`
-considers raw but the Checker Framework does not, as `u.new Inner()` and `u.new Inner().new Deeper()`
-above. `javac` erases the generic methods of such an expression; an invocation of one as an argument
-of another generic method, as `id(u.new Inner().pick(x))`, no longer crashes with an
-`AssertionError`, and its type arguments are inferred.
+considers raw but the Checker Framework does not, as `u.new Inner()` and
+`u.new Inner().new Deeper()` above. `javac` erases the generic methods of such an expression; an
+invocation of one as an argument of another generic method, as `id(u.new Inner().pick(x))`, no
+longer crashes with an `AssertionError`, and its type arguments are inferred.
 
 Type argument inference uses the capture of the type before `::` of a method reference, as it does
 for the receiver of the equivalent method invocation in a lambda. This removes a false
@@ -558,10 +561,10 @@ errors or reported false positives for them.
 The explicit type arguments of a method or constructor invocation or of a method reference are now
 validated like other written types, as `Box<@Nullable String>` in `this.<Box<@Nullable String>>m()`
 for `Box<T extends @NonNull Object>`, which was accepted; this also reports other invalid types
-there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The explicit
-type arguments of a method reference are now checked against the bounds of the type parameters of
-the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the type before `::`,
-as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
+there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The
+explicit type arguments of a method reference are now checked against the bounds of the type
+parameters of the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the
+type before `::`, as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
 `Outer<Box<@Nullable String>>.Inner`, is validated with its enclosing type arguments also as an
 explicit type argument, before `::`, and in `instanceof`. For a constructor reference, as
 `@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
@@ -583,8 +586,9 @@ type no longer crashes when the type argument of the lub is a type variable with
 bound, as `X extends Object & Comparable<X>`.
 
 The annotations written in the explicit type arguments of a method or constructor invocation are now
-checked as elsewhere, as `from.greater.than.to` for `this.<@IntRange(from = 10, to = 0) Integer>m()`,
-`anno.on.irrelevant` for `this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
+checked as elsewhere, as `from.greater.than.to` for
+`this.<@IntRange(from = 10, to = 0) Integer>m()`, `anno.on.irrelevant` for
+`this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
 `new <@GuardSatisfied Object>C()`.
 
 Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
@@ -601,8 +605,8 @@ a `@Holding` method with this key, too, instead of `contracts.precondition.not.s
 
 The Value and Index Checkers no longer crash with "Invalid Range" for an `@IntRange` whose `from` is
 greater than its `to` on a non-integral type, as an unbounded wildcard in
-`List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they report
-`from.greater.than.to`, as elsewhere.
+`List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they
+report `from.greater.than.to`, as elsewhere.
 
 A method reference to a varargs method no longer crashes when a parameter of the function type that
 the varargs parameter is expanded to is incompatible with it, as `TwoNullable t = C::va` for
@@ -622,10 +626,10 @@ captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and no
 
 An invalid type is reported once instead of once per check that looks at it: in a cast or class
 instance creation that is the value of an assignment, argument, `return`, conditional operand,
-lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or `instanceof`
-pattern; and in a method return type, which was reported again for every `return` statement. The
-Interning Checker likewise reports `interned.object.creation` once for an object creation that is
-the value of an assignment, argument, or `return`.
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or
+`instanceof` pattern; and in a method return type, which was reported again for every `return`
+statement. The Interning Checker likewise reports `interned.object.creation` once for an object
+creation that is the value of an assignment, argument, or `return`.
 
 Type argument inference no longer crashes for a diamond or generic method invocation that is an
 argument of a generic method and has an erased generic method or constructor invocation as an
@@ -784,12 +788,13 @@ Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
 class is found.
 
-New method `QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType,
-AnnotatedExecutableType)` resolves polymorphic qualifiers of a member reference with the
-annotations written on the constructed type of a constructor reference. Its default implementation,
-and that of `AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override
-of that overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos`
-returns those annotations.
+New method
+`QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType, AnnotatedExecutableType)`
+resolves polymorphic qualifiers of a member reference with the annotations written on the
+constructed type of a constructor reference. Its default implementation, and that of
+`AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override of that
+overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos` returns
+those annotations.
 
 `NumberUtils.castNumbers` returns null, for an unknown value, instead of throwing an
 `UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
@@ -842,9 +847,11 @@ eisop#2771
 eisop#2772
 eisop#2775
 eisop#2776
+eisop#2780
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2801
 eisop#2804
 eisop#2805
 eisop#2806
