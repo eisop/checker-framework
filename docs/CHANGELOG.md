@@ -706,6 +706,10 @@ A null can have a `@KeyFor` type without being a key, so `hm.get(dq.poll())` for
 `Deque<@KeyFor("hm") String> dq` was accepted and threw a `NullPointerException`. After
 `m.containsKey(k)` returns true on such a map, `k` is non-null.
 
+A local variable whose type is a type variable with a `@KeyForBottom` lower bound, as `T r = p` in
+`class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
+returning it as a `T` is no longer a false `return.type.incompatible` error.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -908,6 +912,7 @@ eisop#2943
 eisop#2945
 eisop#2974
 eisop#2984
+eisop#2988
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
