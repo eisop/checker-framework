@@ -77,6 +77,24 @@ class MapGetNullKey {
         k.length();
     }
 
+    static class StringMap extends HashMap<String, Integer> {}
+
+    static StringMap sm = new StringMap();
+
+    void subclass(Deque<@KeyFor("MapGetNullKey.sm") String> dq, @Nullable String k) {
+        // :: error: (dereference.of.nullable)
+        sm.get(dq.poll()).intValue();
+        if (sm.containsKey(k)) {
+            k.length();
+        }
+    }
+
+    <M extends HashMap<String, Integer>> void typeVariableReceiver(
+            M m, Deque<@KeyFor("#1") String> dq) {
+        // :: error: (dereference.of.nullable)
+        m.get(dq.poll()).intValue();
+    }
+
     static HashMap<@Nullable String, Integer> nullKeys = new HashMap<>();
 
     void nullKeyContainsKey(@Nullable String k) {
