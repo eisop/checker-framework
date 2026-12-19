@@ -1235,8 +1235,8 @@ public class ElementUtils {
      *   <li>An interface has a member for each public instance method of {@code Object}.
      * </ul>
      *
-     * <p>A method is assumed not to be overridden on the way to {@code type}; this holds for the
-     * method that javac resolves for a use of a method name in {@code type}.
+     * <p>A method is assumed not to be overridden or hidden on the way to {@code type}; this holds
+     * for the method that javac resolves for a use of a method name in {@code type}.
      *
      * @param member a field, method, or member class
      * @param type a class or interface

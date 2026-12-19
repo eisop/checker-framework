@@ -1018,13 +1018,12 @@ public abstract class JavaExpression {
     public final JavaExpression atConstructorInvocation(
             NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
         JavaExpression receiverJe = getReceiver(newClassTree, enclosingType);
+        ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
-                        newClassTree,
-                        TreeUtils.elementFromUse(newClassTree),
-                        newClassTree.getArguments(),
-                        enclosingType);
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+                        newClassTree, constructor, newClassTree.getArguments(), enclosingType);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(constructor));
     }
 
     /**

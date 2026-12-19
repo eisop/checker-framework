@@ -1,4 +1,5 @@
-// The contracts of a method of an inner class that extends its enclosing class: an unqualified use
+// The contracts of a method or constructor of an inner class that extends its enclosing class: an
+// unqualified use
 // of a private member of the enclosing class in a contract denotes the enclosing instance, as at
 // the invocation, and is not replaced by the receiver.
 
@@ -109,5 +110,19 @@ public class EisopIssue2974Contracts {
                 needOwn();
             }
         }
+    }
+
+    class CtorInner extends EisopIssue2974Contracts {
+        @EnsuresNonNull("pm()")
+        CtorInner() {
+            if (pm() == null) {
+                throw new IllegalStateException();
+            }
+        }
+    }
+
+    void constructorPostcondition() {
+        new CtorInner();
+        pm().toString();
     }
 }
