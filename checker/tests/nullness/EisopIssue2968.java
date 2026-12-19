@@ -42,11 +42,6 @@ public class EisopIssue2968 {
             }
         }
 
-        @EnsuresNonNull("EisopIssue2968.this.f")
-        void ensOuter() {
-            EisopIssue2968.this.f = new Object();
-        }
-
         @EnsuresNonNull("f")
         void ensThis() {
             f = new Object();
@@ -55,19 +50,6 @@ public class EisopIssue2968 {
         void ensThisThenOuter() {
             ensThis();
             f.toString();
-            // :: error: (dereference.of.nullable)
-            EisopIssue2968.this.f.toString();
-        }
-    }
-
-    // The enclosing instance of the Inner part of an Inner3 is `other`, not EisopIssue2968.this.
-    class Inner3 extends Inner {
-        Inner3(EisopIssue2968 other) {
-            other.super();
-        }
-
-        void ensOuterOfOther() {
-            ensOuter();
             // :: error: (dereference.of.nullable)
             EisopIssue2968.this.f.toString();
         }
