@@ -6219,6 +6219,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The overrider's class viewed as the overridden class, such as Parent<E>.
             AnnotatedDeclaredType seen =
                     AnnotatedTypes.asSuper(atypeFactory, overriderType, overriddenType);
+            List<? extends AnnotatedTypeMirror> overriddenArgs =
+                    overriddenReceiver.getTypeArguments();
             boolean isReceiver = true;
             for (AnnotatedDeclaredType type = overriderReceiver;
                     type != null;
@@ -6238,8 +6240,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                         atypeFactory.getSelfType(typeElt).getTypeArguments();
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
-                    if (isTypeVariableFor(arg, params.get(i))
-                            && isEqualType(arg, selfArgs.get(i))) {
+                    if (isSelfTypeArgument(arg, params.get(i), selfArgs.get(i))) {
                         // The type of "this" accepts every instance of the class.
                         continue;
                     }
@@ -6248,17 +6249,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                         return false;
                     }
                     List<? extends AnnotatedTypeMirror> pinningArgs = pinning.getTypeArguments();
-                    List<? extends AnnotatedTypeMirror> overriddenArgs =
-                            overriddenReceiver.getTypeArguments();
                     boolean pinned = false;
                     for (int j = 0; j < pinningArgs.size(); j++) {
                         // In the extends or implements clause, only the type variable as in the
                         // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
-                        // fixes only that copy of X.
+                        // constrains only `@NonNull X`.
                         boolean pinsHere =
                                 isReceiver
-                                        ? isTypeVariableFor(pinningArgs.get(j), params.get(i))
-                                                && isEqualType(pinningArgs.get(j), selfArgs.get(i))
+                                        ? isSelfTypeArgument(
+                                                pinningArgs.get(j), params.get(i), selfArgs.get(i))
                                         : j == i;
                         if (pinsHere) {
                             pinned = true;
@@ -6289,19 +6288,26 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         /**
-         * Returns true if {@code typeArg} is the type variable for {@code param}, with or without a
-         * primary annotation.
+         * Returns true if {@code typeArg} is the type variable for {@code param} as it is in the
+         * type of this, {@code selfArg}: a primary annotation that differs from that of {@code
+         * selfArg}, as in {@code @NonNull E} for a nullable {@code E}, makes it a different type.
          *
          * @param typeArg a type argument
          * @param param a type parameter
-         * @return true if {@code typeArg} is a type variable for {@code param}
+         * @param selfArg the type argument for {@code param} in the type of this
+         * @return true if {@code typeArg} is the type variable for {@code param} as in the type of
+         *     this
          */
-        private boolean isTypeVariableFor(AnnotatedTypeMirror typeArg, TypeParameterElement param) {
+        private boolean isSelfTypeArgument(
+                AnnotatedTypeMirror typeArg,
+                TypeParameterElement param,
+                AnnotatedTypeMirror selfArg) {
             return typeArg.getKind() == TypeKind.TYPEVAR
                     && ((AnnotatedTypeVariable) typeArg)
                             .getUnderlyingType()
                             .asElement()
-                            .equals(param);
+                            .equals(param)
+                    && isEqualType(typeArg, selfArg);
         }
 
         /**
