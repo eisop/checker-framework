@@ -685,6 +685,10 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The checkers no longer crash when they compare the capture of a `? super` wildcard with a type
+variable that has no lower bound, as for an argument of a generic method whose type argument is
+inferred from both a `? super` wildcard and `null`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -876,6 +880,7 @@ eisop#2942
 eisop#2943
 eisop#2945
 eisop#2984
+eisop#3002
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
