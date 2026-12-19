@@ -45,7 +45,7 @@ import java.util.Set;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.Parameterizable;
 import javax.lang.model.element.TypeParameterElement;
 
 /** The annotated type factory for the Key For Checker. */
@@ -127,23 +127,22 @@ public class KeyForAnnotatedTypeFactory
     }
 
     /**
-     * Returns true if a type parameter of a class that encloses {@code method} has a lower bound
-     * other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>} or {@code class
-     * C<@KeyFor("m") T>}. A local variable whose type is such a type variable has the lower bound
-     * of the type variable only through the dataflow analysis; without it, the local variable has
-     * the default {@code @UnknownKeyFor}. A type parameter of the method itself with such a lower
-     * bound is written in the method, which makes the dataflow analysis of the method run anyway.
+     * Returns true if a type parameter of {@code method} or of a class or method that encloses it
+     * has a lower bound other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>} or
+     * {@code class C<@KeyFor("m") T>}. A local variable whose type is such a type variable has the
+     * lower bound of the type variable only through the dataflow analysis; without it, the local
+     * variable has the default {@code @UnknownKeyFor}.
      *
      * @param method a method
-     * @return true if a type parameter of a class that encloses {@code method} has a lower bound
-     *     other than {@code @UnknownKeyFor}
+     * @return true if a type parameter of {@code method} or of a class or method that encloses it
+     *     has a lower bound other than {@code @UnknownKeyFor}
      */
     private boolean hasKeyForLowerBound(ExecutableElement method) {
         for (Element e = method; e != null; e = e.getEnclosingElement()) {
-            if (!(e instanceof TypeElement)) {
+            if (!(e instanceof Parameterizable)) {
                 continue;
             }
-            for (TypeParameterElement typeParameter : ((TypeElement) e).getTypeParameters()) {
+            for (TypeParameterElement typeParameter : ((Parameterizable) e).getTypeParameters()) {
                 AnnotatedTypeVariable typeVariable =
                         (AnnotatedTypeVariable) getAnnotatedType(typeParameter);
                 AnnotationMirror lowerBound =

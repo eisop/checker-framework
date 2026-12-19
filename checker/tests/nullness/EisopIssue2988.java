@@ -65,6 +65,39 @@ class EisopIssue2988<@KeyForBottom T> {
         return new L();
     }
 
+    interface Id<@KeyForBottom X> {
+        X id(X x);
+    }
+
+    // The dataflow analysis considers a catch block unreachable if its try block cannot throw the
+    // exception, so a class in it does not get the store of the enclosing method.
+    static <@KeyForBottom U> Object unreachableLocalClass() {
+        try {
+        } catch (RuntimeException e) {
+            class L {
+                U id(U x) {
+                    U r = x;
+                    return r;
+                }
+            }
+            return new L();
+        }
+        return "";
+    }
+
+    static <@KeyForBottom U> Object unreachableAnonymousClass() {
+        try {
+        } catch (RuntimeException e) {
+            return new Id<U>() {
+                public U id(U x) {
+                    U r = x;
+                    return r;
+                }
+            };
+        }
+        return "";
+    }
+
     static Map<String, Integer> m = new HashMap<>();
 
     static void use(@KeyFor("EisopIssue2988.m") String k) {
