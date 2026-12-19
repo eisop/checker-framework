@@ -373,7 +373,10 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
      *   <li>Their bounds are equal
      * </ul>
      *
-     * Note: Primary annotations will be taken into account when the bounds are retrieved
+     * A lower bound that is the null type, which means no lower bound, differs from any other lower
+     * bound.
+     *
+     * <p>Note: Primary annotations will be taken into account when the bounds are retrieved
      *
      * <p>A reference to the same pair of type variables within their own bounds, such as the inner
      * {@code K} of {@code K extends Comparable<? super K>}, is equal: it denotes the type variables
@@ -399,6 +402,14 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
             }
         }
 
+        // A type variable without a lower bound, whose lower bound is the null type, differs from
+        // one with a lower bound, such as a captured type variable from a `? super` wildcard.
+        if ((type1.getLowerBound().getKind() == TypeKind.NULL)
+                != (type2.getLowerBound().getKind() == TypeKind.NULL)) {
+            visitHistory.put(type1, type2, currentTop, false);
+            return false;
+        }
+
         typeVarsBeingCompared.add(typeParam1);
         typeVarsBeingCompared.add(typeParam2);
         boolean result;
@@ -422,7 +433,10 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
      *   <li>Their bounds are equal
      * </ul>
      *
-     * Note: Primary annotations will be taken into account when the bounds are retrieved
+     * A lower bound that is the null type, which means no lower bound, differs from any other lower
+     * bound.
+     *
+     * <p>Note: Primary annotations will be taken into account when the bounds are retrieved
      */
     @Override
     public Boolean visitWildcard_Wildcard(
