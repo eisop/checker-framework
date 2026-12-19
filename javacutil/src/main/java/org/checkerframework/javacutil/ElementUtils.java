@@ -1357,7 +1357,7 @@ public class ElementUtils {
         Name name = member.getSimpleName();
         for (Element enclosed : type.getEnclosedElements()) {
             if ((isField ? enclosed.getKind().isField() : enclosed instanceof TypeElement)
-                    && enclosed.getSimpleName().equals(name)) {
+                    && enclosed.getSimpleName() == name) {
                 return true;
             }
         }
