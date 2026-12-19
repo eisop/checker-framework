@@ -706,6 +706,10 @@ A null can have a `@KeyFor` type without being a key, so `hm.get(dq.poll())` for
 `Deque<@KeyFor("hm") String> dq` was accepted and threw a `NullPointerException`. After
 `m.containsKey(k)` returns true on such a map, `k` is non-null.
 
+A local variable whose type is a type variable with a `@KeyForBottom` lower bound, as `T r = p` in
+`class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
+returning it as a `T` is no longer a false `return.type.incompatible` error.
+
 The type variable that type argument inference creates for the capture of a wildcard in the return
 type of a generic method has the lower bound of that capture, rather than the lower bound of the
 type parameter that it is inferred for. A call is now checked as if the result of the generic
@@ -919,6 +923,7 @@ eisop#2945
 eisop#2974
 eisop#2981
 eisop#2984
+eisop#2988
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
