@@ -11,6 +11,7 @@ import org.checkerframework.framework.test.TypecheckResult;
 import org.junit.runners.Parameterized.Parameters;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -38,6 +39,20 @@ public class CalledMethodsNoDelombokTest extends CheckerFrameworkPerDirectoryTes
     @Parameters
     public static String[] getTestDirs() {
         return new String[] {"calledmethods-nodelombok"};
+    }
+
+    /**
+     * Removes {@code -AajavaChecks}: Lombok adds members to the classes it changes, so their trees
+     * do not correspond to the source code that the ajava checks compare them with.
+     *
+     * @param previousOptions the options specified in the constructor
+     * @return {@code previousOptions} without {@code -AajavaChecks}
+     */
+    @Override
+    public List<String> customizeOptions(List<String> previousOptions) {
+        List<String> options = new ArrayList<>(previousOptions);
+        options.remove("-AajavaChecks");
+        return options;
     }
 
     /**

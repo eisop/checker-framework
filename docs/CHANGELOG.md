@@ -685,6 +685,10 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+On JDK 9 and later, a checker checks every class when an annotation processor that runs before it,
+such as Lombok, claims all annotations of the first round of annotation processing and a later round
+follows, as with Lombok. Previously the checker reported nothing for the classes of the first round.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -784,6 +788,7 @@ eisop#2398
 eisop#2446
 eisop#2524
 eisop#2555
+eisop#2635
 eisop#2691
 eisop#2692
 eisop#2693
