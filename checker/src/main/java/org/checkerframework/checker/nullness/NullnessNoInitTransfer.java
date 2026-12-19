@@ -347,7 +347,10 @@ public class NullnessNoInitTransfer
      *
      * <ul>
      *   <li>Given a call m.get(k), if k is @KeyFor("m") and m's value type is @NonNull, then the
-     *       result is @NonNull in the thenStore and elseStore of the transfer result.
+     *       result is @NonNull in the thenStore and elseStore of the transfer result. If m's key
+     *       type is @NonNull, k must also be non-null, because null is not a key of m.
+     *   <li>Given a call m.containsKey(k), if m's key type is @NonNull, then k is @NonNull in the
+     *       thenStore of the transfer result.
      * </ul>
      *
      * <p>Provided that q is of a type that implements interface java.util.Queue:
