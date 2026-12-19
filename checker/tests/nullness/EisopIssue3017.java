@@ -1,0 +1,93 @@
+// The inferred type arguments of a class instance creation with a diamond, and of a constructor
+// reference such as Clearer::new, are within the bounds of the type parameters of the class. Type
+// argument inference can infer a type variable whose lower bound is below the lower bound of the
+// type parameter. The anonymous-class case is in EisopIssue3017Anonymous.java.
+
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+import java.util.List;
+import java.util.function.Function;
+
+class EisopIssue3017 {
+    static class Box<E extends @Nullable Object> {
+        E val;
+
+        Box(E e) {
+            val = e;
+        }
+    }
+
+    // The lower bound of A is @Nullable, so the constructor may store null.
+    static class Clearer<@Nullable A extends @Nullable Object> {
+        Clearer(Box<A> b) {
+            b.val = null;
+        }
+    }
+
+    static class TwoParameters<B, @Nullable A extends @Nullable Object> {
+        TwoParameters(B b, Box<A> box) {}
+    }
+
+    static class Plain<A extends @Nullable Object> {
+        Plain(Box<A> b) {}
+    }
+
+    static class NonNullBound<A extends @NonNull Object> {
+        NonNullBound(A a) {}
+    }
+
+    static <@Nullable A extends @Nullable Object> void clear(Box<A> b) {}
+
+    void capture(Box<? extends @Nullable List<String>> p) {
+        // :: error: (type.argument.type.incompatible)
+        new Clearer<>(p);
+        // :: error: (type.argument.type.incompatible)
+        new TwoParameters<>("", p);
+        // :: error: (type.argument.type.incompatible)
+        clear(p);
+    }
+
+    <T extends @Nullable Object> void typeVariable(Box<T> p) {
+        // :: error: (type.argument.type.incompatible)
+        new Clearer<>(p);
+        // :: error: (type.argument.type.incompatible)
+        new Clearer<T>(p);
+    }
+
+    void otherCaptures(Box<? super String> s, Box<?> u) {
+        // :: error: (type.argument.type.incompatible)
+        new Clearer<>(s);
+        // :: error: (type.argument.type.incompatible)
+        new Clearer<>(u);
+    }
+
+    <T extends @Nullable Object> void constructorReference(Box<T> p) {
+        // :: error: (type.argument.type.incompatible)
+        Function<Box<T>, Object> f = Clearer::new;
+        // :: error: (type.argument.type.incompatible)
+        Function<Box<T>, Object> g = Clearer<T>::new;
+        Function<Box<@Nullable String>, Object> h = Clearer::new;
+    }
+
+    void constructorReferenceCapture(Box<? extends @Nullable List<String>> p) {
+        // :: error: (type.argument.type.incompatible)
+        Function<Box<? extends @Nullable List<String>>, Object> f = Clearer::new;
+    }
+
+    void nullable(Box<@Nullable List<String>> p) {
+        new Clearer<>(p);
+        new TwoParameters<>("", p);
+    }
+
+    void plain(Box<? extends @Nullable List<String>> p, Box<List<String>> q) {
+        new Plain<>(p);
+        new Plain<>(q);
+    }
+
+    void nonNull(String s, @Nullable String n) {
+        new NonNullBound<>(s);
+        // :: error: (type.arguments.not.inferred)
+        new NonNullBound<>(n);
+    }
+}
