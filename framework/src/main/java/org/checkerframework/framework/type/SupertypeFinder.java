@@ -189,7 +189,12 @@ final class SupertypeFinder {
                 }
             }
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            ClassTree classTree = atypeFactory.trees.getTree(typeElement);
+            // The header of an erased class tree does not have the type arguments of the
+            // supertypes, so use the element instead, as for a class without a tree.
+            ClassTree classTree =
+                    AnnotatedTypeFactory.isInTypeErasedClass(typeElement)
+                            ? null
+                            : atypeFactory.trees.getTree(typeElement);
             // Testing against enum and annotation. Ideally we can simply use element!
             if (classTree != null) {
                 supertypes.addAll(supertypesFromTree(type, classTree));
