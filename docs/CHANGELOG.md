@@ -685,11 +685,11 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
-The implicit receiver of an unqualified access to a private field or method, or to one with
-package access that a class in another package does not inherit, is the `this` of the innermost
-enclosing class of which it is a member, as in javac.  In an inner class that extends its enclosing
-class, this removes false errors about flow refinements, preconditions, and the initialization of
-the receiver.
+The implicit receiver of an unqualified access to a field or method that a class does not inherit,
+such as a private member, a member with package access in another package, or a field that a
+superclass hides, is the `this` of the innermost enclosing class of which it is a member, as in
+javac.  In an inner class that extends its enclosing class, this removes false errors about flow
+refinements, pre- and postconditions, and the initialization of the receiver.
 
 ### Implementation details
 
