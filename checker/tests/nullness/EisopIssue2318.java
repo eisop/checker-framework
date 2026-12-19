@@ -96,4 +96,26 @@ class EisopIssue2318 {
             x = other;
         }
     }
+
+    abstract static class FBounded<E extends Comparable<E>> implements Iterable<E> {}
+
+    // The bound of the capture mentions the capture; javac's type of x is Comparable<?>.
+    static void fBounded(FBounded<?> f) {
+        for (var x : f) {
+            x.toString();
+        }
+    }
+
+    static <T extends @Nullable Object> List<T> single(T t) {
+        throw new Error();
+    }
+
+    // The element type depends on the refinement of s; the loop variable is not checked against it.
+    static void refinedExpression(@Nullable String s) {
+        if (s != null) {
+            for (var x : single(s)) {
+                @Nullable String y = x;
+            }
+        }
+    }
 }

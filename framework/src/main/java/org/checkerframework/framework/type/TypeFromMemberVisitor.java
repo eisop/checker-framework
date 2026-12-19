@@ -52,10 +52,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
 
         // Create the ATM and add non-primary annotations
         AnnotatedTypeMirror result;
-        // Propagate initializer annotated type to variable if declared using var.
-        // Skip propagation of annotations when initializer can be null.
-        // E.g.
-        // for (var i : list) {}
+        // Propagate initializer annotated type to variable if declared using var.  A `var`
+        // variable without an initializer, as in `for (var i : list) {}`, is handled below.
         if (variableTree.getInitializer() != null
                 && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
             // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
@@ -432,6 +430,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             }
         }
         // javac's type of the variable is the upward projection of the type.
+        boolean isBound = false;
         while (type.getKind() != varKind) {
             if (type.getKind() == TypeKind.WILDCARD) {
                 type = ((AnnotatedWildcardType) type).getExtendsBound();
@@ -440,6 +439,13 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             } else {
                 return null;
             }
+            isBound = true;
+        }
+        if (isBound && type.containsCapturedTypes()) {
+            // A bound that mentions a capture, as `Comparable<capture>` for the capture of `?` in
+            // `C<?>` with `C<E extends Comparable<E>>`; javac projects it further, as to
+            // `Comparable<?>`.
+            return null;
         }
         type = type.deepCopy();
         // Let normal defaulting happen for the primary annotation, as for a variable with an

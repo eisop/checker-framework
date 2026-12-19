@@ -3147,7 +3147,8 @@ public final class TreeUtils {
         }
         // javac 25 does not record that a pattern variable is declared using `var`, and gives the
         // type that it synthesizes for it the start position of the declaration, which it records
-        // only for such a pattern variable.
+        // for such a pattern variable (and for a `var` local variable or lambda parameter, which
+        // are handled above).
         if (JCVARIABLEDECL_STARTPOS == null
                 || variableDecl.sym == null
                 || !ElementUtils.isBindingVariable(variableDecl.sym)) {
