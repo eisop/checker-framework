@@ -1,3 +1,5 @@
+// @below-java21-jdk-skip-test
+
 // Test case for EISOP issue #3003:
 // https://github.com/eisop/checker-framework/issues/3003
 
