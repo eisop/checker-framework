@@ -221,8 +221,12 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      *
      * <p>javac calls a processor in the first round only if another processor has not claimed all
      * annotations of that round, as Lombok does, so {@link #process} cannot rely on seeing the root
-     * elements of the first round. The classes that javac has entered include those of a source
-     * file that is not given to javac but found on the source path; they are not root elements.
+     * elements of the first round. This method runs at the first call of {@link #process}, so it
+     * helps only if there is a later round in which javac calls this processor, as Lombok forces.
+     * Classes generated in a round in which this processor was not called remain unregistered.
+     *
+     * <p>The classes that javac has entered include those of a source file that is not given to
+     * javac but found on the source path; they are not root elements.
      *
      * <p>Only called on JDK 9 and later, which have {@link Arguments#getFileObjects}.
      */
@@ -232,7 +236,7 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
         try {
             inputFiles = Arguments.instance(ctx).getFileObjects();
         } catch (IllegalStateException e) {
-            // javac 28 throws this if its arguments were never initialized, as when a tool
+            // javac 28 and later throw this if the arguments were never initialized, as when a tool
             // creates a JavaCompiler and calls its compile method directly. The root elements of
             // the first round are then all that this processor can know about.
             return;
