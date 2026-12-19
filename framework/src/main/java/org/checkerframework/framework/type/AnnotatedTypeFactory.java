@@ -6268,10 +6268,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     /**
      * Gets the declaration tree for the element, if the source is available.
      *
-     * <p>Returns null for an element in a class whose tree javac has already erased, because such a
-     * tree does not give the types written in the source code; see {@link
-     * #isInTypeErasedClass(Element)}.
-     *
      * <p>TODO: would be nice to move this to InternalUtils/TreeUtils.
      *
      * @param elt an element
