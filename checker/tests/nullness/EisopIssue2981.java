@@ -2,6 +2,7 @@
 // the lower bound of that capture, so the argument and the parameter types below are the same.
 
 import org.checkerframework.checker.nullness.qual.KeyForBottom;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
 import java.util.function.Function;
@@ -65,5 +66,30 @@ class EisopIssue2981 {
 
     void lambda() {
         Object o = mapColl(x -> gen());
+    }
+
+    // In the Nullness hierarchy, the capture of `@Nullable ? extends @Nullable List<T>` has a
+    // `@Nullable` lower bound.
+    static class NBox<E extends @Nullable Object> {
+        E get() {
+            throw new Error();
+        }
+    }
+
+    static <T> NBox<@Nullable ? extends @Nullable List<T>> exact() {
+        throw new Error();
+    }
+
+    static <A extends @Nullable Object> A getN(NBox<A> b) {
+        return b.get();
+    }
+
+    void exactWildcard() {
+        getN(exact());
+    }
+
+    void exactWildcardDereference() {
+        // :: error: (dereference.of.nullable)
+        getN(exact()).toString();
     }
 }
