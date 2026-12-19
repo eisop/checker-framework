@@ -685,6 +685,11 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+An override whose receiver narrows a type argument that the extends or implements clause passes
+only with a narrower qualifier, as `void poke(ListC<@NonNull X> this)` in
+`class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
+constrains only `@NonNull X`, not `X`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -781,6 +786,7 @@ eisop#2395
 eisop#2396
 eisop#2397
 eisop#2398
+eisop#2420
 eisop#2446
 eisop#2524
 eisop#2555

@@ -6198,7 +6198,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          *       type of this, from {@link AnnotatedTypeFactory#getSelfType(TypeElement)}, accepts
          *       every instance of the class, so it cannot narrow the overridden receiver.
          *   <li>It equals the overridden receiver's type argument at every position that pins it,
-         *       and at least one position does.
+         *       and at least one position does. A position of the overrider's class viewed as the
+         *       overridden class pins a type parameter if its argument is the type variable as in
+         *       the type of this. An argument that differs from it, as {@code @NonNull E} in {@code
+         *       extends Parent<@NonNull E>} for a nullable {@code E}, does not pin {@code E}: the
+         *       overridden receiver then constrains only {@code @NonNull E}, not {@code E}.
          * </ol>
          *
          * A type parameter that nothing pins is fixed by nothing, so any annotation on it that the
@@ -6230,12 +6234,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 ? seen
                                 : AnnotatedTypes.enclosingTypeOfClass(
                                         overriddenReceiver.getEnclosingType(), typeElt);
+                List<? extends AnnotatedTypeMirror> selfArgs =
+                        atypeFactory.getSelfType(typeElt).getTypeArguments();
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
                     if (isTypeVariableFor(arg, params.get(i))
-                            && isEqualType(
-                                    arg,
-                                    atypeFactory.getSelfType(typeElt).getTypeArguments().get(i))) {
+                            && isEqualType(arg, selfArgs.get(i))) {
                         // The type of "this" accepts every instance of the class.
                         continue;
                     }
@@ -6248,9 +6252,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                             overriddenReceiver.getTypeArguments();
                     boolean pinned = false;
                     for (int j = 0; j < pinningArgs.size(); j++) {
+                        // In the extends or implements clause, only the type variable as in the
+                        // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
+                        // fixes only that copy of X.
                         boolean pinsHere =
                                 isReceiver
                                         ? isTypeVariableFor(pinningArgs.get(j), params.get(i))
+                                                && isEqualType(pinningArgs.get(j), selfArgs.get(i))
                                         : j == i;
                         if (pinsHere) {
                             pinned = true;
