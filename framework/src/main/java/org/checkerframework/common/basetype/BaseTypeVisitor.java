@@ -6866,7 +6866,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     // methodType.getElement() is not necessarily the same method as methodTree, so
                     // viewpoint-adapt it to methodTree.
                     return ViewpointAdaptJavaExpression.viewpointAdapt(
-                            javaExpr.atMethodBody(methodTree), thisOfMethodTree);
+                            javaExpr.atMethodBody(methodTree),
+                            thisOfMethodTree,
+                            null,
+                            ElementUtils.enclosingTypeElement(methodType.getElement()));
                 };
 
         Set<Pair<JavaExpression, AnnotationMirror>> result =
