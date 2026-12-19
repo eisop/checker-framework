@@ -122,32 +122,28 @@ public class KeyForAnnotatedTypeFactory
     @Override
     protected boolean isFlowAnalysisRedundant(
             CFGMethod method, List<FieldInitialValue<KeyForValue>> fieldValues) {
-        return !hasKeyForLowerBound(TreeUtils.elementFromDeclaration(method.getMethod()))
-                && flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues);
+        return flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues)
+                && !hasKeyForLowerBound(TreeUtils.elementFromDeclaration(method.getMethod()));
     }
 
     /**
-     * Returns true if a type parameter of {@code method}, or of a class that encloses it, has a
-     * lower bound other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>}. A local
-     * variable whose type is such a type variable has the lower bound of the type variable only
-     * through the dataflow analysis; without it, the local variable has the default
-     * {@code @UnknownKeyFor}.
+     * Returns true if a type parameter of a class that encloses {@code method} has a lower bound
+     * other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>} or {@code class
+     * C<@KeyFor("m") T>}. A local variable whose type is such a type variable has the lower bound
+     * of the type variable only through the dataflow analysis; without it, the local variable has
+     * the default {@code @UnknownKeyFor}. A type parameter of the method itself with such a lower
+     * bound is written in the method, which makes the dataflow analysis of the method run anyway.
      *
      * @param method a method
-     * @return true if a type parameter of {@code method} or of an enclosing class has a lower bound
+     * @return true if a type parameter of a class that encloses {@code method} has a lower bound
      *     other than {@code @UnknownKeyFor}
      */
     private boolean hasKeyForLowerBound(ExecutableElement method) {
         for (Element e = method; e != null; e = e.getEnclosingElement()) {
-            List<? extends TypeParameterElement> typeParameters;
-            if (e instanceof ExecutableElement) {
-                typeParameters = ((ExecutableElement) e).getTypeParameters();
-            } else if (e instanceof TypeElement) {
-                typeParameters = ((TypeElement) e).getTypeParameters();
-            } else {
+            if (!(e instanceof TypeElement)) {
                 continue;
             }
-            for (TypeParameterElement typeParameter : typeParameters) {
+            for (TypeParameterElement typeParameter : ((TypeElement) e).getTypeParameters()) {
                 AnnotatedTypeVariable typeVariable =
                         (AnnotatedTypeVariable) getAnnotatedType(typeParameter);
                 AnnotationMirror lowerBound =

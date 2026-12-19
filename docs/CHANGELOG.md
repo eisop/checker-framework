@@ -686,8 +686,8 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
 A local variable whose type is a type variable with a `@KeyForBottom` lower bound, as `T r = p` in
-`class C<@KeyForBottom T>`, keeps that lower bound, so returning it as a `T` is no longer a false
-`return.type.incompatible` error.
+`class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
+returning it as a `T` is no longer a false `return.type.incompatible` error.
 
 ### Implementation details
 
