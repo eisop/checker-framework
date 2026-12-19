@@ -2300,7 +2300,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotatedTypeMirror iteratedType =
                 atypeFactory.getIterableElementType(tree.getExpression());
         boolean valid = validateTypeOf(tree.getVariable());
-        if (valid) {
+        // The type of a `var` variable without a written annotation is the element type, with the
+        // default primary annotation, as for a `var` variable with an initializer.
+        boolean isUnannotatedVar =
+                TreeUtils.isVariableTreeDeclaredUsingVar(tree.getVariable())
+                        && tree.getVariable().getModifiers().getAnnotations().isEmpty();
+        if (valid && !isUnannotatedVar) {
             commonAssignmentCheck(
                     var, iteratedType, tree.getExpression(), "enhancedfor.type.incompatible");
         }

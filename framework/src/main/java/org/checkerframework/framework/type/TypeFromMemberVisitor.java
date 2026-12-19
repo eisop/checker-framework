@@ -3,6 +3,7 @@ package org.checkerframework.framework.type;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
@@ -10,11 +11,14 @@ import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
@@ -48,10 +52,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
 
         // Create the ATM and add non-primary annotations
         AnnotatedTypeMirror result;
-        // Propagate initializer annotated type to variable if declared using var.
-        // Skip propagation of annotations when initializer can be null.
-        // E.g.
-        // for (var i : list) {}
+        // Propagate initializer annotated type to variable if declared using var.  A `var`
+        // variable without an initializer, as in `for (var i : list) {}`, is handled below.
         if (variableTree.getInitializer() != null
                 && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
             // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
@@ -63,6 +65,11 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // VariableTree#getType returns null for binding variables from a
             // DeconstructionPatternTree.
             result = f.type(variableTree);
+            AnnotatedTypeMirror varType =
+                    varTypeWithoutInitializer(variableTree, result.getKind(), f);
+            if (varType != null) {
+                result = varType;
+            }
         } else {
             // (variableTree.getType() does not include the annotation before the type, so those
             // are added to the type below).
@@ -399,5 +406,79 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return funcTypeParam;
         }
         return null;
+    }
+
+    /**
+     * Returns the type from which javac computes the type of {@code variableTree}, without its
+     * primary annotations. This is the type of an element of the expression of an enhanced for
+     * loop, or the type of the record component that a pattern variable is bound to. Returns null
+     * for another variable.
+     *
+     * @param variableTree a variable without an initializer that is declared using {@code var} or
+     *     has no type tree
+     * @param varKind the kind of javac's type of {@code variableTree}
+     * @param f the type factory
+     * @return the type from which javac computes the type of {@code variableTree}, or null
+     */
+    private static @Nullable AnnotatedTypeMirror varTypeWithoutInitializer(
+            VariableTree variableTree, TypeKind varKind, AnnotatedTypeFactory f) {
+        AnnotatedTypeMirror type = AnnotatedTypes.getRecordComponentType(f, variableTree);
+        if (type == null) {
+            type = enhancedForElementType(variableTree, f);
+            if (type == null) {
+                return null;
+            }
+        }
+        // javac's type of the variable is the upward projection of the type.
+        boolean isBound = false;
+        while (type.getKind() != varKind) {
+            if (type.getKind() == TypeKind.WILDCARD) {
+                type = ((AnnotatedWildcardType) type).getExtendsBound();
+            } else if (type.getKind() == TypeKind.TYPEVAR) {
+                type = ((AnnotatedTypeVariable) type).getUpperBound();
+            } else {
+                return null;
+            }
+            isBound = true;
+        }
+        if (isBound && type.containsCapturedTypes()) {
+            // A bound that mentions a capture, as `Comparable<capture>` for the capture of `?` in
+            // `C<?>` with `C<E extends Comparable<E>>`; javac projects it further, as to
+            // `Comparable<?>`.
+            return null;
+        }
+        type = type.deepCopy();
+        // Let normal defaulting happen for the primary annotation, as for a variable with an
+        // initializer.
+        type.clearAnnotations();
+        return type;
+    }
+
+    /**
+     * Returns the type of an element of the expression of the enhanced for loop whose variable is
+     * {@code variableTree}, or null if {@code variableTree} is not the variable of an enhanced for
+     * loop.
+     *
+     * @param variableTree a variable
+     * @param f the type factory
+     * @return the element type, or null
+     */
+    private static @Nullable AnnotatedTypeMirror enhancedForElementType(
+            VariableTree variableTree, AnnotatedTypeFactory f) {
+        TreePath path = f.getPath(variableTree);
+        if (path == null || path.getParentPath() == null) {
+            return null;
+        }
+        Tree parent = path.getParentPath().getLeaf();
+        if (!(parent instanceof EnhancedForLoopTree)) {
+            return null;
+        }
+        EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isLoopVariable = loop.getVariable() == variableTree;
+        if (!isLoopVariable) {
+            return null;
+        }
+        return f.getIterableElementType(loop.getExpression());
     }
 }

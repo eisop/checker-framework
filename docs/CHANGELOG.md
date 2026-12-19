@@ -685,6 +685,12 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+A variable declared using `var` without an initializer has the type arguments of the type that it
+is computed from, like a `var` variable with an initializer: the element type of the expression of
+an enhanced for loop, as in `for (var x : list)`, or the type of the record component that a pattern
+variable is bound to, as in `o instanceof Box(var x)`. Previously the type arguments were
+defaulted, which caused false positives and false negatives.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -774,6 +780,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#2318
 eisop#2390
 eisop#2392
 eisop#2393
@@ -832,6 +839,7 @@ eisop#2816
 eisop#2817
 eisop#2818
 eisop#2820
+eisop#2821
 eisop#2822
 eisop#2823
 eisop#2826

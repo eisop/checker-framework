@@ -1,0 +1,81 @@
+// @below-java21-jdk-skip-test
+
+// A pattern variable declared using `var` has the type of the record component that it is bound
+// to, including its type arguments, as does the variable of an enhanced for loop declared using
+// `var` whose element type is a member class type.
+
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+import java.util.List;
+
+class EisopIssue2821 {
+    static class Super<T extends @Nullable Object> {
+        class Inner {
+            T t() {
+                throw new Error();
+            }
+        }
+    }
+
+    static class Sub<A, B extends @Nullable Object> extends Super<B> {}
+
+    record Rec(Sub<Integer, @Nullable String>.Inner f) {}
+
+    record Rec2(Super<@Nullable String>.Inner f) {}
+
+    record P(List<@Nullable String> l) {}
+
+    record Q(List<String> l) {}
+
+    record Outer(P p) {}
+
+    void loops(
+            List<Sub<Integer, @Nullable String>.Inner> l, List<Super<@Nullable String>.Inner> l2) {
+        for (var e : l) {
+            // :: error: (dereference.of.nullable)
+            e.t().length();
+        }
+        for (var e : l2) {
+            // :: error: (dereference.of.nullable)
+            e.t().length();
+        }
+    }
+
+    void patterns(Object o) {
+        if (o instanceof Rec(var p)) {
+            // :: error: (dereference.of.nullable)
+            p.t().length();
+        }
+        if (o instanceof Rec2(var p)) {
+            // :: error: (dereference.of.nullable)
+            p.t().length();
+        }
+        if (o instanceof P(var l)) {
+            l.add(null);
+            // :: error: (assignment.type.incompatible)
+            List<@NonNull String> nonNull = l;
+            // :: error: (dereference.of.nullable)
+            l.get(0).length();
+        }
+        if (o instanceof Q(var l)) {
+            // :: error: (argument.type.incompatible)
+            l.add(null);
+            l.get(0).length();
+        }
+        if (o instanceof Outer(P(var l))) {
+            // :: error: (dereference.of.nullable)
+            l.get(0).length();
+        }
+    }
+
+    void inSwitch(Object o) {
+        switch (o) {
+            case P(var l) -> l.add(null);
+            case Q(var l) ->
+                    // :: error: (argument.type.incompatible)
+                    l.add(null);
+            default -> {}
+        }
+    }
+}
