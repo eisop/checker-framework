@@ -456,8 +456,8 @@ public abstract class JavaExpression {
      * Converts a javac {@link ExpressionTree} to a CF JavaExpression, as {@link
      * #fromTree(ExpressionTree)} does, except for the receiver of an unqualified access to an
      * instance member. That receiver is the {@code this} of the innermost class, among {@code
-     * enclosingType} and the classes that enclose it, that is the class that declares the member or
-     * a subclass of it. The CFG uses the same {@code this} for an {@link
+     * enclosingType} and the classes that enclose it, that has the member: the class that declares
+     * it, or a subclass of it that inherits it. The CFG uses the same {@code this} for an {@link
      * org.checkerframework.dataflow.cfg.node.ImplicitThisNode}.
      *
      * @param tree a javac tree
@@ -803,11 +803,11 @@ public abstract class JavaExpression {
      * enclosingType}.
      *
      * <p>For an instance field or method, that is the {@code this} of the innermost class, among
-     * {@code enclosingType} and the classes that enclose it, that is the class that declares {@code
-     * ele} or a subclass of it. The CFG uses the same {@code this} for an {@link
-     * org.checkerframework.dataflow.cfg.node.ImplicitThisNode}. In a subclass or in an inner class
-     * of the class that declares {@code ele}, it differs from the {@code this} that {@link
-     * #getImplicitReceiver(Element)} returns.
+     * {@code enclosingType} and the classes that enclose it, of which {@code ele} is a member: the
+     * class that declares {@code ele}, or a subclass of it that inherits {@code ele}. The CFG uses
+     * the same {@code this} for an {@link org.checkerframework.dataflow.cfg.node.ImplicitThisNode}.
+     * In a subclass or in an inner class of the class that declares {@code ele}, it differs from
+     * the {@code this} that {@link #getImplicitReceiver(Element)} returns.
      *
      * @param ele a field, method, or class
      * @param enclosingType the type of the innermost class that encloses the use of {@code ele}; if
@@ -826,9 +826,10 @@ public abstract class JavaExpression {
         if (declaringClass == null) {
             throw new BugInCF("getImplicitReceiver's arg has no enclosing type: " + ele);
         }
-        TypeElement thisClass =
-                innermostEnclosingSubclass(
-                        TypesUtils.getTypeElement(enclosingType), declaringClass);
+        TypeElement thisClass = TypesUtils.getTypeElement(enclosingType);
+        while (thisClass != null && !ElementUtils.isMemberOf(ele, thisClass)) {
+            thisClass = ElementUtils.strictEnclosingTypeElement(thisClass);
+        }
         // As in the CFG, the type of the `this` is the type of the class declaration.
         return new ThisReference((thisClass == null ? declaringClass : thisClass).asType());
     }
@@ -962,13 +963,15 @@ public abstract class JavaExpression {
     public final JavaExpression atMethodInvocation(
             MethodInvocationTree methodInvocationTree, @Nullable TypeMirror enclosingType) {
         JavaExpression receiverJe = getReceiver(methodInvocationTree, enclosingType);
+        ExecutableElement method = TreeUtils.elementFromUse(methodInvocationTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         methodInvocationTree,
-                        TreeUtils.elementFromUse(methodInvocationTree),
+                        method,
                         methodInvocationTree.getArguments(),
                         enclosingType);
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(method));
     }
 
     /**
@@ -982,7 +985,11 @@ public abstract class JavaExpression {
         List<JavaExpression> argumentsJe =
                 CollectionsPlume.mapList(
                         JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this,
+                receiverJe,
+                argumentsJe,
+                ElementUtils.enclosingTypeElement(invocationNode.getTarget().getMethod()));
     }
 
     /**
@@ -1011,13 +1018,12 @@ public abstract class JavaExpression {
     public final JavaExpression atConstructorInvocation(
             NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
         JavaExpression receiverJe = getReceiver(newClassTree, enclosingType);
+        ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
-                        newClassTree,
-                        TreeUtils.elementFromUse(newClassTree),
-                        newClassTree.getArguments(),
-                        enclosingType);
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+                        newClassTree, constructor, newClassTree.getArguments(), enclosingType);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(constructor));
     }
 
     /**

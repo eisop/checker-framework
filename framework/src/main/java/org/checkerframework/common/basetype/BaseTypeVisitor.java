@@ -3104,6 +3104,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         if (valid) {
             AnnotatedDeclaredType dt = atypeFactory.getAnnotatedType(tree);
+            checkDiamondTypeArguments(tree, dt);
             atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(dt, tree);
             checkConstructorInvocation(dt, constructorType, tree);
         }
@@ -4824,6 +4825,66 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Checks that the inferred type arguments of a class instance creation with a diamond, {@code
+     * new C<>(...)} or {@code new C<>(...) {...}}, are within the bounds of the type parameters of
+     * {@code C}. The type validator checks the type arguments of a type that is written, but not
+     * those of a diamond, which are inferred; and {@link #visitNewClass} checks the inferred type
+     * arguments of the constructor, which are those of its own type parameters, not of the class.
+     *
+     * @param tree a class instance creation
+     * @param type the type of {@code tree}
+     */
+    private void checkDiamondTypeArguments(NewClassTree tree, AnnotatedDeclaredType type) {
+        if (!TreeUtils.isDiamondTree(tree)) {
+            return;
+        }
+        if (tree.getClassBody() != null) {
+            // The type of an anonymous class creation is the anonymous class; check its direct
+            // supertype C<...>.
+            Element classElt = TreeUtils.elementFromTree(tree.getIdentifier());
+            AnnotatedDeclaredType superType = null;
+            for (AnnotatedDeclaredType directSuper : type.directSupertypes()) {
+                if (directSuper.getUnderlyingType().asElement().equals(classElt)) {
+                    superType = directSuper;
+                    break;
+                }
+            }
+            if (superType == null) {
+                throw new BugInCF("No supertype %s of anonymous class %s", classElt, type);
+            }
+            type = superType;
+        }
+        checkInferredClassTypeArguments(tree.getIdentifier(), type);
+    }
+
+    /**
+     * Checks that the type arguments of {@code type}, which were inferred for a diamond or for a
+     * constructor reference such as {@code C::new}, are within the bounds of the type parameters of
+     * its class. Type argument inference compares a type argument with the declared bounds, but a
+     * type variable, such as a captured type variable for an argument of type {@code Box<? extends
+     * List<String>>}, can be inferred with a lower bound below the lower bound of the type
+     * parameter. Nothing is checked if {@link
+     * org.checkerframework.framework.source.SourceChecker#shouldSkipUses(Element)} returns true for
+     * the class, as for written type arguments.
+     *
+     * @param tree the tree for error reporting
+     * @param type a use of a class with inferred type arguments
+     */
+    private void checkInferredClassTypeArguments(Tree tree, AnnotatedDeclaredType type) {
+        TypeElement element = (TypeElement) type.getUnderlyingType().asElement();
+        if (checker.shouldSkipUses(element)) {
+            return;
+        }
+        checkTypeArguments(
+                tree,
+                atypeFactory.typeVariablesFromUse(type, element),
+                type.getTypeArguments(),
+                Collections.emptyList(),
+                element.getSimpleName(),
+                element.getTypeParameters());
+    }
+
+    /**
      * Checks that the annotations on the type arguments supplied to a type or a method invocation
      * are within the bounds of the type variables as declared, and issues the
      * "type.argument.type.incompatible" error if they are not.
@@ -5571,6 +5632,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                         memberReferenceTree, compileTimeDeclaration, enclosingType)
                                 .executableType
                         : preInference.executableType;
+        if (TreeUtils.isDiamondMemberReference(memberReferenceTree)) {
+            checkInferredClassTypeArguments(
+                    preColonTree, (AnnotatedDeclaredType) invocationType.getReturnType());
+        }
 
         if (functionalInterface.getKind() == TypeKind.DECLARED) {
             // The result of an array constructor reference is the array type, not the type that
@@ -6203,7 +6268,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
          *       type of this, from {@link AnnotatedTypeFactory#getSelfType(TypeElement)}, accepts
          *       every instance of the class, so it cannot narrow the overridden receiver.
          *   <li>It equals the overridden receiver's type argument at every position that pins it,
-         *       and at least one position does.
+         *       and at least one position does. For the receiver's own type arguments, a position
+         *       of the overrider's class viewed as the overridden class, through every class in
+         *       between, pins a type parameter if its argument is the type variable as in the type
+         *       of this. An argument that differs from it, as {@code @NonNull E} or
+         *       {@code @Nullable E} in {@code extends Parent<@NonNull E>} or {@code extends
+         *       Parent<@Nullable E>} for a nullable {@code E}, does not pin {@code E}: the
+         *       overridden receiver then constrains only that type, not {@code E}. This is
+         *       conservative if no instance of the overrider's class is an instance of the
+         *       overridden receiver's type, as for {@code Parent<@NonNull E>} and a class that
+         *       extends {@code Parent<@Nullable E>}. For the type arguments of an enclosing type,
+         *       the position of the type parameter in the overridden receiver's enclosing type of
+         *       the same class pins it.
          * </ol>
          *
          * A type parameter that nothing pins is fixed by nothing, so any annotation on it that the
@@ -6220,6 +6296,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             // The overrider's class viewed as the overridden class, such as Parent<E>.
             AnnotatedDeclaredType seen =
                     AnnotatedTypes.asSuper(atypeFactory, overriderType, overriddenType);
+            List<? extends AnnotatedTypeMirror> overriddenArgs =
+                    overriddenReceiver.getTypeArguments();
             boolean isReceiver = true;
             for (AnnotatedDeclaredType type = overriderReceiver;
                     type != null;
@@ -6235,12 +6313,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                 ? seen
                                 : AnnotatedTypes.enclosingTypeOfClass(
                                         overriddenReceiver.getEnclosingType(), typeElt);
+                List<? extends AnnotatedTypeMirror> selfArgs =
+                        atypeFactory.getSelfType(typeElt).getTypeArguments();
                 for (int i = 0; i < args.size(); i++) {
                     AnnotatedTypeMirror arg = args.get(i);
-                    if (isTypeVariableFor(arg, params.get(i))
-                            && isEqualType(
-                                    arg,
-                                    atypeFactory.getSelfType(typeElt).getTypeArguments().get(i))) {
+                    if (isSelfTypeArgument(arg, params.get(i), selfArgs.get(i))) {
                         // The type of "this" accepts every instance of the class.
                         continue;
                     }
@@ -6249,13 +6326,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                         return false;
                     }
                     List<? extends AnnotatedTypeMirror> pinningArgs = pinning.getTypeArguments();
-                    List<? extends AnnotatedTypeMirror> overriddenArgs =
-                            overriddenReceiver.getTypeArguments();
                     boolean pinned = false;
                     for (int j = 0; j < pinningArgs.size(); j++) {
+                        // In the extends or implements clause, only the type variable as in the
+                        // type of this pins it: an argument such as `@NonNull X`, for a nullable X,
+                        // constrains only `@NonNull X`.  An enclosing type is pinned positionally.
                         boolean pinsHere =
                                 isReceiver
-                                        ? isTypeVariableFor(pinningArgs.get(j), params.get(i))
+                                        ? isSelfTypeArgument(
+                                                pinningArgs.get(j), params.get(i), selfArgs.get(i))
                                         : j == i;
                         if (pinsHere) {
                             pinned = true;
@@ -6286,19 +6365,26 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         /**
-         * Returns true if {@code typeArg} is the type variable for {@code param}, with or without a
-         * primary annotation.
+         * Returns true if {@code typeArg} is the type variable for {@code param} as it is in the
+         * type of this, {@code selfArg}: a primary annotation that differs from that of {@code
+         * selfArg}, as in {@code @NonNull E} for a nullable {@code E}, makes it a different type.
          *
          * @param typeArg a type argument
          * @param param a type parameter
-         * @return true if {@code typeArg} is a type variable for {@code param}
+         * @param selfArg the type argument for {@code param} in the type of this
+         * @return true if {@code typeArg} is the type variable for {@code param} as in the type of
+         *     this
          */
-        private boolean isTypeVariableFor(AnnotatedTypeMirror typeArg, TypeParameterElement param) {
+        private boolean isSelfTypeArgument(
+                AnnotatedTypeMirror typeArg,
+                TypeParameterElement param,
+                AnnotatedTypeMirror selfArg) {
             return typeArg.getKind() == TypeKind.TYPEVAR
                     && ((AnnotatedTypeVariable) typeArg)
                             .getUnderlyingType()
                             .asElement()
-                            .equals(param);
+                            .equals(param)
+                    && isEqualType(typeArg, selfArg);
         }
 
         /**
@@ -6863,7 +6949,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     // methodType.getElement() is not necessarily the same method as methodTree, so
                     // viewpoint-adapt it to methodTree.
                     return ViewpointAdaptJavaExpression.viewpointAdapt(
-                            javaExpr.atMethodBody(methodTree), thisOfMethodTree);
+                            javaExpr.atMethodBody(methodTree),
+                            thisOfMethodTree,
+                            null,
+                            ElementUtils.enclosingTypeElement(methodType.getElement()));
                 };
 
         Set<Pair<JavaExpression, AnnotationMirror>> result =

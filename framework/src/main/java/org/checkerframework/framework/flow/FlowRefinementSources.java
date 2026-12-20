@@ -311,7 +311,9 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
      */
     private boolean isRelevantTypeComponent(AnnotatedTypeMirror type) {
         // In a declared type, the null type is only the implicit lower bound of a type variable or
-        // wildcard, which flows into no expression.
+        // wildcard, which flows into no expression.  A local variable of such a type variable gets
+        // its lower bound only from the dataflow analysis, which a subclass must account for if
+        // the lower bound is not the default of local variables, as the KeyFor Checker does.
         if (type.getKind() != TypeKind.NULL && isRelevantAnnotationSet(type.getAnnotations())) {
             return true;
         }
