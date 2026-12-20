@@ -689,6 +689,14 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
+the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.
+For a class `Sub<E> extends Base<E>`, where `Base<E> implements Iterable<E>` is read from the source
+path, the supertype of `Base<String>` was the raw `Iterable`. This led to false positives such as
+`dereference.of.nullable` and `method.invocation.invalid`, and to missed errors: for
+`Base<E> extends Parent<@Nullable E>`, a `Sub<String>` was accepted as a `Parent<String>`, and the
+`@Nullable` result of `get()` was dereferenced without an error.
+
 The implicit receiver of an unqualified access to a field or method that a class does not inherit,
 such as a private member, a member with package access in another package, or a field that a
 superclass hides, is the `this` of the innermost enclosing class of which it is a member, as in
@@ -831,6 +839,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#2292
 eisop#2390
 eisop#2392
 eisop#2393
