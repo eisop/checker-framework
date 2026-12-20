@@ -847,8 +847,9 @@ annotated expression is read and bottom where it is written. It has no `@Subtype
 directly below the top of the hierarchy of its `value()`.
 `QualifierHierarchy.getDynamicAnnotations()` returns these (empty by default), and `QualifierKind`
 has a new abstract method `isDynamicAnnotation()`. A hierarchy with one gets it as the conservative
-unchecked-code default for fields, in place of top. The Nullness Checker's is
-`@ReadWriteDynamicNull`, which is `@Target({})`, so it cannot be written.
+unchecked-code default for fields, in place of top, and `GenericAnnotatedTypeFactory` resolves it to
+the bottom qualifier on assignment left-hand sides and to the top qualifier everywhere else. The
+Nullness Checker's is `@ReadWriteDynamicNull`, which is `@Target({})`, so it cannot be written.
 
 ### Closed issues
 

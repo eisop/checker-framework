@@ -2707,12 +2707,39 @@ public abstract class GenericAnnotatedTypeFactory<
      */
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithReceiverRefinement(Tree tree) {
         boolean oldUseFlow = useFlow;
+        boolean oldComputingAnnotatedTypeMirrorOfLhs = computingAnnotatedTypeMirrorOfLhs;
         useFlow = everUseFlow;
+        computingAnnotatedTypeMirrorOfLhs = false;
         try {
             return getAnnotatedType(tree);
         } finally {
             useFlow = oldUseFlow;
+            computingAnnotatedTypeMirrorOfLhs = oldComputingAnnotatedTypeMirrorOfLhs;
         }
+    }
+
+    /**
+     * Computes the annotated type of {@code tree} as a read expression, temporarily clearing {@link
+     * #computingAnnotatedTypeMirrorOfLhs} without changing {@link #useFlow}. Used for
+     * subexpressions of an assignment left-hand side (such as the array expression of {@code a[i] =
+     * x} or the initializer of a {@code var} declaration) that are read rather than written.
+     *
+     * @param tree an expression tree
+     * @return the annotated type of {@code tree}
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeAsRead(Tree tree) {
+        boolean oldComputingAnnotatedTypeMirrorOfLhs = computingAnnotatedTypeMirrorOfLhs;
+        computingAnnotatedTypeMirrorOfLhs = false;
+        try {
+            return getAnnotatedType(tree);
+        } finally {
+            computingAnnotatedTypeMirrorOfLhs = oldComputingAnnotatedTypeMirrorOfLhs;
+        }
+    }
+
+    @Override
+    protected boolean shouldCacheElementType() {
+        return super.shouldCacheElementType() && !computingAnnotatedTypeMirrorOfLhs;
     }
 
     /**
@@ -2909,6 +2936,7 @@ public abstract class GenericAnnotatedTypeFactory<
                     thisClass, treeString, type, typeAnnotator);
         }
         defaults.annotate(tree, type);
+        resolveReadWriteDynamicQualifiers(type);
         if (debug) {
             log("%s GATF.addComputedTypeAnnotations#7(%s, %s)%n", thisClass, treeString, type);
         }
@@ -3105,11 +3133,14 @@ public abstract class GenericAnnotatedTypeFactory<
             // When this method is called by getAnnotatedTypeLhs, flow is turned off.
             // Turn it back on so the type of the initializer is the refined type.
             boolean oldUseFlow = useFlow;
+            boolean oldComputingAnnotatedTypeMirrorOfLhs = computingAnnotatedTypeMirrorOfLhs;
             useFlow = everUseFlow;
+            computingAnnotatedTypeMirrorOfLhs = false;
             try {
                 initializerType = getAnnotatedType(initializer);
             } finally {
                 useFlow = oldUseFlow;
+                computingAnnotatedTypeMirrorOfLhs = oldComputingAnnotatedTypeMirrorOfLhs;
             }
         }
 
@@ -3174,10 +3205,37 @@ public abstract class GenericAnnotatedTypeFactory<
         applyQualifierParameterDefaults(elt, type);
         typeAnnotator.visit(type, null);
         defaults.annotate(elt, type);
+        resolveReadWriteDynamicQualifiers(type);
         dependentTypesHelper.atLocalVariable(type, elt);
 
         if (cacheParsePhasePrimaryDefaults) {
             parsePhasePrimaryDefaultsCache.put(elt, type.getAnnotations());
+        }
+    }
+
+    /**
+     * Replaces each read-write dynamic qualifier on {@code type} with the bottom qualifier of its
+     * hierarchy when computing the left-hand side of an assignment, and with the top qualifier
+     * otherwise.
+     *
+     * <p>Resolving read-write dynamic qualifiers here ensures that no unresolved dynamic qualifier
+     * escapes into expression types, element types, dataflow stores, or type argument inference.
+     *
+     * @param type the annotated type to resolve; side-effected if it carries a dynamic qualifier
+     */
+    private void resolveReadWriteDynamicQualifiers(AnnotatedTypeMirror type) {
+        AnnotationMirrorSet dynamicAnnotations = qualHierarchy.getDynamicAnnotations();
+        if (dynamicAnnotations.isEmpty()) {
+            return;
+        }
+        for (AnnotationMirror dynamicAnno : dynamicAnnotations) {
+            if (type.hasAnnotation(dynamicAnno)) {
+                AnnotationMirror replacement =
+                        computingAnnotatedTypeMirrorOfLhs
+                                ? qualHierarchy.getBottomAnnotation(dynamicAnno)
+                                : qualHierarchy.getTopAnnotation(dynamicAnno);
+                type.replaceAnnotation(replacement);
+            }
         }
     }
 

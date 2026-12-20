@@ -18,6 +18,12 @@ public class ReadWriteDynamicField {
         Object f;
 
         Object g;
+
+        String s;
+
+        Integer i;
+
+        Unannotated next;
     }
 
     @AnnotatedFor("nullness")
@@ -68,6 +74,61 @@ public class ReadWriteDynamicField {
         void readIntoConditional(Unannotated u, boolean b) {
             // OK: the conditional expression is @Nullable.
             @Nullable Object o = b ? u.f : "x";
+        }
+
+        <T extends @Nullable Object> T make() {
+            throw new RuntimeException();
+        }
+
+        <T extends @Nullable Object> T genericId(T x) {
+            return x;
+        }
+
+        void writeInferred(Unannotated u) {
+            // OK: the LHS target type for type argument inference is @NonNull, not dynamic.
+            u.f = make();
+            // Error: inferred against @NonNull, never leaking @ReadWriteDynamicNull.
+            u.f = genericId(null);
+        }
+
+        void chainedAssignment(Unannotated u) {
+            // OK: both writes receive a @NonNull value.
+            u.f = u.g = "x";
+            // Errors on both assignments, reporting @Nullable rather than @ReadWriteDynamicNull.
+            u.f = u.g = null;
+        }
+
+        void flowAndLambda(Unannotated u) {
+            u.f = "x";
+            // OK: flow-refined after write.
+            @NonNull Object o = u.f;
+            Runnable r =
+                    () -> {
+                        // Error: refinement is cleared inside the lambda, yielding @Nullable.
+                        @NonNull Object captured = u.f;
+                    };
+        }
+
+        void nestedAndCompound(Unannotated u) {
+            // Dereference of u.next is a read (@Nullable), while writing .f requires @NonNull.
+            u.next.f = null;
+            // OK: String concatenation allows null on read and produces @NonNull on write.
+            u.s += "x";
+            // Error: unboxing u.i reads it as @Nullable.
+            u.i += 1;
+        }
+    }
+
+    @AnnotatedFor("nullness")
+    class Sub extends Unannotated {
+        void inherited() {
+            // Read via unqualified identifier yields @Nullable.
+            @NonNull Object o = f;
+            // Writes via unqualified, parenthesized, this, and super forms require @NonNull.
+            f = null;
+            (f) = null;
+            this.f = null;
+            super.f = null;
         }
     }
 }

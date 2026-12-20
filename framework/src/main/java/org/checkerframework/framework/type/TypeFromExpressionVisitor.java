@@ -309,7 +309,11 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
 
     @Override
     public AnnotatedTypeMirror visitArrayAccess(ArrayAccessTree tree, AnnotatedTypeFactory f) {
-        AnnotatedTypeMirror type = f.getAnnotatedType(tree.getExpression());
+        AnnotatedTypeMirror type =
+                (f instanceof GenericAnnotatedTypeFactory)
+                        ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
+                                .getAnnotatedTypeAsRead(tree.getExpression())
+                        : f.getAnnotatedType(tree.getExpression());
         // The array can have a type variable type whose bound is an array type, as the capture of
         // ? extends int[].
         while (type.getKind() == TypeKind.TYPEVAR) {
