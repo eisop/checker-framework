@@ -3737,13 +3737,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 // does not have an implicit receiver.
                 return null;
             }
+
+            // The enclosing instance is that of the innermost enclosing class that is a subclass
+            // of the class that encloses the class that is created.
+            return AnnotatedTypes.innermostEnclosingSubtype(
+                    getSelfType(tree), elementOfImplicitReceiver.asType(), types);
         }
 
-        TypeMirror typeOfImplicitReceiver = elementOfImplicitReceiver.asType();
-        // An implicit receiver is the first enclosing type that is a subtype of the type where the
-        // element is declared.
-        return AnnotatedTypes.innermostEnclosingSubtype(
-                getSelfType(tree), typeOfImplicitReceiver, types);
+        AnnotatedDeclaredType result = getSelfType(tree);
+        if (element.getKind() == ElementKind.CONSTRUCTOR) {
+            // `this()` or `super()`: the object under construction.
+            return result;
+        }
+        // The implicit receiver of a field or method is the `this` of the innermost enclosing class
+        // of which it is a member.
+        while (result != null
+                && !ElementUtils.isMemberOf(
+                        element, (TypeElement) result.getUnderlyingType().asElement())) {
+            result = result.getEnclosingType();
+        }
+        return result;
     }
 
     /**

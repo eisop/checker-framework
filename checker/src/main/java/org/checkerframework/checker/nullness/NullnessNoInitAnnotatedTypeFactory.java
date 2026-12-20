@@ -122,6 +122,10 @@ public class NullnessNoInitAnnotatedTypeFactory
     private final ExecutableElement mapGet =
             TreeUtils.getMethod("java.util.Map", "get", 1, processingEnv);
 
+    /** The Map.containsKey method. */
+    private final ExecutableElement mapContainsKey =
+            TreeUtils.getMethod("java.util.Map", "containsKey", 1, processingEnv);
+
     /** The Collection.isEmpty method. */
     private final ExecutableElement collectionIsEmpty =
             TreeUtils.getMethod("java.util.Collection", "isEmpty", 0, processingEnv);
@@ -1292,6 +1296,16 @@ public class NullnessNoInitAnnotatedTypeFactory
      */
     public boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
+    }
+
+    /**
+     * Returns true if {@code node} is an invocation of Map.containsKey.
+     *
+     * @param node a CFG node
+     * @return true if {@code node} is an invocation of Map.containsKey
+     */
+    public boolean isMapContainsKey(Node node) {
+        return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
     /**
