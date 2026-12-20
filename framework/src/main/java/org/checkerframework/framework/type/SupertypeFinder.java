@@ -196,7 +196,8 @@ final class SupertypeFinder {
             // it does not generate a class file for, such as a superclass that it reads from the
             // source path when -implicit:none is given. The header of an erased tree does not
             // have the type arguments of the supertypes, so use the element instead, as for a
-            // class without a tree.
+            // class without a tree. Read flags_field rather than flags(), which can complete the
+            // symbol.
             boolean isErased =
                     (((Symbol.ClassSymbol) typeElement).flags_field & Flags.TYPE_TRANSLATED) != 0;
             ClassTree classTree = isErased ? null : atypeFactory.trees.getTree(typeElement);
