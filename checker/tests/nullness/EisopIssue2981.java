@@ -54,6 +54,21 @@ class EisopIssue2981 {
         firstBottom(gen());
     }
 
+    static class First<A> {
+        First(List<A> l) {}
+    }
+
+    static class FirstBottom<@KeyForBottom A> {
+        FirstBottom(List<A> l) {}
+    }
+
+    // A diamond is checked as a generic method is.
+    void jdkWildcardDiamond() {
+        // :: error: (type.argument.type.incompatible)
+        new First<>(gen());
+        new FirstBottom<>(gen());
+    }
+
     void superWildcard() {
         first(genSuper());
         firstBottom(genSuper());
@@ -91,5 +106,29 @@ class EisopIssue2981 {
     void exactWildcardDereference() {
         // :: error: (dereference.of.nullable)
         getN(exact()).toString();
+    }
+
+    // The lower bound of A is @Nullable, so the constructor may store null.
+    static class NClearer<@Nullable A extends @Nullable Object> {
+        NClearer(NBox<A> b) {}
+    }
+
+    static <T> NBox<? extends @Nullable List<T>> inexact() {
+        throw new Error();
+    }
+
+    static <@Nullable A extends @Nullable Object> void nclear(NBox<A> b) {}
+
+    void exactWildcardMethod() {
+        nclear(exact());
+        // :: error: (type.argument.type.incompatible)
+        nclear(inexact());
+    }
+
+    void exactWildcardDiamond() {
+        new NClearer<>(exact());
+        // The capture of `? extends @Nullable List<T>` has a non-null lower bound.
+        // :: error: (type.argument.type.incompatible)
+        new NClearer<>(inexact());
     }
 }

@@ -712,13 +712,16 @@ returning it as a `T` is no longer a false `return.type.incompatible` error.
 
 The type variable that type argument inference creates for the capture of a wildcard in the return
 type of a generic method has the lower bound of that capture, rather than the lower bound of the
-type parameter that it is inferred for. A call is now checked as if the result of the generic
-method were a variable of its type: `getN(exact())` for
+type parameter that it is inferred for. A call is now checked as if the result of the generic method
+were a variable of its type: `getN(exact())` for
 `<T> NBox<@Nullable ? extends @Nullable List<T>> exact()` and
 `<A extends @Nullable Object> A getN(NBox<A> b)` no longer gives a false
 `argument.type.incompatible` error, and in the KeyFor hierarchy, `first(gen())` for
 `<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)` reports the type argument, with
 `type.argument.type.incompatible`, as `first(p)` does for a `List<? extends List<String>> p`.
+Likewise, a class instance creation with a diamond whose argument is such a call, as
+`new Clearer<>(gen())` for the `Clearer` class below, reports the type argument with
+`type.argument.type.incompatible` instead of the argument with `argument.type.incompatible`.
 
 The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
 `new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of
