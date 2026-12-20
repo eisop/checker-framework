@@ -710,18 +710,18 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 `class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
-The type variable that type argument inference creates for the capture of a wildcard in the return
-type of a generic method has the lower bound of that capture, rather than the lower bound of the
-type parameter that it is inferred for. A call is now checked as if the result of the generic method
-were a variable of its type: `getN(exact())` for
+The type variable that type argument inference creates for the capture of a `? extends` or unbounded
+wildcard in the result of a generic method has the lower bound of that capture, as in capture
+conversion, rather than the lower bound of the type parameter that it is inferred for. This removes
+false `argument.type.incompatible` errors: `getN(exact())` for
 `<T> NBox<@Nullable ? extends @Nullable List<T>> exact()` and
-`<A extends @Nullable Object> A getN(NBox<A> b)` no longer gives a false
-`argument.type.incompatible` error, and in the KeyFor hierarchy, `first(gen())` for
-`<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)` reports the type argument, with
-`type.argument.type.incompatible`, as `first(p)` does for a `List<? extends List<String>> p`.
-Likewise, a class instance creation with a diamond whose argument is such a call, as
-`new Clearer<>(gen())` for the `Clearer` class below, reports the type argument with
-`type.argument.type.incompatible` instead of the argument with `argument.type.incompatible`.
+`<A extends @Nullable Object> A getN(NBox<A> b)` is accepted, as `getN(b)` is for an
+`NBox<@Nullable ? extends @Nullable List<String>> b`. A capture whose lower bound is below that of
+the type parameter is reported with `type.argument.type.incompatible` instead: in the KeyFor
+hierarchy, `first(gen())` for `<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)`, as
+`first(p)` for a `List<? extends List<String>> p`, and also the diamond `new First<>(gen())` for
+`class First<A> { First(List<A> l) {} }`. If the lower bound of the wildcard has a polymorphic
+qualifier that is not yet resolved, the lower bound is computed as before.
 
 The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
 `new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of

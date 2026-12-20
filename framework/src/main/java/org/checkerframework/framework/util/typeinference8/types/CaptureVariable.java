@@ -4,15 +4,15 @@ import com.sun.source.tree.ExpressionTree;
 
 import org.checkerframework.checker.interning.qual.Interned;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
+import org.checkerframework.framework.type.QualifierHierarchy;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
-import org.checkerframework.javacutil.AnnotationMirrorMap;
-
-import java.util.LinkedHashSet;
-import java.util.Set;
+import org.checkerframework.javacutil.AnnotationMirrorSet;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeVariable;
@@ -60,39 +60,55 @@ import javax.lang.model.type.TypeVariable;
 
     /**
      * Returns the annotations of the lower bound of the captured type variable that this variable
-     * stands for, if this variable captures a wildcard without an explicit lower bound: the least
-     * upper bound of the annotations of the lower bound of the type parameter and of the lower
-     * bound of the wildcard, as for the capture of a proper type (see {@link
-     * org.checkerframework.framework.type.AnnotatedTypeFactory#applyCaptureConversion}).
+     * stands for, if this variable captures a wildcard without an explicit lower bound. As in
+     * capture conversion of a proper type (see {@link
+     * org.checkerframework.framework.type.AnnotatedTypeFactory#applyCaptureConversion}), they are
+     * the annotations of the least upper bound of the lower bound of the type parameter and the
+     * lower bound of the wildcard.
      *
      * <p>Unlike the qualifier lower bounds of this variable, these annotations do not include the
      * lower bounds of the variables that this variable is a bound of: the lower bound of a captured
      * type variable depends only on the captured type.
      *
      * @return the annotations of the lower bound of the captured type variable, or null if this
-     *     variable does not capture a wildcard, the wildcard has an explicit lower bound, or the
-     *     annotations of the wildcard are ignored
+     *     variable does not capture a wildcard, the wildcard has an explicit lower bound, the
+     *     annotations of the wildcard are ignored, or either lower bound has a polymorphic
+     *     qualifier, which inference has not yet resolved
      */
-    public @Nullable Set<AnnotationMirror> getCapturedLowerBoundAnnotations() {
+    public @Nullable AnnotationMirrorSet getCapturedLowerBoundAnnotations() {
         if (capturedWildcard == null
                 || capturedWildcard.ignoreAnnotations
                 || capturedWildcard.isLowerBoundedWildcard()) {
             return null;
         }
-        AnnotatedWildcardType wildcard =
-                (AnnotatedWildcardType) capturedWildcard.getAnnotatedType();
-        Set<AbstractQualifier> quals =
-                new LinkedHashSet<>(
-                        AbstractQualifier.create(
-                                typeVariable.getLowerBound().getAnnotations(),
-                                AnnotationMirrorMap.emptyMap(),
-                                context));
-        quals.addAll(
-                AbstractQualifier.create(
-                        wildcard.getSuperBound().getAnnotations(),
-                        AnnotationMirrorMap.emptyMap(),
-                        context));
-        return AbstractQualifier.lub(quals, context);
+        AnnotatedTypeMirror typeParameterLowerBound = typeVariable.getLowerBound();
+        AnnotatedTypeMirror wildcardLowerBound =
+                ((AnnotatedWildcardType) capturedWildcard.getAnnotatedType()).getSuperBound();
+        QualifierHierarchy qualHierarchy = context.typeFactory.getQualifierHierarchy();
+        if (hasPolymorphicQualifier(typeParameterLowerBound, qualHierarchy)
+                || hasPolymorphicQualifier(wildcardLowerBound, qualHierarchy)) {
+            return null;
+        }
+        return AnnotatedTypes.leastUpperBound(
+                        context.typeFactory, typeParameterLowerBound, wildcardLowerBound)
+                .getAnnotations();
+    }
+
+    /**
+     * Returns true if the primary annotations of {@code type} include a polymorphic qualifier.
+     *
+     * @param type an annotated type
+     * @param qualHierarchy the qualifier hierarchy
+     * @return true if the primary annotations of {@code type} include a polymorphic qualifier
+     */
+    private static boolean hasPolymorphicQualifier(
+            AnnotatedTypeMirror type, QualifierHierarchy qualHierarchy) {
+        for (AnnotationMirror anno : type.getAnnotations()) {
+            if (qualHierarchy.isPolymorphicQualifier(anno)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
