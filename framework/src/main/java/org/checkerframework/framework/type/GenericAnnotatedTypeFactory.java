@@ -296,7 +296,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * Compares two types of the same expression, computed at different times, by their annotations
      * only. Their underlying types are the same, except that each computation can create new
      * captured type variables and new instances of inferred types, with which {@link
-     * AnnotatedTypeMirror#equals} is false.
+     * AnnotatedTypeMirror#equals} is false. Unlike {@link EqualityAtmComparer}, it also compares
+     * the enclosing types of declared types: the type arguments of {@code Outer<T>} in {@code
+     * Outer<T>.Inner} determine the types of the members of {@code Inner}.
      */
     private final EqualityAtmComparer sameAnnotationsComparer =
             new EqualityAtmComparer() {
@@ -310,6 +312,21 @@ public abstract class GenericAnnotatedTypeFactory<
                         return false;
                     }
                     return type1.getKind() == type2.getKind() && arePrimaryAnnosEqual(type1, type2);
+                }
+
+                @Override
+                public Boolean visitDeclared_Declared(
+                        AnnotatedDeclaredType type1, AnnotatedDeclaredType type2, Void p) {
+                    if (visited.contains(type1, type2)) {
+                        return visited.getResult(type1, type2);
+                    }
+                    Boolean result = super.visitDeclared_Declared(type1, type2, p);
+                    AnnotatedDeclaredType enclosing1 = type1.getEnclosingType();
+                    AnnotatedDeclaredType enclosing2 = type2.getEnclosingType();
+                    if (enclosing1 == null || enclosing2 == null) {
+                        return reduce((enclosing1 == null) == (enclosing2 == null), result);
+                    }
+                    return scanAndReduce(enclosing1, enclosing2, p, result);
                 }
             };
 

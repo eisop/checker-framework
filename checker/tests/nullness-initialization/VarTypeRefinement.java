@@ -376,4 +376,77 @@ public class VarTypeRefinement {
         // :: error: (dereference.of.nullable)
         y.toString();
     }
+
+    static class Outer<T extends @Nullable Object> {
+        final T value;
+
+        Outer(T v) {
+            value = v;
+        }
+
+        class Inner {
+            T get() {
+                return value;
+            }
+
+            class Innermost {
+                T get() {
+                    return value;
+                }
+            }
+        }
+    }
+
+    static <T extends @Nullable Object> Outer<T>.Inner inner(T t, Object o) {
+        return new Outer<T>(t).new Inner();
+    }
+
+    static <T extends @Nullable Object> Outer<T>.Inner.Innermost innermost(T t, Object o) {
+        return new Outer<T>(t).new Inner().new Innermost();
+    }
+
+    // Only the type argument of the enclosing type of the type of x changes.
+    void loopEnclosingType(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = inner(s, s = "a");
+            var y = x.get();
+            // :: error: (dereference.of.nullable)
+            y.toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    void loopEnclosingTypeDirect(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = inner(s, s = "a");
+            // :: error: (dereference.of.nullable)
+            x.get().toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    void loopTwoEnclosingTypes(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = innermost(s, s = "a");
+            // :: error: (dereference.of.nullable)
+            x.get().toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    void refinedEnclosingType(@Nullable String s) {
+        if (s != null) {
+            var x = inner(s, s = "a");
+            var y = x.get();
+            y.toString();
+            var z = innermost(s, s = "a");
+            z.get().toString();
+        }
+    }
 }
