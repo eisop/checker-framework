@@ -721,7 +721,9 @@ the type parameter is reported with `type.argument.type.incompatible` instead: i
 hierarchy, `first(gen())` for `<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)`, as
 `first(p)` for a `List<? extends List<String>> p`, and also the diamond `new First<>(gen())` for
 `class First<A> { First(List<A> l) {} }`. If the lower bound of the wildcard has a polymorphic
-qualifier that is not yet resolved, the lower bound is computed as before.
+qualifier, the lower bound is computed as before, whether the polymorphic qualifier is not yet
+resolved, as for an argument that is itself a generic method invocation, or is a polymorphic
+qualifier of the enclosing method.
 
 The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
 `new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of

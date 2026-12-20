@@ -70,10 +70,16 @@ import javax.lang.model.type.TypeVariable;
      * lower bounds of the variables that this variable is a bound of: the lower bound of a captured
      * type variable depends only on the captured type.
      *
+     * <p>If either lower bound has a polymorphic qualifier, this method returns null. Inference
+     * postpones resolving a polymorphic qualifier if the argument for the polymorphic formal
+     * parameter is a poly expression, so the qualifier may not be resolved yet. It may also be
+     * resolved already, to a polymorphic qualifier of the enclosing method. The two cannot be told
+     * apart here, so this method returns null for both.
+     *
      * @return the annotations of the lower bound of the captured type variable, or null if this
      *     variable does not capture a wildcard, the wildcard has an explicit lower bound, the
      *     annotations of the wildcard are ignored, or either lower bound has a polymorphic
-     *     qualifier, which inference has not yet resolved
+     *     qualifier
      */
     public @Nullable AnnotationMirrorSet getCapturedLowerBoundAnnotations() {
         if (capturedWildcard == null
