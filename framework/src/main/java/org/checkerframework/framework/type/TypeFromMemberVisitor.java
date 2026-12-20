@@ -52,15 +52,16 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // Skip propagation of annotations when initializer can be null.
         // E.g.
         // for (var i : list) {}
-        if (AnnotatedTypeFactory.isVarWithInitializer(variableTree)) {
+        if (variableTree.getInitializer() != null
+                && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
             // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
-            // The refined type of the initializer, also when flow refinement is disabled, as
-            // while the type of the left-hand side of an assignment is computed: the type of the
-            // variable must not depend on whether it is first computed with flow refinement.
+            // The type of the initializer without flow refinement: the type of the variable must
+            // not depend on when it is first computed.
             result =
                     f instanceof GenericAnnotatedTypeFactory
                             ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
-                                    .getVarInitializerType(variableTree)
+                                    .getAnnotatedTypeWithoutRefinement(
+                                            variableTree.getInitializer())
                             : f.getAnnotatedType(variableTree.getInitializer());
             // Let normal defaulting happen for the primary annotation.
             result.clearAnnotations();

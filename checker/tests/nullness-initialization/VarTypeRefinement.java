@@ -1,5 +1,5 @@
-// The type of a local variable declared using `var` is computed from the refined type of its
-// initializer, whether the type caches are used or not.
+// The type arguments of the type of a local variable declared using `var` are those of the type of
+// its initializer without flow refinement, whether the type caches are used or not.
 // @below-java10-jdk-skip-test
 
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -17,7 +17,9 @@ public class VarTypeRefinement {
     void refinedArgument(@Nullable String s) {
         if (s != null) {
             var x = single(s);
+            // :: error: (assignment.type.incompatible)
             List<String> y = x;
+            // :: error: (dereference.of.nullable)
             x.get(0).toString();
         }
     }
@@ -25,7 +27,9 @@ public class VarTypeRefinement {
     void initializedLocal() {
         String s = "a";
         var x = single(s);
+        // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
         x.get(0).toString();
+        // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
         List<String> y = x;
     }
 
@@ -39,6 +43,7 @@ public class VarTypeRefinement {
         if (s != null) {
             var x = single(s);
             var z = x;
+            // :: error: (assignment.type.incompatible)
             List<String> y = z;
         }
     }
@@ -48,7 +53,7 @@ public class VarTypeRefinement {
         while (b) {
             // In the first pass over the loop s is non-null, in the second it is not.
             var x = single(s);
-            // :: error: (assignment.type.incompatible)
+            // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
             List<String> y = x;
             s = null;
         }
@@ -56,6 +61,7 @@ public class VarTypeRefinement {
 
     void conditional(@Nullable String s) {
         var x = s != null ? single(s) : single("");
+        // :: error: (assignment.type.incompatible)
         List<String> y = x;
     }
 
@@ -64,6 +70,7 @@ public class VarTypeRefinement {
                 void m(@Nullable String s) {
                     if (s != null) {
                         var x = single(s);
+                        // :: error: (assignment.type.incompatible)
                         List<String> y = x;
                     }
                 }
@@ -85,7 +92,9 @@ public class VarTypeRefinement {
         String s = "a";
         var x = single(s);
         while (b) {
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             x.get(0).toString();
+            // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
             List<String> y = x;
         }
     }
@@ -95,7 +104,7 @@ public class VarTypeRefinement {
         while (b) {
             var x = single(s);
             var y = x = x;
-            // :: error: (assignment.type.incompatible)
+            // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
             List<String> z = y;
             s = null;
         }
@@ -105,7 +114,7 @@ public class VarTypeRefinement {
         String s = "a";
         while (b) {
             var x = single(s);
-            // :: error: (dereference.of.nullable)
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             (x = x).get(0).toString();
             s = null;
         }
@@ -129,6 +138,7 @@ public class VarTypeRefinement {
             var x = single(s);
             s = null;
             var y = x.get(0);
+            // :: error: (dereference.of.nullable)
             y.toString();
         }
     }
@@ -136,6 +146,7 @@ public class VarTypeRefinement {
     void chainedConditional(@Nullable String s) {
         var x = s != null ? single(s) : single("");
         var y = x.get(0);
+        // :: error: (dereference.of.nullable)
         y.toString();
     }
 
@@ -144,7 +155,9 @@ public class VarTypeRefinement {
             var x = ((single(s)));
             s = null;
             var y = x.get(0);
+            // :: error: (dereference.of.nullable)
             y.toString();
+            // :: error: (assignment.type.incompatible)
             List<String> z = x;
         }
     }
@@ -158,6 +171,7 @@ public class VarTypeRefinement {
             if (s != null) {
                 var x = single(s);
                 var y = x.get(0);
+                // :: error: (dereference.of.nullable)
                 y.toString();
             }
         }
@@ -185,7 +199,9 @@ public class VarTypeRefinement {
     void refinedResource(@Nullable String s) {
         if (s != null) {
             try (var x = resource(s)) {
+                // :: error: (assignment.type.incompatible)
                 Resource<String> z = x;
+                // :: error: (dereference.of.nullable)
                 x.get().toString();
             }
         }
@@ -195,9 +211,9 @@ public class VarTypeRefinement {
         String s = "a";
         while (b) {
             try (var x = resource(s)) {
-                // :: error: (assignment.type.incompatible)
+                // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
                 Resource<String> z = x;
-                // :: error: (dereference.of.nullable)
+                // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
                 x.get().toString();
             }
             s = null;
@@ -228,7 +244,7 @@ public class VarTypeRefinement {
             var y = x.get(0);
             // :: error: (dereference.of.nullable)
             y.toString();
-            // :: error: (dereference.of.nullable)
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             x.get(0).toString();
             s = t;
             t = null;
@@ -239,7 +255,7 @@ public class VarTypeRefinement {
         String s = "a", t = "a";
         while (b) {
             var x = single2(s, s = "a");
-            // :: error: (dereference.of.nullable)
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             x.get(0).toString();
             s = t;
             t = null;
@@ -274,8 +290,6 @@ public class VarTypeRefinement {
         }
     }
 
-    // The control flow graph reads x through an artificial variable for the iterator of the loop,
-    // so the nodes of the loop do not read x themselves.
     void loopEnhancedFor(boolean b) {
         String s = "a", t = "a";
         while (b) {
@@ -313,7 +327,7 @@ public class VarTypeRefinement {
     @Nullable List<? extends Number> wildcardField;
 
     // The type of the initializer has a captured type variable, which is a new one each time the
-    // type is computed. The analysis must not visit the uses of x again and again.
+    // type is computed.
     void capturedTypeInFinally() {
         try {
             single("");
@@ -361,10 +375,11 @@ public class VarTypeRefinement {
         @Nullable String s = System.getProperty("a");
         if (s != null) {
             var x = single(s);
+            // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
             staticField = x;
         } else {
             var x = single(s);
-            // :: error: (assignment.type.incompatible)
+            // :: error: (assignment.type.incompatible) :: error: (assignment.type.incompatible)
             staticField = x;
         }
     }
@@ -373,7 +388,7 @@ public class VarTypeRefinement {
         @Nullable String s = System.getProperty("a");
         var x = single(s);
         var y = x.get(0);
-        // :: error: (dereference.of.nullable)
+        // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
         y.toString();
     }
 
@@ -422,7 +437,7 @@ public class VarTypeRefinement {
         String s = "a", t = "a";
         while (b) {
             var x = inner(s, s = "a");
-            // :: error: (dereference.of.nullable)
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             x.get().toString();
             s = t;
             t = null;
@@ -433,7 +448,7 @@ public class VarTypeRefinement {
         String s = "a", t = "a";
         while (b) {
             var x = innermost(s, s = "a");
-            // :: error: (dereference.of.nullable)
+            // :: error: (dereference.of.nullable) :: error: (method.invocation.invalid)
             x.get().toString();
             s = t;
             t = null;
@@ -444,9 +459,59 @@ public class VarTypeRefinement {
         if (s != null) {
             var x = inner(s, s = "a");
             var y = x.get();
+            // :: error: (dereference.of.nullable)
             y.toString();
             var z = innermost(s, s = "a");
+            // :: error: (dereference.of.nullable)
             z.get().toString();
+        }
+    }
+
+    static class Box<T extends @Nullable Object> {
+        T t;
+
+        Box(T t) {
+            this.t = t;
+        }
+    }
+
+    static <T extends @Nullable Object> Box<T> pick(T t, Box<T> other) {
+        return other;
+    }
+
+    static <T extends @Nullable Object> Box<T> pickReversed(Box<T> other, T t) {
+        return other;
+    }
+
+    // The type arguments inferred for the initializer without refinement must not allow writing
+    // null into a box of non-null elements.
+    void aliasing(Box<String> nonNull) {
+        String s = "a";
+        var b = pick(s, nonNull);
+        // :: error: (assignment.type.incompatible)
+        b.t = null;
+        var c = pickReversed(nonNull, s);
+        // :: error: (assignment.type.incompatible)
+        c.t = null;
+    }
+
+    // Declaring the type explicitly keeps the refined type arguments.
+    void explicitType(@Nullable String s) {
+        if (s != null) {
+            List<String> x = single(s);
+            x.get(0).toString();
+        }
+    }
+
+    // The primary annotation of the type of the variable is refined as for any local variable.
+    void primaryRefined(@Nullable String s) {
+        var x = s;
+        if (x != null) {
+            x.toString();
+        }
+        var y = single(s).get(0);
+        if (y != null) {
+            y.toString();
         }
     }
 }

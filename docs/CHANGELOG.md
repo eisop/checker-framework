@@ -743,20 +743,14 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
-The type of a local variable or resource variable declared using `var` is computed from the type of
-its initializer with the dataflow refinements of the initializer's subexpressions, with or without
-`-AatfDoNotCache`. It was often computed without them, which caused false positives: after
-`if (s != null)`, `var x = Collections.singletonList(s);` was a list of possibly-null elements, and
-after `String s = "a";` a list of elements under initialization, so `x.get(0).toString()` was an
-error. As with `-AatfDoNotCache`, the type arguments of such a variable now include the refinements,
-so assigning it to a variable with less precise type arguments can be an error: in the example
-above, `List<@Nullable String> y = x;` is. The refinements are still lost for an initializer that is
-a `switch` expression.
-
-Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda could keep types inferred in
-an earlier pass of the dataflow analysis over a loop, and errors in the body of the lambda were
-missed, such as `e.toString()` in `x.stream().map(e -> e.toString())` in a loop in which the
-elements of `x` become nullable.
+The type arguments of the type of a local variable or resource variable declared using `var` are
+those of the type of its initializer without dataflow refinements, with or without
+`-AatfDoNotCache`. They depended on when the type was first computed and on whether types were
+cached, so diagnostics differed between the two modes. For example, after `String s = "a";`,
+`var x = Collections.singletonList(s);` is a list of possibly-null elements, and
+`x.get(0).toString()` is an error; declare the type explicitly, as `List<String> x`, to use the
+refined type arguments. The primary annotation of the variable's type is refined as for any other
+local variable.
 
 ### Implementation details
 

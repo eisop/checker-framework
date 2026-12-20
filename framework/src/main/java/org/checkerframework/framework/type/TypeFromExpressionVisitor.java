@@ -285,7 +285,7 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
                 // example.
                 typeOfReceiver =
                         ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
-                                .getAnnotatedTypeWithRefinement(tree.getExpression());
+                                .getAnnotatedTypeWithReceiverRefinement(tree.getExpression());
             } else {
                 typeOfReceiver = f.getAnnotatedType(tree.getExpression());
             }
