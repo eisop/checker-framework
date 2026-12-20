@@ -432,16 +432,12 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      */
     private static @Nullable AnnotatedTypeMirror varTypeWithoutInitializer(
             VariableTree variableTree, Element elt, TypeKind varKind, AnnotatedTypeFactory f) {
-        // The variable of an enhanced for loop is a local variable; a pattern variable is a
-        // binding variable.
-        AnnotatedTypeMirror type;
-        if (elt.getKind() == ElementKind.LOCAL_VARIABLE) {
-            type = enhancedForElementType(variableTree, f);
-        } else if (ElementUtils.isBindingVariable(elt)) {
-            type = AnnotatedTypes.getRecordComponentType(f, variableTree);
-        } else {
-            return null;
-        }
+        // The variable of an enhanced for loop is a local variable. getRecordComponentType returns
+        // null for a variable that is not a pattern variable.
+        AnnotatedTypeMirror type =
+                elt.getKind() == ElementKind.LOCAL_VARIABLE
+                        ? enhancedForElementType(variableTree, f)
+                        : AnnotatedTypes.getRecordComponentType(f, variableTree);
         if (type == null) {
             return null;
         }
