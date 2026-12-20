@@ -3094,12 +3094,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 tree.getTypeArguments(),
                 constructorName,
                 constructor.getTypeParameters());
-        checkDiamondTypeArguments(tree);
 
         boolean valid = validateTypeOf(tree);
 
         if (valid) {
             AnnotatedDeclaredType dt = atypeFactory.getAnnotatedType(tree);
+            checkDiamondTypeArguments(tree, dt);
             atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(dt, tree);
             checkConstructorInvocation(dt, constructorType, tree);
         }
@@ -4827,12 +4827,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * arguments of the constructor, which are those of its own type parameters, not of the class.
      *
      * @param tree a class instance creation
+     * @param type the type of {@code tree}
      */
-    private void checkDiamondTypeArguments(NewClassTree tree) {
+    private void checkDiamondTypeArguments(NewClassTree tree, AnnotatedDeclaredType type) {
         if (!TreeUtils.isDiamondTree(tree)) {
             return;
         }
-        AnnotatedDeclaredType type = atypeFactory.getAnnotatedType(tree);
         if (tree.getClassBody() != null) {
             // The type of an anonymous class creation is the anonymous class; check its direct
             // supertype C<...>.
@@ -4858,13 +4858,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * its class. Type argument inference compares a type argument with the declared bounds, but a
      * type variable, such as a captured type variable for an argument of type {@code Box<? extends
      * List<String>>}, can be inferred with a lower bound below the lower bound of the type
-     * parameter.
+     * parameter. Nothing is checked if {@link
+     * org.checkerframework.framework.source.SourceChecker#shouldSkipUses(Element)} returns true for
+     * the class, as for written type arguments.
      *
      * @param tree the tree for error reporting
      * @param type a use of a class with inferred type arguments
      */
     private void checkInferredClassTypeArguments(Tree tree, AnnotatedDeclaredType type) {
         TypeElement element = (TypeElement) type.getUnderlyingType().asElement();
+        if (checker.shouldSkipUses(element)) {
+            return;
+        }
         checkTypeArguments(
                 tree,
                 atypeFactory.typeVariablesFromUse(type, element),
@@ -5622,10 +5627,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                         memberReferenceTree, compileTimeDeclaration, enclosingType)
                                 .executableType
                         : preInference.executableType;
-        if (inferTypeArgs
-                && memberReferenceTree.getMode() == ReferenceMode.NEW
-                && TreeUtils.isDiamondMemberReference(memberReferenceTree)
-                && invocationType.getReturnType().getKind() == TypeKind.DECLARED) {
+        if (TreeUtils.isDiamondMemberReference(memberReferenceTree)) {
             checkInferredClassTypeArguments(
                     preColonTree, (AnnotatedDeclaredType) invocationType.getReturnType());
         }

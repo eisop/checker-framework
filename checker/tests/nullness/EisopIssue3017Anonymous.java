@@ -21,6 +21,14 @@ class EisopIssue3017Anonymous {
         }
     }
 
+    static class GenericConstructor<@Nullable A extends @Nullable Object> {
+        <B> GenericConstructor(Box<A> b, B other) {}
+    }
+
+    static class Dependent<A extends @Nullable Object, B extends A> {
+        Dependent(Box<A> a, Box<B> b) {}
+    }
+
     interface Sink<@Nullable A extends @Nullable Object> {}
 
     <T extends @Nullable Object> void typeVariable(Box<T> p) {
@@ -28,6 +36,15 @@ class EisopIssue3017Anonymous {
         new Clearer<>(p) {};
         // :: error: (type.argument.type.incompatible)
         new Clearer<T>(p) {};
+    }
+
+    <T extends @Nullable Object> void genericConstructor(Box<T> p) {
+        // :: error: (type.argument.type.incompatible)
+        new GenericConstructor<>(p, "") {};
+    }
+
+    <T extends @Nullable Object, S extends T> void dependent(Box<T> p, Box<S> q) {
+        new Dependent<>(p, q) {};
     }
 
     <T extends @Nullable Object> void anInterface() {
@@ -38,6 +55,7 @@ class EisopIssue3017Anonymous {
 
     void nullable(Box<@Nullable String> p) {
         new Clearer<>(p) {};
+        new GenericConstructor<>(p, "") {};
         Sink<@Nullable String> s = new Sink<>() {};
     }
 }

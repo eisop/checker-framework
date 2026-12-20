@@ -7,6 +7,7 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 class EisopIssue3017 {
@@ -35,6 +36,23 @@ class EisopIssue3017 {
 
     static class NonNullBound<A extends @NonNull Object> {
         NonNullBound(A a) {}
+    }
+
+    // The constructor's own type parameter B is inferred together with A.
+    static class GenericConstructor<@Nullable A extends @Nullable Object> {
+        <B> GenericConstructor(Box<A> b, B other) {}
+    }
+
+    static class Dependent<A extends @Nullable Object, B extends A> {
+        Dependent(Box<A> a, Box<B> b) {}
+    }
+
+    class Inner<@Nullable A extends @Nullable Object> {
+        Inner(Box<A> b) {}
+    }
+
+    interface Consumer2<A extends @Nullable Object> {
+        void accept(Box<A> b, String s);
     }
 
     static <@Nullable A extends @Nullable Object> void clear(Box<A> b) {}
@@ -73,6 +91,33 @@ class EisopIssue3017 {
     void constructorReferenceCapture(Box<? extends @Nullable List<String>> p) {
         // :: error: (type.argument.type.incompatible)
         Function<Box<? extends @Nullable List<String>>, Object> f = Clearer::new;
+    }
+
+    <T extends @Nullable Object> void genericConstructor(Box<T> p) {
+        // :: error: (type.argument.type.incompatible)
+        new GenericConstructor<>(p, "");
+        // :: error: (type.argument.type.incompatible)
+        BiFunction<Box<T>, String, Object> f = GenericConstructor::new;
+        // The constructed object is discarded, but the type arguments are still checked.
+        // :: error: (type.argument.type.incompatible)
+        Consumer2<T> g = GenericConstructor::new;
+        // :: error: (type.argument.type.incompatible)
+        new Inner<>(p);
+        // :: error: (type.argument.type.incompatible)
+        Function<Box<T>, Object> h = Inner::new;
+    }
+
+    <@Nullable T extends @Nullable Object> void nullableTypeVariable(Box<T> p) {
+        new GenericConstructor<>(p, "");
+        BiFunction<Box<T>, String, Object> f = GenericConstructor::new;
+        Consumer2<T> g = GenericConstructor::new;
+        new Inner<>(p);
+        Function<Box<T>, Object> h = Inner::new;
+    }
+
+    <T extends @Nullable Object, S extends T> void dependent(Box<T> p, Box<S> q) {
+        new Dependent<>(p, q);
+        BiFunction<Box<T>, Box<S>, Object> f = Dependent::new;
     }
 
     void nullable(Box<@Nullable List<String>> p) {

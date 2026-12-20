@@ -46,4 +46,13 @@ class EisopIssue3017 {
         // :: error: (type.argument.invalid.hasqualparam)
         new Box<@Tainted Buffer>(tb);
     }
+
+    static class Bounded<T extends Buffer> {
+        Bounded(T t) {}
+    }
+
+    // A type with a qualifier parameter is allowed as the bound of a type parameter.
+    void bounded(@Tainted Buffer tb) {
+        new Bounded<>(tb);
+    }
 }
