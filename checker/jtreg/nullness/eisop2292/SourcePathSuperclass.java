@@ -30,4 +30,8 @@ public class SourcePathSuperclass {
     static int supertype(SourcePathSub<SourcePathBox> s) {
         return first(s).size();
     }
+
+    static int nested(SourcePathBase.Nested<SourcePathBox> n) {
+        return first(n).size();
+    }
 }
