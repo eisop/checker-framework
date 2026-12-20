@@ -748,7 +748,10 @@ its initializer with the dataflow refinements of the initializer's subexpression
 `-AatfDoNotCache`. It was often computed without them, which caused false positives: after
 `if (s != null)`, `var x = Collections.singletonList(s);` was a list of possibly-null elements, and
 after `String s = "a";` a list of elements under initialization, so `x.get(0).toString()` was an
-error. The refinements are still lost for an initializer that is a `switch` expression.
+error. As with `-AatfDoNotCache`, the type arguments of such a variable now include the refinements,
+so assigning it to a variable with less precise type arguments can be an error: in the example
+above, `List<@Nullable String> y = x;` is. The refinements are still lost for an initializer that is
+a `switch` expression.
 
 ### Implementation details
 

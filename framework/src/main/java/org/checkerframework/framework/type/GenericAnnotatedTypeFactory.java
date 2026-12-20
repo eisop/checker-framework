@@ -285,6 +285,13 @@ public abstract class GenericAnnotatedTypeFactory<
             new IdentityHashMap<>();
 
     /**
+     * The variable whose initializer's node the analysis has just computed, if the type recorded in
+     * {@link #varInitializerTypes} for it differs from the type recorded in an earlier pass;
+     * otherwise null. See {@link #getAndClearVarWithChangedInitializerType()}.
+     */
+    private @Nullable VariableElement varWithChangedInitializerType = null;
+
+    /**
      * Should the analysis assume that side effects to a value can change the type of aliased
      * references?
      *
@@ -1437,6 +1444,7 @@ public abstract class GenericAnnotatedTypeFactory<
     protected final void performFlowAnalysisForClass(ClassTree classTree) {
         if (flowAnalysisDepth == 0) {
             varInitializerTypes.clear();
+            varWithChangedInitializerType = null;
         }
         flowAnalysisDepth++;
         try {
@@ -1649,11 +1657,35 @@ public abstract class GenericAnnotatedTypeFactory<
                 && !isInferring()
                 && TreeUtils.isExpressionTree(tree)) {
             ExpressionTree expr = TreeUtils.withoutParens((ExpressionTree) tree);
-            if (isAnalyzingNodeOf(expr) && isVarInitializer(expr)) {
-                varInitializerTypes.put(expr, type.deepCopy());
+            VariableTree varTree =
+                    isAnalyzingNodeOf(expr) ? getVarDeclarationOfInitializer(expr) : null;
+            if (varTree != null) {
+                AnnotatedTypeMirror previous = varInitializerTypes.put(expr, type.deepCopy());
+                if (previous != null && !previous.equals(type)) {
+                    varWithChangedInitializerType = TreeUtils.elementFromDeclaration(varTree);
+                }
             }
         }
         return type;
+    }
+
+    /**
+     * Returns the variable declared using {@code var} whose initializer's node the dataflow
+     * analysis has just computed, if the type of the initializer differs from its type in an
+     * earlier pass; otherwise null. Resets this state.
+     *
+     * <p>The types of the uses of the variable are computed from the type of the initializer (see
+     * {@link #getVarInitializerType}), so the analysis must then visit them again. The values of
+     * the initializer and of the variable in the store keep only the primary annotations of the
+     * type, so they can be unchanged although its type arguments changed, and the analysis would
+     * not visit the uses again otherwise.
+     *
+     * @return the variable whose initializer's type changed, or null
+     */
+    public @Nullable VariableElement getAndClearVarWithChangedInitializerType() {
+        VariableElement result = varWithChangedInitializerType;
+        varWithChangedInitializerType = null;
+        return result;
     }
 
     /**
@@ -1662,11 +1694,12 @@ public abstract class GenericAnnotatedTypeFactory<
      *
      * <p>While a dataflow analysis computes a node outside the declaration, this is the type that
      * the analysis computed at the node of the initializer. The variable is in scope only after its
-     * declaration, so that node was visited before the current node in the current pass; or, for a
-     * lambda or a class in the scope of the variable, in the finished analysis of the enclosing
-     * method. Computing the type of the initializer again at another node would not see the refined
-     * values of its subexpressions, which the analysis provides only for the operands of the
-     * current node.
+     * declaration, so that node was visited before the current node; or, for a lambda or a class in
+     * the scope of the variable, in the finished analysis of the enclosing method. When the type
+     * changes in a later pass over a loop, the analysis visits the uses of the variable again (see
+     * {@link #getAndClearVarWithChangedInitializerType()}). Computing the type of the initializer
+     * again at another node would not see the refined values of its subexpressions, which the
+     * analysis provides only for the operands of the current node.
      *
      * @param varTree a variable declared using {@code var} with an initializer
      * @return the refined type of the initializer of {@code varTree}
@@ -1684,30 +1717,31 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if {@code tree}, possibly in parentheses, is the initializer of a variable whose
-     * type is computed from it (see {@link AnnotatedTypeFactory#isVarWithInitializer}).
+     * Returns the declaration of the variable whose initializer is {@code tree}, possibly in
+     * parentheses, if its type is computed from it (see {@link
+     * AnnotatedTypeFactory#isVarWithInitializer}); otherwise null.
      *
      * @param tree an expression tree without enclosing parentheses
-     * @return true if {@code tree} is the initializer of a variable whose type is computed from it
+     * @return the declaration of the variable whose type is computed from {@code tree}, or null
      */
-    private boolean isVarInitializer(ExpressionTree tree) {
+    private @Nullable VariableTree getVarDeclarationOfInitializer(ExpressionTree tree) {
         TreePath path = getPath(tree);
         if (path == null || path.getParentPath() == null) {
-            return false;
+            return null;
         }
         Pair<Tree, Tree> enclosing = TreePathUtil.enclosingNonParen(path);
         if (!(enclosing.first instanceof VariableTree)) {
-            return false;
+            return null;
         }
         VariableTree varTree = (VariableTree) enclosing.first;
         @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
         boolean isInitializer = varTree.getInitializer() == enclosing.second;
-        return isInitializer && isVarWithInitializer(varTree);
+        return isInitializer && isVarWithInitializer(varTree) ? varTree : null;
     }
 
     /**
      * Returns true if the tree whose node the dataflow analysis is computing is {@code tree} or
-     * inside it.
+     * inside it, within the same control flow graph.
      *
      * @param tree a tree
      * @return true if the dataflow analysis is computing the node of {@code tree} or of a tree
@@ -1718,14 +1752,13 @@ public abstract class GenericAnnotatedTypeFactory<
         if (current == null) {
             return false;
         }
-        for (TreePath p = getPath(current); p != null; p = p.getParentPath()) {
-            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-            boolean inside = p.getLeaf() == tree;
-            if (inside) {
-                return true;
-            }
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isSame = current == tree;
+        if (isSame) {
+            return true;
         }
-        return false;
+        TreePath currentPath = getPath(current);
+        return currentPath != null && childTowards(currentPath, tree) != null;
     }
 
     /**
@@ -3242,14 +3275,7 @@ public abstract class GenericAnnotatedTypeFactory<
         }
         if (initializerType == null) {
             // When this method is called by getAnnotatedTypeLhs, flow is turned off.
-            // Turn it back on so the type of the initializer is the refined type.
-            boolean oldUseFlow = useFlow;
-            useFlow = everUseFlow;
-            try {
-                initializerType = getAnnotatedType(initializer);
-            } finally {
-                useFlow = oldUseFlow;
-            }
+            initializerType = getAnnotatedTypeWithRefinement(initializer);
         }
 
         AnnotationMirrorSet qualParamTypes = new AnnotationMirrorSet();

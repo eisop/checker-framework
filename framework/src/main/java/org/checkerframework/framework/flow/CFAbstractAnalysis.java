@@ -6,6 +6,8 @@ import org.checkerframework.dataflow.analysis.ForwardAnalysisImpl;
 import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.ControlFlowGraph;
+import org.checkerframework.dataflow.cfg.block.Block;
+import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.framework.source.SourceChecker;
@@ -22,10 +24,12 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
@@ -250,6 +254,60 @@ public abstract class CFAbstractAnalysis<
     public GenericAnnotatedTypeFactory<V, S, T, ? extends CFAbstractAnalysis<V, S, T>>
             getTypeFactory() {
         return atypeFactory;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>If {@code node} is the initializer of a variable declared using {@code var} whose type
+     * changed, also adds the blocks that use the variable to the worklist, as the types of the uses
+     * are computed from it; see {@link
+     * GenericAnnotatedTypeFactory#getAndClearVarWithChangedInitializerType()}.
+     */
+    @Override
+    protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
+        boolean changed = super.updateNodeValues(node, transferResult);
+        VariableElement var = atypeFactory.getAndClearVarWithChangedInitializerType();
+        if (var != null && cfg != null) {
+            for (Node n : cfg.getAllNodes()) {
+                Block block = n.getBlock();
+                if (block != null
+                        && (isUseOf(n, var) || anyMatch(n.getTransitiveOperands(), var))) {
+                    addToWorklist(block);
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Returns true if {@code node} reads the local variable {@code var}.
+     *
+     * @param node a node
+     * @param var a local variable
+     * @return true if {@code node} reads {@code var}
+     */
+    @SuppressWarnings("interning:not.interned") // Looking for the exact element.
+    private static boolean isUseOf(Node node, VariableElement var) {
+        return node instanceof LocalVariableNode
+                && !node.isLValue()
+                && ((LocalVariableNode) node).getElement() == var;
+    }
+
+    /**
+     * Returns true if one of {@code nodes} reads the local variable {@code var}.
+     *
+     * @param nodes nodes
+     * @param var a local variable
+     * @return true if one of {@code nodes} reads {@code var}
+     */
+    private static boolean anyMatch(Collection<Node> nodes, VariableElement var) {
+        for (Node n : nodes) {
+            if (isUseOf(n, var)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

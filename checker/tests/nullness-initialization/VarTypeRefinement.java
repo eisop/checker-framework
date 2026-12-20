@@ -4,6 +4,7 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -201,5 +202,114 @@ public class VarTypeRefinement {
             }
             s = null;
         }
+    }
+
+    static <T extends @Nullable Object> List<T> single2(T t, Object o) {
+        return Collections.singletonList(t);
+    }
+
+    // The store after the declaration is the same in each pass, but the type of x changes.
+    void loopReassignedBeforeUse(boolean b) {
+        String s = "a";
+        while (b) {
+            var x = single(s);
+            s = null;
+            var y = x.get(0);
+            // :: error: (dereference.of.nullable)
+            y.toString();
+        }
+    }
+
+    void loopThreePasses(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = single(s);
+            s = null;
+            var y = x.get(0);
+            // :: error: (dereference.of.nullable)
+            y.toString();
+            // :: error: (dereference.of.nullable)
+            x.get(0).toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    void loopSameStoreAfterInitializer(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = single2(s, s = "a");
+            // :: error: (dereference.of.nullable)
+            x.get(0).toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    void nestedLoops(boolean b, boolean c) {
+        String s = "a";
+        outer:
+        while (b) {
+            var x = single(s);
+            do {
+                var y = x.get(0);
+                // :: error: (dereference.of.nullable)
+                y.toString();
+                if (c) {
+                    continue outer;
+                }
+                try {
+                    var w = x.get(0);
+                    // :: error: (dereference.of.nullable)
+                    w.toString();
+                } catch (RuntimeException ex) {
+                    break outer;
+                }
+            } while (c);
+            for (var q : x) {
+                // :: error: (dereference.of.nullable)
+                q.toString();
+            }
+            s = null;
+        }
+    }
+
+    void localClassNullable(@Nullable String s) {
+        var x = single(s);
+        class Local {
+            void m() {
+                var y = x.get(0);
+                // :: error: (dereference.of.nullable)
+                y.toString();
+            }
+        }
+        Runnable r =
+                () -> {
+                    var y = x.get(0);
+                    // :: error: (dereference.of.nullable)
+                    y.toString();
+                };
+    }
+
+    static List<String> staticField = new ArrayList<>();
+
+    static {
+        @Nullable String s = System.getProperty("a");
+        if (s != null) {
+            var x = single(s);
+            staticField = x;
+        } else {
+            var x = single(s);
+            // :: error: (assignment.type.incompatible)
+            staticField = x;
+        }
+    }
+
+    {
+        @Nullable String s = System.getProperty("a");
+        var x = single(s);
+        var y = x.get(0);
+        // :: error: (dereference.of.nullable)
+        y.toString();
     }
 }
