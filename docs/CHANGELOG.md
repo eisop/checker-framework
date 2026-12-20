@@ -743,6 +743,11 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda could keep types inferred in
+an earlier pass of the dataflow analysis over a loop, and errors in the body of the lambda were
+missed, such as `e.toString()` in `single(s).stream().map(e -> e.toString())` in a loop in which `s`
+becomes null.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that

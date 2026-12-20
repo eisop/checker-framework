@@ -9,7 +9,10 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -24,6 +27,7 @@ import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
 import com.sun.tools.javac.code.Symbol;
@@ -3169,6 +3173,74 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     private boolean isInferring() {
         return !(typeArgumentInference instanceof DefaultTypeArgumentInference)
                 || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring();
+    }
+
+    /**
+     * Removes the cached types of the parameters of {@code lambda}, if it is implicitly typed, and
+     * of the expressions in its body. This is called before the body is analyzed. These types can
+     * have been computed during the analysis of the enclosing method or lambda, as when the type
+     * arguments of an invocation whose argument is {@code lambda} are inferred. The types of the
+     * parameters of an implicitly typed lambda are inferred from the enclosing expression, so they
+     * are those of the pass in which they were computed, which can be an earlier pass over a loop.
+     * Without a loop around {@code lambda} in the enclosing method or initializer, every type is
+     * computed in the only pass, so this does nothing.
+     *
+     * @param lambda a lambda expression whose body is about to be analyzed
+     */
+    /*package-private*/ void removeCachedTypesInLambda(LambdaExpressionTree lambda) {
+        if (!shouldCache || !isInLoop(lambda)) {
+            return;
+        }
+        if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
+            for (VariableTree param : lambda.getParameters()) {
+                fromMemberTreeCache.remove(param);
+                VariableElement elt = TreeUtils.elementFromDeclaration(param);
+                elementCache.remove(elt);
+                if (elementTypeCache != null) {
+                    elementTypeCache.remove(elt);
+                }
+            }
+        }
+        IdentityHashMap<Tree, AnnotatedTypeMirror> cache = fromExpressionTreeCache;
+        if (!cache.isEmpty()) {
+            new com.sun.source.util.TreeScanner<Void, Void>() {
+                @Override
+                public Void scan(@Nullable Tree tree, Void p) {
+                    if (tree != null) {
+                        cache.remove(tree);
+                    }
+                    return super.scan(tree, p);
+                }
+            }.scan(lambda.getBody(), null);
+        }
+    }
+
+    /**
+     * Returns true if {@code lambda} is in a loop of the method or initializer that contains it,
+     * possibly in another lambda.
+     *
+     * @param lambda a lambda expression
+     * @return true if {@code lambda} is in a loop of the code that contains it
+     */
+    private boolean isInLoop(LambdaExpressionTree lambda) {
+        TreePath path = getPath(lambda);
+        if (path == null) {
+            // Be conservative.
+            return true;
+        }
+        for (TreePath p = path.getParentPath(); p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof WhileLoopTree
+                    || leaf instanceof DoWhileLoopTree
+                    || leaf instanceof ForLoopTree
+                    || leaf instanceof EnhancedForLoopTree) {
+                return true;
+            }
+            if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**
