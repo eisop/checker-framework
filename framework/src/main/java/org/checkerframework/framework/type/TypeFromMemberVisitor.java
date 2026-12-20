@@ -66,7 +66,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // DeconstructionPatternTree.
             result = f.type(variableTree);
             AnnotatedTypeMirror varType =
-                    varTypeWithoutInitializer(variableTree, result.getKind(), f);
+                    varTypeWithoutInitializer(variableTree, elt, result.getKind(), f);
             if (varType != null) {
                 result = varType;
             }
@@ -416,18 +416,25 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      *
      * @param variableTree a variable without an initializer that is declared using {@code var} or
      *     has no type tree
+     * @param elt the element of {@code variableTree}
      * @param varKind the kind of javac's type of {@code variableTree}
      * @param f the type factory
      * @return the type from which javac computes the type of {@code variableTree}, or null
      */
     private static @Nullable AnnotatedTypeMirror varTypeWithoutInitializer(
-            VariableTree variableTree, TypeKind varKind, AnnotatedTypeFactory f) {
-        AnnotatedTypeMirror type = AnnotatedTypes.getRecordComponentType(f, variableTree);
-        if (type == null) {
+            VariableTree variableTree, Element elt, TypeKind varKind, AnnotatedTypeFactory f) {
+        // The variable of an enhanced for loop is a local variable; a pattern variable is a
+        // binding variable.
+        AnnotatedTypeMirror type;
+        if (elt.getKind() == ElementKind.LOCAL_VARIABLE) {
             type = enhancedForElementType(variableTree, f);
-            if (type == null) {
-                return null;
-            }
+        } else if (ElementUtils.isBindingVariable(elt)) {
+            type = AnnotatedTypes.getRecordComponentType(f, variableTree);
+        } else {
+            return null;
+        }
+        if (type == null) {
+            return null;
         }
         // javac's type of the variable is the upward projection of the type.
         boolean isBound = false;
