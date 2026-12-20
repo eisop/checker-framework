@@ -1459,13 +1459,36 @@ public abstract class GenericAnnotatedTypeFactory<
      * an earlier pass over a loop: for example, inferring the type arguments of {@code bar()} in
      * {@code foo(bar(), id(x))} also types the later argument {@code id(x)}, whose node has not
      * been visited yet. A backward analysis would need another rule.
+     *
+     * <p>The cached type of the initializer of a local variable declared using {@code var} is also
+     * used while the analysis computes a node outside the declaration. The type of the variable is
+     * computed from it, and is needed only where the variable is in scope, after the declaration:
+     * the node of the initializer was visited before the current node in the current pass, or, for
+     * a lambda or a class in the scope of the variable, in the finished analysis of the enclosing
+     * method.
      */
     @Override
     protected boolean canUseCachedFlowDependentType(ExpressionTree tree) {
         if (useFlow != everUseFlow) {
             return false;
         }
-        return flowAnalysisDepth == 0 || isEvaluatedBeforeAnalyzedTree(tree);
+        return flowAnalysisDepth == 0
+                || isEvaluatedBeforeAnalyzedTree(tree)
+                || isVarInitializerOutsideAnalyzedTree(tree);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The type of such a variable is not cached while a class is analyzed: the refined type of
+     * its initializer can change from one pass over a loop to the next. Once no analysis is
+     * running, the refined types of the trees of all classes that have been analyzed are final. The
+     * type of a local variable is needed only to check or analyze the method that declares it,
+     * which happens after the analysis of its class has started.
+     */
+    @Override
+    protected boolean canCacheVarType() {
+        return flowAnalysisDepth == 0;
     }
 
     /**
@@ -1585,6 +1608,71 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
+     * Returns the tree whose node the dataflow analysis is computing: {@code
+     * analysis.getCurrentTree()} or else the tree of {@code analysis.getCurrentNode()}. Returns
+     * null if the analysis is not running or computes a node without a tree.
+     *
+     * @return the tree whose node the dataflow analysis is computing, or null
+     */
+    private @Nullable Tree getAnalyzedTree() {
+        if (!analysis.isRunning()) {
+            return null;
+        }
+        Tree current = analysis.getCurrentTree();
+        if (current == null) {
+            // The transfer function queries a type outside of getValueFromFactory.
+            Node currentNode = analysis.getCurrentNode();
+            current = currentNode == null ? null : currentNode.getTree();
+        }
+        return current;
+    }
+
+    /**
+     * Returns true if {@code tree} is the initializer of a local variable declared using {@code
+     * var} and the tree whose node the dataflow analysis is computing is not part of that
+     * declaration.
+     *
+     * @param tree an expression tree
+     * @return true if {@code tree} is the initializer of a local variable declared using {@code
+     *     var} and the dataflow analysis is computing the node of a tree outside that declaration
+     */
+    private boolean isVarInitializerOutsideAnalyzedTree(ExpressionTree tree) {
+        Tree current = getAnalyzedTree();
+        if (current == null) {
+            return false;
+        }
+        TreePath path = getPath(tree);
+        if (path == null || path.getParentPath() == null) {
+            return false;
+        }
+        Tree parent = path.getParentPath().getLeaf();
+        if (!(parent instanceof VariableTree)) {
+            return false;
+        }
+        VariableTree varTree = (VariableTree) parent;
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isInitializer = varTree.getInitializer() == tree;
+        if (!isInitializer
+                || !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
+                || TreeUtils.elementFromDeclaration(varTree).getKind()
+                        != ElementKind.LOCAL_VARIABLE) {
+            return false;
+        }
+        TreePath currentPath = getPath(current);
+        if (currentPath == null) {
+            return false;
+        }
+        for (TreePath p = currentPath; p != null; p = p.getParentPath()) {
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean inDeclaration = p.getLeaf() == varTree;
+            if (inDeclaration) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Returns true if {@code tree} is evaluated before the tree whose node the dataflow analysis is
      * computing, which is {@code analysis.getCurrentTree()} or else the tree of {@code
      * analysis.getCurrentNode()}: {@code tree} is a proper subexpression of that tree, or it is
@@ -1597,15 +1685,7 @@ public abstract class GenericAnnotatedTypeFactory<
      *     computing
      */
     private boolean isEvaluatedBeforeAnalyzedTree(ExpressionTree tree) {
-        if (!analysis.isRunning()) {
-            return false;
-        }
-        Tree current = analysis.getCurrentTree();
-        if (current == null) {
-            // The transfer function queries a type outside of getValueFromFactory.
-            Node currentNode = analysis.getCurrentNode();
-            current = currentNode == null ? null : currentNode.getTree();
-        }
+        Tree current = getAnalyzedTree();
         if (current == null) {
             return false;
         }
@@ -2696,16 +2776,19 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * As long as everUseFlow is true, always enable flow refinement for the receiver. This method
-     * is an implementation detail and visible inside the package only. See the comment in this
-     * testcase for more details framework/tests/viewpointtest/TestGetAnnotatedLhs.java.
+     * Returns the type of {@code tree} with flow refinement, as long as everUseFlow is true, even
+     * while flow refinement is disabled, as in {@link #getAnnotatedTypeLhs(Tree)}. This is used for
+     * the receiver of a field access, whose refined type viewpoint adaptation can depend on (see
+     * framework/tests/viewpointtest/TestGetAnnotatedLhs.java), and for the initializer of a
+     * variable declared using {@code var}, whose type is computed from it. This method is an
+     * implementation detail and visible inside the package only.
      *
      * @see #getAnnotatedType(Tree)
      * @see #getAnnotatedTypeLhs(Tree)
      * @param tree an expression tree
      * @return the refined type of the expression tree
      */
-    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithReceiverRefinement(Tree tree) {
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithRefinement(Tree tree) {
         boolean oldUseFlow = useFlow;
         useFlow = everUseFlow;
         try {

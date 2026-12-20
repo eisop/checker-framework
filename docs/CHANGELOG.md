@@ -750,6 +750,13 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The type of a local variable declared using `var` is computed from the type of its initializer with
+the dataflow refinements of the initializer's subexpressions, as with `-AatfDoNotCache`. Without
+that option, it was often computed without them, which caused false positives: after
+`if (s != null)`, `var x = Collections.singletonList(s);` was a list of possibly-null elements, and
+after `String s = "a";` a list of elements under initialization, so `x.get(0).toString()` was an
+error.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
