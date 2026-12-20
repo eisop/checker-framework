@@ -1,5 +1,6 @@
 // The type of a local variable declared using `var` is computed from the refined type of its
 // initializer, whether the type caches are used or not.
+// @below-java10-jdk-skip-test
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
