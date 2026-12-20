@@ -710,6 +710,16 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 `class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
+The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
+`new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of
+the type parameters of `C`, as written type arguments are. Type argument inference can infer a type
+variable, such as a captured type variable, whose lower bound is below that of the type parameter:
+`new Clearer<>(p)` for `class Clearer<@Nullable A> { Clearer(Box<A> b) { b.val = null; } }` and a
+`Box<? extends @Nullable List<String>> p` was accepted and could store null into a box of non-null
+lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a generic method
+`<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
+now gets `type.argument.invalid.hasqualparam`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -913,6 +923,7 @@ eisop#2945
 eisop#2974
 eisop#2984
 eisop#2988
+eisop#3017
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
