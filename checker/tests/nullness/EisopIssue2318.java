@@ -118,4 +118,13 @@ class EisopIssue2318 {
             }
         }
     }
+
+    // A type argument of the element type depends on the refinement of s, which the type of x does
+    // not take into account; a declaration annotation does not make the loop variable checked.
+    static void refinedTypeArgument(@Nullable String s) {
+        if (s != null) {
+            for (var x : single(single(s))) {}
+            for (@SuppressWarnings("unused") var x : single(single(s))) {}
+        }
+    }
 }

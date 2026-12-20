@@ -2300,12 +2300,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotatedTypeMirror iteratedType =
                 atypeFactory.getIterableElementType(tree.getExpression());
         boolean valid = validateTypeOf(tree.getVariable());
-        // The type of a `var` variable without a written annotation is the element type, with the
-        // default primary annotation, as for a `var` variable with an initializer.
-        boolean isUnannotatedVar =
+        // The type of a `var` variable without a written qualifier is the element type, with the
+        // default primary annotation, as for a `var` variable with an initializer. The visitor's
+        // element type uses dataflow, the variable's does not, so they can differ in a type
+        // argument that depends on a refinement; do not compare them.
+        boolean isUnqualifiedVar =
                 TreeUtils.isVariableTreeDeclaredUsingVar(tree.getVariable())
-                        && tree.getVariable().getModifiers().getAnnotations().isEmpty();
-        if (valid && !isUnannotatedVar) {
+                        && !hasWrittenQualifier(tree.getVariable());
+        if (valid && !isUnqualifiedVar) {
             commonAssignmentCheck(
                     var, iteratedType, tree.getExpression(), "enhancedfor.type.incompatible");
         }
@@ -2314,6 +2316,23 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         checkSlowTypechecking(tree, startSlowTypeCheckingTree, startMillis);
 
         return result;
+    }
+
+    /**
+     * Returns true if the modifiers of {@code tree} include a qualifier of this checker or an alias
+     * of one.
+     *
+     * @param tree a variable declaration
+     * @return true if a qualifier of this checker is written on {@code tree}
+     */
+    private boolean hasWrittenQualifier(VariableTree tree) {
+        for (AnnotationTree annoTree : tree.getModifiers().getAnnotations()) {
+            if (atypeFactory.isSupportedQualifierOrAlias(
+                    TreeUtils.annotationFromAnnotationTree(annoTree))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
