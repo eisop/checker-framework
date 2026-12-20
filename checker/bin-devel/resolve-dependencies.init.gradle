@@ -1,0 +1,8 @@
+// A Gradle init script that adds the "resolveDependencies" task of gradle/resolve-dependencies.gradle
+// to every project of another build.  See resolve-example-dependencies.sh.
+
+def resolveDependenciesScript =
+        new File(buildscript.sourceFile.parentFile, "../../gradle/resolve-dependencies.gradle")
+allprojects {
+    apply(from: resolveDependenciesScript)
+}

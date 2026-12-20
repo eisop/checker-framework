@@ -10,8 +10,12 @@ public class Issue572 {
         return f.apply(a, b);
     }
 
+    // A parenthesized lambda expression is checked like one without parentheses.
     public <A, B> A konst(@NonNull A a, @Nullable B b) {
-        // :: error: (argument.type.incompatible)
         return biApply(((first, second) -> first), a, b);
+    }
+
+    public <A, B> A konstWithoutParentheses(@NonNull A a, @Nullable B b) {
+        return biApply((first, second) -> first, a, b);
     }
 }

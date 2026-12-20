@@ -21,7 +21,7 @@
 
 plugins {
     id("java")
-    id("net.ltgt.errorprone").version("5.1.1")
+    id("net.ltgt.errorprone").version("5.2.0")
 }
 
 repositories {
@@ -32,7 +32,7 @@ repositories {
 // examples. Of the artifacts below, only framework-errorprone is missing at this version: that
 // mode therefore fails until the first release that includes framework-errorprone, after which
 // bumping this to that release makes it work.
-def eisopVersion = "3.49.5-eisop1"
+def eisopVersion = "3.55.1-eisop1"
 
 boolean useLocal = findProperty("cfVersion") == "local"
 
@@ -83,7 +83,7 @@ dependencies {
         // Error Prone itself, the eisopcf plugin, and the Checker Framework checkers to run, all
         // on the errorprone (annotation processor) path.  The plugin resolves the selected checker
         // class by name at run time from this path.
-        errorprone("com.google.errorprone:error_prone_core:2.50.0")
+        errorprone("com.google.errorprone:error_prone_core:2.53.0")
         errorprone(files(frameworkErrorproneJar()))
         // Bundles all Checker Framework checkers.
         errorprone(files(cfDistJar("checker.jar")))
@@ -93,7 +93,7 @@ dependencies {
 
         // Error Prone itself, the published eisopcf plugin, and the Checker Framework checkers to
         // run, all on the errorprone (annotation processor) path.
-        errorprone("com.google.errorprone:error_prone_core:2.50.0")
+        errorprone("com.google.errorprone:error_prone_core:2.53.0")
         errorprone("io.github.eisop:framework-errorprone:${eisopVersion}")
         errorprone("io.github.eisop:checker:${eisopVersion}")
     }
@@ -113,12 +113,14 @@ tasks.withType(JavaCompile).configureEach {
             "eisopcf:checkers",
             "org.checkerframework.checker.nullness.NullnessChecker")
 
-    // Checker Framework options are passed with javac -A, exactly as in standalone mode (NOT via
-    // -XepOpt).  Both common options and checker-specific options (-ACheckerName_option=...) work.
+    // Checker Framework options are passed as Error Prone flags, -XepOpt:eisopcf:<option>=<value>,
+    // where <option> is the option as written after -A in standalone mode.  Both common options and
+    // checker-specific options (CheckerName_option) work.  Javac -A options are not read under the
+    // plugin; one that a selected checker supports is reported as an error.
     // Examples (commented out so this example still reports its demo error):
-    //   options.compilerArgs += ["-Astubs=/path/to/my.astub"]
-    //   options.compilerArgs += ["-AsuppressWarnings=nullness"]   // would suppress the demo error
-    //   options.compilerArgs += ["-ANullnessChecker_someOption=value"]
+    //   options.errorprone.option("eisopcf:stubs", "/path/to/my.astub")
+    //   options.errorprone.option("eisopcf:suppressWarnings", "nullness")  // would suppress the demo error
+    //   options.errorprone.option("eisopcf:NullnessChecker_lint", "redundantNullComparison")
 
     // javac options Error Prone (and the Checker Framework) require.
     options.compilerArgs += [

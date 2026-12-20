@@ -23,6 +23,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.Collection;
 
@@ -166,7 +167,8 @@ public class CFCFGBuilder extends CFGBuilder {
             // Create a new child of the current path and assign to the artificial tree.
             // Although intuitively, using the sibling of the current path as the artificial tree
             // path makes more sense, it has the risk of improperly changing the defaulting scope
-            // of the artificial tree.
+            // of the artificial tree. StringToJavaExpression#atPath resolves names at such a path
+            // in the scope of the tree that the artificial tree was created for.
             TreePath artificialPath = new TreePath(getCurrentPath(), tree);
             atypeFactory.setPathForArtificialTree(tree, artificialPath);
             // Give the artificial tree the source position of the construct it was created for.
@@ -215,10 +217,10 @@ public class CFCFGBuilder extends CFGBuilder {
             // also triggered when the type from the element is not an array, which can occur
             // if the declaration of the local is a generic, such as in
             // framework/tests/all-systems/java8inference/Issue1775.java.
-            // Getting the type from the expression itself guarantees the result will be an array.
+            // The type of the expression is an array type or, as for the capture of
+            // ? extends int[], a type variable or wildcard whose upper bound is an array type.
             if (type == null || type.getKind() != TypeKind.ARRAY) {
-                TypeMirror expressionType = TreeUtils.typeOf(expression);
-                type = expressionType;
+                type = TypesUtils.upperBound(TreeUtils.typeOf(expression));
             }
 
             assert (type instanceof ArrayType) : "array types must be represented by ArrayType";

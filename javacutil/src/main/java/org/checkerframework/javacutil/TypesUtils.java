@@ -23,6 +23,9 @@ import org.plumelib.util.CollectionsPlume;
 import org.plumelib.util.ImmutableTypes;
 import org.plumelib.util.StringsPlume;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -288,7 +291,12 @@ public final class TypesUtils {
      * @param t1 the first type to test
      * @param t2 the second type to test
      * @return whether the arguments are the same declared type, including type arguments
+     * @deprecated This method is unused and will be removed. Comparing strings treats two different
+     *     type variables with the same name as the same, so {@code List<T>} for two different
+     *     {@code T}s compares equal. Use {@link javax.lang.model.util.Types#isSameType}, or {@link
+     *     #areSameRawDeclaredType} if type arguments do not matter.
      */
+    @Deprecated // 2026-12-06
     public static boolean areSameDeclaredTypes(Type.ClassType t1, Type.ClassType t2) {
         // Do a cheaper test first
         if (t1.tsym.name != t2.tsym.name) {
@@ -304,11 +312,10 @@ public final class TypesUtils {
     /**
      * Returns true iff the two arguments have the same raw declared type, ignoring type arguments.
      *
-     * <p>This is an optimized form of {@link #areSameDeclaredTypes} for callers that have already
-     * established that type arguments are absent or irrelevant (for example, annotation element
-     * values of type {@code Class<?>}, which cannot carry type parameters in Java). It compares
-     * types by {@code tsym} identity — a single pointer comparison — rather than building and
-     * comparing strings.
+     * <p>This is for callers that have already established that type arguments are absent or
+     * irrelevant (for example, annotation element values of type {@code Class<?>}, which cannot
+     * carry type parameters in Java). It compares types by {@code tsym} identity — a single pointer
+     * comparison — rather than building and comparing strings.
      *
      * <p>Do not use this method when type arguments matter: {@code List<String>} and {@code
      * List<Integer>} have the same {@code tsym} and this method returns {@code true} for them.
@@ -450,7 +457,9 @@ public final class TypesUtils {
      *
      * @param type the type to check
      * @return true iff type represents a Throwable type (e.g. Exception, Error)
+     * @deprecated This method is unused and will be removed.
      */
+    @Deprecated // 2026-11-12
     public static boolean isThrowable(TypeMirror type) {
         while (type != null && type.getKind() == TypeKind.DECLARED) {
             DeclaredType dt = (DeclaredType) type;
@@ -696,6 +705,29 @@ public final class TypesUtils {
             }
         } while (true);
         return type;
+    }
+
+    /**
+     * Returns the type to which unboxing conversion (JLS 5.1.8) applies for {@code type}: {@code
+     * type} itself, or, if {@code type} is a type variable, wildcard, or intersection type, the
+     * boxed primitive type among its bounds. javac unboxes such a type through its bound, so {@code
+     * x++} and {@code x + 1} compile when {@code x} has type {@code N} and {@code <N extends
+     * Integer>}.
+     *
+     * @param type a type
+     * @return the boxed primitive type among the bounds of {@code type}, or {@code type} itself
+     *     (its non-variable, non-wildcard upper bound) if it has no such bound
+     */
+    public static TypeMirror boxedPrimitiveBound(TypeMirror type) {
+        TypeMirror bound = upperBound(type);
+        if (bound.getKind() == TypeKind.INTERSECTION) {
+            for (TypeMirror b : ((IntersectionType) bound).getBounds()) {
+                if (isBoxedPrimitive(b)) {
+                    return b;
+                }
+            }
+        }
+        return bound;
     }
 
     /**
@@ -1136,6 +1168,35 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns the enclosing type of a type whose element is {@code memberClass}, as a declared type
+     * if possible. For an inner class instance creation such as {@code t.new Inner()}, javac uses
+     * the type of the enclosing instance as the enclosing type of {@code Inner}, also if it is a
+     * type variable or an intersection type. For such an enclosing type, this method returns its
+     * supertype that is the class that declares {@code memberClass}. Otherwise, it returns {@code
+     * enclosingType}.
+     *
+     * @param enclosingType the enclosing type of a type whose element is {@code memberClass}
+     * @param memberClass the element of the type whose enclosing type is {@code enclosingType}
+     * @param env the processing environment
+     * @return {@code enclosingType} as the class that declares {@code memberClass} if {@code
+     *     enclosingType} is a type variable or an intersection type; otherwise, {@code
+     *     enclosingType}
+     */
+    public static TypeMirror enclosingTypeAsDeclaringClass(
+            TypeMirror enclosingType, TypeElement memberClass, ProcessingEnvironment env) {
+        if (enclosingType.getKind() != TypeKind.TYPEVAR
+                && enclosingType.getKind() != TypeKind.INTERSECTION) {
+            return enclosingType;
+        }
+        TypeElement declaringClass = ElementUtils.strictEnclosingTypeElement(memberClass);
+        if (declaringClass == null) {
+            return enclosingType;
+        }
+        TypeMirror asDeclaringClass = asSuper(enclosingType, declaringClass.asType(), env);
+        return asDeclaringClass == null ? enclosingType : asDeclaringClass;
+    }
+
+    /**
      * Returns the superclass of the given class. Returns null if there is not one.
      *
      * @param type a type
@@ -1301,6 +1362,94 @@ public final class TypesUtils {
     }
 
     /**
+     * The {@code TypeVar.setUpperBound(Type)} method, or null if this JDK does not have it. It does
+     * not exist on JDK 8, nor on some builds of JDK 9 to 12.
+     */
+    private static final @Nullable Method TYPEVAR_SETUPPERBOUND;
+
+    /**
+     * The {@code TypeVar.bound} field, which holds the upper bound on a JDK that has no {@code
+     * setUpperBound} method; null otherwise.
+     */
+    private static final @Nullable Field TYPEVAR_BOUND;
+
+    static {
+        // Look for the method rather than branching on the JDK version: some builds of JDK 9 to
+        // 12 lack it.
+        Method setUpperBound;
+        try {
+            setUpperBound = Type.TypeVar.class.getMethod("setUpperBound", Type.class);
+        } catch (NoSuchMethodException e) {
+            setUpperBound = null;
+        }
+        if (setUpperBound != null) {
+            TYPEVAR_SETUPPERBOUND = setUpperBound;
+            TYPEVAR_BOUND = null;
+        } else {
+            TYPEVAR_SETUPPERBOUND = null;
+            try {
+                TYPEVAR_BOUND = Type.TypeVar.class.getField("bound");
+            } catch (NoSuchFieldException e) {
+                throw new BugInCF("Cannot access the upper bound of TypeVar", e);
+            }
+        }
+    }
+
+    /**
+     * Substitutes {@code freshTypeVariables} for {@code typeVariables} in the bounds of each type
+     * variable in {@code freshTypeVariables}, by side effect. Afterward, a bound that referred to
+     * the type variable at index i refers to the fresh type variable at index i instead, which may
+     * be the bounded type variable itself or another one in the list. {@link #substitute} cannot do
+     * this: it does not substitute in the bounds of a type variable, and a bound that refers to its
+     * own type variable cannot be built before that type variable exists.
+     *
+     * @param freshTypeVariables fresh type variables, such as created by {@link
+     *     #freshTypeVariable(TypeMirror, TypeMirror, ProcessingEnvironment)}, that are not used
+     *     anywhere else yet; their bounds are side-effected
+     * @param typeVariables the type variables to replace, at the same indices as {@code
+     *     freshTypeVariables}
+     * @param env processing environment
+     */
+    public static void substituteInBounds(
+            List<? extends TypeMirror> freshTypeVariables,
+            List<? extends TypeVariable> typeVariables,
+            ProcessingEnvironment env) {
+        for (TypeMirror fresh : freshTypeVariables) {
+            if (!(fresh instanceof Type.TypeVar)) {
+                throw new BugInCF("Not a type variable: %s [%s]", fresh, fresh.getClass());
+            }
+        }
+        // Compute every new bound before setting any, so that each substitution sees the original
+        // bounds. For a captured type variable, the wildcard field is not updated: javac only
+        // compares it by identity, in isCaptureOf.
+        List<TypeMirror> uppers = new ArrayList<>(freshTypeVariables.size());
+        List<TypeMirror> lowers = new ArrayList<>(freshTypeVariables.size());
+        for (TypeMirror fresh : freshTypeVariables) {
+            Type.TypeVar typeVar = (Type.TypeVar) fresh;
+            uppers.add(substitute(typeVar.getUpperBound(), typeVariables, freshTypeVariables, env));
+            lowers.add(substitute(typeVar.getLowerBound(), typeVariables, freshTypeVariables, env));
+        }
+        for (int i = 0; i < freshTypeVariables.size(); i++) {
+            Type.TypeVar typeVar = (Type.TypeVar) freshTypeVariables.get(i);
+            try {
+                if (TYPEVAR_SETUPPERBOUND != null) {
+                    TYPEVAR_SETUPPERBOUND.invoke(typeVar, uppers.get(i));
+                } else {
+                    assert TYPEVAR_BOUND != null
+                            : "@AssumeAssertion(nullness): set when TYPEVAR_SETUPPERBOUND is null";
+                    @SuppressWarnings(
+                            "interning:assignment") // Field.set requires an @Interned Object
+                    @Interned Object upper = uppers.get(i);
+                    TYPEVAR_BOUND.set(typeVar, upper);
+                }
+            } catch (IllegalAccessException | InvocationTargetException e) {
+                throw new BugInCF("Cannot set the upper bound of " + typeVar, e);
+            }
+            typeVar.lower = (Type) lowers.get(i);
+        }
+    }
+
+    /**
      * Returns the list of type variables such that a type variable in the list only references type
      * variables at a lower index than itself.
      *
@@ -1375,6 +1524,51 @@ public final class TypesUtils {
     public static ExecutableType findFunctionType(
             TypeMirror functionalInterfaceType, ProcessingEnvironment env) {
         return (ExecutableType) findFunction(functionalInterfaceType, env).asType();
+    }
+
+    /**
+     * Returns true if {@code type} or one of its enclosing types is raw. A member type of a raw
+     * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
+     * if it has no type parameters itself. An enclosing type that is a type variable is raw if its
+     * upper bound, or the class bound of an intersection upper bound, or a superclass of that bound
+     * up to the class that declares the member type, is raw. A type variable is not raw itself, so
+     * this returns false if {@code type} is a type variable.
+     *
+     * @param type the type to check
+     * @return true if {@code type} or one of its enclosing types is raw
+     */
+    public static boolean isRawOrMemberOfRaw(TypeMirror type) {
+        // Not javac's Type#isRaw: javac uses the type of the enclosing instance as the enclosing
+        // type of an inner class instance creation, also if that is a type variable, and then
+        // considers the created type raw. Here, the created type is raw only if the upper bound
+        // of the type variable is.
+        while (type.getKind() == TypeKind.DECLARED) {
+            if (isRaw(type)) {
+                return true;
+            }
+            Element declaringClass = ((DeclaredType) type).asElement().getEnclosingElement();
+            type = ((DeclaredType) type).getEnclosingType();
+            if (type.getKind() == TypeKind.TYPEVAR) {
+                while (type.getKind() == TypeKind.TYPEVAR) {
+                    type = ((TypeVariable) type).getUpperBound();
+                }
+                if (type.getKind() == TypeKind.INTERSECTION) {
+                    // An inner class is a member of a class, and the class bound of an
+                    // intersection comes first.
+                    type = ((IntersectionType) type).getBounds().get(0);
+                }
+                // The bound can be a subclass of the class that declares the member type, as
+                // `SubRaw` in `class SubRaw extends Outer`, so climb to that class.
+                while (type.getKind() == TypeKind.DECLARED
+                        && !((DeclaredType) type).asElement().equals(declaringClass)) {
+                    if (isRaw(type)) {
+                        return true;
+                    }
+                    type = ((TypeElement) ((DeclaredType) type).asElement()).getSuperclass();
+                }
+            }
+        }
+        return false;
     }
 
     /**

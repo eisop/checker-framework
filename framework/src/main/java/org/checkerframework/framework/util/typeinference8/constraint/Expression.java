@@ -6,12 +6,17 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.Type;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
+import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.InferenceType;
 import org.checkerframework.framework.util.typeinference8.types.InvocationType;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
@@ -20,10 +25,7 @@ import org.checkerframework.framework.util.typeinference8.util.Java8InferenceCon
 import org.checkerframework.framework.util.typeinference8.util.Theta;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * &lt;Expression &rarr; T&gt; An expression is compatible in a loose invocation context with type T
@@ -90,8 +93,8 @@ public class Expression extends TypeConstraint {
     public ReductionResult reduce(Java8InferenceContext context) {
         // See JLS 18.2.1
         if (getT().isProper()) {
-            return reduceProperType();
-        } else if (TreeUtils.isStandaloneExpression(expression)) {
+            return reduceProperType(context);
+        } else if (!InferenceFactory.isPolyExpression(expression)) {
             AbstractType s;
             if (!context.isLambdaParam(expression)) {
                 s = new ProperType(expression, context);
@@ -101,37 +104,19 @@ public class Expression extends TypeConstraint {
             }
             return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
+        }
         switch (expression.getKind()) {
-            case PARENTHESIZED:
-                return new Expression(this, TreeUtils.withoutParens(expression), T);
             case NEW_CLASS:
             case METHOD_INVOCATION:
                 return reduceMethodInvocation(context);
-            case CONDITIONAL_EXPRESSION:
-                ConditionalExpressionTree conditional = (ConditionalExpressionTree) expression;
-                TypeConstraint trueConstraint =
-                        new Expression(this, conditional.getTrueExpression(), T);
-                Constraint falseConstraint =
-                        new Expression(this, conditional.getFalseExpression(), T);
-                return new ConstraintSet(trueConstraint, falseConstraint);
             case LAMBDA_EXPRESSION:
                 return reduceLambda(context);
             case MEMBER_REFERENCE:
                 return reduceMethodRef(context);
             default:
-                if (TreeUtils.isSwitchExpression(expression)) {
-                    ConstraintSet set = new ConstraintSet();
-                    SwitchExpressionScanner<Void, Void> scanner =
-                            new FunctionalSwitchExpressionScanner<>(
-                                    (ExpressionTree valueTree, Void unused) -> {
-                                        Constraint c = new Expression(this, valueTree, T);
-                                        set.add(c);
-                                        return null;
-                                    },
-                                    (c1, c2) -> null);
-                    scanner.scanSwitchExpression(expression, null);
-                    return set;
-                }
                 throw new BugInCF(
                         "Unexpected expression kind: %s, Expression: %s",
                         expression.getKind(), expression);
@@ -139,12 +124,49 @@ public class Expression extends TypeConstraint {
     }
 
     /**
+     * If {@code expression} is a parenthesized, conditional, or switch expression, returns the
+     * constraints that each of its result expressions is compatible with {@code T} (JLS 18.2.1).
+     *
+     * @return the constraints for the result expressions of {@code expression}, or null if it is
+     *     not a parenthesized, conditional, or switch expression
+     */
+    private @Nullable ReductionResult reduceResultExpressions() {
+        if (expression instanceof ParenthesizedTree) {
+            return new Expression(this, TreeUtils.withoutParens(expression), T);
+        }
+        if (expression instanceof ConditionalExpressionTree
+                || TreeUtils.isSwitchExpression(expression)) {
+            ConstraintSet set = new ConstraintSet();
+            for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
+                set.add(new Expression(this, result, T));
+            }
+            return set;
+        }
+        return null;
+    }
+
+    /**
      * JLS 18.2.1: "If T is a proper type, the constraint reduces to true if the expression is
      * compatible in a loose invocation context with T (5.3), and false otherwise."
      *
+     * <p>For a parenthesized, conditional, or switch expression, the result expressions are reduced
+     * against {@code T}. A method or constructor invocation that {@code
+     * InvocationTypeInference#createAdditionalArgConstraints} already made part of this problem is
+     * reduced against {@code T}: {@code T} became proper only because the input variables of the
+     * constraint of the whole argument were resolved first. Everything else reduces to true.
+     *
+     * @param context the context
      * @return the result of reducing a proper type
      */
-    private ReductionResult reduceProperType() {
+    private ReductionResult reduceProperType(Java8InferenceContext context) {
+        ReductionResult results = reduceResultExpressions();
+        if (results != null) {
+            return results;
+        }
+        if ((expression instanceof MethodInvocationTree || expression instanceof NewClassTree)
+                && context.maps.containsKey(expression)) {
+            return reduceMethodInvocation(context);
+        }
         // Assume the constraint reduces to TRUE, if it did not the code wouldn't compile with
         // javac.
 
@@ -204,35 +226,37 @@ public class Expression extends TypeConstraint {
             List<AbstractType> ps = T.getFunctionTypeParameterTypes();
             List<AbstractType> fs = typeOfPoAppMethod.getParameterTypes(null);
 
-            if (ps.size() == fs.size() + 1) {
-                AbstractType targetReference = ps.remove(0);
-                ExpressionTree preColonTree = memRef.getQualifierExpression();
-                AbstractType referenceType;
-                if (context.isLambdaParam(preColonTree)) {
-                    AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(preColonTree);
-                    referenceType = T.create(atm, atm.getUnderlyingType(), false);
-                } else {
-                    if (MemberReferenceKind.getMemberReferenceKind(memRef).isUnbound()) {
-                        AnnotatedTypeMirror atm =
-                                context.typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-                        referenceType = new ProperType(atm, atm.getUnderlyingType(), context);
-                    } else {
-                        referenceType = new ProperType(preColonTree, context);
-                    }
-                }
-                constraintSet.add(
-                        new Typing(
-                                this, targetReference, referenceType, TypeConstraint.Kind.SUBTYPE));
-            }
             for (int i = 0; i < ps.size(); i++) {
                 constraintSet.add(
                         new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));
             }
+            ProperType arrayReceiverBound = typeOfPoAppMethod.getUnboundArrayReceiverBound();
+            if (arrayReceiverBound != null) {
+                // fs.get(0) is the array type before ::, without qualifiers. Its primary
+                // qualifiers also bound the array that the method is invoked on.
+                constraintSet.add(
+                        new Typing(
+                                this, ps.get(0), arrayReceiverBound, TypeConstraint.Kind.SUBTYPE));
+            }
             AbstractType r = T.getFunctionTypeReturnType();
             if (r != null) {
                 AbstractType rPrime = typeOfPoAppMethod.getReturnType(null).capture(context);
-                constraintSet.add(
-                        new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                boolean isArrayClone = typeOfPoAppMethod.isUnboundArrayClone();
+                if (isArrayClone) {
+                    // The clone of an array has the type of the array that clone is invoked on, as
+                    // for the lambda a -> a.clone(): the first parameter type of the function
+                    // type. R' is the array type before ::, with the qualifiers as written.
+                    constraintSet.add(
+                            new Typing(this, ps.get(0), r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                }
+                if (!isArrayClone
+                        || !isFirstParameterOfInferredFunctionType(
+                                memRef, rPrime.getJavaType(), context)) {
+                    // For an array clone, R' is only needed for its Java type, if the first
+                    // parameter type is a proper subtype of it: Integer[] for Number[]::clone.
+                    constraintSet.add(
+                            new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                }
             }
             return constraintSet;
         }
@@ -270,7 +294,24 @@ public class Expression extends TypeConstraint {
             b2 =
                     context.inference.createB2MethodRef(
                             compileTimeDecl, T.getFunctionTypeParameterTypes(), map);
-            if (!compileTimeReturn.isProper()) {
+            if (b2.isUncheckedConversion() && isMemberOfRawTypeToSearch(memRef)) {
+                // As javac does (Types#memberType), use the erasure of the member: its return type
+                // is the erasure of the declared return type, whatever the other parameter types
+                // of the function type are. The bounds in b2 come from those parameter types and
+                // do not apply.
+                compileTimeReturn = compileTimeDecl.getReturnType(null).getErased();
+                b2 = new BoundSet(context);
+            } else if (b2.isUncheckedConversion()) {
+                // Unchecked conversion was necessary for the compile-time declaration to be
+                // applicable. As for an unchecked invocation, javac resolves the type arguments
+                // without the target type and checks the erasure of the instantiated return type
+                // against the return type of the function type. The method reference is resolved
+                // in its own context, so the enclosing invocation needs unchecked conversion only
+                // if that check does.
+                b2.setUncheckedConversion(false);
+                return context.inference.createB3ForUncheckedInvocation(
+                        b2, memRef, compileTimeReturn, r);
+            } else if (!compileTimeReturn.isProper()) {
                 return context.inference.createB3(b2, memRef, compileTimeDecl, r, map);
             }
         } else {
@@ -299,6 +340,39 @@ public class Expression extends TypeConstraint {
                                 r,
                                 TypeConstraint.Kind.TYPE_COMPATIBILITY)),
                 b2);
+    }
+
+    /**
+     * Returns true if {@code type} is the first parameter type of the function type of the target
+     * type that javac inferred for {@code memRef}.
+     *
+     * @param memRef a method reference whose function type has a parameter
+     * @param type a Java type
+     * @param context the context
+     * @return true if {@code type} is the first parameter type of the function type that javac
+     *     inferred for {@code memRef}
+     */
+    private static boolean isFirstParameterOfInferredFunctionType(
+            MemberReferenceTree memRef, TypeMirror type, Java8InferenceContext context) {
+        Type functionType = context.types.findDescriptorType((Type) TreeUtils.typeOf(memRef));
+        return context.types.isSameType(functionType.getParameterTypes().head, (Type) type);
+    }
+
+    /**
+     * Returns true if the type to search of {@code memRef} is raw (JLS 15.13.1) and the
+     * compile-time declaration is a non-static member of a generic class, whose type javac erases
+     * (Types#memberType). A member of a class that is not generic, such as {@code getClass}, is not
+     * erased.
+     *
+     * @param memRef a method reference
+     * @return true if the type of the compile-time declaration of {@code memRef} is erased
+     */
+    private static boolean isMemberOfRawTypeToSearch(MemberReferenceTree memRef) {
+        if (!TreeUtils.isLikeDiamondMemberReference(memRef)) {
+            return false;
+        }
+        Symbol member = (Symbol) TreeUtils.elementFromUse(memRef);
+        return !member.isStatic() && member.owner.type.isParameterized();
     }
 
     /**

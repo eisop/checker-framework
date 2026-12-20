@@ -6,6 +6,8 @@ import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.Objects;
+
 import javax.lang.model.type.TypeMirror;
 
 /** A use of {@code this}. */
@@ -19,16 +21,32 @@ public class ThisReference extends JavaExpression {
         super(type);
     }
 
+    // `this` and `Outer.this` denote different objects, so two ThisReferences are equal only if
+    // they are the `this` of the same class.
     @Override
     public boolean equals(@Nullable Object obj) {
         if (this == obj) {
             return true;
         }
-        return obj instanceof ThisReference;
+        return obj instanceof ThisReference && isSameClass((ThisReference) obj);
+    }
+
+    /**
+     * Returns true if {@code other} is the {@code this} of the same class as this.
+     *
+     * @param other a {@code this} reference
+     * @return true if {@code other} is the {@code this} of the same class as this
+     */
+    private boolean isSameClass(ThisReference other) {
+        return Objects.equals(
+                TypesUtils.getTypeElement(type), TypesUtils.getTypeElement(other.type));
     }
 
     @Override
     public int hashCode() {
+        // FieldAccess#equals treats accesses of a field through any `this` or `super` as equal,
+        // and FieldAccess#hashCode uses the hash code of the receiver, so every `this` and
+        // `super` must have the same hash code.
         return 0;
     }
 
@@ -41,14 +59,20 @@ public class ThisReference extends JavaExpression {
         }
     }
 
-    @SuppressWarnings("unchecked") // generic cast
+    @SuppressWarnings({
+        "unchecked", // generic cast
+        // The cast type has the qualifiers of the operand, which T need not accept.
+        "interning:return.type.incompatible",
+        "rlccalledmethods:return.type.incompatible",
+        "signature:return.type.incompatible"
+    })
     @Override
     public <T extends JavaExpression> @Nullable T containedOfClass(Class<T> clazz) {
         return getClass() == clazz ? (T) this : null;
     }
 
     @Override
-    public boolean isDeterministic(AnnotationProvider provider) {
+    public boolean isPure(AnnotationProvider provider) {
         return true;
     }
 
@@ -64,7 +88,7 @@ public class ThisReference extends JavaExpression {
 
     @Override
     public boolean syntacticEquals(JavaExpression je) {
-        return je instanceof ThisReference;
+        return je instanceof ThisReference && isSameClass((ThisReference) je);
     }
 
     @Override

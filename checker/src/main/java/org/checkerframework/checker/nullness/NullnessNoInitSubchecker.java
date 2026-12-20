@@ -2,6 +2,7 @@ package org.checkerframework.checker.nullness;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.VariableTree;
 
 import org.checkerframework.checker.initialization.InitializationChecker;
 import org.checkerframework.checker.initialization.InitializationFieldAccessSubchecker;
@@ -77,6 +78,10 @@ public class NullnessNoInitSubchecker extends BaseTypeChecker {
                 // Already the default; named here so the mode states the behavior it relies on.
                 activeOptions.putIfAbsent("jspecifyNullMarkedAlias", "true");
                 activeOptions.putIfAbsent("assumeKeyFor", null);
+                // The mode also sets this on InitializationFieldAccessSubchecker, which then does
+                // no analysis; NullnessNoInitSubchecker must agree, else its field-access
+                // annotator queries the stores of that unanalyzed subchecker.
+                activeOptions.putIfAbsent("assumeInitialized", null);
                 activeOptions.putIfAbsent("jspecifyUnrecognizedLocations", null);
                 activeOptions.putIfAbsent("assumePure", null);
                 // Not putIfAbsent: a bare -AstoreInBytecode maps to null, which putIfAbsent would
@@ -141,6 +146,12 @@ public class NullnessNoInitSubchecker extends BaseTypeChecker {
 
     @Override
     public boolean shouldSkipDefs(MethodTree tree) {
+        return super.shouldSkipDefs(tree)
+                || (parentChecker != null && parentChecker.shouldSkipDefs(tree));
+    }
+
+    @Override
+    public boolean shouldSkipDefs(VariableTree tree) {
         return super.shouldSkipDefs(tree)
                 || (parentChecker != null && parentChecker.shouldSkipDefs(tree));
     }

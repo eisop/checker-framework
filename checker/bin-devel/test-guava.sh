@@ -14,7 +14,11 @@ source "$SCRIPT_DIR"/clone-related.sh
 # TODO: Maybe I should move this into the CI job, and do it for all CI jobs.
 cp "$SCRIPT_DIR"/mvn-settings.xml ~/settings.xml
 
-"$SCRIPT_DIR/.git-scripts/git-clone-related" eisop guava
+# In CI, setup-test-env has cloned Guava already: the key of the Maven cache contains a digest of
+# Guava's POM files, so Guava must not change after that.
+if [ "${GUAVA_CLONED:-}" != "true" ]; then
+  "$SCRIPT_DIR"/clone-guava.sh
+fi
 cd ../guava
 
 if [ "$TRAVIS" = "true" ]; then

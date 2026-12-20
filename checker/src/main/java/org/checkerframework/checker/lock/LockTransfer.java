@@ -7,6 +7,7 @@ import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.UnderlyingAST;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
+import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGStatement;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.Kind;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
@@ -15,6 +16,7 @@ import org.checkerframework.dataflow.expression.ClassName;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
 import org.checkerframework.framework.flow.CFValue;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.List;
@@ -22,6 +24,8 @@ import java.util.List;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -91,12 +95,53 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The Lock Checker does not refine either operand. Its qualifiers describe references, not
+     * objects: two references to the same object may be guarded by different locks, because the
+     * checker does not track aliasing, and only the exact expression used to acquire a lock is
+     * held. So a comparison of two expressions says nothing about the qualifiers of either.
+     */
+    @Override
+    protected TransferResult<CFValue, LockStore> strengthenAnnotationOfEqualTo(
+            TransferResult<CFValue, LockStore> res,
+            Node firstNode,
+            Node secondNode,
+            CFValue firstValue,
+            CFValue secondValue,
+            boolean notEqualTo) {
+        return res;
+    }
+
     @Override
     public LockStore initialStore(UnderlyingAST underlyingAST, List<LocalVariableNode> parameters) {
 
         LockStore store = super.initialStore(underlyingAST, parameters);
 
         Kind astKind = underlyingAST.getKind();
+        if (astKind == Kind.ARBITRARY_CODE) {
+            // The initial store of an initializer is the store of the enclosing code, not a copy.
+            // Copy it before it is changed below.
+            store = store.copy();
+        }
+
+        // A lambda expression or the code of a local or anonymous class may run after the locks
+        // that are held where it is declared have been released, so it starts with no lock held.
+        if (astKind == Kind.LAMBDA || isInLocalOrAnonymousClass(underlyingAST)) {
+            store.forgetHeldLocks();
+            if (astKind == Kind.METHOD) {
+                // The preconditions of the method, such as @Holding, hold on entry.
+                CFGMethod method = (CFGMethod) underlyingAST;
+                MethodTree methodTree = method.getMethod();
+                addInformationFromPreconditions(
+                        store,
+                        atypeFactory,
+                        method,
+                        methodTree,
+                        TreeUtils.elementFromDeclaration(methodTree));
+            }
+        }
 
         // Methods with the 'synchronized' modifier are holding the 'this' lock.
 
@@ -138,6 +183,37 @@ public class LockTransfer extends CFAbstractTransfer<CFValue, LockStore, LockTra
         }
 
         return store;
+    }
+
+    /**
+     * Returns true if {@code underlyingAST} is a method or initializer of a local or anonymous
+     * class, or of a class that is nested in one.
+     *
+     * @param underlyingAST a method, lambda expression, or initializer
+     * @return true if {@code underlyingAST} is a method or initializer in a local or anonymous
+     *     class
+     */
+    private static boolean isInLocalOrAnonymousClass(UnderlyingAST underlyingAST) {
+        ClassTree classTree;
+        switch (underlyingAST.getKind()) {
+            case METHOD:
+                classTree = ((CFGMethod) underlyingAST).getClassTree();
+                break;
+            case ARBITRARY_CODE:
+                classTree = ((CFGStatement) underlyingAST).getClassTree();
+                break;
+            default:
+                return false;
+        }
+        for (TypeElement classElt = TreeUtils.elementFromDeclaration(classTree);
+                classElt != null;
+                classElt = ElementUtils.strictEnclosingTypeElement(classElt)) {
+            if (classElt.getNestingKind() == NestingKind.LOCAL
+                    || classElt.getNestingKind() == NestingKind.ANONYMOUS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

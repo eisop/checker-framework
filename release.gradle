@@ -1,5 +1,5 @@
-import java.nio.file.Files
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 ext {
@@ -15,12 +15,13 @@ ext {
     // A build is a snapshot of this release, with version "${releaseVersion}-SNAPSHOT", unless it
     // is run with -Prelease=true.  To make a snapshot release: ./gradlew publish
     // To make a release: see docs/developer/release/README-release-process.html.
-    releaseVersion = "3.49.5-eisop2"
+    releaseVersion = "3.55.1-eisop2"
 
     // Matches a released version, including EISOP's "-eisopN" suffix: 1.2.3, 1.2.3.4, 1.2.3-eisop4.
     releaseVersionRegex = "\\d\\.\\d+\\.\\d+(?:\\.\\d)?(?:-eisop\\d+)?"
 
-    // The format of the release date in the documentation, e.g. "22 Apr 2026".
+    // The format of the release date in the documentation, e.g. "22 Apr 2026".  The release date is
+    // the date in UTC, so that it does not depend on the time zone of whoever makes the release.
     releaseDatePattern = "d MMM yyyy"
 }
 
@@ -32,7 +33,7 @@ ext {
 // docs/examples is deliberately not touched here.  Renovate bumps the Checker Framework version in
 // those builds once the release is on Maven Central; see .github/renovate.json.  Doing it in both
 // places would fight: Renovate rewrites a pom property in place and drops any marker comments
-// around it.  BazelExample is a further exception, as its files also carry checksums; re-run `pin`.
+// around it.
 
 tasks.register("updateVersionNumbers", Copy) {
     description = "Updates the version number and release date in the documentation to releaseVersion."
@@ -58,11 +59,10 @@ tasks.register("updateVersionNumbersInDocs", Copy) {
     // Every file this task rewrites, and the marker text that each rewrite keys off.  A Copy task
     // silently skips a missing file, and a filter that matches nothing silently leaves the old
     // version in place, so check both up front.  Keep these in sync with the rules below.
-    String zipMarker = "<!-- checker-framework-zip-version -->"
     String dateMarker = "<!-- checker-framework-date -->"
     Map<String, List<String>> requiredMarkers = [
-        "checker-framework-webpage.html": [zipMarker, dateMarker],
-        "checker-framework-quick-start.html": [zipMarker],
+        "checker-framework-webpage.html": [dateMarker],
+        "checker-framework-quick-start.html": [],
         "manual/introduction.tex": [],
         "manual/external-tools.tex": [],
         "manual/manual.tex": ["ReleaseVersion}{", "ReleaseInfo}{"],
@@ -92,7 +92,7 @@ tasks.register("updateVersionNumbersInDocs", Copy) {
                 "manual/introduction.tex")
 
         filter { String line ->
-            String date = LocalDate.now().format(DateTimeFormatter.ofPattern(datePattern, Locale.ENGLISH))
+            String date = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern(datePattern, Locale.ENGLISH))
             line = line.replaceAll("checker-framework-${versionRegex}", "checker-framework-${version}")
             line = line.replaceAll("annotation-file-utilities-${versionRegex}", "annotation-file-utilities-${version}")
             String releaseDatePrefix = "<!-- checker-framework-date -->"
@@ -118,120 +118,10 @@ tasks.register("updateVersionNumbersInDocs", Copy) {
         include("manual/manual.tex")
 
         filter { String line ->
-            String date = LocalDate.now().format(DateTimeFormatter.ofPattern(datePattern, Locale.ENGLISH))
+            String date = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern(datePattern, Locale.ENGLISH))
             line = line.replaceAll("ReleaseInfo\\}\\{(.*)\\}", "ReleaseInfo}{${version} (${date})}")
             line.replaceAll("ReleaseVersion\\}\\{(.*)\\}", "ReleaseVersion}{${version}}")
         }
-    }
-}
-
-// The directory that receives the web site files.  It defaults to a directory below build/, so that
-// the tasks that use it can be configured and listed without the property.
-def projectDirectory = layout.projectDirectory
-def webSiteDir = providers.gradleProperty("cfWebsite")
-        .map { projectDirectory.dir(it) }
-        .orElse(layout.buildDirectory.dir("cfWebsite"))
-
-tasks.register("zipMavenExamples", Zip) {
-    description = "Creates a zip archive for the Maven examples."
-    archiveFileName = "mvn-examples.zip"
-    destinationDirectory = webSiteDir
-    from("docs/examples/MavenExample") {
-        into("maven-examples-${project.version}")
-    }
-}
-
-tasks.register("copyToWebsite", Copy) {
-    description = "Copy files to location set in the property cfWebsite."
-    dependsOn(":allJavadoc", ":manual", ":dataflow:manual", ":zip", ":annotationFileUtilitiesZip", "zipMavenExamples")
-
-    def website = webSiteDir
-    into(website) // affects all `into` clauses
-
-    // docs/manual/Makefile makes the copies of the figures read-only, and a Copy task keeps the
-    // permissions of its sources; a read-only file in the web site cannot be overwritten later.
-    filePermissions {
-        unix("rw-r--r--")
-    }
-
-    from(tasks.named("zip"))
-    from(tasks.named("annotationFileUtilitiesZip"))
-    from("docs") {
-        include("checker-framework-webpage.html", "CHANGELOG.md")
-    }
-
-    from("docs/logo/Logo/CFLogo.png") {
-        into("tutorial/")
-    }
-    from("docs/logo/Logo/CFLogo.png") {
-        into("tutorial/webpages")
-    }
-    from("docs/logo/Logo/CFLogo.png") {
-        into("manual")
-    }
-
-    // Copy favicon
-    from("docs/logo/Checkmark/CFCheckmark_favicon.png") {
-        rename("CFCheckmark_favicon.png", "favicon-checkerframework.png")
-    }
-    from("docs/logo/Checkmark/CFCheckmark_favicon.png") {
-        into("manual")
-        rename("CFCheckmark_favicon.png", "favicon-checkerframework.png")
-    }
-
-    // Copy manual files
-    from("docs/manual") {
-        into("manual")
-        include("manual.html",
-                "manual.pdf",
-                "*.svg",
-                "manual001.png")
-    }
-
-    // Copy developer docs
-    from("docs/developer") {
-        into("manual")
-        include("developer-manual.html",
-                "gsoc-ideas.html",
-                "new-contributor-projects.html")
-    }
-
-    // Copy Dataflow manual
-    from("dataflow/manual/checker-framework-dataflow-manual.pdf") {
-        into("manual")
-    }
-
-    // Copy tutorial
-    from("docs/tutorial") {
-        into("tutorial")
-    }
-
-    // Copy Javadoc
-    from("docs/api") {
-        into("api")
-    }
-
-    // Copy the Annotation File Utilities manual
-    from("docs/annotation-file-utilities") {
-        include("annotation-file-utilities.html",
-                "annotation-file-format.html",
-                "annotation-file-format.pdf",
-                "figures/*.svg",
-                "figures/*.png",
-                "figures/*.gif")
-        into("annotation-file-utilities")
-    }
-
-    doLast {
-        def destDir = website.get().asFile.toPath()
-        def symlink = { String link, String target ->
-            def linkPath = destDir.resolve(link)
-            Files.deleteIfExists(linkPath)
-            Files.createSymbolicLink(linkPath, linkPath.fileSystem.getPath(target))
-        }
-        symlink("index.html", "checker-framework-webpage.html")
-        symlink("manual/index.html", "manual.html")
-        symlink("annotation-file-utilities/index.html", "annotation-file-utilities.html")
     }
 }
 

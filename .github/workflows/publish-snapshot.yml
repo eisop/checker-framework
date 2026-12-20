@@ -3,17 +3,16 @@ name: Publish snapshot
 # Publishes the current -SNAPSHOT version to the Central Portal snapshot
 # repository, so consumers can track master without waiting for a release.
 #
-# Inert until the repository has the publishing secrets: the first job checks
-# for SONATYPE_NEXUS_USERNAME and everything else is skipped when it is absent,
-# so merging this file publishes nothing on its own.  See
-# docs/developer/maven-central-publishing.md for the one-time setup.
+# The first job checks for the SONATYPE_NEXUS_USERNAME secret and everything
+# else is skipped when it is absent, as in a fork.  See
+# docs/developer/maven-central-publishing.md for the setup.
 #
 # Snapshots are unsigned (gradle-mvn-push.gradle signs releases only), so no
 # GPG key is needed here.
 
 on:  # yamllint disable-line rule:truthy
   schedule:
-    - cron: '0 9 * * *'  # Daily at 09:00 UTC, after the 07:00 CI run.
+    - cron: '0 9 * * *'  # Daily at 09:00 UTC.  It does not wait for or depend on CI.
   workflow_dispatch:
 
 permissions:
@@ -25,7 +24,8 @@ concurrency:
 
 jobs:
   check-configured:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     outputs:
       configured: ${{ steps.check.outputs.configured }}
     steps:
@@ -43,16 +43,20 @@ jobs:
   publish:
     needs: check-configured
     if: needs.check-configured.outputs.configured == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6.0.1
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: 'zulu'
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6.4.0
+      # After setup-java, which writes its own ~/.m2/settings.xml.
+      - uses: ./.github/actions/maven-central-mirror
+
+      - uses: gradle/actions/setup-gradle@v6.5.0
 
       # Publishing a non-snapshot version from here would go to the release
       # repository and could not be undone, so refuse unless the version says

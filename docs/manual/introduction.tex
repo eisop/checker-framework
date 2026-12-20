@@ -215,7 +215,7 @@ optional step.
   %BEGIN LATEX
   \\
   %END LATEX
-  \url{https://eisop.github.io/cf/checker-framework-\ReleaseVersion{}.zip}
+  \url{https://eisop.github.io/cf/checker-framework-3.55.1-eisop1.zip}
 
   For example, on Unix you can run: \<wget https://eisop.github.io/cf/checker-framework-\ReleaseVersion{}.zip>
 
@@ -683,6 +683,8 @@ More sound (strict) checking: enable errors that are disabled by default
   and Section~\ref{invariant-arrays}.
 \item \<-AcheckEnclosingExpr>
   Enables type checking for enclosing expression types of inner class instantiations.
+  The type arguments of the enclosing instance of a superclass constructor
+  invocation, as in \<o.super()>, are checked regardless of this option.
 \item \<-AuseConservativeDefaultsForUncheckedCode>
   Enables conservative defaults, and suppresses all type-checking warnings,
   in unchecked code.  Takes arguments ``source,bytecode''.
@@ -743,6 +745,9 @@ Type-checking modes:  enable/disable functionality
   type-checking based on that information; see
   Chapter~\ref{reflection-resolution}.  \<-AresolveReflection=debug> causes
   debugging information to be output.
+\item \<-AinferenceWorkBudget=\emph{N}>
+  Raise or lower the work budget for the type argument inference of a single
+  method invocation; see Section~\ref{infer-method-type-qualifiers}.
 \item \<-Ainfer=\emph{outputformat}>
   Output suggested annotations for method signatures and fields.
   These annotations may reduce the number of type-checking
@@ -831,8 +836,8 @@ Partially-annotated libraries
 \item \<-AmergeStubsWithSource>
   If both a stub file and a source file for a class are available, trust
   both and use the greatest lower bound of their annotations. The default
-  behavior (without this flag) is to ignore types from the stub file if
-  source is available. See Section~\ref{stub-multiple-specifications}.
+  behavior (without this flag) is to ignore the stub file's annotations for
+  a class if its source is available. See Section~\ref{stub-multiple-specifications}.
   % note to maintainers: GLB of the two types was chosen to support
   % using this flag in combination with \<-Ainfer=stubs>.
 
@@ -871,6 +876,7 @@ Format of diagnostic messages; see Section~\ref{creating-debugging-options-forma
  \<-AparseAllJdk>,
  \<-AstubDebug>
 Stub and JDK libraries; see Section~\ref{creating-debugging-options-libraries}.
+\<-AparseAllJdk> needs a Checker Framework built from source.
 
 \item
  \<-Afilenames>,

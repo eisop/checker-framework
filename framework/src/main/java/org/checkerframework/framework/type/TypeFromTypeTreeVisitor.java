@@ -14,6 +14,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.WildcardTree;
+import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
 import com.sun.tools.javac.code.Symbol.TypeVariableSymbol;
 import com.sun.tools.javac.code.Type.TypeVar;
@@ -21,18 +22,22 @@ import com.sun.tools.javac.code.Type.WildcardType;
 import com.sun.tools.javac.tree.JCTree.JCWildcard;
 
 import org.checkerframework.checker.interning.qual.FindDistinct;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +47,9 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 
 /**
@@ -51,6 +58,33 @@ import javax.lang.model.type.TypeVariable;
  * @see org.checkerframework.framework.type.TypeFromTree
  */
 class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
+
+    /**
+     * The class in whose body the simple names of the type tree being visited are looked up, or
+     * null to determine it from the path of the tree. Set by {@link TypeFromTree#fromTypeTree(
+     * AnnotatedTypeFactory, Tree, TypeElement)}.
+     */
+    private @Nullable TypeElement scope;
+
+    /**
+     * Sets the class in whose body the simple names of the type tree to visit are looked up.
+     *
+     * @param scope the class, or null to determine it from the path of the tree
+     * @return the previous value
+     */
+    /*package-private*/ @Nullable TypeElement setScope(@Nullable TypeElement scope) {
+        TypeElement previous = this.scope;
+        this.scope = scope;
+        return previous;
+    }
+
+    /**
+     * The classes that {@link #restoreWrittenEnclosingType} is viewing as the class that declares a
+     * member class, with the factories that do so. The visitor is shared by all factories, and a
+     * factory can visit the tree of another.
+     */
+    private final IdentityHashMap<TypeElement, List<AnnotatedTypeFactory>> viewingAsDeclaringClass =
+            new IdentityHashMap<>();
 
     /** Creates a TypeFromTypeTreeVisitor. */
     public TypeFromTypeTreeVisitor() {}
@@ -61,6 +95,30 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      */
     private final Map<TypeParameterTree, AnnotatedTypeVariable> visitedTypeParameter =
             new HashMap<>();
+
+    /**
+     * The annotated references to a type variable within its own bounds, each with the type
+     * variable whose bounds are being visited. Such a reference is a distinct type variable, which
+     * gets its bounds once the bounds of the type variable are set.
+     */
+    private final List<AnnotatedTypeVariable[]> annotatedRecursiveUses = new ArrayList<>(2);
+
+    /**
+     * Returns true if {@code type} is itself one of the type variables whose bounds are being
+     * visited.
+     *
+     * @param type a type
+     * @return true if {@code type} is a type variable whose bounds are being visited
+     */
+    @SuppressWarnings("interning:not.interned") // looking for the type variable itself
+    private boolean isTypeParameterBeingVisited(AnnotatedTypeMirror type) {
+        for (AnnotatedTypeVariable typeVar : visitedTypeParameter.values()) {
+            if (typeVar == type) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     @Override
     public AnnotatedTypeMirror visitAnnotatedType(AnnotatedTypeTree tree, AnnotatedTypeFactory f) {
@@ -104,6 +162,21 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                                 + underlyingTree.getKind());
             }
         } else {
+            if (type.getKind() == TypeKind.TYPEVAR
+                    && !annos.isEmpty()
+                    && isTypeParameterBeingVisited(type)) {
+                // An annotation on a reference to a type variable within its own bounds, as in
+                // `T extends Comparable<@Nullable T>`, applies to that reference only, but the
+                // reference is the type variable itself, whose bounds are being visited. Use a
+                // distinct type variable, which gets its bounds in visitTypeParameter.
+                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) type;
+                AnnotatedTypeVariable use =
+                        (AnnotatedTypeVariable)
+                                AnnotatedTypeMirror.createType(
+                                        typeVar.getUnderlyingType(), f, false);
+                annotatedRecursiveUses.add(new AnnotatedTypeVariable[] {use, typeVar});
+                type = use;
+            }
             type.addAnnotations(annos);
         }
 
@@ -132,6 +205,26 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         AnnotatedTypeMirror result = f.type(tree); // use creator?
         AnnotatedTypeMirror atype = visit(tree.getType(), f);
         result.addAnnotations(atype.getAnnotationsField());
+        // For a qualified type such as Outer<@Anno String>.Inner<String>, f.type(tree) loses the
+        // annotations written on the type arguments of the enclosing type. The visit of
+        // tree.getType() restores them; see restoreWrittenEnclosingType. An annotation on the
+        // simple name, as in Outer<@Anno String>.@Anno2 Inner<String>, wraps the qualified name.
+        Tree nameTree = tree.getType();
+        if (nameTree instanceof AnnotatedTypeTree) {
+            nameTree = ((AnnotatedTypeTree) nameTree).getUnderlyingType();
+        }
+        if (nameTree instanceof MemberSelectTree
+                && result instanceof AnnotatedDeclaredType
+                && atype instanceof AnnotatedDeclaredType) {
+            AnnotatedDeclaredType writtenEnclosing =
+                    ((AnnotatedDeclaredType) atype).getEnclosingType();
+            if (writtenEnclosing != null) {
+                ((AnnotatedDeclaredType) result).setEnclosingType(writtenEnclosing);
+            }
+        }
+        if (nameTree instanceof IdentifierTree) {
+            adaptEnclosingTypeOfSimpleName(result, tree, f);
+        }
         // new ArrayList<>() type is AnnotatedExecutableType for some reason
 
         // Don't initialize the type arguments if they are empty. The type arguments might be a
@@ -237,6 +330,26 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 // each bound has been defaulted on its own.
         }
 
+        // Usually there are none; checking first avoids allocating an iterator.
+        if (!annotatedRecursiveUses.isEmpty()) {
+            for (Iterator<AnnotatedTypeVariable[]> it = annotatedRecursiveUses.iterator();
+                    it.hasNext(); ) {
+                AnnotatedTypeVariable[] useAndTypeVar = it.next();
+                @SuppressWarnings("interning:not.interned") // looking for the type variable itself
+                boolean isUseOfResult = useAndTypeVar[1] == result;
+                if (isUseOfResult) {
+                    // Copies of only the parts that the annotations of the use change keep the
+                    // type finite, and the annotations of the use do not change the bounds of the
+                    // type variable.
+                    useAndTypeVar[0].setLowerBound(
+                            new QualifiedCopier().visit(result.getLowerBound()));
+                    useAndTypeVar[0].setUpperBound(
+                            new QualifiedCopier().visit(result.getUpperBound()));
+                    it.remove();
+                }
+            }
+        }
+
         return result;
     }
 
@@ -293,7 +406,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             // none of which are declarations.  But `cls.getTypeParameters()` returns a list
             // of type parameter declarations (`TypeParameterTree`), so this call
             // will return a declaration ATV.  So change it to a use.
-            return visitTypeParameter(cls.getTypeParameters().get(idx), f).asUse();
+            // The bounds of a type parameter of a class are in the header of the class.
+            TypeElement outerScope = setScope(ElementUtils.strictEnclosingTypeElement(typeElt));
+            try {
+                return visitTypeParameter(cls.getTypeParameters().get(idx), f).asUse();
+            } finally {
+                setScope(outerScope);
+            }
         } else if (elt instanceof ExecutableElement) {
             ExecutableElement exElt = (ExecutableElement) elt;
             List<? extends TypeParameterElement> typeParameters = exElt.getTypeParameters();
@@ -308,8 +427,13 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
             }
             // This works the same as the case above.  Even though `meth` itself is not a
             // type declaration tree, the elements of `meth.getTypeParameters()` still are.
-            AnnotatedTypeVariable result =
-                    visitTypeParameter(meth.getTypeParameters().get(idx), f).shallowCopy();
+            AnnotatedTypeVariable result;
+            TypeElement outerScope = setScope(ElementUtils.enclosingTypeElement(exElt));
+            try {
+                result = visitTypeParameter(meth.getTypeParameters().get(idx), f).shallowCopy();
+            } finally {
+                setScope(outerScope);
+            }
             result.setDeclaration(false);
             return result;
         } else if (TypesUtils.isCapturedTypeVariable(typeVar)) {
@@ -350,6 +474,7 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (type.getKind() == TypeKind.TYPEVAR) {
             return getTypeVariableFromDeclaration((AnnotatedTypeVariable) type, f);
         }
+        adaptEnclosingTypeOfSimpleName(type, tree, f);
         refineEnclosingTypeVariableBounds(type, f);
 
         return type;
@@ -375,15 +500,24 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
      *
      * <p>{@link AnnotatedTypeFactory#type(Tree)} derives the enclosing type from the underlying
      * javac type, whose enclosing type arguments carry defaulted annotations rather than the ones
-     * written in the source (see <a
-     * href="https://github.com/eisop/checker-framework/issues/737">issue #737</a>). For a field or
-     * method parameter, {@code ElementAnnotationApplier} later recovers the written annotations
-     * from the element, but a local-variable element does not retain them and an extends/implements
-     * clause has no element at all, so for those positions the written enclosing-argument
-     * annotation would otherwise be lost. This method rebuilds the enclosing type from its own
-     * subtree (a {@link ParameterizedTypeTree} or a nested {@link MemberSelectTree}), which visits
+     * written in the source. For a field or method parameter, {@code ElementAnnotationApplier}
+     * later recovers the written annotations from the element, but a local-variable element does
+     * not retain them and an extends/implements clause has no element at all, so for those
+     * positions the written enclosing-argument annotation would otherwise be lost. This method
+     * rebuilds the enclosing type from its own subtree (a {@link ParameterizedTypeTree}, a nested
+     * {@link MemberSelectTree}, or an {@link AnnotatedTypeTree} around one of them), which visits
      * the written type-argument trees and so preserves their annotations, and transplants it onto
-     * {@code type}.
+     * {@code type}. A simple-name qualifier, as {@code Inner} in {@code Inner.Deep<Integer>}, gets
+     * the enclosing type of the class through which it was found (see {@link
+     * #adaptEnclosingTypeOfSimpleName}); javac erases the type of {@code Inner.Deep} itself, as it
+     * does for a generic class named without type arguments.
+     *
+     * <p>The tree may name a member class through a subclass of the class that declares it, as
+     * {@code Outer<String>.Sub<@Anno String>.Inner} for an {@code Inner} that is declared in the
+     * superclass {@code Super<B>} of {@code Outer<X>.Sub<B>}. The enclosing type of such a type is
+     * a parameterization of the declaring class, {@code Super<@Anno String>}, which has other type
+     * arguments and other enclosing types than the written qualifier. The written qualifier is then
+     * viewed as the declaring class before it is transplanted.
      *
      * @param type the type produced for {@code tree}, side-effected in place
      * @param tree the member-select tree that {@code type} was produced from
@@ -398,28 +532,134 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         if (declaredType.getEnclosingType() == null) {
             return;
         }
-        // Only an enclosing type written with explicit type arguments (a ParameterizedTypeTree), or
-        // a further-qualified name that may contain one (a MemberSelectTree), can carry written
-        // annotations to restore. A simple-name enclosing type (IdentifierTree) has none.
-        ExpressionTree enclosingTree = tree.getExpression();
-        if (!(enclosingTree instanceof ParameterizedTypeTree
-                || enclosingTree instanceof MemberSelectTree)) {
-            return;
-        }
-        AnnotatedTypeMirror enclosing = visit(enclosingTree, f);
+        AnnotatedTypeMirror enclosing = visit(tree.getExpression(), f);
         if (enclosing != null && enclosing.getKind() == TypeKind.DECLARED) {
-            declaredType.setEnclosingType((AnnotatedDeclaredType) enclosing);
+            AnnotatedDeclaredType writtenEnclosing = (AnnotatedDeclaredType) enclosing;
+            AnnotatedDeclaredType declaringEnclosing = declaredType.getEnclosingType();
+            if (!writtenEnclosing
+                    .getUnderlyingType()
+                    .asElement()
+                    .equals(declaringEnclosing.getUnderlyingType().asElement())) {
+                // The tree names an inherited member class through a subclass of the class that
+                // declares it. A member class selected from a raw type is raw, as javac's type of
+                // the tree is; keep it.
+                if (TypesUtils.isRawOrMemberOfRaw(writtenEnclosing.getUnderlyingType())) {
+                    return;
+                }
+                // Viewing the subclass as the declaring class needs the supertypes of the
+                // subclass, whose header can name a member class through the subclass again, as
+                // `Sub.Inner` in `class Sub extends Base<Sub.Inner>`. In such a nested visit, keep
+                // javac's enclosing type: the annotations of the supertype that the outer visit
+                // needs are those written in the header, not those of the nested occurrence.
+                TypeElement subclass =
+                        (TypeElement) writtenEnclosing.getUnderlyingType().asElement();
+                List<AnnotatedTypeFactory> factories = viewingAsDeclaringClass.get(subclass);
+                if (factories != null && factories.contains(f)) {
+                    return;
+                }
+                if (factories == null) {
+                    factories = new ArrayList<>(1);
+                    viewingAsDeclaringClass.put(subclass, factories);
+                }
+                factories.add(f);
+                try {
+                    writtenEnclosing =
+                            AnnotatedTypes.asSuper(f, writtenEnclosing, declaringEnclosing);
+                } finally {
+                    factories.remove(factories.size() - 1);
+                    if (factories.isEmpty()) {
+                        viewingAsDeclaringClass.remove(subclass);
+                    }
+                }
+            }
+            declaredType.setEnclosingType(writtenEnclosing);
         }
     }
 
     /**
+     * Replaces the enclosing type of {@code type}, the type of a member class named by a simple
+     * name, with the type of the class in which the name is found, viewed as the class that
+     * declares the member. For {@code Inner} named in {@code class Sub extends Outer<@Anno
+     * String>}, the enclosing type of javac's type {@code Outer<String>.Inner} has the defaulted
+     * annotations of the type arguments, whereas {@code Sub} viewed as {@code Outer} is {@code
+     * Outer<@Anno String>}.
+     *
+     * <p>The class in which the name is found is determined by {@link
+     * ElementUtils#findClassWithMember} from the scope of the tree: {@link #scope} if set, or else
+     * the innermost class whose body contains the tree. The enclosing type is only replaced if that
+     * class is not the declaring class and its view as the declaring class is the same Java type as
+     * javac's enclosing type, which it is not for a raw type.
+     *
+     * @param type the type of {@code tree}, side-effected in place
+     * @param tree a tree whose type names a member class by a simple name
+     * @param f the annotated type factory
+     */
+    private void adaptEnclosingTypeOfSimpleName(
+            AnnotatedTypeMirror type, Tree tree, AnnotatedTypeFactory f) {
+        if (type.getKind() != TypeKind.DECLARED) {
+            return;
+        }
+        AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) type;
+        AnnotatedDeclaredType enclosing = declaredType.getEnclosingType();
+        if (enclosing == null || !TypesUtils.isParameterizedType(enclosing.getUnderlyingType())) {
+            // Without type arguments, there are no annotations of type arguments to recover.
+            return;
+        }
+        TypeElement lookupScope = scope != null ? scope : scopeFromPath(tree, f);
+        if (lookupScope == null) {
+            return;
+        }
+        TypeElement memberClass = (TypeElement) declaredType.getUnderlyingType().asElement();
+        TypeElement found = ElementUtils.findClassWithMember(lookupScope, memberClass);
+        if (found == null || found.equals(memberClass.getEnclosingElement())) {
+            return;
+        }
+        DeclaredType enclosingJavaType = enclosing.getUnderlyingType();
+        TypeMirror foundAsSuper =
+                TypesUtils.asSuper(found.asType(), enclosingJavaType, f.getProcessingEnv());
+        if (foundAsSuper != null
+                && f.getProcessingEnv()
+                        .getTypeUtils()
+                        .isSameType(foundAsSuper, enclosingJavaType)) {
+            declaredType.setEnclosingType(
+                    AnnotatedTypes.asSuper(f, f.getAnnotatedType(found), enclosing));
+        }
+    }
+
+    /**
+     * Returns the class in whose body the simple names in {@code tree} are looked up: the innermost
+     * class whose body contains {@code tree}, or, for a tree in the header of a class, the class
+     * that encloses that class. Returns null if the path of {@code tree} is not known.
+     *
+     * @param tree a type tree
+     * @param f the annotated type factory
+     * @return the class in whose body the simple names in {@code tree} are looked up, or null
+     */
+    private static @Nullable TypeElement scopeFromPath(Tree tree, AnnotatedTypeFactory f) {
+        TreePath path = f.getPath(tree);
+        Tree child = tree;
+        for (TreePath p = path == null ? null : path.getParentPath();
+                p != null;
+                p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof ClassTree) {
+                TypeElement classElt = TreeUtils.elementFromDeclaration((ClassTree) leaf);
+                return ((ClassTree) leaf).getMembers().contains(child)
+                        ? classElt
+                        : ElementUtils.strictEnclosingTypeElement(classElt);
+            }
+            child = leaf;
+        }
+        return null;
+    }
+
+    /**
      * Refines the bounds of type-variable type arguments in the enclosing types of {@code type} to
-     * the bounds written on their declaration.
+     * the bounds written on their declaration, keeping the qualifiers written on the use.
      *
      * <p>The type produced by {@link AnnotatedTypeFactory#type(Tree)} for a nested type derives its
      * enclosing types from the underlying javac type, whose type-variable type arguments carry
-     * defaulted bounds rather than the bounds written on the type-variable declaration (see <a
-     * href="https://github.com/eisop/checker-framework/issues/737">issue #737</a>). For a type
+     * defaulted bounds rather than the bounds written on the type-variable declaration. For a type
      * variable written directly (e.g., as a top-level type argument in a {@link
      * ParameterizedTypeTree}), {@link #getTypeVariableFromDeclaration} already restores the
      * declared bounds; this method does the same for type variables that appear only in an
@@ -444,8 +684,16 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                     if (refinedArgs == null) {
                         refinedArgs = new ArrayList<>(typeArgs);
                     }
-                    refinedArgs.set(
-                            i, getTypeVariableFromDeclaration((AnnotatedTypeVariable) arg, f));
+                    AnnotatedTypeVariable refined =
+                            getTypeVariableFromDeclaration((AnnotatedTypeVariable) arg, f);
+                    if (!arg.getAnnotations().isEmpty()) {
+                        // Keep the qualifiers written on this use, as @Nullable in
+                        // Flat<@Nullable T>.Inner, on a copy: the use from the declaration may be
+                        // shared.
+                        refined = refined.shallowCopy();
+                        refined.replaceAnnotations(arg.getAnnotations());
+                    }
+                    refinedArgs.set(i, refined);
                 }
             }
             if (refinedArgs != null) {
@@ -476,9 +724,8 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
         List<AnnotatedTypeMirror> bounds =
                 CollectionsPlume.mapList((Tree boundTree) -> visit(boundTree, f), tree.getBounds());
         type.setBounds(bounds);
-        // A cast target's unannotated hierarchies are filled from the cast operand, not from
-        // defaulting; see summarizeBounds's Javadoc.
-        type.summarizeBounds();
+        // Not summarized yet: a bound without a written qualifier gets the cast operand's
+        // qualifier first. PropagationTreeAnnotator#visitTypeCast does that, then summarizes.
         return type;
     }
 }

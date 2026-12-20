@@ -343,8 +343,10 @@ public class OptionalImplVisitor
      * @return true if the two trees represent the same expression
      */
     private boolean sameExpression(ExpressionTree tree1, ExpressionTree tree2) {
-        JavaExpression r1 = JavaExpression.fromTree(tree1);
-        JavaExpression r2 = JavaExpression.fromTree(tree2);
+        // An implicit receiver depends on the class that encloses the trees.
+        TypeMirror enclosingType = TreeUtils.typeOf(TreePathUtil.enclosingClass(getCurrentPath()));
+        JavaExpression r1 = JavaExpression.fromTree(tree1, enclosingType);
+        JavaExpression r2 = JavaExpression.fromTree(tree2, enclosingType);
         // What is a better way to do this than string comparison?
         // Use transfer functions and Store entries.
         if (!r1.containsUnknown() && !r2.containsUnknown()) {
@@ -413,10 +415,7 @@ public class OptionalImplVisitor
         if (isPresentReceiver instanceof MethodInvocationTree) {
             ExecutableElement ele =
                     TreeUtils.elementFromUse((MethodInvocationTree) isPresentReceiver);
-            boolean isPure =
-                    PurityUtils.isDeterministic(atypeFactory, ele)
-                            && PurityUtils.isSideEffectFree(atypeFactory, ele);
-            if (!isPure) {
+            if (!PurityUtils.isPure(atypeFactory, ele)) {
                 return;
             }
         }
@@ -599,7 +598,7 @@ public class OptionalImplVisitor
                             .anyMatch(nameOfMethodToVerify -> nameOfMethodToVerify.equals(callee));
             if (isCalleeInMethodsToVerifyWithNonEmptyChecker) {
                 Set<String> callers =
-                        calleesToCallers.computeIfAbsent(callee, (__) -> new HashSet<>());
+                        calleesToCallers.computeIfAbsent(callee, __ -> new HashSet<>());
                 callers.add(caller.getName().toString());
             }
         }
@@ -944,7 +943,11 @@ public class OptionalImplVisitor
      * @return true if the given type is a subtype of Collection
      */
     private boolean isCollectionType(TypeMirror tm) {
-        return tm.getKind() == TypeKind.DECLARED && types.isSubtype(tm, collectionType);
+        // Compare the erasure: javac's isSubtype captures its first argument, and a subtype test
+        // on the capture of some types does not terminate, such as `Pair<? extends B, ? extends
+        // I>` for `class Pair<X, Y extends X>`.
+        return tm.getKind() == TypeKind.DECLARED
+                && types.isSubtype(types.erasure(tm), collectionType);
     }
 
     /** The fully-qualified names of the 4 optional classes in java.util. */

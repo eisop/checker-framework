@@ -2,6 +2,7 @@ package org.checkerframework.framework.util;
 
 // This class uses SourceChecker, so it must be in the framework project.
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -11,6 +12,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
@@ -196,7 +198,14 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(methodInvocationTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atMethodInvocation(methodInvocationTree);
+        // An implicit receiver depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(methodInvocationTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atMethodInvocation(methodInvocationTree, enclosingType);
     }
 
     /**
@@ -236,7 +245,14 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atConstructorInvocation(newClassTree);
+        // An implicit receiver in an argument depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(newClassTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
     }
 
     /**
@@ -313,6 +329,11 @@ public interface StringToJavaExpression {
     /**
      * Parses a string as if it were written at {@code localVarPath}.
      *
+     * <p>If the leaf of {@code localVarPath} is an artificial tree, one that the CFG builder
+     * created, {@code expression} is parsed in the scope of the construct that the artificial tree
+     * was created for. An artificial tree is not in the compilation unit, so the scope at it cannot
+     * be computed; see {@link TreePathCacher#addArtificialPath}.
+     *
      * @param expression a Java expression to parse
      * @param localVarPath location at which {@code expression} is parsed
      * @param checker checker used to get the {@link
@@ -323,6 +344,15 @@ public interface StringToJavaExpression {
      */
     static JavaExpression atPath(String expression, TreePath localVarPath, SourceChecker checker)
             throws JavaExpressionParseException {
+
+        TreePathCacher cacher = checker.getTreePathCacher();
+        while (cacher.isArtificial(localVarPath.getLeaf())) {
+            TreePath parentPath = localVarPath.getParentPath();
+            assert parentPath != null
+                    : "@AssumeAssertion(nullness): the path of an artificial tree starts at the"
+                            + " tree it was created for";
+            localVarPath = parentPath;
+        }
 
         TypeMirror enclosingType = TreeUtils.typeOf(TreePathUtil.enclosingClass(localVarPath));
         ThisReference thisReference =

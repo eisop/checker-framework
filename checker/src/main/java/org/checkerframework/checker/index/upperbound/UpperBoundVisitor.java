@@ -218,7 +218,10 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
         // check that when an assignment to a variable b declared as @HasSubsequence(a, from, to)
         // occurs, to <= a.length, i.e. to is @LTEqLengthOf(a).
 
-        Subsequence subSeq = Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
+        Subsequence subSeq =
+                Subsequence.isResultOfAssignedValue(valueTree, getCurrentPath())
+                        ? null
+                        : Subsequence.getSubsequenceFromTree(varTree, atypeFactory);
         if (subSeq != null) {
             AnnotationMirror anm;
             try {

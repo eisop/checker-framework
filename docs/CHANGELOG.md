@@ -3,50 +3,1029 @@
 <!-- markdownlint-disable no-duplicate-heading -->
 <!-- pyml disable no-duplicate-heading -->
 
-## Version 3.49.5-eisop2 (June ?, 2026)
+## Version 3.55.1-eisop2 (December ?, 2026)
+
+### User-visible changes
+
+`-AprintGitProperties` prints only what the commit determines: the version, and the commit and its
+time.  It no longer prints who built the Checker Framework, on which machine, or the tags.
+
+The dataflow framework builds the control flow graph of a method with less work. With the
+`dataflow-nullaway` artifact, NullAway's JMH benchmarks that compile Caffeine and NullAway itself
+allocate about 2% less and run 1-2% faster; the effect on the checkers of the Checker Framework is
+within measurement noise.
+
+The Nullness Checker no longer type-checks every class a second time in its subchecker for field
+initialization: on the Guava 33.5.0 sources, 9% less time and 12% less allocation.
+
+Subtype checks of two declared types copy fewer types: for the Nullness Checker on the Guava
+33.5.0 sources, 2% less time and 5% less allocation.
+
+An override check under the permissive defaults for unchecked code
+(`-AusePermissiveDefaultsForUncheckedCode`, or `-Amode=jspecify` of the Nullness Checker) no longer
+crashes with a `StackOverflowError` if a type variable in the signature of the overridden method has
+a recursive bound, such as `E extends Entry<E>`.
+
+The Nullness Checker does not run the dataflow analysis of its Key For subchecker for methods that
+cannot refer to a map key, nor that of its Initialization subchecker for methods in which every type
+is `@Initialized`: on the Guava 33.5.0 sources, 10% less time and 13% less allocation.
+
+The `io.github.eisop:checker` Maven artifact contains only the checkers and depends on
+`framework-all`, `checker-qual`, and `checker-util`, like `framework` and `framework-all`. Build
+tools that read the Maven metadata, such as Gradle, Maven, and Bazel, are unaffected. A manually
+downloaded processor path needs the self-contained `checker-<version>-all.jar`, which is unchanged.
+
+A release contains the annotated JDK only as its binary stub file, not its source files.
+`-AmergeStubsWithSource` then uses the binary stub file, and `-AparseAllJdk` and
+`-AbinaryStubDiffCheck`, debugging options, need a Checker Framework built from source.
+
+An enhanced `for` loop over an expression whose type is an intersection type, such as a type
+variable declared as `T extends List<String> & RandomAccess` or a cast to `List<?> & RandomAccess`,
+no longer crashes the checkers.
+
+The Nullness Checker no longer crashes with a `StackOverflowError` on an anonymous class created
+with a diamond as a constructor argument whose type arguments are inferred together with it, as in
+`new Baz<>(new Bar<>() {})`. The Initialization Checker now also treats a constructor call as
+under initialization when an argument creates an object with a diamond from an argument that is
+under initialization, as in `new Baz<>(new Bar<>(this))` in a constructor, or when an argument is
+a conditional or switch expression with such a result or a result under initialization, as in
+`new Qux(b ? this : x)`.
+
+Type argument inference no longer captures a wildcard type argument nested in the type of a method
+argument, such as the `? extends V` in an argument of type `List<Bar<? extends V>>` or
+`Bar<? extends V>[]`. It inferred a capture variable where javac infers `V`, which could crash the
+checkers.
+
+Type argument inference no longer crashes with a `False bound` for a generic method reference or
+method invocation whose inferred type argument is the capture of a `? super` wildcard, as
+`Crash::staticValue` or `c -> staticValue(c)` for a `<B> B staticValue(Cell<B>)` and a target type
+`Function<Cell<CAP>, CAP>`, where `CAP` is the capture of `? super Integer`. As javac does,
+inference keeps a captured type variable as the upper bound of an inference variable instead of
+replacing it by its lower bound, and uses the lower bound only where the greatest lower bound with
+another type drops the captured type variable. So for `<T> T pick(List<? super T> l)` and a
+`List<? super Integer> l`, the type argument of `pick(l)` is the captured type variable, and the
+Nullness Checker reports `pick(l).toString()` as a possibly-null dereference.
+
+A qualifier written on a captured type variable is now compared with the bounds of another captured
+type variable that should be the same, as for two uses of the same type variable, so storing the
+`@Nullable` result of such a generic method into a field of a `Cell<? super Integer>` is still
+reported. For the same reason, a lambda that returns `@Nullable B` where the capture `B` is
+expected, or a bound method reference on the lambda's parameter, is now reported also if the
+capture is that of the result of a method invocation, as
+`store(widen(ci)).apply(c -> c.nullValue())`.
+
+A conditional or switch expression whose type is a captured type variable, as one of type `String`
+or `Integer` passed to a `List<? super String>` or `List<? super Integer>`, is now checked by its
+result expressions, and an error is reported at each result expression that is not compatible. This
+removes false errors in the Signedness and Index Checkers, and reports an incompatible result
+expression in any checker, as for `ls.add(flag ? s : ns)` with a `@Nullable String ns`, which was
+not reported.
+
+A primitive value assigned to a captured type variable with a lower bound is now checked against
+the lower bound, as a boxed value is. So `l.add(u)` for a `List<? super @Signed Integer>` and an
+`@Unsigned int u` is reported. In a checker whose explicit wildcard lower bounds default to the
+bottom qualifier, as the Tainting Checker, `l.add(1)` for a `List<? super Integer>` is now reported
+like `l.add(i)` for an `Integer i` already was.
+
+For a captured type variable `CAP`, a `Box<@Nullable CAP>` is no longer accepted as a `Box<CAP>`,
+nor a `List<? super CAP>` as a `List<? super @Nullable CAP>`, as for any other type variable. Both
+were accepted for method references and lambdas, as in `store(widen(ci)).apply(c -> nullBox(c))`.
+
+A generic method call or diamond on the right of a compound assignment, such as `s += List.of()`,
+no longer makes type argument inference crash. Its type arguments are inferred without a target
+type, as `javac` does, so `s += e` is checked like `s = s + e`; the type of the variable no longer
+influences the inferred type arguments.
+
+Type argument inference no longer crashes on a lambda whose functional interface throws a type
+variable and whose body contains a `try` statement, a nested lambda, or an anonymous class. For
+such a lambda, it now also includes the exceptions of the implicit `close` calls of a
+`try`-with-resources statement, rethrows only the caught exceptions for a final or effectively final
+exception parameter (JLS 11.2.2), and infers `RuntimeException` when the lambda throws no checked
+exception, as `javac` does. For a method reference, it uses the exceptions of the referenced method
+instead of those of the functional interface.
+
+Type argument inference no longer crashes on an unchecked method invocation whose return type is an
+array of a generic type, such as `I<T>[]`, or an array of a type variable with a generic or
+intersection bound.
+
+For an unchecked method invocation, type argument inference follows javac instead of JLS 18.5.2.1:
+the type arguments are inferred without the target type, and the erasure of the instantiated return
+type is checked against the target type. This fixes crashes for code that javac accepts, such as
+`Comparable<String>[] r = m(rawList)` for `<T extends Object & Comparable<T>> T[] m(List<T> p)`.
+A qualifier of the target type no longer influences the inferred type argument: for
+`<T> T m(List<T> p)`, the Nullness Checker types `m(rawList)` as `@Nullable Object` in every
+context, so returning it, or using it where a `@NonNull` type is expected, is an error. Write the
+type argument explicitly, as in `C.<Object>m(rawList)`, to use a different type.
+
+Type argument inference no longer crashes for a diamond or a generic method invocation that is a
+result expression of a switch expression that is itself an argument of a generic method, nor for a
+generic method invocation in the guard of a `case`. A lambda or method reference that is yielded
+from a `switch` statement within a switch expression no longer crashes the Checker Framework, nor
+does a constructor reference that is a result of a switch or conditional expression argument of a
+generic method.
+
+Type argument inference no longer crashes on a method reference whose type before `::` is a raw
+type, such as `args.map(Arg::get).toArray(String[]::new)` for a `Stream<Arg>`. As in `javac`, the
+return type of the referenced method is erased, and the enclosing invocation is not an unchecked
+invocation unless that erased type needs an unchecked conversion. The type arguments of the raw type
+are their bounds, as for an invocation of the method on the raw type: with a `Stream<Arg>` for
+`interface Arg<T> { T get(); }`, the Nullness Checker types `args.map(Arg::get)` as
+`Stream<@Nullable Object>`, as it types `args.map(a -> a.get())`, and reports
+`Function<Arg, Object> f = Arg::get`.
+
+Type argument inference no longer crashes or infers `Object` for nested `Collectors` with lambdas,
+such as `groupingBy(e -> e, groupingBy(it -> it))`,
+`groupingBy(a -> a.list(), mapping(a -> a.get(), toList()))`, or `collectingAndThen` and
+`partitioningBy` with `mapping`, nor for an F-bounded type parameter in a captured return type with
+a target type. As in `javac`, a type argument that is not a wildcard does not make its capture
+variable depend on the other type arguments, so the variables of the other type arguments are not
+resolved before the lambdas are.
+
+The checkers no longer crash or report false errors on the members of an inner class that extends
+its own outer class, such as `class Outer<V> { class Inner extends Outer<Outer<V>> { ... } }`. As
+in `javac`, the type arguments of an outer class come from the enclosing type of the receiver, not
+from a superclass.
+
+A class that extends an inner class of a generic superclass without writing the type arguments of
+the enclosing type, as `class S extends Inner` or `class S extends Sub.Inner` for a
+`Sub extends Outer<@Nullable String>`, and an anonymous class created as `outer.new Inner() {...}`,
+now have `Inner` as a member of the type of the enclosing instance or of the qualifier, as
+`Outer<@Nullable String>.Inner`, instead of the defaulted `Outer<@NonNull String>.Inner`. This also
+holds for classes in a static context and for such classes read from class files. A superclass
+constructor invocation, such as `o.super()` or an implicit `super()`, whose enclosing instance has
+different qualifiers on its type arguments than the enclosing type of the superclass is now an
+`enclosingexpr.type.incompatible` error; unlike the check of the enclosing expression of a class
+instance creation, this check does not need `-AcheckEnclosingExpr`.
+
+A lambda expression or a method reference that is an operand of a conditional expression gets the
+target type of the conditional expression, and a lambda expression or method reference result of a
+conditional or switch expression is checked against the target type. This removes false
+`argument.type.incompatible`, `return.type.incompatible`, and `assignment.type.incompatible` errors,
+as for `take(b ? () -> list() : ArrayList::new)` with a parameter of type
+`Supplier<List<@Nullable String>>`. An error for such a conditional or switch expression is now
+reported at the result expression that is not compatible with the target type. The body of such a
+lambda expression and the receiver of such a method reference are now checked against the target
+type, which can report new errors, as for
+`Function<@Nullable String, Integer> f = b ? String::length : s -> 1;`. A parenthesized lambda
+expression or method reference argument no longer gets a false `argument.type.incompatible` error.
+
+A switch expression is treated like a conditional expression in three more places:
+
+- When a switch expression is assigned, every checker checks each result expression against the
+  variable. An error is reported at each incompatible result expression, so an assignment can
+  report several errors. The assignment of an incompatible result such as a
+  `List<@NonNull String>` to a `List<@Nullable String>` variable is no longer missed, the Aliasing
+  Checker reports each `@Unique` result expression as leaked, and the Nullness Checker reports the
+  assignment of a `null` result to a `@MonotonicNonNull` field as `assignment.type.incompatible` at
+  the result.
+- The Nullness Checker reports the unboxing of, the switch on, or the iteration over a possibly-null
+  switch expression at each possibly-null result expression.
+- The GUI Effect Checker treats a switch expression as `@UI` if one of its result expressions is
+  `@UI`.
+
+The Index Checker reports a `@HasSubsequence` error for the assignment of a conditional or switch
+expression once, not once more for each result expression.
+
+Type argument inference no longer ignores a generic method call in a conditional or switch
+expression that is an argument of a generic method together with a lambda, as in
+`just(b ? () -> body : BR.unsatisfied())`. Its type arguments were left at their bounds, which led
+to false errors, or crashed the checkers in `AsSuperVisitor` for a call that returns its argument,
+as in `id(b ? id(s) : () -> "a")`.
+
+An annotation written on a parameterized type, as in `@Nullable Comparable<T>`, is no longer
+overlooked in a bound of an intersection type, which now gets the `explicit.annotation.ignored`
+warning like any other bound, and in the type of an `instanceof` test, which is now checked for
+`instanceof.unsafe` and refines the type of the tested expression.
+
+An error message now prints the qualifier of a qualified type variable use, as in `@Nullable T`,
+instead of printing both types with their bounds when they differ only in that qualifier, and
+prints a type variable use with its simple name, as in `@NonNull U` instead of
+`@org.checkerframework.checker.nullness.qual.NonNull U`. The `cast.unsafe` and
+`invariant.cast.unsafe` messages print their types the same way, with their bounds only if they
+would otherwise print the same. An error for a value that is a qualified use of a type variable,
+such as returning a `@Nullable T` as a `T`, or for `null` as a `T`, adds a note that explains that
+the unqualified use has the qualifier of its type argument, and that the required type, or the type
+argument that it comes from, must be the qualified use, such as `@Nullable T`.
+With `-AprintVerboseGenerics`, a qualified type variable use prints with its qualifier and its
+bounds, as in `@Nullable T [ extends @Nullable Object super @Nullable NullType ]`.
+
+With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
+its lines, and such a note is part of the human-readable message only.
+
+The manual explains when a type variable use needs a qualifier although the bound of the type
+variable already has it, as in `@Nullable T` for a `T extends @Nullable Object`, and what to do
+about the error for an unchecked cast to a type variable (FAQ "Why do I need `@Nullable T` when the
+bound of `T` is already `@Nullable`?").
+
+Fixed a crash, or with assertions disabled a wrong inferred type, for an invocation that returns a
+type with a wildcard type argument in the body of a lambda expression that is an argument of a
+generic method, as for `stream.map(x -> Collectors.toList())`.
+
+Fixed false positives for a lambda expression or method reference that is an argument of a generic
+method whose inferred type argument contains a captured type variable, as for the second lambda in
+`stream.map(x -> Collectors.toList()).map(c -> c)`: the result type of its function type has the
+inferred qualifiers on its type arguments, instead of the default qualifiers. This also removes a
+false KeyFor `return.type.incompatible` error for `stream.map(x -> Collectors.toList())`.
+
+A method reference whose target type is a wildcard-parameterized functional interface, such as the
+`Function<? super T, ? extends R>` of `Stream.map`, no longer loses the qualifiers on the wildcards
+of the inferred type argument. This fixes false `methodref.return.invalid` errors, for example in
+the Fenum Checker for `args.map(Arg::getClass)` and in the Nullness Checker for `elems.map(C::m)`
+if `m` returns `List<? extends @Nullable Elem>`.
+
+Fixed false positives for an invocation that returns a type with a wildcard type argument in the
+body of a lambda expression, when the capture of the wildcard is a bound of a type argument of the
+enclosing generic method, as for a lambda that returns `Collectors.toList()` as an argument for a
+parameter of type `Function<T, Collector<Object, ? extends R, List<Object>>>`.
+
+Fixed a crash for an inner class instance creation, with or without a class body, whose enclosing
+instance has a type variable type, as `t.new Inner()` for `<T extends Outer> void m(T t)`.
+
+Fixed a crash for a method reference to `getClass` whose receiver type is raw, as `Arg::getClass`
+for a `Function<Arg, Class<?>>`.
+
+Fixed a crash of type argument inference, or a false `type.arguments.not.inferred` or
+`methodref.return.invalid` error, for an unbound method reference to a member of an inner class of a
+generic class, written with the raw name, as `Outer.Inner::m`. The type arguments of the enclosing
+types are now inferred from the receiver, also if they are wildcards, and a member of a raw receiver
+has its erased type also if the inner class has no type parameters of its own.
+
+A method reference whose type before `::` is a raw type or a member type of a raw type, as
+`Box::get` or `Outer.Inner::m`, and that is not compatible with its target type now reports the
+same error as the parameterized form `Box<@Nullable String>::get`, such as
+`methodref.return.invalid`, instead of `type.arguments.not.inferred`. The type arguments of the raw
+type are those of the first parameter of the function type (JLS 15.13.1). This holds if the method
+has no type parameters of its own.
+
+A field or method that a class inherits from a raw supertype, as `pick` in `class Sub extends Box`
+for a `Box<T>` with a method `T pick(T)`, now has its erased type, as a member of a raw type does.
+This fixes a crash of type argument inference for a method reference such as `super::pick` or
+`this::pick`. It also gives `pick("")` in `Sub`, and `raw.pick("")` for a raw receiver whose class
+inherits `pick`, the same type as `raw.pick("")` for a `Box raw`, which can report new errors. The
+erasure also drops the type parameters of a generic method and the type arguments in a member's
+type: in a `class MyList extends ArrayList`, `get(0).toString()` is now a `dereference.of.nullable`
+error. Likewise, a member type of a raw type, such as `Outer.Inner` for a generic class `Outer`, is
+now raw, also if it has no type parameters itself. So the method `V get()` of `Inner` has its
+erased type through a receiver of type `Outer.Inner` and in a class that extends `Outer.Inner`, and
+so does a constructor of `Inner`, also for an anonymous class.
+
+A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
+as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
+type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for
+`<U extends Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)`
+is now that of the superclass, independent of the type of `o`: it is erased if the superclass is a
+member of a raw type, and an `o` with other type arguments than the enclosing type of the superclass
+is reported only as `enclosingexpr.type.incompatible`, not also as `argument.type.incompatible`.
+
+A bound method reference to a generic method whose receiver has a raw type, or a member type of a
+raw type, as `raw::id` for a `Box raw` and a method `<U> U id(U)` of `Box<T>`, now has the erased
+type of the method when it is an argument of a generic method, as the invocation `raw.id(x)` and a
+method reference through a receiver whose class extends the raw type have. This fixes a false
+`methodref.return.invalid` error for `stream.map(raw::id)`.
+
+A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
+receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
+method has a variable-arity parameter or an argument is boxed or unboxed.
+
+A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
+variable-arity method with its variable-arity arguments written separately, and a contract with a
+call to a method whose argument is boxed applies to the call.
+
+A method reference to a member of an inner class whose enclosing type has type arguments, such as
+`Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
+`type.arguments.not.inferred` or `methodref.return.invalid` error when it is an argument of a
+generic method. The type of the referenced method now uses the type arguments of the enclosing type.
+
+A parameter of an implicitly typed lambda, as in `x -> x.length()` or `(var x) -> x.length()`, no
+longer gets a `type.invalid.annotations.on.location` error. A qualifier written on an explicitly
+typed lambda parameter is still checked.
+
+Type argument inference takes a result expression of a conditional or switch expression argument
+that is a standalone expression, such as a variable, into account when another result expression is
+an implicitly typed lambda or an inexact method reference, as in `app(b ? f : x -> "b", "a")` for a
+`Function<@Nullable String, String> f` and a parameter of type `Function<T, R>`. The type argument
+was inferred from the other arguments alone, as `@NonNull String`, which led to a false
+`argument.type.incompatible` error. The same holds for the result expressions of an explicitly typed
+lambda argument, as in `sup(() -> b ? f : x -> "b", "a")`. A result expression that needs type
+argument inference itself, as `id(f)`, a parameter type whose wildcard type argument mentions the
+type variable, as `Predicate<? extends T>` or `Supplier<? extends Function<T, R>>`, and a parameter
+type that is a type variable are not handled yet.
+
+The Lock Checker accepts the receiver of a method reference to a method with a `@GuardSatisfied`
+receiver, such as `Object::getClass` or `Object::toString`, if the receiver is guarded by no lock
+and the method does not require a lock to be held, as with `@Holding`.
+
+The Must Call Checker, and so the Resource Leak Checker, no longer checks the receiver of a method
+reference, as it already did not check the receiver of a method invocation: a method cannot take
+ownership of its receiver. `Object::hashCode` used as a function of an `InputStream`, and
+`in::hashCode` and `this::hashCode` for a receiver with a must-call obligation, no longer get a
+false `methodref.receiver.invalid` or `methodref.receiver.bound.invalid` error.
+
+The Lock Checker reports `contracts.precondition.not.satisfied` for a method reference to a method
+that requires a lock to be held, as with `@Holding`, as it does for the corresponding lambda
+expression. It reports the new error `guardsatisfied.capture.disallowed` if a lambda expression, a
+method reference, or a local or anonymous class captures a `@GuardSatisfied` reference: a local
+variable, a formal parameter, or the receiver of the enclosing method, as in `this::m` or
+`() -> this.m()`. The function can be invoked when the locks are no longer held.
+
+In the Lock Checker, the enclosing instance of a local or anonymous class has the type of the
+receiver of the method that declares the class, whether it is used as `Outer.this` or through an
+implicit `this`. It was `@GuardedBy({})`, so the class could use a guarded receiver without holding
+its lock. A local or anonymous class that uses a `@GuardSatisfied` receiver gets a
+`guardsatisfied.capture.disallowed` error, as does a lambda expression that uses it as
+`Outer.this`. For a receiver that is `@GuardedBy` a lock, the class gets a
+`method.invocation.invalid` or `lock.not.held` error unless it holds the lock; a lock that is the
+receiver itself or one of its fields, as in `@GuardedBy("this")` or `@GuardedBy("lock")`, is never
+known to be held in the class.
+
+In the Lock Checker, a lambda expression and the code of a local or anonymous class start with no
+lock held, except for the preconditions of a method, such as `@Holding`, and the lock of a
+`synchronized` method. The code may run after the locks that are held where it is declared have
+been released. Before, a lambda expression kept the locks held on `this` and on local variables,
+and a local or anonymous class kept all held locks. A field initializer of a local or anonymous
+class no longer makes the methods of the class treat every lock as held.
+
+Parentheses around an expression, such as a receiver, an argument, an array, an index, or a lock
+expression, no longer prevent a flow refinement, a contract, or a dependent type annotation from
+applying to it. For example, `use((a), i)` is accepted for a parameter `@IndexFor("#1") int i`,
+`needs((lock))` satisfies a `@Holding("#1")` precondition, and a refinement of `m((a))` by an
+`instanceof` with an annotated type applies to `m(a)`.
+
+The Nullness Checker reports a possibly-null `Boolean` result expression of a switch expression,
+or operand of a conditional expression whose other operand is a `boolean`, that is a condition as
+`condition.nullable` instead of `unboxing.of.nullable`, as it already did for `c ? b : t` with two
+`Boolean` operands. A `@SuppressWarnings("nullness:unboxing.of.nullable")` for such a condition
+must be changed to `nullness:condition.nullable`.
+
+The Nullness Checker reports a possibly-null `Boolean` guard of a `case`, such as
+`case Integer i when b`, as `condition.nullable`. It did not report the unboxing of a guard, which
+throws a `NullPointerException` at run time if the guard is null. The control flow graph evaluates a
+guard only if the labels of its case match, so the facts that a guard establishes, such as a
+dereferenced or unboxed value being non-null, or that it establishes if it is false, no longer carry
+over to the following cases. The guard of the last case of an exhaustive switch is now evaluated,
+too, and the facts that it establishes hold in the body of its case, unless it is a constant
+expression with the value `true`. The Resource Leak Checker ignores the `MatchException` that such a
+switch throws if no case matches, as it ignores a `ClassCastException`.
+
+The GUI Effect Checker reports an anonymous inner class or lambda expression that is inferred to
+be `@UI` also if it is a result expression of a conditional or switch expression, or
+parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
+constructor or that is the body of an expression lambda, and reports each such value once. It no
+longer crashes when one is passed as a variable-arity argument or created in an instance
+initializer block.
+
+A parenthesized literal is treated like the plain literal in these places:
+
+- Regex Checker: the group number in `m.group((2))`, `m.start((2))`, and `m.end((2))`, which was
+  reported as `group.count.unknown`, and the flag in `Pattern.compile(s, (Pattern.LITERAL))`.
+- Signature Checker: the arguments of `binaryName.replace(('.'), ('/'))` and of the `String`
+  overload.
+- Nullness Checker: the property name in `System.getProperty(("java.version"))` and
+  `System.clearProperty(("my.property"))`, the null literal in `x == (null)` for
+  `-Alint=redundantNullComparison`, and the dimension in `new Object[(0)]` for
+  `-Alint=soundArrayCreationNullness`.
+- Interning Checker: the heuristics that permit `a == b || (a != (null) && a.equals(b))`,
+  `a == b || a.compareTo(b) == (0)`, and `if (this == o) { return (0); }` in `compareTo`. The
+  `compareTo` heuristic also permits parenthesized operands of `||`, as in
+  `a == b || (a.compareTo(b) == 0)` and `(a == b) || a.compareTo(b) == 0`.
+- Signedness Checker: the shift amount in `(u >> (8)) & 0xFF` and `(byte) (u >> (24))`. A char
+  literal as shift amount or mask, as in `(u >> 'a') & 0xFF`, no longer crashes the checker; such a
+  shift is reported as `shift.signed`.
+- Constant Value Checker: the cast `(int[]) (null)`, whose type is `@BottomVal`.
+- `@Unused` fields: the assignment `this.f = (null)`.
+
+Fixed a crash for an implicitly typed lambda parameter, or one declared with `var`, whose type is a
+member class inherited from a generic superclass, as `x` in `app(i, x -> x.t())` for a
+`Sub<Integer, String>.Inner i`, where `Inner` is declared in the superclass `Super<T>` of
+`Sub<A, B>`.
+
+Fixed two crashes for a variable whose declared type names a member class through a class that
+inherits it: for `Outer<String>.Sub<String>.Inner i`, where `Inner` is declared in the superclass
+`Super<B>` of the inner class `Outer<X>.Sub<B>`, and for the assignment of a `Super<String>.Inner`
+to a `Flat<String>.Inner`, where `Flat<B>` extends `Super<B>`. The enclosing type of such a type is
+now a parameterization of the class that declares the member class, `Super<String>`. The type
+arguments that are written in the type are checked against the bounds of the classes that the type
+names, now also in a method return type. In a field, a parameter, a method return type, a record
+component, or a type-parameter bound, annotations on the type arguments of such a type are now read
+from the source code: they were misplaced or dropped, as `javac` records their positions within the
+written type. This does not yet hold for a declaration in a class file, or in a class that `javac`
+has finished processing before the class that uses the declaration. A qualifier
+written on a type variable that is a type argument of an enclosing type, as `@Nullable T` in
+`Super<@Nullable T>.Inner`, is no longer lost, which also removes false errors for local variables
+of such a type.
+
+Fixed a crash of type argument inference for an unbound method reference whose type is a wildcard
+parameterization, as `FB<?>::top` for an F-bounded `class FB<T extends Comparable<T>>`. The first
+parameter of the function type is now a subtype of the type as written, `FB<?>`, rather than of its
+non-wildcard parameterization. This also removes false `type.arguments.not.inferred` errors, as for
+`app(listOfInteger, Collection<?>::iterator)` or
+`Comparator.comparing(Map.Entry<String, ?>::getKey)`.
+
+Type argument inference no longer crashes with "StructuralEqualityComparer: unexpected
+combination", or reports false errors, when it infers the least upper bound of two parameterized
+types such as `List<? extends Elem>` and `List<? super Elem>` and the type variable is annotated in
+one of the parameter types, as in `<R> R pick(Supplier<? extends R> s, @Nullable R r)`. The Must
+Call and Resource Leak Checkers crashed this way even without an annotation, as for
+`pick(C::extendsElem, su)` with `<R> R pick(Supplier<? extends R> s, R r)` and a
+`List<? super Elem> su`, as they treat a non-owning parameter as `@MustCallUnknown`. An argument
+whose type arguments do not match those of another argument for such a parameter, as
+`List<@Tainted String>` and `List<@Untainted String>`, is now reported as
+`type.arguments.not.inferred` instead of `argument.type.incompatible`, as for an unannotated type
+variable.
+
+A captured type variable that `javac` considers a subtype of another captured type variable, such
+as the capture of `? extends @Nullable B` for the captured type variable `B`, is now compared with
+it by the ordinary subtyping rules rather than as if they were the same type. This fixes a missed
+`methodref.return.invalid` error for a method reference that returns a `Box<? extends @Nullable B>`
+where a `Box<? extends B>` is expected.
+
+An inner class instance creation whose enclosing instance was itself created through an enclosing
+instance of a type variable or intersection type, as `u.new Inner().new Deeper()` for
+`<U extends Outer<String>>`, now has the type arguments of the bound of the type variable, as
+`u.new Inner()` has. The Checker Framework used `javac`'s type of such a creation, which is a member
+type of a raw type, so the fields, constructors, and methods of `Deeper` had their erased types.
+This fixes false positives, such as a `dereference.of.nullable` error for the result of a method of
+`Deeper` that returns the type parameter of `Outer`, and missed errors, such as a `null` argument
+for a parameter of that type. Code that `javac` accepts only with an unchecked conversion, because
+it considers the creation raw, can now get errors, as for assigning a `Supplier<V>` of `Deeper` to a
+`Supplier<Integer>` where `V` is `Number`. Such a creation with a class body, as
+`u.new Inner().new Deeper() {}`, is not handled yet, and neither is the result of a method of
+`Deeper` whose return type is a generic type, as `List<V>`, which keeps its erased type.
+
+A type argument that is not even a Java subtype of the expected one, as after an unchecked
+conversion of a type that `javac` considers raw, no longer crashes the subtype check with an
+`AsSuperVisitor` error; the types are not subtypes. Likewise, type argument inference reports
+`type.arguments.not.inferred` instead of crashing for an invocation, constructor invocation, or
+method reference whose Java types do not fit the type arguments of an expression in it that `javac`
+considers raw but the Checker Framework does not, as `u.new Inner()` and
+`u.new Inner().new Deeper()` above. `javac` erases the generic methods of such an expression; an
+invocation of one as an argument of another generic method, as `id(u.new Inner().pick(x))`, no
+longer crashes with an `AssertionError`, and its type arguments are inferred.
+
+Type argument inference uses the capture of the type before `::` of a method reference, as it does
+for the receiver of the equivalent method invocation in a lambda. This removes a false
+`methodref.return.invalid` error for a method reference whose receiver or reference type has a
+`? super` wildcard, as `supply(cs::value)` or `apply(Cell<? super Integer>::value, cs)` for a
+`Cell<? super Integer> cs`, also if the wildcard is a type argument of an enclosing type, as for
+`Cell<? super Integer>.Inner`. Such an invocation previously had the wildcard's lower bound as its
+type, `Integer`, and now has the captured type variable; for the Nullness Checker, its result can
+therefore be null, as the result of `supply(() -> cs.value())` can, and `supply(cs::list)` for a
+method `List<T> list()` is no longer accepted where a `List<? extends Object>` is expected. Type
+argument inference also no longer crashes for a method reference to a method of an F-bounded type
+with a wildcard, as `supply(r::me)` for a `Rec<?> r` and a `class Rec<E extends Rec<E>>`.
+
+Type argument inference no longer crashes for a method reference whose parameter and return type
+are the same inference variable, as `Stream.iterate(1, op::apply)` for a
+`UnaryOperator<? super Integer> op`. The least upper bound of the capture of `? super Integer` and
+`Integer` is `Object`, which is not a subtype of the capture, an upper bound of the inference
+variable. Inference now uses the lower bound that is a supertype of all others, in any order, if it,
+but not the least upper bound, is within the upper bounds; javac also infers the capture here.
+
+Type argument inference no longer crashes with `False bound` for an unbound method reference to a
+method of an array type, as `int[]::clone` or `String[]::clone` in `app(arr, String[]::clone)` for
+`<X, R> R app(X x, Function<X, R> f)`. The first parameter of the function type is now a subtype of
+the array type as written rather than of `javac`'s synthetic class `Array`. Likewise, for a type
+variable before `::`, it is a subtype of the type variable rather than of the class that declares
+the method: for `U extends @Nullable Object`, `app(u, U::toString)` is reported as
+`methodref.receiver.invalid` instead of `type.arguments.not.inferred`.
+
+A method reference whose function type is that of `java.util.function.Function` and returns a
+captured type variable is now checked like any other method reference: its return type has to be a
+subtype of the captured type variable, not just of the upper bound of the captured type variable.
+This fixes a missed `methodref.return.invalid` error for a method reference that returns
+`@Nullable B` where `B` is expected, as for `Cell::nullValue` with a
+`Function<Cell<B>, B>` where `B` is the capture of `?` or of `? extends @Nullable Number`.
+
+Type arguments in an array component type, a wildcard bound, or an intersection cast, and on an
+enclosing type of an annotated simple name, are now checked against their bounds, as in
+`Gen<@Nullable String>[]` or `Outer<@Nullable String>.@Nullable Inner`.
+
+A method reference to a method of an array type, such as `String[]::clone`, is now checked like
+the lambda `a -> a.clone()`. This reports missed errors, as for
+`Function<String @Nullable [], Object> f = String[]::clone`, and removes a false
+`type.arguments.not.inferred` for `app(elts, String[]::clone)` with a `@Nullable String[] elts`.
+
+Type argument inference no longer reports a false `type.arguments.not.inferred` when the upper
+bounds of a type argument are a type variable and an annotated use of it or of a type variable that
+it bounds, as for `plain(t, u)` with a `Consumer<T> t` and a `Consumer<@Nullable U> u`.
+
+The least upper bound of two types whose type arguments are the same captured type variable with
+different qualifiers, as `Box<CAP>` and `Box<@Nullable CAP>`, is now computed as for any other type
+variable. A conditional expression such as `f ? box(x) : nullBox(x)` was accepted as a `Box<CAP>`.
+
+A constructor reference to a generic class without type arguments, such as `NullBoxImpl::new`, is
+now checked with its inferred type arguments, as a diamond is. Its result was the raw type, so
+`Function<Cell<Integer>, Box<Integer>> f = NullBoxImpl::new` was accepted for a
+`class NullBoxImpl<T> implements Box<@Nullable T>`.
+
+Type argument inference no longer crashes for `id(new Box(m))`, `id(rawBox.gm(m))`, and
+`rawBox.new Inner(id(m))`, where the constructors and the method `gm` of the raw type `Box` and its
+inner class `Inner` are generic. It also no longer crashes for a diamond creation of an inner class
+with an explicit enclosing instance as an argument, as `just(this.new Inner<>())`.
+
+The least upper bound of a conditional expression no longer crashes when javac considers its
+operands members of a raw type but their type arguments are known, as for
+`c ? u.new One() : u.new One().self()` with `<U extends Outer<Number>>` and an inner class `One`.
+
+The SameLen Checker no longer crashes on `==` between a value of a type variable and another value,
+such as `t == "a"` where `t` has type `T extends String`.
+
+The Value and Index Checkers no longer crash on `x.length()` for `X extends String`, on `new int[x]`
+for `X extends Integer`, or on a comparison as `x == 'a'` for `X extends Character`, where `x` has a
+type-variable type without a Value qualifier. The result of `x.length()` and the length of
+`new int[x]` use the qualifier of the upper bound of the type variable.
+
+They also no longer crash on an operand of a type-variable type with a primary Value annotation, as
+`x + 1` or `new int[x]` for `@IntVal(3) X x` and `<X extends Integer>`: its values are converted
+through the boxed primitive bound of the type variable, as javac unboxes such an operand, and the
+Index Checker no longer crashes on an invalid `@IntRange` on such an operand. No checker crashes
+anymore on a conditional expression of a boxed type with an operand of a type-variable type, as
+`b ? x : null` for `X extends Integer`, on a logical operator such as `r &= x` for
+`X extends Boolean`, or on an array access or enhanced `for` loop through a captured type variable
+bounded by an array type.
+
+Capture conversion annotates the capture for a type parameter after the capture for the type
+parameter that is its declared bound, as the capture for `X` before that for `Y` for
+`Pair<? extends B, ? extends B>` with `Pair<X, Y extends X>`, also when the bounds are otherwise
+cyclic. In the other order the bound of the capture for `Y` was unannotated, and the Checker
+Framework crashed with a `NullPointerException` when it compared such types. Type argument
+inference no longer crashes for such captures over the capture of a `? super` wildcard.
+
+The type of an inner member class named in a subclass of the class that declares it, as `Inner`,
+`Inner.Deep<Integer>`, or `Sub.Inner` in `class Sub extends Outer<@Nullable String>`, now has the
+enclosing type `Outer<@Nullable String>`, with the annotations of the superclass, instead of
+`Outer<String>` with defaulted annotations or, for a generic member class such as `Deep`, the raw
+`Outer`. The Value and Index Checkers crashed on members of such a type, and other checkers missed
+errors or reported false positives for them.
+
+The explicit type arguments of a method or constructor invocation or of a method reference are now
+validated like other written types, as `Box<@Nullable String>` in `this.<Box<@Nullable String>>m()`
+for `Box<T extends @NonNull Object>`, which was accepted; this also reports other invalid types
+there, as conflicting qualifiers, also if the invoked method is skipped by `-AskipUses`. The
+explicit type arguments of a method reference are now checked against the bounds of the type
+parameters of the method, as `C::<@Nullable String>m` for `<U extends @NonNull Object>`, and the
+type before `::`, as `List<Box<@Nullable String>>::size`, is validated. A qualified type, as
+`Outer<Box<@Nullable String>>.Inner`, is validated with its enclosing type arguments also as an
+explicit type argument, before `::`, and in `instanceof`. For a constructor reference, as
+`@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
+qualifiers of the constructor, as for a `new` expression.
+
+The type of `this` in a field initializer or initializer block, and of `Outer.this` in an inner,
+anonymous or local class, keeps the annotations written on the uses of type variables in the bounds
+of the type parameters of the class, as `@Nullable E` in `F extends @Nullable E`. It lost them, so
+`Object label = this.content;` for a field `F content` was accepted, and an override of `toString()`
+in such a class got a false `override.receiver.invalid`.
+
+The bounds of a wildcard written in the target type of a cast are now checked against each other, as
+for `(List<@NonNull ? super @Nullable String>) o`, as they are for the same type elsewhere. That
+includes the bound of the type parameter as the implicit upper bound, as for
+`(Box<? super @Nullable String>) o` with `Box<T extends @NonNull Object>`.
+
+The least upper bound of a conditional expression whose operands javac considers members of a raw
+type no longer crashes when the type argument of the lub is a type variable with an intersection
+bound, as `X extends Object & Comparable<X>`.
+
+The annotations written in the explicit type arguments of a method or constructor invocation are now
+checked as elsewhere, as `from.greater.than.to` for
+`this.<@IntRange(from = 10, to = 0) Integer>m()`, `anno.on.irrelevant` for
+`this.<@Unsigned String>m()`, and `guardsatisfied.location.disallowed` for
+`new <@GuardSatisfied Object>C()`.
+
+Type argument inference no longer crashes or reports a false `type.arguments.not.inferred` for a
+lambda or method reference that returns a nested upper-bounded wildcard, as
+`Box<? extends Box<? extends B>>`, when `B` is inferred as the capture of a `? super` wildcard. Type
+variables inside such a lambda are inferred as that capture, as javac does.
+
+A method reference to a method with a precondition, such as `@RequiresNonNull`, is now
+conservatively reported as `contracts.precondition.methodref.invalid`, because the precondition
+need not hold when the function is invoked. Every such method reference is reported, also where
+the analysis of the equivalent lambda establishes the precondition, or where the functional
+interface method has a precondition that implies it. The Lock Checker reports a method reference to
+a `@Holding` method with this key, too, instead of `contracts.precondition.not.satisfied`.
+
+The Value and Index Checkers no longer crash with "Invalid Range" for an `@IntRange` whose `from` is
+greater than its `to` on a non-integral type, as an unbounded wildcard in
+`List<@IntRange(from = 10, to = 0) ?>`, an unbounded type variable, `Number` or `Object`; they
+report `from.greater.than.to`, as elsewhere.
+
+A method reference to a varargs method no longer crashes when a parameter of the function type that
+the varargs parameter is expanded to is incompatible with it, as `TwoNullable t = C::va` for
+`void run(String a, @Nullable String b)` and `static void va(String... xs)`; it is reported as
+`methodref.param.invalid`.
+
+The Value Checker, and the checkers that use it, no longer crash on a conversion of an expression
+whose Value annotation does not fit its Java type, as a string concatenation with an
+`@IntVal(3) Object`, `(boolean) x` for an `@IntVal(1) X` with `<X extends Boolean>`, or a cast of an
+`@StringVal("a") X` with `<X extends Integer>`. A string conversion of such an expression has an
+unknown value.
+
+The Aliasing Checker no longer crashes on a `var` variable whose initializer has the type of a
+captured wildcard, as `var a = l.get(0)` for a `List<? extends int[]> l`, and now reports
+`unique.location.forbidden` for an annotated array type with a `@Unique` component type, as
+`@Unique Object @MaybeAliased []`.
+
+An invalid type is reported once instead of once per check that looks at it: in a cast or class
+instance creation that is the value of an assignment, argument, `return`, conditional operand,
+lambda body, or `switch` expression result; in the variable of an enhanced `for` loop or
+`instanceof` pattern; and in a method return type, which was reported again for every `return`
+statement. The Interning Checker likewise reports `interned.object.creation` once for an object
+creation that is the value of an assignment, argument, or `return`.
+
+Type argument inference no longer crashes for a diamond or generic method invocation that is an
+argument of a generic method and has an erased generic method or constructor invocation as an
+argument, such as `id(new Gen<>(rb.gm(id("x")), "y"))` for a raw `rb`.
+
+Type argument inference no longer crashes for a wildcard type argument `? extends B` of a type
+parameter bounded by another type parameter, as in `Pair<X, Y extends X>`, where `B` is the capture
+of `? super Integer`.
+
+An annotation on a use of a type variable in the bound of a type parameter, as `@Nullable T` in
+`U extends Pair<T, @Nullable T>`, no longer applies to the other uses of `T` in that bound, and the
+capture of a wildcard type argument for `U` keeps it. This removes false positives and reports
+errors that were missed, such as a dereference of `c.get().second` for a `Cap<?, ?> c`.
+
+An explicit type argument that is not a valid type, as one with conflicting annotations, is no
+longer also reported as outside the bound of its type parameter.
+
+In every checker, a unary numeric or boolean operator, as `-x`, on an operand whose type is a type
+variable or wildcard, as `X` for `<X extends @m Integer>`, gives its result the annotations of the
+upper bound of the operand, as a binary operator does. The Units Checker likewise uses the units of
+that upper bound in binary arithmetic and compound assignments, instead of reporting false
+`assignment.type.incompatible` and `compound.assignment.type.incompatible` errors.
+
+A wildcard with an extends bound for a type parameter that is bounded by another type parameter, as
+`? extends @NonNull Object` for `X` in `C<X extends Y, Y>`, is no longer reported as outside the
+bound of its type parameter when its capture is within that bound.
+
+A class instance creation of an anonymous class with conflicting annotations, as
+`new @Tainted @Untainted C() {}`, is reported as an invalid type instead of crashing the checker.
+
+An expression in a dependent type annotation in an explicit type argument, as `map` in
+`this.<@KeyFor("map") String>m()`, is now reported if it cannot be parsed. In the type arguments of
+a method or constructor invocation it is now standardized as in other written types, so
+`@KeyFor("map")` and `@KeyFor("this.map")` are the same type there.
+
+Conflicting qualifiers on a wildcard written in the target type of a cast, as in
+`(List<@Tainted @Untainted ?>) o`, are reported as `type.invalid.conflicting.annos`, as for the type
+of a variable.
+
+An annotation on a reference to a type variable in its own bound, as `@Nullable T` in
+`T extends Comparable<@Nullable T>`, applies to that reference only, not to the type variable, in
+source code and class files. A stub file still applies it to the type variable.
+
+The explicit type arguments of a method reference with a raw type before `::`, as
+`C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
+to no type parameter of the class.
+
+A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
+`this`, and vice versa: the two `this` references denote different objects.
+
+The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
+such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
+`Pair<X, Y extends X>` and `B` is the capture of `? super Integer`. A subtype test on the capture
+of such a type does not terminate in javac, so the checkers compare it without capturing it.
+
+An invalid type argument in the class instance creation of an anonymous class, as in
+`new G<@Tainted String>() {}`, and conflicting annotations on it, as in
+`new @Tainted @Untainted I() {}`, are reported once rather than twice.
+
+The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
+the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.
+For a class `Sub<E> extends Base<E>`, where `Base<E> implements Iterable<E>` is read from the source
+path, the supertype of `Base<String>` was the raw `Iterable`. This led to false positives such as
+`dereference.of.nullable` and `method.invocation.invalid`, and to missed errors: for
+`Base<E> extends Parent<@Nullable E>`, a `Sub<String>` was accepted as a `Parent<String>`, and the
+`@Nullable` result of `get()` was dereferenced without an error.
+
+The implicit receiver of an unqualified access to a field or method that a class does not inherit,
+such as a private member, a member with package access in another package, or a field that a
+superclass hides, is the `this` of the innermost enclosing class of which it is a member, as in
+javac.  In an inner class that extends its enclosing class, this removes false errors about flow
+refinements, pre- and postconditions, and the initialization of the receiver.
+
+An override whose receiver annotates a type argument that the extends or implements clause passes
+only with a different qualifier, as `void poke(ListC<@NonNull X> this)` in
+`class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
+constrains only `@NonNull X`, not `X`.
+
+For a map whose key type is non-null, such as `HashMap<String, Integer>`, the Nullness Checker
+treats the result of `get` as non-null for a `@KeyFor` argument only if the argument is non-null.
+A null can have a `@KeyFor` type without being a key, so `hm.get(dq.poll())` for a
+`Deque<@KeyFor("hm") String> dq` was accepted and threw a `NullPointerException`. After
+`m.containsKey(k)` returns true on such a map, `k` is non-null.
+
+A local variable whose type is a type variable with a `@KeyForBottom` lower bound, as `T r = p` in
+`class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
+returning it as a `T` is no longer a false `return.type.incompatible` error.
+
+The type variable that type argument inference creates for the capture of a `? extends` or unbounded
+wildcard in the result of a generic method has the lower bound of that capture, as in capture
+conversion, rather than the lower bound of the type parameter that it is inferred for. This removes
+false `argument.type.incompatible` errors: `getN(exact())` for
+`<T> NBox<@Nullable ? extends @Nullable List<T>> exact()` and
+`<A extends @Nullable Object> A getN(NBox<A> b)` is accepted, as `getN(b)` is for an
+`NBox<@Nullable ? extends @Nullable List<String>> b`. A capture whose lower bound is below that of
+the type parameter is reported with `type.argument.type.incompatible` instead: in the KeyFor
+hierarchy, `first(gen())` for `<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)`, as
+`first(p)` for a `List<? extends List<String>> p`, and also the diamond `new First<>(gen())` for
+`class First<A> { First(List<A> l) {} }`. If the lower bound of the wildcard has a polymorphic
+qualifier, the lower bound is computed as before, whether the polymorphic qualifier is not yet
+resolved, as for an argument that is itself a generic method invocation, or is a polymorphic
+qualifier of the enclosing method.
+
+The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
+`new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of
+the type parameters of `C`, as written type arguments are. Type argument inference can infer a type
+variable, such as a captured type variable, whose lower bound is below that of the type parameter:
+`new Clearer<>(p)` for `class Clearer<@Nullable A> { Clearer(Box<A> b) { b.val = null; } }` and a
+`Box<? extends @Nullable List<String>> p` was accepted and could store null into a box of non-null
+lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a generic method
+`<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
+now gets `type.argument.invalid.hasqualparam`.
+
+Under `-AuseConservativeDefaultsForUncheckedCode`, the Nullness Checker now reports writing `null`
+to a field of a class that is not annotated for it: a write to such a field requires `@NonNull`,
+while a read still yields `@Nullable`. Previously the field was `@Nullable` in both positions, which
+accepted any write.
+
+### Implementation details
+
+A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
+compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
+innermost class that encloses the tree to the new overloads
+`JavaExpression.fromTree(ExpressionTree, TypeMirror)`,
+`atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
+`atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
+inherited member, or to a member of an enclosing class, the `this` that the control flow graph
+gives it.
+
+New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
+
+A new overload of `ViewpointAdaptJavaExpression.viewpointAdapt` takes the class whose member's
+declaration the adapted expression belongs to, so that the `this` of a class that encloses it is
+not replaced by the receiver, also if it is a superclass of the receiver's class.
+
+In the control flow graph, the guard of a `case` follows the `CaseNode`, which tests only the
+labels, and new method `CaseNode.setGuard` sets the node of the guard. If the last case of an
+exhaustive switch has a guard that is not a constant expression with the value `true`, its labels
+are tested, and a node that throws a `MatchException` follows it.
+
+`BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
+`skipReceiverSubtypeCheck` for the receiver of a method reference.
+
+`BaseTypeVisitor#validateTypeOf` validates the type of a tree at most once per compilation unit and
+returns the earlier result for a later call on the same tree. A checker that reports additional
+errors when validating a type should override the new method
+`BaseTypeVisitor#validateTypeOfUncached` instead, so that those errors are also reported once; an
+override must not depend on the visitor's current path.
+
+`Resolver#findMethod` has an overload that can also find a method that is applicable by
+variable-arity invocation.
+
+`DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
+text on a line of its own, and it is not an argument of the message.
+
+The Maven artifacts of a release are less than half as large, 31 MB instead of 76 MB: besides the
+smaller `checker` artifact and the annotated JDK without its source files, the shaded dataflow
+artifacts bundle only the dependency classes they use, the `framework` sources jar no longer
+contains the annotated JDK, and the Javadoc jars of `framework-all`, the shaded dataflow artifacts
+and `checker-qual-android`, and the sources jars of the shaded dataflow artifacts, contain a README
+that names the artifact with that documentation.
+
+`TreePathUtil.getContextForPolyExpression` returns null for the right-hand operand of a compound
+assignment.
+
+`AnnotatedArrayType#getErased` erases the underlying type together with the component type, and
+`AnnotatedIntersectionType#getErased` returns the erasure of the first bound, as JLS 4.6 specifies.
+
+New method `TreePathUtil.pathToSwitchExpressionOfResult`.
+
+New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the annotated type of an
+element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
+
+New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
+`ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
+
+Deprecated `TypesUtils.areSameDeclaredTypes`, which the framework no longer uses and which compares
+the strings of the types, so that two different type variables with the same name compare equal;
+use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments do not matter.
+
+New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
+conditional or switch expression.
+
+New method `SourceChecker#shouldReportMessages`: a checker that returns false drops the messages
+that it reports through `reportError`, `reportWarning`, or `report`.
+`InitializationFieldAccessSubchecker` uses it instead of overriding these three methods.
+
+The test harness accepts `@below-javaN-jdk-skip-test` and `@above-javaN-jdk-skip-test` markers for
+every JDK version N, not just for a fixed list of versions.
+
+Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
+`SystemUtil.jreVersion` with N instead.
+
+Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
+
+New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
+class is found.
+
+New method
+`QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType, AnnotatedExecutableType)`
+resolves polymorphic qualifiers of a member reference with the annotations written on the
+constructed type of a constructor reference. Its default implementation, and that of
+`AbstractQualifierPolymorphism`, calls the existing two-argument overload, so an override of that
+overload still runs. New method `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos` returns
+those annotations.
+
+`NumberUtils.castNumbers` returns null, for an unknown value, instead of throwing an
+`UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
+given range for such a type.
+
+New `@ReadWriteDynamicQualifier` meta-annotation marks a qualifier that means top where the
+annotated expression is read and bottom where it is written. It has no `@SubtypeOf`; it sits
+directly below the top of the hierarchy of its `value()`.
+`QualifierHierarchy.getDynamicAnnotations()` returns these (empty by default), and `QualifierKind`
+has a new abstract method `isDynamicAnnotation()`. A hierarchy with one gets it as the conservative
+unchecked-code default for fields, in place of top. The Nullness Checker's is
+`@ReadWriteDynamicNull`, which is `@Target({})`, so it cannot be written.
+
+### Closed issues
+
+eisop#1358
+eisop#2292
+eisop#2390
+eisop#2392
+eisop#2393
+eisop#2395
+eisop#2396
+eisop#2397
+eisop#2398
+eisop#2420
+eisop#2446
+eisop#2524
+eisop#2555
+eisop#2691
+eisop#2692
+eisop#2693
+eisop#2695
+eisop#2708
+eisop#2720
+eisop#2721
+eisop#2722
+eisop#2724
+eisop#2725
+eisop#2730
+eisop#2733
+eisop#2735
+eisop#2736
+eisop#2737
+eisop#2738
+eisop#2743
+eisop#2745
+eisop#2746
+eisop#2748
+eisop#2749
+eisop#2751
+eisop#2754
+eisop#2755
+eisop#2756
+eisop#2757
+eisop#2758
+eisop#2762
+eisop#2765
+eisop#2768
+eisop#2771
+eisop#2772
+eisop#2775
+eisop#2776
+eisop#2780
+eisop#2789
+eisop#2790
+eisop#2791
+eisop#2801
+eisop#2804
+eisop#2805
+eisop#2806
+eisop#2807
+eisop#2813
+eisop#2814
+eisop#2815
+eisop#2816
+eisop#2817
+eisop#2818
+eisop#2820
+eisop#2822
+eisop#2823
+eisop#2826
+eisop#2827
+eisop#2828
+eisop#2830
+eisop#2833
+eisop#2835
+eisop#2837
+eisop#2849
+eisop#2852
+eisop#2853
+eisop#2860
+eisop#2863
+eisop#2864
+eisop#2870
+eisop#2871
+eisop#2873
+eisop#2874
+eisop#2875
+eisop#2877
+eisop#2893
+eisop#2894
+eisop#2896
+eisop#2900
+eisop#2903
+eisop#2904
+eisop#2905
+eisop#2907
+eisop#2910
+eisop#2911
+eisop#2913
+eisop#2915
+eisop#2916
+eisop#2918
+eisop#2921
+eisop#2922
+eisop#2939
+eisop#2940
+eisop#2941
+eisop#2942
+eisop#2943
+eisop#2945
+eisop#2974
+eisop#2981
+eisop#2984
+eisop#2988
+eisop#3017
+
+## Version 3.55.1-eisop1 (November 24, 2026)
 
 ### User-visible changes
 
 Performance improvements over 3.49.5-eisop1:
 
-- `allNullnessTests`: 1m24s vs. 2m16s
-- `checkNullness`: 1m28s vs. 3m40s
-- `checkInterning`: 0m35s vs. 1m13s
-- `test`: 7m15s vs. 12m40s (lots of build overhead)
+- `allNullnessTests`: 1m42s vs. 2m14s
+- `checkNullness`: 1m35s vs. 3m53s
+- `checkInterning`: 0m41s vs. 1m12s
+- `test`: 7m48s vs. 10m41s
 
-Several optimizations also reduce GC pressure and superlinear behavior for
-large (e.g. auto-generated) files. Type-checking a class with many fields
-under the Initialization Checker (and any checker built on it, such as the
-Nullness Checker) is no longer quadratic in the number of fields: a class
-with 4000 fields now type-checks in ~11 seconds instead of ~26. Merging
-dataflow stores after many method calls in such a class is also faster.
+Several optimizations reduce GC pressure and superlinear behavior, especially on large (e.g.
+generated) files:
 
-The annotated JDK and built-in stub files are now distributed as pre-parsed
-binary files, removing JavaParser from checker startup. A missing or stale
-binary stub falls back to text parsing with a warning (suppressible via
-`-AsuppressWarnings=text.parsing`). Generate binary stubs for custom
-`-Astubs` files with `BinaryStubFileGenerator`; see the manual's "Using a
-binary (pre-parsed) stub file" section.
+- Type argument inference for a generic call runs once, shared by the check, the call's type, and
+  its poly expression arguments: on a large project, 7% less allocation and 6% less time.
+- A class with many fields under the Initialization Checker and the checkers built on it, such as
+  the Nullness Checker (4000 fields: 26 s to 11 s), including merging dataflow stores after many
+  calls.
+- Long method bodies and many calls to methods with contracts, such as `Map.put`.
+- An array initializer whose elements need type argument inference, such as
+  `new Pair[] {new Pair<>(a, b), ...}` (28 elements: over 6 hours to 2 s).
+- A call with many poly expression arguments, such as `Arrays.asList(new Pair<>(a, b), ...)`:
+  inference variables that depend on no other are resolved together, so such a call with 36 or more
+  arguments no longer exhausts the inference work budget with a false
+  `type.argument.inference.budget` error.
+- Many anonymous classes, local classes, or lambdas in one file: their paths are taken from the
+  visitor instead of searched for in the compilation unit (2400 anonymous classes: 35 s to 13 s).
 
-Runs under JDK 27 and JDK 28 b15 early-access builds.
+The annotated JDK and built-in stub files are distributed as pre-parsed binary files, so checker
+startup no longer runs JavaParser. A missing or stale binary stub falls back to text parsing with a
+warning (suppressible via `-AsuppressWarnings=text.parsing` for a missing one and
+`-AsuppressWarnings=stale.binary.stub` for a stale one); `-AmergeStubsWithSource`,
+`-AstubWarnIfNotFound`, and `-AstubDebug` use text parsing. `BinaryStubFileGenerator` pre-parses a
+custom `-Astubs` file, directory (`--bundle`), or jar; `JavaStubifier`, which generates the
+annotated JDK's stub files, names the source file on failure and has a new
+`--skipUnloadableAnnotations` flag. Both tools are in the `framework` artifact as well as in
+`checker.jar`, so a checker that depends only on `framework` can build its own binary stub files.
+See the manual's "Using a binary (pre-parsed) stub file" section.
+
+Runs under JDK 27 and JDK 28 early-access builds.
 
 Can now run as an Error Prone plugin (`eisopcf` check), published as
 `io.github.eisop:framework-errorprone` (requires JDK 21+). See the manual's
-"Error Prone" section.
+"Error Prone" section. Each finding offers a fix that adds
+`@SuppressWarnings("eisopcf")`, and some offer their own fix, which Error
+Prone's patch mode applies. The Nullness Checker removes a nullness annotation
+from a primitive type and moves one off an outer type (`@Nullable Outer.Inner`
+becomes `Outer.@Nullable Inner`). `purity.effectively.pure` replaces
+`@SideEffectFree @Deterministic` by `@Pure`.
 
 New Maven Central artifacts `io.github.eisop:framework` and
 `io.github.eisop:framework-all` (bundled and relocated) let you write a
 custom checker without depending on `checker`. See the manual's "Declaring
 dependencies for a custom checker" section.
 
-The Annotation File Utilities, which typetools moved into this repository, are now
-built, tested, and type-checked as the `annotation-file-utilities` subproject.
-They are independent of the other subprojects. They are released separately from the
-Checker Framework: as the Maven artifact `io.github.eisop:annotation-file-utilities`
-and as `annotation-file-utilities-VERSION.zip`. The changes of `eisop/annotation-tools` have
-been merged into them.
-The annotator and its tests now also work on Windows: an implicit class bound is no longer
-inserted one character too far to the right there.
+The Annotation File Utilities, which typetools moved into this repository, are built, tested, and
+type-checked as the independent `annotation-file-utilities` subproject and released separately, as
+`io.github.eisop:annotation-file-utilities` and `annotation-file-utilities-VERSION.zip`, with the
+changes of `eisop/annotation-tools` merged in. The annotator works on Windows (an implicit class
+bound was inserted one character too far to the right). The artifact depends on plain Guava, as
+the other artifacts do, instead of on the Checker Framework's annotated Guava.
 
 Packaging fixes: published artifacts no longer transitively pull in
 `org.checkerframework:checker-qual`; Gradle consumers of
@@ -54,7 +1033,11 @@ Packaging fixes: published artifacts no longer transitively pull in
 annotation names that ShadowJar had rewritten (breaking
 Lombok/codehaus `@NotNull`/`@Nullable` and `@org.plumelib.options.Option`)
 are fixed; and shaded jars are ~2 MB smaller, no longer bundling a stray
-`module-info.class` or jsr305 classes.
+`module-info.class`, jsr305 classes, or an incomplete copy of the JSpecify
+annotations, and no longer contain a stray `MANIFEST.MF`, `LICENSE.txt`, or
+`.keep` at their root. The POMs of all artifacts give the license URL as `https://`.
+The POM of `io.github.eisop:checker` lists `checker-qual` and `checker-util` at
+`compile` scope instead of `runtime` scope.
 The shell scripts in `checker/bin`, such as `wpi.sh`, are executable in
 `checker-framework-VERSION.zip`.
 
@@ -63,29 +1046,129 @@ Type-checking and subtyping improvements:
 - Receiver type-argument subtyping is now checked: annotations on a method
   receiver's type arguments (e.g., `void test(Box<@NonNull T> this)`) were
   previously ignored.
+- Subtyping, type equality, and type argument inference now compare the type
+  arguments of enclosing types: `Outer<@Nullable String>.Inner` is no longer a
+  subtype of `Outer<@NonNull String>.Inner`. The type arguments of an enclosing
+  type are checked against their bounds; an out-of-bound one is reported once
+  per chain of nested types.
+- Two wildcard type arguments of an invariant type are equal only if their
+  bounds are equal including every qualifier: the super bound, the extends
+  bound, and the type arguments of either bound. Previously only the qualifier
+  on the extends bound was compared, so `Box<List<? super String>>` accepted a
+  `Box<List<? super @Nullable String>>`.
+- The variable of a type pattern nested in a record pattern, such as `s` in
+  `o instanceof Box(String s)`, is refined to the qualifiers of the record
+  component instead of those of the `instanceof` operand.
 - `-AcheckCastElementType` now requires array components to be invariant in
   array casts and `instanceof` binding patterns, closing an unsoundness:
-  array components are mutable and qualifiers are not reified.
+  array components are mutable and qualifiers are not reified. It no longer
+  crashes on downcasts, incomparable types, null literal casts, or differing
+  type-argument counts.
 - When an intersection type's bounds carry conflicting qualifiers
   (e.g. `<T extends @NonNull Object & @Nullable Serializable>`), the first
   bound's qualifier now wins (homogenization); override
   `AnnotatedTypeFactory#combineIntersectionBoundAnnotationsInHierarchy` to
-  customize.
+  customize, and `BaseTypeVisitor#checkExplicitAnnotationsOnIntersectionBounds`
+  to adjust the `explicit.annotation.ignored` warning to match.
+  In a cast to an intersection type, a bound without a written qualifier has the
+  operand's qualifier, so `(Lib & @Tainted Lib2) untainted` is `@Untainted`.
 - Issues `annotation.on.supertype` for a main annotation on a superclass or
   interface in `extends`/`implements` (type-argument annotations remain
   permitted); override `BaseTypeVisitor#checkAnnotationOnSupertype` to allow it.
+  It replaces the Nullness Checker's `nullness.on.supertype`, which is no longer
+  issued; a `@SuppressWarnings("nullness.on.supertype")` has no effect.
 - Anonymous class creation is now checked more consistently: `new @A AClass() {}`
   validates against the superclass's declaration bound on Java 8-11 too (not
   just 12+); `new AClass() {}` is defaulted using the supertype's declaration
   bound and `@DefaultQualifierForUse`; and `new @A AIface() {}` no longer
   reports `cast.unsafe.constructor.invocation` when `@A` matches the
   interface's declaration bound.
-- CFG-synthesized method invocations (boxing, unboxing, enhanced-for,
-  try-with-resources) are now type-checked, with diagnostics pointing at the
-  source construct.
+- A diamond on an anonymous class, `new C<>(args) {...}`, now infers the
+  qualifiers of the superclass's type arguments from the target type and the
+  arguments, as for `new C<>(args)`. They were defaulted, which caused false
+  positives and checked the arguments against the defaulted type.
+- The `equals`, `hashCode`, and `toString` methods that the compiler generates
+  for a record have the types of the `java.lang.Record` methods they implement,
+  rather than the defaults, also for a record read from a class file. The
+  Nullness Checker no longer rejects `item.equals(null)`, and the Lock Checker
+  no longer rejects `item.hashCode()` on a `@GuardedBy` record while its lock
+  is held. In unchecked code, the conservative or permissive defaults for
+  unchecked code still apply.
+- Method invocations that the CFG synthesizes (boxing, unboxing, enhanced `for`,
+  try-with-resources) are type-checked by every checker, with diagnostics at
+  the source construct, also in code the CFG cannot reach unless
+  `-AignoreDeadCode` is passed. `GenericAnnotatedTypeFactory#postAnalyze` checks
+  them; an override must call `super.postAnalyze`.
+- The CFG models every boxing and unboxing conversion as in an assignment: the
+  operands of `&&`, `||`, and a `boolean` conditional expression, the value of a
+  `return`, a lambda body, a switch expression, and a cast to or from a
+  primitive type, also when the operand's type is a type variable with a boxed
+  bound. A boxed value is therefore refined after it is implicitly unboxed, and
+  a conditional postcondition on a method returning `Boolean` holds across
+  boxing at the return and unboxing at a call.
+- The CFG no longer unboxes the selector of a switch with a `case null` label,
+  which does not unbox a null selector. The Nullness Checker therefore no longer
+  refines a boxed selector to non-null inside `case null`.
+- In an enhanced `for` over an `Iterable`, the synthetic `iterator()` and
+  `next()` calls have the iterable's element type, so a primitive loop variable
+  keeps the element's qualifiers. An array element also keeps them when it is
+  unboxed and widened, as in `for (long x : array)`.
+- The Nullness Checker reports unboxing of a possibly-null value and iteration
+  over a possibly-null `Iterable` from the CFG's synthetic invocations; the
+  error keys are unchanged, an expression is named without its parentheses, as
+  `b` for `if ((b))`, and `(c ? i : k) + 1` is reported at each possibly-null
+  operand.
 - Repeated `@RequiresNonEmpty` annotations on one method are now enforced:
   the container annotation `RequiresNonEmpty.List` was missing
   `@PreconditionAnnotation`, so the Non-Empty Checker ignored such contracts.
+- Flow-sensitive refinement of a method call's result requires the method to be
+  `@Deterministic` and `@SideEffectFree`, except for a contract's facts about the next evaluation.
+  A contract no longer refines an argument or receiver that is a call to an impure method or that
+  contains one, such as `nondet().f`; likewise the Value Checker's `startsWith`/`endsWith` receiver.
+  `-AassumeDeterministic` alone therefore no longer enables refinement of repeated calls; use
+  `-AassumePure` or both `-AassumeDeterministic` and `-AassumeSideEffectFree`.
+  A refined method call, or a fact about a call from a contract such as
+  `@EnsuresNonNull("Foo.get()")`, is evicted from the store by any call to a method with side
+  effects, whatever its receiver and arguments. The Lock Checker requires a method called in a lock
+  expression, such as `@GuardedBy("lock()")` or `synchronized (lock())`, to be `@Pure`.
+- A cast to a type variable from an operand that is not a type variable now has
+  the qualifier of the operand, unless that qualifier is below the lower bound of
+  the type variable: `(T) o` for a `@Nullable Object o` is `@Nullable T`, so
+  returning it as a `T` is an error. Code with such unchecked casts, such as
+  `(T) this` or `(T) map.get(k)`, may need additional warning suppressions.
+  Likewise, a cast to an unannotated type variable, such as `(T) p` for a
+  `@Nullable T p`, keeps the qualifier of the expression.
+- A type variable use created from a javac type (e.g. in a supertype whose tree
+  is unavailable) has the bound annotations of its declaration, from source,
+  bytecode, or a stub, so `T extends @Nullable Object` in the annotated JDK no
+  longer reads as `T extends Object`, and `<T extends @Nullable Comparable<T>>`
+  on a method is rejected as it is on a class.
+- A type variable's bounds take the defaults at its declaration: a
+  `@DefaultQualifier` for `UPPER_BOUND` or `OTHERWISE` on a method or nested
+  class no longer changes a type variable declared outside it.
+- The type of a cast such as `(Entry<?, ?>) o` uses javac's captured type
+  variables instead of fresh ones for each query, so type argument inference and
+  the argument check agree; a type system that distinguishes captures of the
+  same wildcard rejected `m((Entry<?, ?>) o)` for
+  `<K, V> m(Entry<? extends K, ? extends V>)`.
+- The type arguments of a cast's target type, such as `@Nullable String` in
+  `(Box<@Nullable String>) o` for a `Box<T extends @NonNull Object>`, are now
+  checked against their bounds, as those of a variable's type are.
+- A super-bounded wildcard that javac captures to its bound (JDK-8054309), such
+  as `Lib<? super @NonNull Object>` for `Lib<T extends @Nullable Object>`, is now
+  captured to a type variable with both annotated bounds when they differ: reads
+  see `@Nullable`, and writes need `@NonNull`. Such types are no longer rejected
+  with `type.invalid.super.wildcard`, unless the wildcard collapses to a type
+  variable, as `Gen<F, ? super F>` for `Gen<T, S extends T>`.
+  As a type argument, such a wildcard equals the type it collapses to only if
+  both of its bounds have the same qualifier: under the Tainting Checker,
+  `B<A<? super Number>> x = b` for `b` of type `B<A<Number>>` and
+  `A<T extends Number>` is reported, because the bounds of `? super Number` are
+  `@Untainted Number` and `@Tainted Number`.
+- A method reference to `getClass`, such as `foo::getClass` or `Foo::getClass`,
+  now returns `Class<? extends Foo>`, as `foo.getClass()` does, instead of
+  `Class<?>`. Assigning one to a `Supplier<Class<? extends Foo>>` was rejected,
+  and `Stream.map(Foo::getClass)` could fail or crash type argument inference.
 
 JSpecify support in the Nullness Checker:
 
@@ -104,30 +1187,37 @@ JSpecify support in the Nullness Checker:
 
 - New `-AusePermissiveDefaultsForUncheckedCode` (takes `source`/`bytecode`,
   like the conservative variant) applies permissive defaults and suppresses
-  warnings outside `@AnnotatedFor` scope.
+  warnings outside `@AnnotatedFor` scope. A qualifier that only a permissive
+  default supplies to a method signature of such code does not constrain an
+  overriding method, or a method reference to a functional interface of such
+  code. This is unsound for calls through the unchecked supertype.
+- `@AnnotatedFor` has an `applyToSubpackages` element and is `@Repeatable`, so different type
+  systems can be given different `applyToSubpackages` settings on one package.
 - New `@UnannotatedFor` excludes a package, class, method, or constructor from
   an enclosing `@AnnotatedFor`'s scope for the given checkers (a nested
   `@AnnotatedFor` takes effect again). Like `@AnnotatedFor`, it's repeatable
   and has `applyToSubpackages`. Writing both for the same checker on one
   declaration issues `conflicting.annotatedfor`.
-- `@AnnotatedFor` is now `@Repeatable`, so different type systems can be given
-  different `applyToSubpackages` settings on one package.
-- Both now have `RUNTIME` retention, so they're stored in class files and
-  respected under `-AuseConservativeDefaultsForUncheckedCode=bytecode`.
+- `@AnnotatedFor` and `@UnannotatedFor` have `RUNTIME` retention, so they're
+  stored in class files and respected under `-AuseConservativeDefaultsForUncheckedCode=bytecode`.
 - Package declarations (`package-info.java`) are now analyzed, so conflicting
   pairs and invalid `@HasQualifierParameter` uses are detected there.
-- Under `-AuseConservativeDefaultsForUncheckedCode`, the Nullness Checker now
-  reports writing `null` to a field of a class that is not annotated for it: a
-  write to such a field requires `@NonNull`, while a read still yields
-  `@Nullable`. Previously the field was `@Nullable` in both positions, which
-  accepted any write.
+
+`@HasQualifierParameter` and `@ReportUse` have an `applyToSubpackages` element, as
+`@DefaultQualifier` does.
+
+The `@SuppressWarnings` prefixes of a checker include those of every checker that runs it as a
+subchecker: their `@SuppressWarningsPrefix` values or, without that meta-annotation, the lower-case
+prefix derived from their class names. For example, `@SuppressWarnings("index")` also suppresses
+the Constant Value Checker's warnings when it runs under the Index Checker.
 
 Nullness Checker improvements:
 
 - Refines `Queue.poll()`/`peek()` and `Deque.pollFirst()`/`pollLast()`/`peekFirst()`/`peekLast()`
   to `@NonNull` after a false `isEmpty()` check.
-- Warns when `Arrays.copyOf` is called with a side-effecting array expression
-  (unsound behavior) and explains the `@Nullable` return type.
+- Reports `arrays.copyof.*` when `Arrays.copyOf` yields possibly-null elements:
+  the array expression has side effects or is not deterministic, or the length
+  is not that array's length.
 - New lint `-Alint=monotonicNonNullOnStatic` warns when `@MonotonicNonNull` is
   on a `static` field.
 - New errors: `nullness.on.throws` and `nullness.on.annotation.member`.
@@ -135,9 +1225,26 @@ Nullness Checker improvements:
   rather than the root type.
 - New `-AjspecifyUnrecognizedLocations` (also enabled by `-Amode=jspecify`)
   errors on nullness annotations where JSpecify gives them no meaning.
+- A type pattern nested in a record pattern that is unconditional for the
+  record component, such as `String b` or `var b` in `o instanceof P(String a,
+  String b)`, matches null. Its variable now has the nullness of the record
+  component, and `@Nullable` on it is no longer reported as `instanceof.nullable`.
+  A record pattern that does not write a generic record's type arguments, such
+  as `g instanceof G(String t)`, takes them, and their nullness, from the type
+  of the value it is matched against.
+- `nullness.on.outer` is reported once, not twice, for an annotation within a
+  declaration's type, such as `Outer.@Nullable Inner.Deep f`.
+- `dereference.of.nullable` is reported at the member select or `new`
+  expression that dereferences the possibly-null value (the `.` of
+  `myList.add(elt)`), instead of at the start of the dereferenced expression.
+  The message is unchanged.
 
 Initialization Checker improvements:
 
+- New method postcondition `@EnsuresInitialized`: after the method returns
+  normally, the given expressions are initialized. Use it instead of
+  `@EnsuresNonNull` for a field of primitive type, or to state only
+  initialization.
 - Respects an explicit receiver annotation on an inner class constructor
   (e.g. `Inner(@UnknownInitialization Outer Outer.this)`), instead of
   defaulting the enclosing instance to `@Initialized`.
@@ -149,12 +1256,16 @@ The Fenum Checker preserves a fake enum across boxing/unboxing via
 
 Command-line option additions and changes:
 
-- `-AstoreInBytecode=false`: writes only source-code annotations to the `.class`
-  file, not the qualifiers inferred by defaulting or read from ajava or merged
-  stub files, which can break downstream tools (Kotlin treats a stored
-  `@NonNull` on a class type parameter as non-nullable; `javac` 25 reports
-  "cannot attach type annotations" if the annotation's type is off the
+- `-AstoreInBytecode=false` writes only source annotations to the class file,
+  not defaulted qualifiers or those read from ajava or merged stub files, which
+  can break Kotlin (a stored `@NonNull` on a class type parameter) and `javac` 25
+  ("cannot attach type annotations" if the annotation's type is off the
   classpath). Implied by `-Amode=jspecify`.
+- The defaults that `-AuseConservativeDefaultsForUncheckedCode` and
+  `-AusePermissiveDefaultsForUncheckedCode` give to unchecked code are no longer
+  stored into its class files, where they looked like written qualifiers to the
+  code compiled against them. That code applies the defaults of its own options
+  to the bytecode.
 - `-AignoreDeadCode`: skips checking unreachable code (e.g. `if (false)`
   branches, catch blocks for unthrown exceptions).
 - `-AassumeAssertions=enabled|disabled|neither` (default `neither`): replaces
@@ -167,49 +1278,306 @@ Command-line option additions and changes:
   `default.qualifier.prohibited.location`.
 - Checker-prefixed options (e.g. `-ANullnessChecker_lint=...`) are inherited
   by subcheckers; more specific options take precedence.
-- Invalid option arguments (e.g. malformed regex) now produce compiler errors
-  instead of stack traces.
+- Invalid option arguments (e.g. malformed regex), and `-AaliasedTypeAnnos`,
+  `-AaliasedDeclAnnos`, or `-Aflowdotdir` given without a value, now produce
+  compiler errors instead of stack traces.
+- `-AqualDirs` (Subtyping and Fenum Checkers) and `-AunitsDirs` split on the
+  platform's path separator, so they accept Windows paths such as `D:/quals`;
+  the Fenum Checker had split `-AqualDirs` on commas.
+- `-AonlyDefs` matches an anonymous or local class by its enclosing class, so a
+  package pattern such as `^mypackage\.` no longer skips every such class.
+- `-AinferenceWorkBudget=N` (default 10,000) caps the work of type argument
+  inference for one call; exceeding it reports `type.argument.inference.budget`.
 
-A stub file that declares a record where the running JDK has a class (for example
-the JDK 21 annotated JDK on JDK 8 to 17) no longer loses the annotations of the
-members that follow the record.
+Stub files:
 
-The Nullness Checker and the other checkers built on the Initialization Checker
-no longer fail with "fromClass can't load class ... PolyInitialized" when the
-compilation classpath has a checker-qual artifact without `@PolyInitialized`,
-such as one brought in transitively by a dependency.  They issue a note and run
-without `@PolyInitialized`.
+- Declaration annotations and record component types in a stub file are no
+  longer merged into a class compiled from source unless
+  `-AmergeStubsWithSource` is given, as was already the case for type annotations.
+  Under `-AstubWarnIfNotFound` (the default for a stub file given on the
+  command line), text parsing warns when a stub file provides annotations for
+  a class compiled from source without `-AmergeStubsWithSource`.
+- A stub file that declares a record where the running JDK has a class (for
+  example the JDK 21 annotated JDK on JDK 8 to 17) no longer loses the
+  annotations of the members that follow the record.
+- The element type of an array type is annotated like any other type:
+  annotations on its type arguments, such as the `@A` of `List<@A String>[]`,
+  were ignored, and a `?` there, as in `Class<?>[]`, takes the bounds of its
+  type variable.
+- An annotation element value can be any constant expression, as in Java
+  source: parentheses, unary, binary, and conditional operators, string
+  concatenation, casts, a simple name of a constant of the enclosing class or a
+  statically imported one, a qualified name starting with a `java.lang` class
+  such as `Byte`, nested annotations (e.g. in `@EnsuresQualifier.List({...})`),
+  and text blocks. Such annotations used to be ignored.
+- Parser fixes for wildcard imports, nested declarations, `--release 8`
+  wildcards, type-parameter mismatches, and fake override scoping.
+- The stubifier resolves nested annotations through enclosing classes.
 
-The Value Checker no longer slows down on loops whose bound is not an integer
-literal (such as `i < n`): the loop variable takes the range that the bound
-permits right away. On plume-util, it takes 8.3s instead of 10.1s. Precision is
-unchanged or better.
+Checkers built on the Initialization Checker run, with a note, when the classpath's checker-qual
+lacks `@PolyInitialized`, instead of failing with "fromClass can't load class".
+
+Overrides of generic methods are checked against the overridden signature adapted to the
+overriding method's type parameters (JLS 8.4.4). Widening the qualifier of an F-bounded type
+parameter, such as `<T extends @Nullable Comparable<T>>` overriding
+`<T extends @NonNull Comparable<T>>`, is no longer reported, wherever the type parameter is
+used; narrowing it is reported once, as `override.typaram.invalid`.
+
+An override whose receiver narrows the type arguments of the overridden receiver, such as
+`Child<@NonNull E> this` overriding `Parent<E> this`, including a type argument of an enclosing type
+or of a type parameter the overridden class does not see, is reported as
+`override.receiver.invalid`; previously only primary annotations were compared. A receiver that is
+the type of `this` with its class's defaults is never reported; one that a default on the
+overriding method changes is checked like a written annotation.
+
+The type of `this` has its class's defaults everywhere, including field initializers and
+initializer blocks (no more false `method.invocation.invalid` there), and the enclosing instance of
+an inner class's method or constructor, unless its type is written, has the type of `this` in the
+enclosing class, so a default of the inner class or the method no longer lets a constructor
+dereference a nullable field of `Outer.this`. A written constructor receiver, such as
+`Inner(Outer<@NonNull O> Outer.this)`, is respected in the constructor body.
+
+A lambda body keeps the refinement of a field with a monotonic qualifier to its
+target, such as a `@MonotonicNonNull` field that was checked to be non-null before
+the lambda.
+
+A dependent type annotation on a varargs parameter, such as `@KeyFor("#1") String... keys` or
+`@IndexFor("#1") int... indexes`, is viewpoint-adapted at a call that passes the varargs elements
+individually, as in `many(map, k)`, instead of reporting a false `argument.type.incompatible`.
+
+The Lock Checker reports `lock.not.held` for an enhanced `for` loop over a
+`@GuardedBy` expression whose lock is not held, as it does for an explicit
+dereference of that expression. It does not check the loop's synthetic
+`iterator()` call.
+
+The Lock Checker no longer reports `lock.expression.not.final` for an effectively final local
+variable named in a lock expression, except where the variable's declaration is not found in the
+source: for a variable declared in an earlier `case` of an old-style `switch`, a pattern variable,
+or a local variable of an enclosing method used in a local or anonymous class (eisop#2375).
+
+Where a comparison `a == b` or `a != b` shows the operands are equal, both are refined to the
+greatest lower bound of the two operands' values; previously an operand could keep a less specific
+or incomparable qualifier. The Lock Checker, whose qualifiers describe references rather than
+objects, no longer refines the operands of a comparison.
+
+A constructor reference, such as `Foo::new`, and an array constructor reference, such as
+`Object[]::new`, have the qualifiers of the constructor's result, as `new Foo()` does, where the
+reference does not write one, instead of those of a use of the type.
+
+A crash while computing the type of the left-hand side of an assignment, including during type
+argument inference, no longer changes how the rest of the compilation is checked. Previously, the
+compilation units checked after the crash were checked without flow-sensitive type refinement and
+reported false positives, such as a dereference after `if (x != null)`.
+
+The development version of the web site, <https://eisop.github.io/cf/dev/>, has the manual, the
+Javadoc, and the zip files of master, built nightly from a master that passed CI.
 
 ### Implementation details
+
+New `AnnotatedTypes#getRecordComponentType` returns the record component type of a binding
+variable whose type pattern is nested in a record pattern, and
+`AnnotatedTypes#getNullMatchingComponentType` returns it only if that pattern matches null.
+
+Where the Nullness Checker knows that the current invocation instantiates `@PolyNull` as
+`@Nullable`, `NullnessNoInitTransfer` gives `@Nullable` dataflow values the `@PolyNull` form,
+instead of the visitor replacing `@PolyNull` in the target type. Removed:
+
+- `NullnessNoInitStore#isPolyNullNonNull` and `#setPolyNullNonNull`;
+- `NullnessNoInitValue`; the Nullness Checker's dataflow uses `CFValue`;
+- `NullnessNoInitAnnotatedTypeFactory#replacePolyQualifier`;
+- the overrides `NullnessNoInitAnnotatedTypeFactory#getMethodReturnType(MethodTree, ReturnTree)`,
+  `NullnessNoInitTransfer#visitReturn`, `NullnessNoInitVisitor#visitConditionalExpression`, and
+  `NullnessNoInitVisitor#commonAssignmentCheck(AnnotatedTypeMirror, ExpressionTree, String,
+  Object...)`.
+
+The validation of qualifier target locations moved from `BaseTypeVisitor` to `BaseTypeValidator`.
+`BaseTypeVisitor#validateTargetLocation` and `#validateVariablesTargetLocation` are now
+`BaseTypeValidator#validateTargetLocation` and `#validateVariableTargetLocation`, with the type
+before the tree; `BaseTypeValidator#validateWildCardTargetLocation` is renamed
+`validateWildcardTargetLocations`; and the fields `qualAllowedLocations` and
+`ignoreTargetLocations` moved to `BaseTypeValidator`. `BaseTypeVisitor#createQualAllowedLocations`
+is removed. New `BaseTypeValidator#validateTypeParameterTargetLocations` validates the bounds of a
+type variable, as `validateWildcardTargetLocations` does for a wildcard. The `TypeValidator`
+interface declares the two validation methods, so an implementation that does not extend
+`BaseTypeValidator` must implement them.
+
+The fields `messagesProperties`, `activeOptions`, `supportedOptions`, `subcheckers`,
+`immediateSubcheckers`, `suppressWarningsPrefixesOfSubcheckers`, `treePathCacher`, `messageStore`,
+`elementsWithSuppressedWarnings`, and `javacErrored` of `SourceChecker` and `ultimateParentChecker`
+and `baseTypeCheckerClassArray` of `BaseTypeChecker` are now private. Use the getters of the cached
+values instead: `getOptions()` for `activeOptions`, `getSubchecker(Class)` for an immediate
+subchecker, `fullMessageOf` for a message, `getUltimateParentChecker()`, and `getSupportedOptions()`,
+`getSubcheckers()`, `getSuppressWarningsPrefixesOfSubcheckers()`, and `getTreePathCacher()` for the
+fields of those names; the remaining fields are internal state without a getter.
+`getMessagesProperties()` is renamed `createMessagesProperties()` and is `protected`; `initChecker`
+calls it once. `SourceChecker#printOrStoreMessage` is private.
+
+Public and protected API that changed without a deprecation period:
+
+- `org.plumelib.util.IPair` and `DeepCopyable` are replaced by `org.checkerframework.javacutil.Pair`
+  and `DeepCopyable` in every public signature (`AnnotatedTypeFactory#binaryTreeArgTypes`,
+  `#getFnInterfaceFromTree`, `#getDeclAnnotationWithMetaAnnotation`,
+  `GenericAnnotatedTypeFactory#getReturnStatementStores`, `TreePathUtil.enclosingNonParen`,
+  `PurityChecker.PurityResult`, and others), so published artifacts expose no relocated types.
+  `Pair` and `DeepCopyable` are no longer deprecated; `Pair` is `final`.
+- `AnnotationMirrorMap#keySet()` returns an unmodifiable `Set<AnnotationMirror>` instead of a new
+  `AnnotationMirrorSet`.
+- `ViewpointAdapter` declares `viewpointAdaptTypeDeclarationBounds` and
+  `viewpointAdaptType(AnnotatedTypeMirror, AnnotatedTypeMirror)`, and `AbstractViewpointAdapter`
+  declares the abstract `extractAnnotationMirror(AnnotationMirrorSet)`; an implementation outside
+  the framework must implement them.
+- The maps of `CFAbstractStore` (`localVariableValues`, `fieldValues`, `arrayValues`,
+  `methodCallExpressions`, `classValues`) are `CopyOnWriteMap`s, whose views are unmodifiable.
+- `BaseTypeValidator#areBoundsValid` is `protected`.
+- `DefaultQualifierForUseTypeAnnotator#getDefaultAnnosForUses` is `public`, so an override must be
+  `public`, too.
+- Removed: `AnnotatedTypeMirror#copyIntersectionBoundAnnotations`, `QualifierDefaults#applyDefault`,
+  `ValueTreeAnnotator.COVERED_CLASS_STRINGS`, `BaseTypeVisitor.positions` (use
+  `TreeUtils.getStartPosition` and `getEndPosition`),
+  `CheckedExceptionsUtil.thrownCheckedExceptions` (use `thrownCheckedExceptionsATM`),
+  `InitializationStore#isDeclaredInitialized` (which always returned false).
+  `AnnotationUtils.sameElementValues` is private (use `areSame`).
+  `QualifierDefaults.STANDARD_UNCHECKED_DEFAULTS_TOP` and `_BOTTOM` are renamed
+  `CONSERVATIVE_UNCHECKED_DEFAULTS_TOP` and `_BOTTOM`.
+
+When assertions are enabled, `SourceChecker#report` asserts that the reported key has message text
+in a `messages.properties` file that the checker loads. Tests of a checker that reports a key
+without text now fail.
+
+New `ControlFlowGraph#getAllNodesIncludingUnreachable` returns the nodes of the blocks that are not
+reachable from the entry block, too.
+
+New `TreeUtils.getStartPosition(Tree)` and `TreeUtils.getEndPosition(CompilationUnitTree, Tree)`
+replace the framework's uses of the `SourcePositions` methods that JDK 27 deprecates for removal.
+
+Deprecated:
+
+- `AnnotatedTypes.copyOnlyExplicitConstructorAnnotations`, which the framework no longer uses.
+- `ElementUtils.isElementFromByteCode`, which is also true for an element compiled from source if a
+  class file for it exists; use `!ElementUtils.isElementFromSourceCode(elt)`, or
+  `AnnotatedTypeFactory#isFromByteCode` to account for stub files.
+- `QualifierDefaults.addUncheckedCodeDefault` and `addUncheckedCodeDefaults`; use the
+  `addConservativeUncheckedCodeDefault(s)` or `addPermissiveUncheckedCodeDefault(s)` methods.
+- `QualifierDefaults.addCheckedCodeDefault(AnnotationMirror, TypeUseLocation, boolean)`, whose
+  `applyToSubpackages` argument has no effect, because a checked-code default is not scoped to a
+  package; use the overload without it.
+- `SystemUtil.COLON_SPLITTER`; use the new `SystemUtil.splitPaths(String)`, which splits a list of
+  paths on the platform's path separator.
+- These unused methods, which will be removed in a future release:
+  - `AnnotatedTypes.implementsAnnotation` and `isJavaLangAnnotation`
+  - `AnnotationUtils.hasInheritedMeta` and `updateMappingToImmutableSet`
+  - `ElementUtils.inSameClass` and `isError` (which is true only for a `SymbolNotFoundError`)
+  - `NodeUtils.isBooleanTypeNode`
+  - `TreeUtils.containsThisConstructorInvocation`, `firstStatement`, and `isErroneousTree` (use
+    `tree instanceof ErroneousTree`)
+  - `TreeUtilsAfterJava11.CaseUtils.isCaseRule`
+  - `TypeAnnotationUtils.isSameTAPosition`
+  - `TypesUtils.isThrowable`
+
+New `DefaultTypeHierarchy.visitEnclosingTypeArgs` compares the type arguments of the enclosing types
+of two inner class types. `visitTypeArgs` calls it, so a type hierarchy that compares those type
+arguments differently from a type's own overrides it.
+
+Removed methods that have been deprecated for more than two years:
+`TreeUtils.constructor(NewClassTree)` (use `elementFromUse`), `TreeUtils.yieldTreeGetValue`,
+`TreeUtils.isVarArgs` (both overloads), `TreeUtils.isVarArgMethodCall`,
+`AbstractAnalysis.getContainingMethod` and `getContainingClass`,
+`JavaExpression.isUnassignableByOtherCode` and `isUnmodifiableByOtherCode` (use
+`isAssignableByOtherCode` and `isModifiableByOtherCode`, which are now abstract),
+`AnnotatedTypeMirror.removeNonTopAnnotationInHierarchy` and `isAnnotatedInHierarchy`,
+`GenericAnnotatedTypeFactory.addComputedTypeAnnotations(Tree, AnnotatedTypeMirror, boolean)` (use
+`addComputedTypeAnnotations(Tree, AnnotatedTypeMirror)` or `addComputedTypeAnnotationsWithoutFlow`),
+and `AnnotationUtils.isDeclarationAnnotation` (use `!isTypeUseAnnotation`).
 
 The test framework accepts an expected error key in square brackets, as in
 `// :: error: [assignment]`, as well as in parentheses, so tests written for
 typetools' bracket syntax work unchanged.
 
+`JavaExpression#isDeterministic` and `listIsDeterministic` are renamed `isPure` and `listIsPure`.
+`CFAbstractStore#insertValuePermitNondeterministic` is renamed `insertValuePermitImpure`. The unused
+`insertOrRefinePermitNondeterministic` and `CFAbstractTransfer#insertIntoStoresPermitNonDeterministic`
+are removed.
+
+`BaseTypeVisitor#checkConstructorResult` takes the constructor's `MethodTree` instead of its
+`ExecutableElement`, so that its diagnostics are reported on the declaration.
+`SourceChecker#shouldSuppressWarnings(TreePath, String)` now also calls the `Element` overload with
+the innermost enclosing declaration, so an override of that overload applies to diagnostics reported
+on trees, too.
+
+New `SourceChecker#shouldSkipDefs(VariableTree)` lets a checker skip a variable declaration and
+its initializer, as the `ClassTree` and `MethodTree` overloads do for classes and methods.
+
+New `SourceChecker#getErrorCount()` returns the number of errors that the checker has reported, for
+example for an override of `typeProcessingOver` that prints a note if there were any. Unlike javac's
+error count, it counts only the checker's own errors, including under `-Awarns` and when the Error
+Prone plugin receives the diagnostics.
+
+`GenericAnnotatedTypeFactory#performFlowAnalysisForClass` is now `final`; a subclass customizes the
+analysis in the new `performFlowAnalysisForClassImpl`. New `AnnotatedTypeFactory` hooks
+`canUseCachedFlowDependentType`, `canCacheFlowDependentType`, and `isAnonymousDiamondSupertypeFinal`
+decide when the type of a flow-dependent expression or anonymous diamond is cached. New
+`AbstractAnalysis#getCurrentNode()` returns the node whose transfer function is running. New
+`PurityUtils#isPure(AnnotationProvider, ExecutableElement)` is true for a method that is both
+deterministic and side-effect-free.
+New `AnnotatedTypeFactory#shouldStoreInBytecode` decides whether `postProcessClassTree` stores the
+computed qualifiers into the class file; a checker that must never store them overrides it instead
+of `postProcessClassTree`, which keeps running the type information presenter.
+
+`AnalysisResult#runAnalysisFor` keeps `currentInput` at the re-run node's input, and
+`AbstractAnalysis#getStoreBefore(Tree)` answers from it, so a transfer function sees the same store
+in a re-run as in the analysis.
+
+A checker class inherits `@StubFiles`, `@RelevantJavaTypes`, `@SupportedModes`,
+`@SupportedLintOptions`, and the default `@SuppressWarningsPrefix` of its superclasses, and a
+compound checker shares them with its subcheckers.
+
+New `@ProgrammaticDefaultLocations` permits a programmatic default at a location its
+`@TargetLocations` prohibits. `QualifierDefaults.addElementDefault` throws `TypeSystemError` after
+type checking begins, and registered defaults combine instead of replacing. New
+`QualifierDefaults.addPackageDefault` takes `applyToSubpackages`, for a package default that does
+not apply to subpackages. `QualifierDefaults` keeps permissive unchecked-code defaults alongside the
+conservative ones (`addPermissiveUncheckedCodeDefault` and `addConservativeUncheckedCodeDefault`).
+`AnnotatedTypeFactory.getRoot()` is now `public`. A checker declares custom `-Amode` values with
+`@SupportedModes` and `addOptionsForMode`. Diagnostics go through `DiagnosticSink`;
+`reportError`/`reportWarning` accept a null source for positionless messages.
+
+New overridable `BaseTypeValidator#checkCapturedWildcardBounds`,
+`BaseTypeVisitor#shouldCheckTypeArgument`, and `#reportTypeArgumentInferenceFailure`.
+`BaseTypeVisitor.OverrideChecker` delegates to the overridable `isParameterOverrideValid`,
+`isReturnOverrideValid`, and `isTypeParameterBoundOverrideValid`. New
+`ViewpointAdapter#viewpointAdaptTypeDeclarationBounds` and
+`AbstractViewpointAdapter#extractAnnotationMirror` hooks let a viewpoint-adapting checker extend
+types with receiver-dependent bounds.
+
+New `TreeUtils.inferredTypeArguments(ExpressionTree)` recovers javac-inferred type variables.
+`TypeVariableSubstitutor.substitute`/`substituteTypeVariable` take a boolean for inferred-vs-written
+type arguments. `AnnotatedIntersectionType.summarizeBounds` computes bound summaries, and
+`clearAnnotations()` on intersection, wildcard, and type-variable types also clears bounds.
+
+Source-tree annotations resolve aliases first, and `getExplicitAnnotations` returns the canonical
+form; new `asSupportedQualifier` and `isSupportedQualifierOrAlias`. `addAliasedTypeAnnotation` fails
+fast if the canonical annotation is unsupported or the alias is in the hierarchy.
+`AnnotationFileUtil.allAnnotationFiles(String, ...)` is replaced by `resolveAnnotationFileLocation`
+plus `allAnnotationFiles(File, ...)`.
+
 Performance optimizations:
 
-- Capped type argument inference work via `-AinferenceWorkBudget=N` (default
-  10,000) and optimized the fixpoint algorithm.
 - Cached `TreePath` resolution in `CFCFGBuilder` and warning reporting,
   removing quadratic overheads.
 - `AnnotatedTypeFactory.declarationFromElement` leverages the visitor's
   current path and caches declarations.
 - Defaulting traverses types once and memoizes the precedence-ordered default
   list (~30% faster on generics-heavy code).
-- The annotated-JDK stub AST is parsed once per JVM and shared across
-  compilations.
 - Reduced allocations by reusing `AnnotatedTypeScanner`s and lowering default
   map capacities.
 - Eliminated `Iterator` allocation in `AnnotationMirrorSet`; added `get(int)`.
+- The annotated JDK's binary stub data, and its stub AST when text parsing is
+  used, are loaded once per JVM and shared across compilations.
 - New `freeze()`/`isFrozen()` on `AnnotatedTypeMirror` avoids defensive deep
   copies; `getAnnotatedType(Tree)` and new `getElementAnnotations(Element)`
   return shared frozen types.
-- Replaced 2048-entry LRU caches with per-compilation-unit `IdentityHashMap`s.
+- Replaced several `Tree`- and `Element`-keyed LRU caches with per-compilation-unit
+  `IdentityHashMap`s.
 - Compare `Name` objects by identity (new `InternalUtils` helpers) instead of
   `String.contentEquals()`.
 - `AnnotationFileParser` and others return `IdentityHashMap<Name, TypeElement>`.
@@ -217,244 +1585,176 @@ Performance optimizations:
 - `BaseTypeVisitor.FoundRequired` stores `Object` instead of `String`, deferring
   `toString()`. **API change**: callers must call `.toString()` explicitly.
 - `AnnotatedTypeScanner.visitedNodes` lazily allocated.
+- `EquivalentAtmComboScanner` records the visited type pairs in one flat identity table
+  instead of an `IdentityHashMap` per visited type: 2.4% less allocation for the Index Checker on
+  plume-util and 8% less for the JSpecify reference checker on Guava.
+- `TreeUtils.isRecordTree`, `isSwitchExpression`, and `isYield`, and `ElementUtils.isRecordElement`
+  and `isBindingVariable`, compare the kind with a cached constant instead of comparing its name.
 - `StructuralEqualityComparer.arePrimaryAnnosEqual` is non-mutating.
 - Optimized Value Checker: `AnnotationBuilder` gained a `TypeElement` constructor;
   final locals indexed by declaring element; `ValueQualifierHierarchy` caches
   `value()` elements (~18% faster on constant-heavy classes).
 - `TreeUtils.sameTree()` uses a visitor instead of `toString()`.
-- New `TreeUtils.getStartPosition(Tree)` and `TreeUtils.getEndPosition(CompilationUnitTree, Tree)`
-  replace the framework's uses of the `SourcePositions` methods that JDK 27 deprecates for removal.
+- Defaulting finds the declaration of a type parameter without searching the whole compilation
+  unit, which made checking a file quadratic in its number of type parameters (1600 generic
+  methods in one class: 7.1 s to 3.3 s).
 - `AnnotatedTypeFactory.isFromByteCode(Element)` caches per element.
+- The checkers of a compound checker keep the shared tree path cache for the same compilation unit,
+  so they no longer scan the whole compilation unit for the trees that dataflow analysis creates
+  (Resource Leak Checker on plume-util about 6-16% faster).
+- `ElementUtils.isElementFromSourceCode` caches its result per source file object instead
+  of constructing a `URI` on every call.
+- `Resolver.getEnvForPath` caches the attribution environment per location, so that
+  resolving the identifiers of Java expression strings does not re-attribute the enclosing
+  method each time.
+- The Index Checker no longer takes quadratic time in the number of statements of a method that
+  contains compound assignments, local variable declarations, `if`, or `try` statements: a method
+  with 4000 pairs of compound assignments: about a minute to 6 s.
+- Finding the supertypes of a type with generic enclosing types is no longer exponential in
+  the nesting depth: 32 nested generic inner classes, over 10 minutes to 3 s.
+- `GenericAnnotatedTypeFactory.isRelevant` finds declared types in its cache (now 2000 entries)
+  by their class instead of missing for each new instance of the same type.
+- The types of method invocations, new class, conditional, and other flow-dependent expressions are
+  cached once the dataflow analysis of their class has finished, and during the analysis only for an
+  expression evaluated before the node being computed, instead of being recomputed, including type
+  argument inference, at every query. A type from an earlier fixpoint iteration is not reused, which
+  had missed errors for a generic or polymorphic method whose argument becomes nullable later in a
+  loop.
+- The Value Checker gives a loop variable the range its bound permits at once, also for a
+  non-literal bound such as `i < n` (plume-util: 10.1 s to 8.3 s). Precision is unchanged or better.
 
 Other improvements and bug fixes:
 
-- Checker subclass inheritance: inherits `@StubFiles` from nearest annotated
-  superclass (shared bidirectionally in compound checkers), combines
-  `@RelevantJavaTypes` across superclasses, and accepts the default
-  `@SuppressWarningsPrefix` of every parent checker.
-- New `TreeUtils.inferredTypeArguments(ExpressionTree)` recovers javac-inferred
-  type variables.
-- `TypeVariableSubstitutor.substitute`/`substituteTypeVariable` take a boolean
-  for inferred-vs-written type arguments.
-- `OverrideChecker` delegates comparisons to overridable hooks
-  (`isParameterOverrideValid`, `isReturnOverrideValid`,
-  `isTypeParameterBoundOverrideValid`); the latter reports
-  `override.typaram.invalid`, closing a soundness hole (eisop#1965).
-- Enclosing type argument fixes (eisop#737): `TypeFromTypeTreeVisitor` restores
-  declared bounds; `BaseTypeValidator` checks enclosing type arguments against
-  declared bounds, and reports an out-of-bound enclosing type argument once in
-  a chain of three or more levels (eisop#1926).
-- `AnnotatedIntersectionType.summarizeBounds` computes bound summaries.
-  `clearAnnotations()` on intersection, wildcard, and type-variable types now
-  also clears bounds. `AnnotatedTypes.glbSubtype` uses `shallowCopy(false)`.
-- New `IntersectionGlbChecker` test checker. `QualifierHierarchy` methods
-  document consistency requirements across overrides.
-- `QualifierDefaults` maintains permissive unchecked-code defaults alongside
-  conservative ones.
-- New `@ReadWriteDynamicQualifier` meta-annotation marks a qualifier that means
-  top where the annotated expression is read and bottom where it is written. It
-  has no `@SubtypeOf`; it sits directly below the top of the hierarchy of its
-  `value()`. `QualifierHierarchy.getDynamicAnnotations()` returns these (empty by
-  default), and `QualifierKind` has a new abstract method
-  `isDynamicAnnotation()`. A hierarchy with one gets it as the conservative
-  unchecked-code default for fields, in place of top. The Nullness Checker's is
-  `@ReadWriteDynamicNull`, which is `@Target({})`, so it cannot be written.
-- `QualifierDefaults.addElementDefault` throws `TypeSystemError` after type
-  checking begins; registered defaults combine instead of replacing.
-  `AnnotatedTypeFactory.getRoot()` is now `public`.
-- New `@ProgrammaticDefaultLocations` permits qualifiers as programmatic defaults
-  at locations prohibited by `@TargetLocations`.
-- Custom `-Amode` values via `@SupportedModes` and `addOptionsForMode`.
-- Diagnostics route through `DiagnosticSink`; `reportError`/`reportWarning`
-  accept null source for positionless messages.
-- Package-chain annotation walking gates on `applyToSubpackages`.
-- `AnnotationFileParser` fixes: wildcard imports, nested declarations, `--release 8`
-  wildcards, type-parameter mismatches, fake override scoping.
-- Extracted overridable hooks: `checkCapturedWildcardBounds`,
-  `shouldCheckTypeArgument`, `reportTypeArgumentInferenceFailure`,
-  `areCollapsedWildcardBoundsEqual`, `shouldStripInvalidLocationQualifiers`.
-- Type argument inference: no longer adds upper bound as extra lower bound
-  (JLS 18.2.3); instantiates to requalified copies; displays captured type
-  variables directly.
-- Type argument inference crash fixes: `? super`/`? extends` interactions,
-  lambda-returned generic calls, implicitly typed lambdas, inexact method
-  references, F-bounded wildcards, diamonds in anonymous subclasses of inner
-  classes with an explicit enclosing instance (`outer.new Inner<>() {}`).
-- Type argument inference treats an `Error` thrown in a lambda body as an
-  unchecked exception, instead of crashing.
-- Type argument inference no longer treats a `return` in a method of a local or
-  anonymous class declared in a lambda body as a result of the lambda, which
-  crashed inference.
-- Type argument inference no longer crashes on nested lambdas whose functional
-  interface throws a type variable.
-- Type argument inference resolves polymorphic qualifiers in nested generic
-  invocations and method references.
-- Type argument inference resolves an inference variable after the capture
-  variables mentioned in its bounds (JLS 18.4); this fixes a crash on chained
-  calls such as `s.map(P::type).map(Class::getName)` where `type()` returns
-  `Class<? extends T>`.
-- Type argument inference no longer crashes on an explicitly typed lambda
-  passed to a parameter of a wildcard-parameterized functional interface type,
-  such as `m("x", (Object o) -> "y")` for a parameter
-  `Function<? super T, String>`.
-- Type argument inference no longer crashes on a generic method call returned
-  by a lambda whose target is a raw functional interface type, such as
-  `Supplier s = () -> never();` or `(Supplier) () -> never()`.
-- Type argument inference accounts for the type arguments of the enclosing
-  type of an inner class type, such as `T` in `Outer<T>.Inner`; it used to
-  crash on `consume(make(x))` where `make` returns `Outer<T>.Inner`.
-- Type argument inference no longer crashes on a nested `? extends` wildcard
-  that mentions the inferred type variable, such as a lambda passed as
-  `Supplier<? extends List<? extends T>>`.
-- Viewpoint adaptation no longer crashes on raw F-bounded classes; new
-  `viewpointAdaptTypeDeclarationBounds` and `extractAnnotationMirror` hooks.
-  Viewpoint-adapting checkers can now extend types with receiver-dependent bounds.
-- Viewpoint adaptation no longer overflows the stack when computing the
-  supertypes of a type whose type argument is a type variable of another class,
-  such as `Seq<E>` in `interface Coll<E> { void m(Seq<E> s); }`, or any member
-  access on a three-deep generic interface such as `java.util.List`.
-- `-AcheckCastElementType` fixes: no longer crashes on downcasts, incomparable
-  types, null literal casts, or differing type-argument counts.
-- `BinaryStubFileGenerator` accepts a file, directory (`--bundle`), or jar.
-  `-AmergeStubsWithSource`, `-AstubWarnIfNotFound`, `-AstubDebug` disable the
-  binary path.
+- An expression in a dependent type, such as `@LTLengthOf("a")` or `@LessThan("m")`, that names a
+  local variable is found at a compound assignment, an increment or decrement, and the other
+  operations for which dataflow analysis creates artificial trees, as for `j -= 1` in the Index
+  Checker. Every checker with dependent types, such as the Lock, KeyFor, and Must Call Checkers, may
+  report changed diagnostics at such operations.
+- The type of a postfix increment or decrement expression is the type of its value, not the declared
+  type, while dataflow analysis computes the type of the expression that uses it, as for a call of
+  a polymorphic method such as `bid(i++)` in the Value Checker.
+- A checker that packages its own `annotated-jdk` in its jar (such as the JSpecify
+  reference checker) now uses it, even when `checker.jar` is earlier on the processor path.
+- The Index Checker no longer crashes with a `NullPointerException` on an upper bound
+  annotation, such as `@LTLengthOf`, whose `offset` is an expression with an error.
+- Type argument inference:
+  - No longer adds an upper bound as a lower bound (JLS 18.2.3), resolves an
+    inference variable after the capture variables in its bounds (JLS 18.4),
+    resolves polymorphic qualifiers in nested generic invocations and method
+    references, and displays captured type variables directly.
+  - No longer reports a false `type.arguments.not.inferred` for a `throws` type
+    variable whose bound `RuntimeException` does not satisfy, or for a bound
+    that is an annotated use of another type parameter (`T extends @Nullable E`).
+  - No longer crashes on: wildcard interactions (`? super`/`? extends`,
+    F-bounded, a nested `? extends` naming the inferred variable); lambdas and
+    method references (implicitly typed, explicitly typed against a
+    wildcard-parameterized interface, nested with a functional interface that
+    throws a type variable, with a `throws E` instantiated with a class,
+    throwing `Error`, containing a `return` in a method of a local class,
+    inexact, chained as `s.map(P::type).map(Class::getName)`, nested in a
+    lambda passed to a generic
+    method as `each(in, l -> each(l, Box::get))`, or returned by a lambda with a
+    raw target such as `Supplier s = () -> never();`); a generic call nested in
+    an argument of a method without type variables (`q.reduce(id(s))`);
+    F-bounded intersection bounds; a method returning `Outer<T>.Inner`; a bound
+    mentioning another type variable (`<T, B extends Box<T>> B box()`); and a
+    diamond on an anonymous subclass of an inner class (`outer.new Inner<>() {}`).
+- No longer crashes on an anonymous subclass of an inner class created with an
+  explicit enclosing instance, such as `outer.new Inner<>(x) {}` or
+  `outer.new Inner("a", "b") {}` (varargs constructor).
+- When a checker fails to initialize, for example with an `OutOfMemoryError`, it reports
+  that failure instead of crashing with a `NullPointerException` in
+  `SourceChecker.visitDeclaration`.
+- The Resource Leak Checker and the Report Checker print the text of each message instead
+  of its key, such as `owning.override.param` or `createsmustcallfor.target.unparseable`.
+- Error messages about the constructor of an anonymous class name its supertype,
+  instead of printing an empty class name.
+- Viewpoint adaptation no longer crashes or overflows the stack on a field
+  initializer whose type mentions a class type variable (`T[] b = make(a)`), raw
+  F-bounded classes, a type argument that is another class's type variable
+  (`Seq<E>` in `interface Coll<E>`), any member access on `java.util.List`, or an
+  override of or raw method reference to a method whose type variable is bounded
+  by a class type variable (`<S extends T> Ord<S> rev()` in `class Ord<T>`).
+- Viewpoint adaptation substitutes a receiver's type arguments for the class's
+  type variables once, in `asMemberOf`, instead of a second time in the adapter.
+  A receiver whose type arguments are the class's own type variables, such as
+  `Swap<B, A>` within `class Swap<A, B>`, no longer reports false
+  `return.type.incompatible`, `argument.type.incompatible`,
+  `override.return.invalid`, or `override.param.invalid` errors, or crashes in
+  `StructuralEqualityComparer` on `S5<? super V, T>`. A written qualifier on a
+  use of a class type variable in a member's declared type is now adapted and
+  replaces the type argument's qualifier, as in every other checker, instead of
+  being dropped.
 - Fixed aliasing bug in `AnnotatedTypeCopier` for executable types.
 - Fixed `IndexOutOfBoundsException` for lambdas in varargs.
+- Fixed crash on a dependent type annotation that names a lambda parameter.
 - Fixed `BinaryOperation.hashCode()` for commutative operators.
-- Fixed `OptionalImplVisitor` `else`-branch check.
 - Fixed format crash in Optional Checker's `prefer.map.and.orelse` warning.
-- `JavaStubifier` names the source file on failure; new
-  `--skipUnloadableAnnotations` flag.
 - Fixed crash in `AnnotatedTypeMirror#hasExplicitAnnotation(Class)`.
+- Fixed a crash of the Nullness Checker with `-AatfDoNotCache` on `this` in a constructor.
 - Fixed multi-catch dropping a type annotation on the first alternative.
 - Fixed `@DefaultQualifier` on a package lost for deeper subpackages.
-- Source-tree annotations resolve aliases first;
-  `getExplicitAnnotations` returns canonical form; new
-  `asSupportedQualifier` and `isSupportedQualifierOrAlias`;
-  `canonicalAnnotation` returns its argument if it is not an alias.
-- `addAliasedTypeAnnotation` fails fast if canonical is unsupported or alias
-  is in the hierarchy.
-- Stubifier resolves nested annotations through enclosing classes.
-- `AnnotationFileUtil.allAnnotationFiles(String, ...)` replaced by
-  `resolveAnnotationFileLocation` plus `allAnnotationFiles(File, ...)`.
-- Custom annotated JDKs no longer load `checker.jar`'s binary JDK on top.
-- Fixed `-AwarnUnneededSuppressions` for values matching a checker prefix.
-- `-AwarnUnneededSuppressions` now also works with `-AassumeInitialized`.
+- `-AwarnUnneededSuppressions` works for values matching a checker prefix and with
+  `-AassumeInitialized`.
 - Fixed missing `EnsuresNonNullIf` import in
   `permit-nullness-assertion-exception.astub`.
 - Fixed capture conversion dropping qualifiers from type-variable bounds.
 - Fixed restoring dataflow-refined captured type variable bounds.
 - `AnnotatedTypeMirror.toString(false)` now matches `toString()`.
-- `@AnnotatedFor` scope checking unified and cached.
-- `Arrays.copyOf` no longer crashes when component types differ.
 - No longer crashes on method references with raw receivers or supertypes
   with missing type-argument classes.
+- The Nullness Checker no longer crashes in `StructuralEqualityComparer` on a
+  conditional expression that is an argument of a generic method, such as
+  `wrap(first == null ? second : first.thenComparing(second))`. As in every
+  other checker, the operands of such a poly conditional are checked against the
+  parameter type, not against the conditional's own captured type.
+- No longer crashes on a type annotation on an array creation whose element
+  type has a wildcard type argument, such as `new @NonNull List<?>[0]`, inside a
+  method that has a parameter.
+- No longer crashes at start-up on a JDK 9 to 12 build whose `javac` lacks
+  `TypeVar.setUpperBound`.
+- No longer crashes on an increment, decrement, comparison, or arithmetic
+  operation on an expression whose type is a type variable, wildcard, or
+  intersection type bounded by a boxed primitive type, such as `x++` for
+  `<N extends Integer> N x`, and the Index Checker no longer crashes on such an
+  expression as an array index `a[x]` or an argument of `Math.min`, `Math.max`,
+  or `Random.nextInt`.
+- A `checker-qual` jar of another Checker Framework that is earlier on the
+  annotation processor path than `checker.jar`, as Error Prone's configuration
+  can arrange, is now reported once, with the jar it was loaded from, instead
+  of every compilation unit failing with a `NoSuchFieldError`.
+- The Nullness Checker no longer reports a false positive for a `@PolyNull`
+  conditional or lambda whose non-null operand does not depend on `@PolyNull`,
+  such as `return p == null ? null : "x";` when the method has a second
+  `@PolyNull` parameter, or `node -> node == null ? null : node.toString()`.
+  Its error messages now show the declared `@PolyNull` type, not `@NonNull` or
+  `@Nullable`.
 
 ### Closed issues
 
-eisop#104,
-eisop#228,
-eisop#386,
-eisop#412,
-eisop#433,
-eisop#470,
-eisop#622,
-eisop#627,
-eisop#719,
-eisop#720,
-eisop#737,
-eisop#778,
-eisop#786,
-eisop#792,
-eisop#833,
-eisop#863,
-eisop#949,
-eisop#1011,
-eisop#1015,
-eisop#1059,
-eisop#1060,
-eisop#1074,
-eisop#1077,
-eisop#1107,
-eisop#1198,
-eisop#1217,
-eisop#1243,
-eisop#1244,
-eisop#1291,
-eisop#1292,
-eisop#1299,
-eisop#1315,
-eisop#1358,
-eisop#1359,
-eisop#1481,
-eisop#1542,
-eisop#1564,
-eisop#1592,
-eisop#1637,
-eisop#1642,
-eisop#1653,
-eisop#1735,
-eisop#1801,
-eisop#1818,
-eisop#1819,
-eisop#1861,
-eisop#1862,
-eisop#1863,
-eisop#1865,
-eisop#1887,
-eisop#1926,
-eisop#1958,
-eisop#1965,
-eisop#1986,
-eisop#1987,
-eisop#1990,
-eisop#1991,
-eisop#2009,
-eisop#2020,
-eisop#2021,
-eisop#2029,
-eisop#2032,
-eisop#2034,
-eisop#2036,
-eisop#2037,
-eisop#2047,
-eisop#2048,
-eisop#2050,
-eisop#2051,
-eisop#2052,
-eisop#2056,
-eisop#2059,
-eisop#2061,
-eisop#2064,
-eisop#2072,
-eisop#2074,
-eisop#2081,
-eisop#2083,
-eisop#2084,
-eisop#2086,
-eisop#2089,
-eisop#2091,
-eisop#2094,
-eisop#2098,
-eisop#2104,
-eisop#2105,
-eisop#2106,
-eisop#2114,
-eisop#2115,
-eisop#2135,
-eisop#2140,
-eisop#2146,
-eisop#2155,
-eisop#2156,
-eisop#2158,
-eisop#2159,
-eisop#2160,
-eisop#2187,
-eisop#2224,
-typetools#399,
-typetools#2816,
-typetools#3203,
-typetools#8055.
+eisop#104, eisop#228, eisop#386, eisop#412, eisop#433, eisop#470, eisop#622, eisop#627, eisop#719,
+eisop#720, eisop#737, eisop#771, eisop#778, eisop#786, eisop#792, eisop#833, eisop#849, eisop#863,
+eisop#949, eisop#1011, eisop#1015, eisop#1059, eisop#1060, eisop#1074, eisop#1077, eisop#1107,
+eisop#1198, eisop#1217, eisop#1243, eisop#1244, eisop#1291, eisop#1292, eisop#1299, eisop#1315,
+eisop#1359, eisop#1481, eisop#1542, eisop#1564, eisop#1592, eisop#1637, eisop#1642, eisop#1653,
+eisop#1678, eisop#1735, eisop#1801, eisop#1818, eisop#1819, eisop#1861, eisop#1862, eisop#1863,
+eisop#1865, eisop#1887, eisop#1926, eisop#1958, eisop#1965, eisop#1971, eisop#1983, eisop#1986,
+eisop#1987, eisop#1990, eisop#1991, eisop#2009, eisop#2011, eisop#2020, eisop#2021, eisop#2029,
+eisop#2032, eisop#2034, eisop#2036, eisop#2037, eisop#2047, eisop#2048, eisop#2050, eisop#2051,
+eisop#2052, eisop#2056, eisop#2059, eisop#2061, eisop#2064, eisop#2072, eisop#2074, eisop#2076,
+eisop#2081, eisop#2083, eisop#2084, eisop#2086, eisop#2089, eisop#2091, eisop#2094, eisop#2098,
+eisop#2100, eisop#2104, eisop#2105, eisop#2106, eisop#2107, eisop#2114, eisop#2115, eisop#2135,
+eisop#2140, eisop#2146, eisop#2155, eisop#2156, eisop#2158, eisop#2159, eisop#2160, eisop#2163,
+eisop#2164, eisop#2179, eisop#2187, eisop#2224, eisop#2258, eisop#2259, eisop#2260, eisop#2261,
+eisop#2266, eisop#2267, eisop#2271, eisop#2287, eisop#2288, eisop#2290, eisop#2323, eisop#2324,
+eisop#2326, eisop#2329, eisop#2330, eisop#2332, eisop#2334, eisop#2335, eisop#2336, eisop#2337,
+eisop#2343, eisop#2344, eisop#2348, eisop#2349, eisop#2354, eisop#2355, eisop#2356, eisop#2357,
+eisop#2358, eisop#2366, eisop#2372, eisop#2389, eisop#2391, eisop#2404, eisop#2411, eisop#2418,
+eisop#2461, eisop#2478, eisop#2479, eisop#2485, eisop#2490, eisop#2491, eisop#2499, eisop#2574,
+eisop#2582, eisop#2590, eisop#2591, eisop#2592, eisop#2593, eisop#2594, eisop#2601, eisop#2602,
+eisop#2603, eisop#2612, eisop#2623, eisop#2625, eisop#2633, eisop#2640, eisop#2641, eisop#2642,
+eisop#2651, eisop#2655, eisop#2662, typetools#399, typetools#602, typetools#2816, typetools#3203,
+typetools#6291, typetools#8055.
 
 ## Version 3.55.1 (2026-04-03)
 
@@ -604,13 +1904,15 @@ you need to add:
 ### Implementation details
 
 Moved the Annotation File Utilities code into the Checker Framework repository as a subproject.
-(EISOP note: the code is in the `annotation-file-utilities` directory but is not part of the EISOP
-Gradle build.)
+(EISOP note: EISOP builds it as the `annotation-file-utilities` subproject since 3.55.1-eisop1.)
 
 Java expressions in annotations, such as in contracts and dependent types, are now parsed with
 javac's parser instead of JavaParser.
 (EISOP note: when running the Checker Framework without `checker/bin/javac`, export the package
-`jdk.compiler/com.sun.tools.javac.parser` to it.)
+`jdk.compiler/com.sun.tools.javac.parser` to it. `JavaExpressionParseUtil` moved from
+`org.checkerframework.framework.util` to `org.checkerframework.dataflow.expression`, and its nested
+`JavaExpressionParseException` is a top-level class of that package; neither is deprecated at the
+old location.)
 
 ## Version 3.49.5-eisop1 (April 26, 2026)
 
@@ -708,10 +2010,10 @@ Changed behavior and usage of `HashcodeAtmVisitor`.
 
 ### Closed issues
 
-typetools#7096, typetools#7539, eisop#1099, eisop#1219, eisop#1225, eisop#1231,
-eisop#1242, eisop#1247, eisop#1257, eisop#1263, eisop#1265, eisop#1272,
-eisop#1310, eisop#1326, eisop#1444, eisop#1448, eisop#1500, eisop#1506,
-eisop#1536, eisop#1543, eisop#1565.
+typetools#7096, typetools#7539, eisop#268, eisop#1099, eisop#1219, eisop#1225,
+eisop#1231, eisop#1242, eisop#1247, eisop#1257, eisop#1263, eisop#1265,
+eisop#1272, eisop#1310, eisop#1326, eisop#1444, eisop#1448, eisop#1500,
+eisop#1506, eisop#1536, eisop#1543, eisop#1565.
 
 ## Version 3.49.5 (June 30, 2025)
 

@@ -4,6 +4,7 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -292,6 +293,26 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
     }
 
     /**
+     * Skips the receiver subtype check of a method reference, as {@link
+     * #skipReceiverSubtypeCheck(MethodInvocationTree, AnnotatedTypeMirror, AnnotatedTypeMirror)}
+     * does for a method invocation: the referenced method cannot take ownership of its receiver, so
+     * the must-call obligations that it declares for its receiver do not matter. This holds for
+     * every kind of method reference that has a receiver.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true
+     */
+    @Override
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        return true;
+    }
+
+    /**
      * This method typically issues a warning if the result type of the constructor is not top,
      * because in top-default type systems that indicates a potential problem. The Must Call Checker
      * does not need this warning, because it expects the type of all constructors to be {@code
@@ -301,14 +322,15 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
      * declared type on the class, if one exists.
      *
      * @param constructorType an AnnotatedExecutableType for the constructor
-     * @param constructorElement element that declares the constructor
+     * @param constructorTree the declaration of the constructor
      */
     @Override
     protected void checkConstructorResult(
-            AnnotatedExecutableType constructorType, ExecutableElement constructorElement) {
+            AnnotatedExecutableType constructorType, MethodTree constructorTree) {
         AnnotatedTypeMirror defaultType =
                 atypeFactory.getAnnotatedType(
-                        ElementUtils.enclosingTypeElement(constructorElement));
+                        ElementUtils.enclosingTypeElement(
+                                TreeUtils.elementFromDeclaration(constructorTree)));
         AnnotationMirror defaultAnno = defaultType.getAnnotationInHierarchy(atypeFactory.TOP);
         AnnotatedTypeMirror resultType = constructorType.getReturnType();
         AnnotationMirror resultAnno = resultType.getAnnotationInHierarchy(atypeFactory.TOP);
@@ -318,7 +340,7 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
                 resultAnno,
                 resultType.getUnderlyingType())) {
             checker.reportError(
-                    constructorElement, "inconsistent.constructor.type", resultAnno, defaultAnno);
+                    constructorTree, "inconsistent.constructor.type", resultAnno, defaultAnno);
         }
     }
 

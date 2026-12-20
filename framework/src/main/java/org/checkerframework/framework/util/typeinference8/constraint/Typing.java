@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.constraint;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.InferenceType;
@@ -48,6 +49,14 @@ public class Typing extends TypeConstraint {
     private boolean isCovarTypeArg;
 
     /**
+     * True if this is a subtyping constraint whose left-hand side {@link #S} is not captured when
+     * the constraint is reduced. Only the type of an expression is captured; as in javac's {@code
+     * Types.isSubtypeNoCapture}, a type argument, the bound of a wildcard, an array component type,
+     * an enclosing type, and the upper bound of a type variable are not.
+     */
+    private final boolean noCapture;
+
+    /**
      * Creates a typing constraint.
      *
      * @param parent the constraint whose reduction created this constraint
@@ -83,6 +92,26 @@ public class Typing extends TypeConstraint {
      */
     public Typing(
             Constraint parent, AbstractType S, AbstractType t, Kind kind, boolean covarTypeArg) {
+        this(parent, S, t, kind, covarTypeArg, false);
+    }
+
+    /**
+     * Creates a typing constraint.
+     *
+     * @param parent the constraint whose reduction created this constraint
+     * @param S left-hand side type
+     * @param t right-hand side type
+     * @param kind the kind of constraint
+     * @param covarTypeArg true if the constraint is for a covariant type argument
+     * @param noCapture true if this is a subtyping constraint whose left-hand side is not captured
+     */
+    private Typing(
+            Constraint parent,
+            AbstractType S,
+            AbstractType t,
+            Kind kind,
+            boolean covarTypeArg,
+            boolean noCapture) {
         super(parent, t);
         assert S != null;
         switch (kind) {
@@ -97,6 +126,31 @@ public class Typing extends TypeConstraint {
         this.S = S;
         this.kind = kind;
         this.isCovarTypeArg = covarTypeArg;
+        this.noCapture = noCapture;
+    }
+
+    /**
+     * Returns the subtyping constraint {@code S <: T}, produced by reducing this constraint, whose
+     * left-hand side is not captured.
+     *
+     * @param S left-hand side type
+     * @param T right-hand side type
+     * @return the subtyping constraint {@code S <: T}
+     */
+    private Typing subtypeNoCapture(AbstractType S, AbstractType T) {
+        return new Typing(this, S, T, Kind.SUBTYPE, false, true);
+    }
+
+    /**
+     * Returns the subtyping constraint {@code S <: T}, produced by reducing this subtyping
+     * constraint, whose left-hand side is captured if and only if this constraint's is.
+     *
+     * @param S left-hand side type
+     * @param T right-hand side type
+     * @return the subtyping constraint {@code S <: T}
+     */
+    private Typing subtypeSameCapture(AbstractType S, AbstractType T) {
+        return new Typing(this, S, T, Kind.SUBTYPE, false, noCapture);
     }
 
     /**
@@ -183,13 +237,11 @@ public class Typing extends TypeConstraint {
 
         if (S.isUseOfVariable() || T.isUseOfVariable()) {
             if (S.isUseOfVariable()) {
-                if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
-                    ((UseOfVariable) S)
-                            .addBound(
-                                    this, VariableBounds.BoundKind.UPPER, T.getTypeVarLowerBound());
-                } else {
-                    ((UseOfVariable) S).addBound(this, VariableBounds.BoundKind.UPPER, T);
-                }
+                // Per JLS 18.2.3, alpha <: T reduces to exactly that bound, even if T is a type
+                // variable with a lower bound, such as the capture of "? super Integer". Do not
+                // use T's lower bound as the upper bound of alpha instead: that over-constrains
+                // alpha, which may be T itself.
+                ((UseOfVariable) S).addBound(this, VariableBounds.BoundKind.UPPER, T);
             }
             if (T.isUseOfVariable()) {
                 // Per JLS 18.2.3, S <: alpha reduces to exactly that bound, even if S is a capture
@@ -230,12 +282,25 @@ public class Typing extends TypeConstraint {
             // constraint reduces to the following new constraints:
             // for all i (1 <= i <= n), <Bi <= Ai>.
 
-            // Capturing is not in the JLS, but otherwise wildcards appear in the constraints
-            // against the type arguments, which causes crashes.
-            AbstractType sAsSuper = S.asSuper(T.getJavaType()).capture(context);
+            AbstractType sAsSuper = S.asSuper(T.getJavaType());
             if (sAsSuper == null) {
+                if (S.getTypeKind() == TypeKind.TYPEVAR) {
+                    // javac's asSuper follows a type variable's chain of upper bounds; it ends in
+                    // an inference variable here, as for a capture of "? extends alpha". Reduce
+                    // upperBound(S) <: T, as javac's Types.isSubtype does (JLS 4.10.2); a proper
+                    // bound still reduces to false.
+                    return subtypeNoCapture(S.getTypeVarUpperBound(), T);
+                }
                 return ConstraintSet.FALSE;
-            } else if (sAsSuper.isRaw() || T.isRaw()) {
+            }
+            // Capturing is not in the JLS, but otherwise wildcards appear in the constraints
+            // against the type arguments, which causes crashes. Like javac, do not capture S if
+            // it is not the type of an expression: for Bar<? extends V> <: Bar<? extends alpha>,
+            // capturing would infer a fresh capture variable for alpha where javac infers V.
+            if (!noCapture) {
+                sAsSuper = sAsSuper.capture(context);
+            }
+            if (sAsSuper.isRaw() || T.isRaw()) {
                 return ReductionResult.UNCHECKED_CONVERSION;
             }
 
@@ -263,7 +328,7 @@ public class Typing extends TypeConstraint {
                     // sAsSuper is a raw type such as Outer.Inner, whose enclosing type is raw.
                     return ReductionResult.UNCHECKED_CONVERSION;
                 }
-                set.add(new Typing(this, sEnclosing, tEnclosing, Kind.SUBTYPE));
+                set.add(subtypeNoCapture(sEnclosing, tEnclosing));
             }
 
             return set;
@@ -272,7 +337,7 @@ public class Typing extends TypeConstraint {
             // The supertypes of a captured type variable are those of its upper bound, which here
             // mentions an inference variable, so whether T is among them is not yet known.  See
             // the comment in reduceSubtypeTypeVariable.
-            return new Typing(this, S.getTypeVarUpperBound(), T, Kind.SUBTYPE);
+            return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             // The constraint reduces to true if T is among the supertypes of S, and false
             // otherwise.
@@ -294,9 +359,36 @@ public class Typing extends TypeConstraint {
         if (msArrayType.isPrimitiveArray() && T.isPrimitiveArray()) {
             return ConstraintSet.TRUE;
         } else {
-            return new Typing(
-                    this, msArrayType.getComponentType(), T.getComponentType(), Kind.SUBTYPE);
+            return subtypeNoCapture(msArrayType.getComponentType(), T.getComponentType());
         }
+    }
+
+    /**
+     * Returns the inference variable that the upper bound {@code bound} of a capture variable is or
+     * has as a direct component, or null if there is none. The result is {@code bound} itself, as
+     * for the capture of {@code ? extends alpha}, or a bound of an intersection, as for the capture
+     * of {@code ? extends alpha} for a type parameter with a bound. Inference variables nested in a
+     * bound, as in {@code Comparable<alpha>}, are not found: a subtype of {@code Comparable<alpha>}
+     * need not be a subtype of {@code alpha}.
+     *
+     * <p>For an intersection, the bound of the wildcard comes first (JLS 5.1.10), and that is the
+     * one returned. Another inference variable among the bounds can only come from the bound of the
+     * type parameter, of which the bound of the wildcard is a subtype.
+     *
+     * @param bound the upper bound of a capture variable
+     * @return the inference variable that {@code bound} is or has as a direct component, or null
+     */
+    private static @Nullable UseOfVariable inferenceVariableBound(AbstractType bound) {
+        if (bound.isUseOfVariable()) {
+            return (UseOfVariable) bound;
+        } else if (bound.getTypeKind() == TypeKind.INTERSECTION) {
+            for (AbstractType intersectionBound : bound.getIntersectionBounds()) {
+                if (intersectionBound.isUseOfVariable()) {
+                    return (UseOfVariable) intersectionBound;
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -308,19 +400,47 @@ public class Typing extends TypeConstraint {
     private ReductionResult reduceSubtypeTypeVariable() {
         if (S.getTypeKind() == TypeKind.INTERSECTION) {
             return ConstraintSet.TRUE;
-        } else if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
-            return new Typing(this, S, T.getTypeVarLowerBound(), Kind.SUBTYPE);
+        }
+        boolean isCaptureS =
+                S.getTypeKind() == TypeKind.TYPEVAR
+                        && TypesUtils.isCapturedTypeVariable(S.getJavaType());
+        if (isCaptureS && T.getTypeKind() == TypeKind.TYPEVAR) {
+            AbstractType sBound = S.getTypeVarUpperBound();
+            UseOfVariable alpha = inferenceVariableBound(sBound);
+            if (alpha != null) {
+                // S is the capture of "? extends alpha" for an inference variable alpha, possibly
+                // with the bound of the type parameter, so it suffices that alpha <: T. Reducing to
+                // S <: the lower bound of T instead, as JLS 18.2.3 does, gives the bound
+                // alpha <: that lower bound, which is false for alpha = T if T is the capture of
+                // "? super X". For a T without a lower bound, the final case below would reduce
+                // an intersection bound of S to TRUE and lose alpha <: T. No other bound of S can
+                // be a subtype of such a T: a bound of a type parameter that is a class type is
+                // not, and one that is a type variable is a supertype of alpha, as javac requires
+                // for the wildcard to be within the bound.
+                return subtypeNoCapture(alpha, T);
+            }
+            if (sBound.getTypeKind() == TypeKind.TYPEVAR
+                    && TypesUtils.isCapturedTypeVariable(sBound.getJavaType())
+                    && !sBound.isProper()) {
+                // The upper bound of S is another capture that is not proper, as the capture of
+                // "? extends alpha" for "Y extends X" is bounded by the capture for X. S <: T if
+                // that capture is a subtype of T, which this case then reduces through its bound.
+                return subtypeNoCapture(sBound, T);
+            }
+        }
+        if (T.getTypeKind() == TypeKind.TYPEVAR && T.isLowerBoundTypeVariable()) {
+            return subtypeSameCapture(S, T.getTypeVarLowerBound());
         } else if (T.getTypeKind() == TypeKind.WILDCARD && T.isLowerBoundedWildcard()) {
-            return new Typing(this, S, T.getWildcardLowerBound(), Kind.SUBTYPE);
-        } else if (S.getTypeKind() == TypeKind.TYPEVAR
-                && TypesUtils.isCapturedTypeVariable(S.getJavaType())) {
-            // JLS 18.2.3 lists only the three cases above and otherwise reduces to false, which is
-            // wrong for a capture variable: by the definition of capture conversion, a captured
-            // type variable is always a subtype of its own upper bound, whichever kind of wildcard
-            // -- "? extends X", "? super X", or unbounded -- it was captured from.  It therefore
-            // suffices for that upper bound to be a subtype of T.  This is a sound step, not an
-            // equivalence: it can turn a true constraint into a false one, never the reverse.
-            return new Typing(this, S.getTypeVarUpperBound(), T, Kind.SUBTYPE);
+            return subtypeSameCapture(S, T.getWildcardLowerBound());
+        } else if (isCaptureS) {
+            // JLS 18.2.3 lists only the intersection and lower-bound cases above and otherwise
+            // reduces to false, which is wrong for a capture variable: by the definition of
+            // capture conversion, a captured type variable is always a subtype of its own upper
+            // bound, whichever kind of wildcard -- "? extends X", "? super X", or unbounded -- it
+            // was captured from.  It therefore suffices for that upper bound to be a subtype of
+            // T.  This is a sound step, not an equivalence: it can turn a true constraint into a
+            // false one, never the reverse.
+            return subtypeNoCapture(S.getTypeVarUpperBound(), T);
         } else {
             return ConstraintSet.FALSE;
         }
@@ -335,7 +455,7 @@ public class Typing extends TypeConstraint {
     private ReductionResult reduceSubtypingIntersection() {
         ConstraintSet constraintSet = new ConstraintSet();
         for (AbstractType bound : T.getIntersectionBounds()) {
-            constraintSet.add(new Typing(this, S, bound, Kind.SUBTYPE));
+            constraintSet.add(subtypeSameCapture(S, bound));
         }
         return constraintSet;
     }
@@ -352,7 +472,7 @@ public class Typing extends TypeConstraint {
                 return ConstraintSet.FALSE;
             }
             if (isCovarTypeArg) {
-                return new Typing(this, S, T, Kind.SUBTYPE);
+                return subtypeNoCapture(S, T);
             }
             return new Typing(this, S, T, Kind.TYPE_EQUALITY);
 
@@ -362,19 +482,19 @@ public class Typing extends TypeConstraint {
             AbstractType bound = T.getWildcardUpperBound();
             if (S.getTypeKind() == TypeKind.WILDCARD) {
                 if (S.isUnboundWildcard() || S.isUpperBoundedWildcard()) {
-                    return new Typing(this, S.getWildcardUpperBound(), bound, Kind.SUBTYPE);
+                    return subtypeNoCapture(S.getWildcardUpperBound(), bound);
                 } else {
                     return new Typing(this, S.getWildcardLowerBound(), bound, Kind.TYPE_EQUALITY);
                 }
             } else {
-                return new Typing(this, S, bound, Kind.SUBTYPE);
+                return subtypeNoCapture(S, bound);
             }
         } else { // T is lower bounded wildcard
             AbstractType tPrime = T.getWildcardLowerBound();
             if (S.getTypeKind() != TypeKind.WILDCARD) {
-                return new Typing(this, tPrime, S, Kind.SUBTYPE);
+                return subtypeNoCapture(tPrime, S);
             } else if (S.isLowerBoundedWildcard()) {
-                return new Typing(this, tPrime, S.getWildcardLowerBound(), Kind.SUBTYPE);
+                return subtypeNoCapture(tPrime, S.getWildcardLowerBound());
             } else {
                 return ConstraintSet.FALSE;
             }
@@ -535,7 +655,7 @@ public class Typing extends TypeConstraint {
 
         Typing typing = (Typing) o;
 
-        return S.equals(typing.S) && kind == typing.kind;
+        return S.equals(typing.S) && kind == typing.kind && noCapture == typing.noCapture;
     }
 
     /** Cached hash code to prevent repeated recomputation of complex deep-hashes. */
@@ -547,6 +667,7 @@ public class Typing extends TypeConstraint {
             int result = super.hashCode();
             result = 31 * result + S.hashCode();
             result = 31 * result + kind.hashCode();
+            result = 31 * result + Boolean.hashCode(noCapture);
             cachedHashCode = result == 0 ? 1 : result;
         }
         return cachedHashCode;

@@ -25,7 +25,7 @@ public class MemberReferenceInference {
     void method(
             MyClass<? extends String> clazz,
             Map<MyClass<? extends String>, @Untainted String> annotationClassNames) {
-        // :: error: (type.arguments.not.inferred)
+        // :: error: (methodref.return.invalid)
         String canonicalName = annotationClassNames.computeIfAbsent(clazz, MyClass::getName);
     }
 
@@ -56,7 +56,7 @@ public class MemberReferenceInference {
     void polyMethodMismatch(
             PolyClass<? extends String> clazz,
             Map<PolyClass<? extends String>, @Untainted String> annotationClassNames) {
-        // :: error: (type.arguments.not.inferred)
+        // :: error: (methodref.return.invalid)
         String canonicalName = annotationClassNames.computeIfAbsent(clazz, PolyClass::getName);
     }
 

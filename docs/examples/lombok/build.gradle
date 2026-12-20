@@ -4,7 +4,7 @@
 
 plugins {
     id("java")
-    id("io.freefair.lombok").version("9.8.0")
+    id("io.freefair.lombok").version("9.8.3")
     // Checker Framework pluggable type-checking
     id("org.checkerframework").version("1.0.2")
 }
@@ -15,7 +15,7 @@ lombok {
 
 ext {
     versions = [
-        eisopVersion: "3.49.5-eisop1",
+        eisopVersion: "3.55.1-eisop1",
     ]
 }
 

@@ -30,6 +30,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Types;
 
 /**
@@ -412,9 +413,12 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
                             canBeCovariant);
             areEqualVisitHistory.put(inside, outside, currentTop, result);
             return result;
-        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())) {
+        } else if (TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType())
+                && !isSameCapture(inside, (AnnotatedTypeVariable) outside, canBeCovariant)) {
             // Sometimes the wildcard has been captured too early, so treat the captured type
-            // variable as wildcard.
+            // variable as wildcard. A use of the same captured type variable is not such a case:
+            // it is contained only if it is the same type, as for any other type variable, so
+            // that `@Nullable CAP` is not contained by `CAP`.
             // This is all cases except bullet 6, "T <= T".
             AnnotatedTypeVariable outsideTypeVar = (AnnotatedTypeVariable) outside;
 
@@ -438,19 +442,19 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             return isSubtype(inside, outside, currentTop);
         }
 
-        try {
-            return areEqualInHierarchy(inside, outside);
-        } catch (Exception e) {
-            // Ignore exception and try capturing.
-            // See https://github.com/typetools/checker-framework/issues/6867.
-            // https://bugs.openjdk.org/browse/JDK-8054309
+        // "T <= T" holds only if inside and outside are the same type. A wildcard is not a type,
+        // and types of different kinds are not the same type, except that a captured type variable
+        // may stand for the declared type that javac collapsed it to, which
+        // StructuralEqualityComparer handles. A wildcard argument of a subtype that is not
+        // contained is handled by visitOwnTypeArgs, which then applies capture conversion to the
+        // subtype and checks containment again.
+        if (inside.getKind() == TypeKind.WILDCARD
+                || (inside.getKind() != outside.getKind()
+                        && !TypesUtils.isCapturedTypeVariable(inside.getUnderlyingType())
+                        && !TypesUtils.isCapturedTypeVariable(outside.getUnderlyingType()))) {
+            return false;
         }
-        AnnotatedTypeMirror capturedOutside = outside.atypeFactory.applyCaptureConversion(outside);
-        previousResult = areEqualVisitHistory.get(inside, capturedOutside, currentTop);
-        if (previousResult != null) {
-            return previousResult;
-        }
-        return areEqualInHierarchy(inside, capturedOutside);
+        return areEqualInHierarchy(inside, outside);
     }
 
     /**
@@ -596,6 +600,10 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
      * Returns true if the type arguments in {@code supertype} contain the type arguments in {@code
      * subtype} and false otherwise. See {@link #isContainedBy} for an explanation of containment.
      *
+     * <p>The type arguments of an inner class type include those of its enclosing types (JLS 4.5),
+     * so this method also compares the type arguments of the enclosing types. It does not compare
+     * the primary annotations of the enclosing types.
+     *
      * @param subtype a possible subtype
      * @param supertype a possible supertype
      * @param subtypeRaw true if {@code subtype} is a raw type
@@ -609,15 +617,100 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             boolean subtypeRaw,
             boolean supertypeRaw) {
         AnnotatedTypeFactory typeFactory = subtype.atypeFactory;
+        Types types = typeFactory.types;
+        TypeMirror subtypeErasure = types.erasure(subtype.getUnderlyingType());
+        TypeMirror supertypeErasure = types.erasure(supertype.getUnderlyingType());
 
         // JLS 11: 4.10.2. Subtyping among Class and Interface Types
         // 4th paragraph, bullet 1.
-        AnnotatedDeclaredType subtypeAsSuper =
-                AnnotatedTypes.castedAsSuper(typeFactory, subtype, supertype);
+        AnnotatedDeclaredType subtypeAsSuper;
+        if (types.isSameType(subtypeErasure, supertypeErasure)
+                && !AnnotatedTypes.isEnum(supertype)) {
+            // subtype is a type of the class of supertype, so castedAsSuper would return a copy of
+            // subtype. This method only reads subtypeAsSuper, so it does not need a copy.
+            subtypeAsSuper = subtype;
+        } else if (supertype.getEnclosingType() == null
+                && ((TypeElement) supertype.getUnderlyingType().asElement())
+                        .getTypeParameters()
+                        .isEmpty()
+                && types.isSubtype(subtypeErasure, supertypeErasure)) {
+            // The class of supertype is not generic, and supertype has no enclosing type. So
+            // neither supertype nor subtype as a type of that class has a type argument, and there
+            // is nothing to compare.
+            return true;
+        } else if (!types.isSubtype(subtypeErasure, supertypeErasure)
+                && !TypesUtils.isString(supertype.getUnderlyingType())) {
+            // The class of subtype is not a subclass of the class of supertype, so the types are
+            // not subtypes. One way to get here is an unchecked conversion that javac performed
+            // on a type that it considers raw, but whose type arguments are known here, as
+            // Supplier<Number> where Supplier<Integer> is expected: then the type argument Number
+            // is compared with Integer. Another is a bound that javac computed imprecisely, which
+            // isContainedWithinBounds and visitTypevar_Type describe.
+            // A supertype String is excluded because any type can be converted to String, as an
+            // operand of a string concatenation is; castedAsSuper performs that conversion. This
+            // method cannot tell such a use from String as a type argument, so the type arguments
+            // Number and String of the example above are compared by their qualifiers only.
+            return false;
+        } else {
+            subtypeAsSuper = AnnotatedTypes.castedAsSuper(typeFactory, subtype, supertype);
+        }
 
         if (ignoreRawTypes && (subtypeRaw || supertypeRaw)) {
             return true;
         }
+
+        if (!visitOwnTypeArgs(subtype, subtypeAsSuper, supertype)) {
+            return false;
+        }
+
+        // subtypeAsSuper and supertype are types of the same class, so their enclosing types are
+        // types of the same class, too.
+        AnnotatedDeclaredType subtypeEnclosing = subtypeAsSuper.getEnclosingType();
+        AnnotatedDeclaredType supertypeEnclosing = supertype.getEnclosingType();
+        if (subtypeEnclosing == null || supertypeEnclosing == null) {
+            return true;
+        }
+        return visitEnclosingTypeArgs(subtypeEnclosing, supertypeEnclosing);
+    }
+
+    /**
+     * Returns true if the type arguments of {@code supertypeEnclosing} contain those of {@code
+     * subtypeEnclosing}, the enclosing types of two inner class types whose own type arguments
+     * {@link #visitTypeArgs} has already compared. By default this is {@link #visitTypeArgs} on the
+     * enclosing types; a subclass that compares the type arguments of enclosing types differently
+     * from a type's own overrides this method.
+     *
+     * @param subtypeEnclosing the enclosing type of a possible subtype
+     * @param supertypeEnclosing the enclosing type of a possible supertype, of the same class as
+     *     {@code subtypeEnclosing}
+     * @return true if the type arguments of {@code supertypeEnclosing} contain those of {@code
+     *     subtypeEnclosing}
+     */
+    protected boolean visitEnclosingTypeArgs(
+            AnnotatedDeclaredType subtypeEnclosing, AnnotatedDeclaredType supertypeEnclosing) {
+        return visitTypeArgs(
+                subtypeEnclosing,
+                supertypeEnclosing,
+                subtypeEnclosing.isUnderlyingTypeRaw(),
+                supertypeEnclosing.isUnderlyingTypeRaw());
+    }
+
+    /**
+     * Returns true if the type arguments in {@code supertype} contain the type arguments in {@code
+     * subtypeAsSuper}, ignoring the type arguments of the enclosing types. Helper method for {@link
+     * #visitTypeArgs}.
+     *
+     * @param subtype a possible subtype
+     * @param subtypeAsSuper {@code subtype} as a type of the class of {@code supertype}
+     * @param supertype a possible supertype
+     * @return true if the type arguments in {@code supertype} contain the type arguments in {@code
+     *     subtypeAsSuper}
+     */
+    private boolean visitOwnTypeArgs(
+            AnnotatedDeclaredType subtype,
+            AnnotatedDeclaredType subtypeAsSuper,
+            AnnotatedDeclaredType supertype) {
+        AnnotatedTypeFactory typeFactory = subtype.atypeFactory;
 
         List<? extends AnnotatedTypeMirror> subtypeTypeArgs = subtypeAsSuper.getTypeArguments();
         List<? extends AnnotatedTypeMirror> supertypeTypeArgs = supertype.getTypeArguments();
@@ -635,16 +728,8 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
 
         // JLS 11: 4.10.2. Subtyping among Class and Interface Types
         // 4th paragraph, bullet 2
-        try {
-            if (isContainedMany(subtypeTypeArgs, supertypeTypeArgs, covariantArgIndexes)) {
-                return true;
-            }
-        } catch (Exception e) {
-            // Some types need to be captured first, so ignore crashes.
-            for (int i = 0; i < supertypeTypeArgs.size(); i++) {
-                areEqualVisitHistory.remove(
-                        subtypeTypeArgs.get(i), supertypeTypeArgs.get(i), currentTop);
-            }
+        if (isContainedMany(subtypeTypeArgs, supertypeTypeArgs, covariantArgIndexes)) {
+            return true;
         }
         // 5th paragraph:
         // Instead of calling isSubtype with the captured type, just check for containment.
@@ -899,6 +984,13 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitPrimitive_Typevar(
             AnnotatedPrimitiveType subtype, AnnotatedTypeVariable supertype, Void p) {
+        // As for any other type, the value has to be below the lower bound of the type variable,
+        // such as the capture of `? super Integer`, as it is assignable to every type that the
+        // type variable stands for. A primitive is assignable to a type variable only if it has
+        // such a lower bound.
+        if (supertype.getLowerBound().getKind() != TypeKind.NULL) {
+            return AtmCombo.accept(subtype, supertype.getLowerBound(), null, this);
+        }
         return AtmCombo.accept(subtype, supertype.getUpperBound(), null, this);
     }
 
@@ -1007,58 +1099,7 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
         if (AnnotatedTypes.haveSameDeclaration(checker.getTypeUtils(), subtype, supertype)) {
             // The underlying types of subtype and supertype are uses of the same type parameter,
             // but they may have different primary annotations.
-            AnnotationMirror subtypeAnno = subtype.getAnnotationInHierarchy(currentTop);
-            boolean subtypeHasAnno = subtypeAnno != null;
-            AnnotationMirror supertypeAnno = supertype.getAnnotationInHierarchy(currentTop);
-            boolean supertypeHasAnno = supertypeAnno != null;
-
-            if (subtypeHasAnno && supertypeHasAnno) {
-                // If both have primary annotations then just check the primary annotations
-                // as the bounds are the same.
-                return isPrimarySubtype(subtype, supertype);
-            } else if (!subtypeHasAnno && !supertypeHasAnno) {
-                // Two unannotated uses of the same type parameter need to compare
-                // both upper and lower bounds.
-
-                // Upper bound of the subtype needs to be below the upper bound of the supertype.
-                if (!qualHierarchy.isSubtypeShallow(
-                        subtype.getEffectiveAnnotationInHierarchy(currentTop),
-                        subTM,
-                        supertype.getEffectiveAnnotationInHierarchy(currentTop),
-                        superTM)) {
-                    return false;
-                }
-
-                // Lower bound of the subtype needs to be below the lower bound of the supertype.
-                // TODO: Think through this and add better test coverage.
-                AnnotationMirrorSet subLBs =
-                        AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, subtype);
-                AnnotationMirror subLB =
-                        qualHierarchy.findAnnotationInHierarchy(subLBs, currentTop);
-                AnnotationMirrorSet superLBs =
-                        AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
-                AnnotationMirror superLB =
-                        qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
-                return qualHierarchy.isSubtypeShallow(subLB, subTM, superLB, superTM);
-            } else if (subtypeHasAnno && !supertypeHasAnno) {
-                // This is the case "@A T <: T" where T is a type variable.
-                // TODO: should this also test the upper bounds?
-                AnnotationMirrorSet superLBs =
-                        AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
-                AnnotationMirror superLB =
-                        qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
-                return qualHierarchy.isSubtypeShallow(subtypeAnno, subTM, superLB, superTM);
-            } else if (!subtypeHasAnno && supertypeHasAnno) {
-                // This is the case "T <: @A T" where T is a type variable.
-                // TODO: should this also test the lower bounds?
-                return qualHierarchy.isSubtypeShallow(
-                        subtype.getEffectiveAnnotationInHierarchy(currentTop),
-                        subTM,
-                        supertypeAnno,
-                        superTM);
-            } else {
-                throw new BugInCF("Unreachable");
-            }
+            return isSubtypeAsSameTypeVariable(subtype, supertype);
         }
 
         if (AnnotatedTypes.areCorrespondingTypeVariables(
@@ -1068,21 +1109,153 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             }
         }
 
+        boolean superHasLowerBound = supertype.getLowerBound().getKind() != TypeKind.NULL;
         if (TypesUtils.isCapturedTypeVariable(subTM)
-                && TypesUtils.isCapturedTypeVariable(superTM)) {
+                && TypesUtils.isCapturedTypeVariable(superTM)
+                && !checker.getTypeUtils().isSubtype(subTM, superTM)) {
             // This case happens when the captured type variables should be the same type, but
-            // aren't because type argument inference isn't implemented correctly.
-            if (isContainedWithinBounds(
-                    subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
+            // each capture conversion of the same type creates new ones: for example, inference
+            // and the visitor each capture the type before :: of a method reference. It does not
+            // apply if the Java types are subtypes, as for the capture of `? extends T` where T is
+            // the other captured type variable: then the checks below compare them.
+            if ((subtype.getAnnotationInHierarchy(currentTop) != null
+                            || supertype.getAnnotationInHierarchy(currentTop) != null)
+                    && haveSameJavaBounds((TypeVariable) subTM, (TypeVariable) superTM)) {
+                // Two captures with the same Java bounds: compare them as the same type
+                // variable, so that a qualifier written on one of them is compared with a bound of
+                // the other, as for "@Nullable CAP <: CAP".
+                return isSubtypeAsSameTypeVariable(subtype, supertype);
+            }
+            // For a supertype with a lower bound L, being within its bounds only shows that L is
+            // a subtype of the subtype, unless the two captures should be the same type; the
+            // subtype is otherwise compared with L and with its own upper bound below.
+            if ((!superHasLowerBound
+                            || haveSameJavaBounds((TypeVariable) subTM, (TypeVariable) superTM))
+                    && isContainedWithinBounds(
+                            subtype, supertype.getLowerBound(), supertype.getUpperBound(), false)) {
                 return true;
             }
         }
 
-        if (supertype.getLowerBound().getKind() != TypeKind.NULL) {
-            return visit(subtype, supertype.getLowerBound(), p);
+        if (superHasLowerBound) {
+            if (visit(subtype, supertype.getLowerBound(), p)) {
+                return true;
+            }
+            // The subtype may still be a subtype through its upper bound, as the capture of
+            // `? extends CAP` is a subtype of CAP.
+            if (subtype.getUpperBound().getKind() != TypeKind.TYPEVAR) {
+                return false;
+            }
         }
         // check that the upper bound of the subtype is below the lower bound of the supertype
         return visitTypevar_Type(subtype, supertype);
+    }
+
+    /**
+     * Returns true if {@code inside} is a use of the captured type variable {@code outside}. For
+     * invariant containment, this includes another capture with the same Java bounds, as when
+     * inference and the visitor each capture the same type.
+     *
+     * @param inside the contained type argument
+     * @param outside a captured type variable
+     * @param canBeCovariant whether {@code inside} may be a subtype of {@code outside}
+     * @return true if {@code inside} is a use of the captured type variable {@code outside}
+     */
+    private boolean isSameCapture(
+            AnnotatedTypeMirror inside, AnnotatedTypeVariable outside, boolean canBeCovariant) {
+        if (inside.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        AnnotatedTypeVariable insideTypeVar = (AnnotatedTypeVariable) inside;
+        if (AnnotatedTypes.haveSameDeclaration(checker.getTypeUtils(), insideTypeVar, outside)) {
+            return true;
+        }
+        return !canBeCovariant
+                && TypesUtils.isCapturedTypeVariable(insideTypeVar.getUnderlyingType())
+                && haveSameJavaBounds(
+                        insideTypeVar.getUnderlyingType(), outside.getUnderlyingType());
+    }
+
+    /**
+     * Returns true if the two type variables have the same Java upper bounds and the same Java
+     * lower bounds.
+     *
+     * @param a a type variable
+     * @param b a type variable
+     * @return true if {@code a} and {@code b} have the same upper and the same lower bounds
+     */
+    private boolean haveSameJavaBounds(TypeVariable a, TypeVariable b) {
+        Types types = checker.getTypeUtils();
+        return types.isSameType(a.getUpperBound(), b.getUpperBound())
+                && types.isSameType(a.getLowerBound(), b.getLowerBound());
+    }
+
+    /**
+     * Returns true if {@code subtype} is a subtype of {@code supertype} in the current hierarchy,
+     * comparing them as two uses of the same type variable that may have different primary
+     * annotations: the bounds are the same, so a primary annotation of one is compared with the
+     * corresponding bound of the other.
+     *
+     * @param subtype a use of a type variable
+     * @param supertype a use of the same type variable, or of a captured type variable that should
+     *     be the same as {@code subtype}
+     * @return true if {@code subtype} is a subtype of {@code supertype} in the current hierarchy
+     */
+    private boolean isSubtypeAsSameTypeVariable(
+            AnnotatedTypeVariable subtype, AnnotatedTypeVariable supertype) {
+        TypeMirror subTM = subtype.getUnderlyingType();
+        TypeMirror superTM = supertype.getUnderlyingType();
+        AnnotationMirror subtypeAnno = subtype.getAnnotationInHierarchy(currentTop);
+        boolean subtypeHasAnno = subtypeAnno != null;
+        AnnotationMirror supertypeAnno = supertype.getAnnotationInHierarchy(currentTop);
+        boolean supertypeHasAnno = supertypeAnno != null;
+
+        if (subtypeHasAnno && supertypeHasAnno) {
+            // If both have primary annotations then just check the primary annotations
+            // as the bounds are the same.
+            return isPrimarySubtype(subtype, supertype);
+        } else if (!subtypeHasAnno && !supertypeHasAnno) {
+            // Two unannotated uses of the same type parameter need to compare
+            // both upper and lower bounds.
+
+            // Upper bound of the subtype needs to be below the upper bound of the supertype.
+            if (!qualHierarchy.isSubtypeShallow(
+                    subtype.getEffectiveAnnotationInHierarchy(currentTop),
+                    subTM,
+                    supertype.getEffectiveAnnotationInHierarchy(currentTop),
+                    superTM)) {
+                return false;
+            }
+
+            // Lower bound of the subtype needs to be below the lower bound of the supertype.
+            // TODO: Think through this and add better test coverage.
+            AnnotationMirrorSet subLBs =
+                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, subtype);
+            AnnotationMirror subLB = qualHierarchy.findAnnotationInHierarchy(subLBs, currentTop);
+            AnnotationMirrorSet superLBs =
+                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
+            AnnotationMirror superLB =
+                    qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
+            return qualHierarchy.isSubtypeShallow(subLB, subTM, superLB, superTM);
+        } else if (subtypeHasAnno && !supertypeHasAnno) {
+            // This is the case "@A T <: T" where T is a type variable.
+            // TODO: should this also test the upper bounds?
+            AnnotationMirrorSet superLBs =
+                    AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, supertype);
+            AnnotationMirror superLB =
+                    qualHierarchy.findAnnotationInHierarchy(superLBs, currentTop);
+            return qualHierarchy.isSubtypeShallow(subtypeAnno, subTM, superLB, superTM);
+        } else if (!subtypeHasAnno && supertypeHasAnno) {
+            // This is the case "T <: @A T" where T is a type variable.
+            // TODO: should this also test the lower bounds?
+            return qualHierarchy.isSubtypeShallow(
+                    subtype.getEffectiveAnnotationInHierarchy(currentTop),
+                    subTM,
+                    supertypeAnno,
+                    superTM);
+        } else {
+            throw new BugInCF("Unreachable");
+        }
     }
 
     @Override

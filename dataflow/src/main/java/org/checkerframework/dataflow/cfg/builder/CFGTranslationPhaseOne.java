@@ -58,6 +58,9 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import com.sun.tools.javac.code.Type;
+import com.sun.tools.javac.code.Types.FunctionDescriptorLookupError;
+import com.sun.tools.javac.processing.JavacProcessingEnvironment;
+import com.sun.tools.javac.util.Context;
 
 import org.checkerframework.checker.interning.qual.FindDistinct;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -293,6 +296,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     private SwitchBuilder switchBuilder;
 
     /**
+     * The type to which the value of a {@code return} statement, or the body of an expression
+     * lambda, is converted (JLS 14.17, 15.27.3): the return type of the method or of the lambda's
+     * function type. Null if the body being translated returns no value: a constructor, a {@code
+     * void} method or lambda, or an initializer.
+     */
+    private @Nullable TypeMirror returnType;
+
+    /**
      * Maps from AST {@link Tree}s to sets of {@link Node}s. Every Tree that produces a value will
      * have at least one corresponding Node. Trees that undergo conversions, such as boxing or
      * unboxing, can map to two distinct Nodes. The Node for the pre-conversion value is stored in
@@ -358,6 +369,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     /** The NullPointerException type . */
     protected final TypeMirror nullPointerExceptionType;
 
+    /** The MatchException type, or null before JDK 21, which has no case guards. */
+    protected final @Nullable TypeMirror matchExceptionType;
+
     /** The OutOfMemoryError type. */
     protected final @Nullable TypeMirror outOfMemoryErrorType;
 
@@ -396,6 +410,21 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     protected final Set<TypeMirror> arrayAccessExceptionTypes;
 
     /**
+     * The key of {@link #typeMirrorCache} in the compiler's {@link Context}, which makes the cache
+     * per-compilation and shared by all {@code CFGTranslationPhaseOne} instances of the
+     * compilation.
+     */
+    private static final Context.Key<IdentityHashMap<Class<?>, TypeMirror>> TYPE_MIRROR_CACHE_KEY =
+            new Context.Key<>();
+
+    /**
+     * The results of {@link #getTypeMirror} and {@link #maybeGetTypeMirror}, for the classes that
+     * are present. A {@code CFGTranslationPhaseOne} is created for every method, lambda, and
+     * initializer, and each one looks up the same classes.
+     */
+    private final IdentityHashMap<Class<?>, TypeMirror> typeMirrorCache;
+
+    /**
      * Creates {@link CFGTranslationPhaseOne}.
      *
      * @param treeBuilder builder for new AST nodes
@@ -423,6 +452,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         types = env.getTypeUtils();
         trees = Trees.instance(env);
 
+        Context context = ((JavacProcessingEnvironment) env).getContext();
+        IdentityHashMap<Class<?>, TypeMirror> cache = context.get(TYPE_MIRROR_CACHE_KEY);
+        if (cache == null) {
+            cache = new IdentityHashMap<>();
+            context.put(TYPE_MIRROR_CACHE_KEY, cache);
+        }
+        typeMirrorCache = cache;
+
         // initialize lists and maps
         treeToCfgNodes = new IdentityHashMap<>();
         treeToConvertedCfgNodes = new IdentityHashMap<>();
@@ -448,6 +485,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         iterableType = types.erasure(getTypeMirror(Iterable.class));
         negativeArraySizeExceptionType = getTypeMirror(NegativeArraySizeException.class);
         nullPointerExceptionType = getTypeMirror(NullPointerException.class);
+        TypeElement matchExceptionElement = elements.getTypeElement("java.lang.MatchException");
+        matchExceptionType = matchExceptionElement == null ? null : matchExceptionElement.asType();
         outOfMemoryErrorType = maybeGetTypeMirror(OutOfMemoryError.class);
         classCircularityErrorType = maybeGetTypeMirror(ClassCircularityError.class);
         classFormatErrorType = maybeGetTypeMirror(ClassFormatError.class);
@@ -480,6 +519,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         // Set class variables
         this.path = bodyPath;
+        this.returnType = returnTypeOf(underlyingAST);
 
         // Traverse AST of the method body.
         try { // "finally" clause is "this.path = null"
@@ -491,6 +531,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 LambdaExpressionTree lambdaTree =
                         ((UnderlyingAST.CFGLambda) underlyingAST).getLambdaTree();
                 if (lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION) {
+                    if (returnType != null) {
+                        // The body is converted to the function type's return type as in an
+                        // assignment (JLS 15.27.3), for example unboxed in `IntSupplier s = () ->
+                        // boxed`.
+                        finalNode = assignConvert(finalNode, returnType);
+                    }
                     Node resultNode =
                             new LambdaResultExpressionNode(
                                     (ExpressionTree) lambdaTree.getBody(), finalNode);
@@ -543,6 +589,43 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         TreePath bodyPath = trees.getPath(root, underlyingAST.getCode());
         assert bodyPath != null;
         return process(bodyPath, underlyingAST);
+    }
+
+    /**
+     * Returns the type to which a value returned from {@code underlyingAST} is converted: the
+     * declared return type of a method, or the return type of a lambda's function type (JLS
+     * 15.27.3). Returns null if no value is returned: for a constructor, a {@code void} method or
+     * lambda, or an initializer.
+     *
+     * @param underlyingAST the AST for which the CFG is built
+     * @return the type that a returned value is converted to, or null
+     */
+    private @Nullable TypeMirror returnTypeOf(UnderlyingAST underlyingAST) {
+        TypeMirror type;
+        switch (underlyingAST.getKind()) {
+            case METHOD:
+                MethodTree method = ((UnderlyingAST.CFGMethod) underlyingAST).getMethod();
+                type = TreeUtils.elementFromDeclaration(method).getReturnType();
+                break;
+            case LAMBDA:
+                LambdaExpressionTree lambda =
+                        ((UnderlyingAST.CFGLambda) underlyingAST).getLambdaTree();
+                Context context = ((JavacProcessingEnvironment) env).getContext();
+                try {
+                    // The function type of the lambda's target type, with the target type's type
+                    // arguments substituted: `Integer` for `Supplier<Integer>`.
+                    type =
+                            com.sun.tools.javac.code.Types.instance(context)
+                                    .findDescriptorType((Type) TreeUtils.typeOf(lambda))
+                                    .getReturnType();
+                } catch (FunctionDescriptorLookupError e) {
+                    return null;
+                }
+                break;
+            default:
+                return null;
+        }
+        return type.getKind() == TypeKind.VOID ? null : type;
     }
 
     /**
@@ -710,6 +793,19 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         if (tree == null) {
             return;
         }
+        addToLookupMap(tree, node);
+    }
+
+    /**
+     * Add a node to the lookup map as a node for {@code tree}, which need not be the node's own
+     * tree. For example, a cast to a primitive type is translated to the nodes of an unboxing
+     * conversion, whose trees are artificial; the node of the converted value is the node for the
+     * cast tree.
+     *
+     * @param tree the tree
+     * @param node a node whose value is the value of {@code tree}
+     */
+    protected void addToLookupMap(Tree tree, Node node) {
         Set<Node> existing = treeToCfgNodes.get(tree);
         if (existing == null) {
             Set<Node> newSet = new IdentityArraySet<Node>(1);
@@ -1009,14 +1105,15 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     }
 
     /**
-     * If the input node is a boxed type, unbox it, otherwise leave it alone.
+     * If the input node is a boxed type, or a type variable, wildcard, or intersection type with a
+     * boxed type bound, unbox it, otherwise leave it alone.
      *
      * @param node in input node
      * @return a Node representing the unboxed version of the input, which may simply be the input
      *     node
      */
     protected Node unbox(Node node) {
-        if (TypesUtils.isBoxedPrimitive(node.getType())) {
+        if (TypesUtils.isBoxedPrimitive(TypesUtils.boxedPrimitiveBound(node.getType()))) {
 
             MemberSelectTree primValueSelect =
                     treeBuilder.buildPrimValueMethodAccess(node.getTree());
@@ -1049,12 +1146,20 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         }
     }
 
+    /**
+     * Returns information about the type of a tree: whether it is a boxed primitive, or a type
+     * variable, wildcard, or intersection type with a boxed primitive bound, and its unboxed type.
+     *
+     * @param tree a tree
+     * @return information about the type of {@code tree}
+     */
     private TreeInfo getTreeInfo(Tree tree) {
         TypeMirror type = TreeUtils.typeOf(tree);
-        boolean boxed = TypesUtils.isBoxedPrimitive(type);
-        TypeMirror unboxedType = boxed ? types.unboxedType(type) : type;
+        TypeMirror boxedType = TypesUtils.boxedPrimitiveBound(type);
+        boolean boxed = TypesUtils.isBoxedPrimitive(boxedType);
+        TypeMirror unboxedType = boxed ? types.unboxedType(boxedType) : type;
 
-        boolean bool = TypesUtils.isBooleanType(type);
+        boolean bool = TypesUtils.isBooleanType(boxedType);
         boolean numeric = TypesUtils.isNumeric(unboxedType);
 
         return new TreeInfo() {
@@ -1138,14 +1243,31 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     }
 
     /**
-     * Returns true if the argument type is a numeric primitive or a boxed numeric primitive and
-     * false otherwise.
+     * Returns true if the argument type is a numeric primitive or a boxed numeric primitive, or a
+     * type variable, wildcard, or intersection type with a boxed numeric primitive bound, and false
+     * otherwise.
+     *
+     * @param type a type
+     * @return true if {@code type} is numeric, possibly boxed or through a bound
      */
     protected boolean isNumericOrBoxed(TypeMirror type) {
+        type = TypesUtils.boxedPrimitiveBound(type);
         if (TypesUtils.isBoxedPrimitive(type)) {
             type = types.unboxedType(type);
         }
         return TypesUtils.isNumeric(type);
+    }
+
+    /**
+     * Returns true if the argument type is boolean or {@code Boolean}, possibly through the bound
+     * of a type variable, wildcard, or intersection type, as {@code X} for {@code <X extends
+     * Boolean>}.
+     *
+     * @param type a type
+     * @return true if {@code type} is boolean, possibly boxed or through a bound
+     */
+    private static boolean isBooleanOrBoxed(TypeMirror type) {
+        return TypesUtils.isBooleanType(TypesUtils.boxedPrimitiveBound(type));
     }
 
     /**
@@ -1159,21 +1281,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      */
     protected TypeMirror binaryPromotedType(TypeMirror left, TypeMirror right) {
         if (!left.getKind().isPrimitive()) {
-            if (TypesUtils.isCapturedTypeVariable(left)) {
-                // This doesn't seem legal according to the JLS, but javac accepts it.
-                left = types.unboxedType(TypesUtils.upperBound(left));
-            } else {
-                left = types.unboxedType(left);
-            }
+            left = types.unboxedType(TypesUtils.boxedPrimitiveBound(left));
         }
 
         if (!right.getKind().isPrimitive()) {
-            if (TypesUtils.isCapturedTypeVariable(right)) {
-                // This doesn't seem legal according to the JLS, but javac accepts it.
-                right = types.unboxedType(TypesUtils.upperBound(right));
-            } else {
-                right = types.unboxedType(right);
-            }
+            right = types.unboxedType(TypesUtils.boxedPrimitiveBound(right));
         }
 
         TypeKind promotedTypeKind = TypeKindUtils.widenedNumericType(left, right);
@@ -1307,19 +1419,20 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         boolean isRightNumeric = TypesUtils.isNumeric(nodeType);
         boolean isRightPrimitive = TypesUtils.isPrimitive(nodeType);
-        boolean isRightBoxed = TypesUtils.isBoxedPrimitive(nodeType);
+        // A type variable with a boxed bound is unboxed through the bound, as `unbox` does.
+        boolean isRightBoxed =
+                TypesUtils.isBoxedPrimitive(TypesUtils.boxedPrimitiveBound(nodeType));
         boolean isRightReference = nodeType instanceof ReferenceType;
         boolean isLeftNumeric = TypesUtils.isNumeric(varType);
         boolean isLeftPrimitive = TypesUtils.isPrimitive(varType);
         // boolean isLeftBoxed = TypesUtils.isBoxedPrimitive(varType);
         boolean isLeftReference = varType instanceof ReferenceType;
-        boolean isSubtype = types.isSubtype(nodeType, varType);
 
-        if (isRightNumeric && isLeftNumeric && isSubtype) {
+        if (isRightNumeric && isLeftNumeric && types.isSubtype(nodeType, varType)) {
             node = widen(node, varType);
-        } else if (isRightReference && isLeftReference && isSubtype) {
-            // widening reference conversion is a no-op, but if it
-            // applies, then later conversions do not.
+        } else if (isRightReference && isLeftReference) {
+            // Widening reference conversion is a no-op.  No other conversion applies to two
+            // reference types, so whether the conversion is widening is not computed.
         } else if (isRightPrimitive && isLeftReference) {
             if (contextAllowsNarrowing && conversionRequiresNarrowing(varType, node)) {
                 node = narrowAndBox(node, varType);
@@ -1432,19 +1545,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 assert lastParamType instanceof ArrayType
                         : "variable argument formal must be an array";
                 // Handle anonymous constructors with an explicit enclosing expression.
-                // There is a mismatch between the number of parameters and arguments
-                // when the following conditions are met:
-                // 1. Java version >= 11,
-                // 2. the method is an anonymous constructor,
-                // 3. the executable element has varargs,
-                // 4. the constructor is invoked with an explicit enclosing expression.
-                // In this case, the parameters have an enclosing expression as its first parameter,
-                // while the arguments do not have such element. Hence, decrease the lastArgIndex
-                // to organize the arguments from the correct index later.
-                if (SystemUtil.jreVersion >= 11
-                        && newClassTree != null
-                        && TreeUtils.isAnonymousConstructorWithExplicitEnclosingExpression(
-                                executable, newClassTree)) {
+                // The parameters of an anonymous constructor with an explicit enclosing
+                // expression have the enclosing instance as their first parameter, while the
+                // arguments do not. Hence, decrease the lastArgIndex to organize the arguments
+                // from the correct index later.
+                if (newClassTree != null
+                        && TreeUtils.hasEnclosingInstanceParameter(executable, newClassTree)) {
                     lastArgIndex--;
                 }
 
@@ -1589,11 +1695,13 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         // If the operand is byte or Byte and the whole expression is
         // short, then convert to short.
-        boolean isBoxedPrimitive = TypesUtils.isBoxedPrimitive(nodeType);
-        TypeMirror unboxedNodeType = isBoxedPrimitive ? types.unboxedType(nodeType) : nodeType;
-        TypeMirror unboxedDestType =
-                TypesUtils.isBoxedPrimitive(destType) ? types.unboxedType(destType) : destType;
-        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(unboxedDestType)) {
+        TypeMirror boxedNodeType = TypesUtils.boxedPrimitiveBound(nodeType);
+        boolean isBoxedPrimitive = TypesUtils.isBoxedPrimitive(boxedNodeType);
+        TypeMirror unboxedNodeType = isBoxedPrimitive ? types.unboxedType(boxedNodeType) : nodeType;
+        // A numeric conditional expression has a primitive type (JLS 15.25.2). A conditional
+        // expression of a boxed type, as b ? x : null for x of type X extends Integer, is a
+        // reference conditional expression, whose operands are not converted.
+        if (TypesUtils.isNumeric(unboxedNodeType) && TypesUtils.isNumeric(destType)) {
             if (unboxedNodeType.getKind() == TypeKind.BYTE
                     && destType.getKind() == TypeKind.SHORT) {
                 if (isBoxedPrimitive) {
@@ -1616,6 +1724,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             }
 
             return binaryNumericPromotion(node, destType);
+        }
+
+        // If the operand is Boolean and the whole expression is boolean, then apply unboxing.
+        if (isBoxedPrimitive && TypesUtils.isPrimitive(destType)) {
+            return unbox(node);
         }
 
         // For the final case in JLS 15.25, apply boxing but not lub.
@@ -1961,12 +2074,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             return node;
         }
 
-        // Access through an implicit `this`
+        // Access through an implicit `this`: that of the innermost enclosing class of which `ele`
+        // is a member. The receiver of `this()` or `super()` is the object under construction.
         TreePath enclClassPath = TreePathUtil.pathTillClass(getCurrentPath());
         ClassTree enclClassTree = (ClassTree) enclClassPath.getLeaf();
         TypeElement enclClassElem = TreeUtils.elementFromDeclaration(enclClassTree);
         TypeMirror enclClassType = enclClassElem.asType();
-        while (!TypesUtils.isErasedSubtype(enclClassType, declClassType, types)) {
+        while (ele.getKind() != ElementKind.CONSTRUCTOR
+                && !ElementUtils.isMemberOf(ele, enclClassElem)) {
             enclClassPath = TreePathUtil.pathTillClass(enclClassPath.getParentPath());
             if (enclClassPath == null) {
                 enclClassType = declClassType;
@@ -2202,8 +2317,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     TypeMirror promotedType = binaryPromotedType(leftType, rightType);
                     targetRHS = binaryNumericPromotion(targetLHS, promotedType);
                     value = binaryNumericPromotion(value, promotedType);
-                } else if (TypesUtils.isBooleanType(leftType)
-                        && TypesUtils.isBooleanType(rightType)) {
+                } else if (isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType)) {
                     targetRHS = unbox(targetLHS);
                     value = unbox(value);
                 } else {
@@ -2415,9 +2529,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     // see JLS 15.22
                     TypeMirror leftType = TreeUtils.typeOf(leftTree);
                     TypeMirror rightType = TreeUtils.typeOf(rightTree);
-                    boolean isBooleanOp =
-                            TypesUtils.isBooleanType(leftType)
-                                    && TypesUtils.isBooleanType(rightType);
+                    boolean isBooleanOp = isBooleanOrBoxed(leftType) && isBooleanOrBoxed(rightType);
 
                     Node left;
                     Node right;
@@ -2455,7 +2567,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     Label shortCircuitLabel = new Label();
 
                     // left-hand side
-                    Node left = scan(leftTree, p);
+                    // Both operands have type boolean or Boolean (JLS 15.23, 15.24), and a Boolean
+                    // operand is unboxed.
+                    Node left = unbox(scan(leftTree, p));
 
                     ConditionalJump cjump;
                     if (kind == Tree.Kind.CONDITIONAL_AND) {
@@ -2469,7 +2583,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
                     // right-hand side
                     addLabelForNextNode(rightStartLabel);
-                    Node right = scan(rightTree, p);
+                    Node right = unbox(scan(rightTree, p));
 
                     // conditional expression itself
                     addLabelForNextNode(shortCircuitLabel);
@@ -2702,7 +2816,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             selectorVarUseNode.setInSource(false);
             extendWithNode(selectorVarUseNode);
 
-            Node selectorExprNode = unbox(scan(selectorExprTree, null));
+            Node selectorExprNode = scan(selectorExprTree, null);
+            // A boxed selector is unboxed (JLS 14.11.1), but not if the switch has a `case null`:
+            // then a null selector matches that case, and only a non-null one is unboxed.
+            if (!TreeUtils.hasNullCaseLabel(switchTree)) {
+                selectorExprNode = unbox(selectorExprNode);
+            }
 
             AssignmentTree assign =
                     treeBuilder.buildAssignment(selectorVarUseTree, selectorExprTree);
@@ -2744,20 +2863,32 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          * @param caseTree a case tree whose CFG to build
          * @param index the index of the case tree in {@link #caseBodyLabels}
          * @param isLastCaseOfExhaustive true if this is the last case of an exhaustive switch
-         *     statement, with no fallthrough to it. In other words, no test of the labels is
+         *     statement or expression. If it is unguarded (JLS 14.11.1), with no guard or with a
+         *     guard that is a constant expression with the value true, no test of its labels is
          *     necessary.
          */
         private void buildCase(CaseTree caseTree, int index, boolean isLastCaseOfExhaustive) {
             boolean isDefaultCase = CaseUtils.isDefaultCaseTree(caseTree);
+            ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
             // If true, no test of labels is necessary.
-            // Unfortunately, if isLastCaseOfExhaustive==TRUE, no flow-sensitive refinement occurs
-            // within the body of the CaseNode.  In the future, that can be performed, but it
-            // requires addition of InfeasibleExitBlock, a new SpecialBlock in the CFG.
-            boolean isTerminalCase = isDefaultCase || isLastCaseOfExhaustive;
+            // Unfortunately, for the unguarded last case of an exhaustive switch, no
+            // flow-sensitive refinement by its labels occurs within its body. In the future, that
+            // can be performed, but it requires addition of InfeasibleExitBlock, a new
+            // SpecialBlock in the CFG.
+            // The last case of an exhaustive switch is tested if it has a guard that must be
+            // evaluated; if it does not match, the switch throws a MatchException. A case whose
+            // guard is a constant expression with the value true is unguarded (JLS 14.11.1): the
+            // attributed type of the guard is the constant true. TreeUtils.isExprConstTrue would
+            // also hold for `effect() || true`, whose evaluation has effects.
+            boolean isTerminalCase =
+                    isDefaultCase
+                            || (isLastCaseOfExhaustive
+                                    && (guardTree == null
+                                            || ((Type) TreeUtils.typeOf(guardTree)).isTrue()));
 
             Label thisBodyLabel = caseBodyLabels[index];
             Label nextBodyLabel = caseBodyLabels[index + 1];
-            // `nextCaseLabel` is not used if isTerminalCase==FALSE.
+            // `nextCaseLabel` is not used if isTerminalCase==TRUE.
             Label nextCaseLabel = new Label();
 
             // Handle the case expressions
@@ -2768,14 +2899,22 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     exprs.add(scan(exprTree, null));
                 }
 
-                ExpressionTree guardTree = CaseUtils.getGuard(caseTree);
-                Node guard = (guardTree == null) ? null : scan(guardTree, null);
-
                 CaseNode test =
                         new CaseNode(
-                                caseTree, selectorExprAssignment, exprs, guard, env.getTypeUtils());
+                                caseTree, selectorExprAssignment, exprs, null, env.getTypeUtils());
                 extendWithNode(test);
-                extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                if (guardTree == null) {
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                } else {
+                    // The guard is evaluated only if the labels match (JLS 14.11.1), so the facts
+                    // that it establishes hold in the body, but not in the next case.
+                    Label guardLabel = new Label();
+                    extendWithExtendedNode(new ConditionalJump(guardLabel, nextCaseLabel));
+                    addLabelForNextNode(guardLabel);
+                    // A guard of type Boolean is unboxed, as is the condition of an if statement.
+                    test.setGuard(unbox(scan(guardTree, null)));
+                    extendWithExtendedNode(new ConditionalJump(thisBodyLabel, nextCaseLabel));
+                }
             }
 
             // Handle the case body
@@ -2809,6 +2948,23 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
             if (!isTerminalCase) {
                 addLabelForNextNode(nextCaseLabel);
+                if (isLastCaseOfExhaustive) {
+                    // No case of the exhaustive switch matched, as the guard of its last case is
+                    // false: the switch throws a MatchException (JLS 14.11.3, 15.28.2).
+                    MarkerNode noMatch =
+                            new MarkerNode(
+                                    caseTree,
+                                    "no case of exhaustive switch #"
+                                            + TreeUtils.treeUids.get(switchTree)
+                                            + " matched",
+                                    env.getTypeUtils());
+                    if (matchExceptionType == null) {
+                        throw new BugInCF("A case guard without java.lang.MatchException");
+                    }
+                    NodeWithExceptionsHolder noMatchHolder =
+                            extendWithNodeWithException(noMatch, matchExceptionType);
+                    noMatchHolder.setTerminatesExecution(true);
+                }
             }
         }
 
@@ -2835,7 +2991,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             switchExprVarUseNode.setInSource(false);
             extendWithNode(switchExprVarUseNode);
 
-            Node resultExprNode = scan(resultExpression, null);
+            // The result is converted to the type of the switch expression as in an assignment
+            // (JLS 15.28.1), for example unboxed in `int x = switch (k) { default -> boxed; }`.
+            Node resultExprNode =
+                    assignConvert(scan(resultExpression, null), TreeUtils.typeOf(switchTree));
 
             AssignmentTree assign =
                     treeBuilder.buildAssignment(switchExprVarUseTree, resultExpression);
@@ -3186,14 +3345,21 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             nextCallNode.setIterableExpression(expression);
             nextCallNode.setEnhancedForLoop(tree);
             nextCallNode.setInSource(false);
-            extendWithNode(nextCallNode);
+            extendWithMethodInvocationNode(TreeUtils.elementFromUse(nextCall), nextCallNode);
 
             AssignmentNode assignNode =
-                    translateAssignment(variable, new LocalVariableNode(variable), nextCall);
-            // translateAssignment() scans variable and creates new nodes, so set the expression
-            // there, too.
-            ((MethodInvocationNode) assignNode.getExpression()).setIterableExpression(expression);
-            ((MethodInvocationNode) assignNode.getExpression()).setEnhancedForLoop(tree);
+                    translateAssignment(variable, new LocalVariableNode(variable), nextCallNode);
+            // If the loop variable is a primitive, the element is unboxed and possibly widened.
+            // The unboxing gets its value from the iterable expression, as next() does.
+            Node assignedExpr = assignNode.getExpression();
+            if (assignedExpr instanceof WideningConversionNode) {
+                assignedExpr = ((WideningConversionNode) assignedExpr).getOperand();
+            }
+            if (assignedExpr instanceof MethodInvocationNode) {
+                MethodInvocationNode unboxingNode = (MethodInvocationNode) assignedExpr;
+                unboxingNode.setIterableExpression(expression);
+                unboxingNode.setEnhancedForLoop(tree);
+            }
 
             assert statement != null;
             scan(statement, p);
@@ -3295,12 +3461,16 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // translateAssignment() scans variable and creates new nodes, so set the expression
             // there, too.
             Node arrayAccessAssignNodeExpr = arrayAccessAssignNode.getExpression();
+            if (arrayAccessAssignNodeExpr instanceof WideningConversionNode) {
+                arrayAccessAssignNodeExpr =
+                        ((WideningConversionNode) arrayAccessAssignNodeExpr).getOperand();
+            }
             if (arrayAccessAssignNodeExpr instanceof ArrayAccessNode) {
                 ((ArrayAccessNode) arrayAccessAssignNodeExpr).setArrayExpression(expression);
                 ((ArrayAccessNode) arrayAccessAssignNodeExpr).setEnhancedForLoop(tree);
             } else if (arrayAccessAssignNodeExpr instanceof MethodInvocationNode) {
                 // If the array component type is a primitive, there may be a boxing or unboxing
-                // conversion. Treat that as an iterator.
+                // conversion, possibly widened. Treat that as an iterator.
                 MethodInvocationNode boxingNode = (MethodInvocationNode) arrayAccessAssignNodeExpr;
                 boxingNode.setIterableExpression(expression);
                 boxingNode.setEnhancedForLoop(tree);
@@ -3349,6 +3519,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return null;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the iterator of an enhanced
+     * {@code for} loop over an {@code Iterable}.
+     *
+     * @param iteratorCall the call of {@code iterator()} on the loop's expression
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary iterator variable
+     */
     protected VariableTree createEnhancedForLoopIteratorVariable(
             MethodInvocationTree iteratorCall, VariableElement variableElement) {
         TypeMirror iteratorType = TreeUtils.typeOf(iteratorCall);
@@ -3363,9 +3541,20 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         return iteratorVariable;
     }
 
+    /**
+     * Creates the declaration of the temporary variable that holds the array of an enhanced {@code
+     * for} loop over an array. Its type is the type of {@code expression} or, for a type variable
+     * or wildcard such as the capture of {@code ? extends int[]}, its upper bound.
+     *
+     * @param expression the loop's expression, whose type is an array type or has one as its upper
+     *     bound
+     * @param variableElement the element of the loop variable
+     * @return the declaration of the temporary array variable
+     */
     protected VariableTree createEnhancedForLoopArrayVariable(
             ExpressionTree expression, VariableElement variableElement) {
-        TypeMirror arrayType = TreeUtils.typeOf(expression);
+        // Take the upper bound of a type variable or wildcard, as the capture of ? extends int[].
+        TypeMirror arrayType = TypesUtils.upperBound(TreeUtils.typeOf(expression));
 
         // Declare and initialize a temporary array variable
         VariableTree arrayVariable =
@@ -3705,6 +3894,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         ReturnNode result = null;
         if (ret != null) {
             Node node = scan(ret, p);
+            if (returnType != null) {
+                // The value is converted to the return type as in an assignment (JLS 14.17), for
+                // example unboxed in `int m() { return boxed; }`.
+                node = assignConvert(node, returnType);
+            }
             result = new ReturnNode(tree, node, env.getTypeUtils());
             returnNodes.add(result);
             extendWithNode(result);
@@ -4284,10 +4478,44 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
     @Override
     public Node visitTypeCast(TypeCastTree tree, Void p) {
+        // see JLS 5.5
         Node operand = scan(tree.getExpression(), p);
         TypeMirror type = TreeUtils.typeOf(tree.getType());
-        Node node = new TypeCastNode(tree, operand, type, types);
+        TypeMirror operandType = operand.getType();
+        boolean toPrimitive = TypesUtils.isPrimitive(type);
+        boolean fromPrimitive = TypesUtils.isPrimitive(operandType);
 
+        if (toPrimitive && !fromPrimitive) {
+            // A cast from a reference type to a primitive type is an unboxing conversion. It is
+            // preceded by a narrowing reference conversion to the boxed type if the operand is not
+            // already of that type, as in `(int) obj`, and followed by a widening primitive
+            // conversion if the primitive types differ, as in `(long) integer`.
+            Node toUnbox = operand;
+            if (!TypesUtils.isBoxedPrimitive(TypesUtils.boxedPrimitiveBound(operandType))) {
+                PrimitiveType primitive = types.getPrimitiveType(type.getKind());
+                TypeMirror boxedType = types.getDeclaredType(types.boxedClass(primitive));
+                TypeCastTree castToBoxed =
+                        treeBuilder.buildTypeCast(boxedType, tree.getExpression());
+                handleArtificialTree(castToBoxed);
+                toUnbox = new TypeCastNode(castToBoxed, operand, boxedType, types);
+                toUnbox.setInSource(false);
+                extendWithNodeWithException(toUnbox, classCastExceptionType);
+            }
+            Node result = widen(unbox(toUnbox), type);
+            // The cast has the value of the conversion.
+            addToLookupMap(tree, result);
+            return result;
+        }
+
+        if (fromPrimitive && !toPrimitive) {
+            // A cast from a primitive type to a reference type is a boxing conversion, followed by
+            // a widening reference conversion, as in `(Object) 5`. It cannot fail.
+            Node node = new TypeCastNode(tree, box(operand), type, types);
+            extendWithNode(node);
+            return node;
+        }
+
+        Node node = new TypeCastNode(tree, operand, type, types);
         extendWithNodeWithException(node, classCastExceptionType);
         return node;
     }
@@ -4407,6 +4635,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                         result = new LocalVariableNode(resultExpr);
                         result.setInSource(false);
                         extendWithNode(result);
+                        // The value of the postfix expression is the value of this node, which
+                        // consumers of the expression use as their operand.  The assignment node
+                        // that has the postfix tree as its tree only holds the old value, and is
+                        // not an operand of any consumer.
+                        addToConvertedLookupMap(tree, result);
                     }
                     AssignmentNode unaryAssign =
                             createIncrementOrDecrementAssign(tree, expr, isIncrement, isPostfix);
@@ -4475,7 +4708,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         operNode.setInSource(false);
         extendWithNode(operNode);
 
-        Node narrowed = narrowAndBox(operNode, exprType);
+        // For a type variable bounded by a boxed type, the result is boxed to the bound, as javac
+        // does, and then assigned to the type-variable-typed expression.
+        Node narrowed = narrowAndBox(operNode, TypesUtils.boxedPrimitiveBound(exprType));
 
         Tree target;
         if (isPostfix) {
@@ -4638,7 +4873,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      * @return the TypeMirror for the class
      */
     protected TypeMirror getTypeMirror(Class<?> clazz) {
-        return TypesUtils.typeFromClass(clazz, types, elements);
+        TypeMirror result = typeMirrorCache.get(clazz);
+        if (result == null) {
+            result = TypesUtils.typeFromClass(clazz, types, elements);
+            typeMirrorCache.put(clazz, result);
+        }
+        return result;
     }
 
     /**
@@ -4652,12 +4892,17 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      * @return the TypeMirror for the class, or {@code null} if the type is not present
      */
     protected @Nullable TypeMirror maybeGetTypeMirror(Class<?> clazz) {
-        String name = clazz.getCanonicalName();
-        assert name != null : clazz + " does not have a canonical name";
-        TypeElement element = elements.getTypeElement(name);
-        if (element == null) {
-            return null;
+        TypeMirror result = typeMirrorCache.get(clazz);
+        if (result == null) {
+            String name = clazz.getCanonicalName();
+            assert name != null : clazz + " does not have a canonical name";
+            TypeElement element = elements.getTypeElement(name);
+            if (element == null) {
+                return null;
+            }
+            result = element.asType();
+            typeMirrorCache.put(clazz, result);
         }
-        return element.asType();
+        return result;
     }
 }

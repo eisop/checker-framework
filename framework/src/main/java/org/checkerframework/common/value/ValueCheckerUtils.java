@@ -51,7 +51,9 @@ public class ValueCheckerUtils {
      * Returns a list of the values of an annotation, and then cast the values to a given type.
      *
      * @param anno the annotation that contains values
-     * @param castTo the unannotated type that is casted to
+     * @param castTo the unannotated type that is casted to; a type variable, wildcard, or
+     *     intersection type stands for the boxed primitive type among its bounds (see {@link
+     *     TypesUtils#boxedPrimitiveBound})
      * @param isUnsigned true if the type being casted to is unsigned
      * @param atypeFactory the type factory
      * @return a list of values after the casting
@@ -61,20 +63,23 @@ public class ValueCheckerUtils {
             TypeMirror castTo,
             boolean isUnsigned,
             ValueAnnotatedTypeFactory atypeFactory) {
-        Class<?> castType = TypesUtils.getClassFromType(castTo);
+        // The values of a type-variable type, as X for <X extends Character>, are converted to the
+        // class of its boxed primitive bound.
+        TypeMirror castToType = TypesUtils.boxedPrimitiveBound(castTo);
+        Class<?> castType = TypesUtils.getClassFromType(castToType);
         List<?> values;
         switch (AnnotationUtils.annotationName(anno)) {
             case ValueAnnotatedTypeFactory.DOUBLEVAL_NAME:
-                values = convertDoubleVal(anno, castType, castTo, atypeFactory);
+                values = convertDoubleVal(anno, castType, castToType, atypeFactory);
                 break;
             case ValueAnnotatedTypeFactory.INTVAL_NAME:
                 List<Long> longs = atypeFactory.getIntValues(anno);
-                values = convertIntVal(longs, castType, castTo, isUnsigned);
+                values = convertIntVal(longs, castType, castToType, isUnsigned);
                 break;
             case ValueAnnotatedTypeFactory.INTRANGE_NAME:
                 Range range = atypeFactory.getRange(anno);
                 List<Long> rangeValues = getValuesFromRange(range, Long.class);
-                values = convertIntVal(rangeValues, castType, castTo, isUnsigned);
+                values = convertIntVal(rangeValues, castType, castToType, isUnsigned);
                 break;
             case ValueAnnotatedTypeFactory.STRINGVAL_NAME:
                 values = convertStringVal(anno, castType, atypeFactory);
@@ -244,8 +249,8 @@ public class ValueCheckerUtils {
         } else if (newClass == Character.class || newClass == char.class) {
             return CollectionsPlume.mapList((Long l) -> (char) l.longValue(), longs);
         } else if (newClass == Boolean.class) {
-            throw new UnsupportedOperationException(
-                    "ValueAnnotatedTypeFactory: can't convert integral type to boolean");
+            // A numeric Value annotation on a boolean type: any value is possible.
+            return null;
         }
         return NumberUtils.castNumbers(newType, isUnsigned, longs);
     }
@@ -273,8 +278,8 @@ public class ValueCheckerUtils {
         } else if (newClass == Character.class || newClass == char.class) {
             return CollectionsPlume.mapList((Double l) -> (char) l.doubleValue(), doubles);
         } else if (newClass == Boolean.class) {
-            throw new UnsupportedOperationException(
-                    "ValueAnnotatedTypeFactory: can't convert double to boolean");
+            // A numeric Value annotation on a boolean type: any value is possible.
+            return null;
         }
         return NumberUtils.castNumbers(newType, doubles);
     }

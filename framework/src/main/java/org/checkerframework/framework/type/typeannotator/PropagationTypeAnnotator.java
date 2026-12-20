@@ -144,7 +144,7 @@ public class PropagationTypeAnnotator extends TypeAnnotator {
         if (typeParamElement != null) {
             pause = true;
             AnnotatedTypeVariable typeParam =
-                    (AnnotatedTypeVariable) atypeFactory.getAnnotatedType(typeParamElement);
+                    (AnnotatedTypeVariable) atypeFactory.getFrozenAnnotatedType(typeParamElement);
             pause = false;
 
             AnnotationMirrorSet tops = atypeFactory.getQualifierHierarchy().getTopAnnotations();

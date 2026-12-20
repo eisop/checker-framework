@@ -5,6 +5,7 @@ import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -13,15 +14,19 @@ import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.SimpleTreeVisitor;
 import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symbol.ClassSymbol;
-import com.sun.tools.javac.code.Symbol.MethodSymbol;
 import com.sun.tools.javac.code.Symbol.PackageSymbol;
+import com.sun.tools.javac.code.Symbol.VarSymbol;
+import com.sun.tools.javac.code.Symtab;
+import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Type.ArrayType;
 import com.sun.tools.javac.code.Type.ClassType;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.util.Context;
 
 import org.checkerframework.checker.formatter.qual.ConversionCategory;
 import org.checkerframework.checker.formatter.qual.Format;
@@ -33,10 +38,10 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Resolver;
+import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.javacparse.JavacParse;
 import org.checkerframework.javacutil.javacparse.JavacParseResult;
-import org.checkerframework.javacutil.trees.TreeBuilder;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
@@ -47,13 +52,16 @@ import java.util.Set;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Types;
 
 /**
@@ -273,6 +281,40 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
         return new ArrayAccess(componentType, array, index);
     }
 
+    /**
+     * Returns the symbol of the lambda parameter declaration in the AST that {@code varElem} stands
+     * for, or {@code varElem} itself if it is not a lambda parameter.
+     *
+     * <p>{@link Resolver#findLocalVariableOrParameter} looks the name up in a scope that javac
+     * computes by attributing a copy of the enclosing code, so for a lambda parameter it returns a
+     * fresh symbol rather than the one on the parameter's declaration tree. Lookups keyed on the
+     * declaration's symbol, such as {@code AnnotatedTypeFactory#declarationFromElement}, then fail
+     * to find it. The copy has the same name and position as the original.
+     *
+     * @param varElem a variable found by {@link Resolver#findLocalVariableOrParameter}
+     * @param path the path at which {@code varElem} was looked up
+     * @return the symbol of the matching lambda parameter declaration, or {@code varElem}
+     */
+    private static VariableElement lambdaParameterFromAst(VariableElement varElem, TreePath path) {
+        if (varElem.getKind() != ElementKind.PARAMETER) {
+            return varElem;
+        }
+        VarSymbol sym = (VarSymbol) varElem;
+        for (TreePath p = path; p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (!(leaf instanceof LambdaExpressionTree)) {
+                continue;
+            }
+            for (VariableTree param : ((LambdaExpressionTree) leaf).getParameters()) {
+                VarSymbol paramSym = (VarSymbol) TreeUtils.elementFromDeclaration(param);
+                if (paramSym.pos == sym.pos && paramSym.name == sym.name) {
+                    return paramSym;
+                }
+            }
+        }
+        return varElem;
+    }
+
     // `idTree` is an identifier with no dots in its name.
     @Override
     public JavaExpression visitIdentifier(IdentifierTree idTree, Void unused) {
@@ -311,7 +353,7 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
         if (localVarPath != null) {
             VariableElement varElem = resolver.findLocalVariableOrParameter(idName, localVarPath);
             if (varElem != null) {
-                return new LocalVariable(varElem);
+                return new LocalVariable(lambdaParameterFromAst(varElem, localVarPath));
             }
         }
 
@@ -667,27 +709,6 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             throw new JavaExpressionParseExceptionUnchecked(e);
         }
 
-        // Box arguments if needed.
-        for (int i = 0; i < arguments.size(); i++) {
-            VariableElement parameter = methodElement.getParameters().get(i);
-            TypeMirror parameterType = parameter.asType();
-            JavaExpression argument = arguments.get(i);
-            TypeMirror argumentType = argument.getType();
-
-            if (TypesUtils.isBoxedPrimitive(parameterType)
-                    && TypesUtils.isPrimitive(argumentType)) {
-                // Boxing is necessary.
-                MethodSymbol valueOfMethod = TreeBuilder.getValueOfMethod(env, parameterType);
-                JavaExpression boxedParam =
-                        new MethodCall(
-                                parameterType,
-                                valueOfMethod,
-                                new ClassName(parameterType),
-                                Collections.singletonList(argument));
-                arguments.set(i, boxedParam);
-            }
-        }
-
         // The compiler will optimize out the redundant variable.
         boolean isStatic = ElementUtils.isStatic(methodElement);
         boolean isInstance = !isStatic;
@@ -710,13 +731,21 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                 // receiver
                 // when calling a static method"?
                 receiverExpr = new ClassName(receiverExpr.getType());
+            } else if (isInstance && receiverExpr instanceof ThisReference) {
+                // As for a field, `this.method()` may name a method of a class that encloses the
+                // class of `this`: `Outer.this` is formatted as `this`.
+                receiverExpr =
+                        JavaExpression.getImplicitReceiver(methodElement, receiverExpr.getType());
             }
         } else if (methodSelect instanceof IdentifierTree) {
             // Static or instance method call with implicit receiver, like `method()`.
             if (isInstance) {
                 assert thisReference != null
                         : "@AssumeAssertion(nullness): isInstance => thisReference";
-                receiverExpr = thisReference;
+                // The method may be a member of a class that encloses the innermost one, as for
+                // `Outer.this.method()`.
+                receiverExpr =
+                        JavaExpression.getImplicitReceiver(methodElement, thisReference.getType());
             } else {
                 Element classElem = methodElement.getEnclosingElement();
                 receiverExpr = new ClassName(ElementUtils.getType(classElem));
@@ -733,7 +762,103 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             returnType = ElementUtils.getType(methodElement);
         }
 
+        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
+        // are, and pass the arguments of a variable-arity invocation that correspond to the
+        // variable-arity parameter in an array.
+        if (isVariableArityInvocation(methodElement, arguments)) {
+            int varargsIndex = methodElement.getParameters().size() - 1;
+            List<JavaExpression> varargs =
+                    new ArrayList<>(arguments.subList(varargsIndex, arguments.size()));
+            arguments = new ArrayList<>(arguments.subList(0, varargsIndex));
+            arguments.add(
+                    new ArrayCreation(
+                            varargsTypeAtInvocation(
+                                    methodElement, isInstance ? receiverType : null, varargs),
+                            Collections.emptyList(),
+                            varargs));
+        }
+
         return new MethodCall(returnType, methodElement, receiverExpr, arguments);
+    }
+
+    /**
+     * Returns true if a call of {@code method} with {@code arguments} is a variable-arity
+     * invocation, which passes the arguments that correspond to the variable-arity parameter in an
+     * array (JLS 15.12.4.2). This is the case unless there are as many arguments as parameters and
+     * the erasure of the last argument's type is assignable to the erasure of the last parameter's
+     * type. The CFG makes the same test with the unerased type of the parameter at the invocation.
+     *
+     * @param method the method
+     * @param arguments the arguments of the call
+     * @return true if the call is a variable-arity invocation
+     */
+    private boolean isVariableArityInvocation(
+            ExecutableElement method, List<JavaExpression> arguments) {
+        if (!method.isVarArgs()) {
+            return false;
+        }
+        List<? extends VariableElement> parameters = method.getParameters();
+        if (arguments.size() != parameters.size()) {
+            return true;
+        }
+        Types types = env.getTypeUtils();
+        TypeMirror lastArgumentType = arguments.get(arguments.size() - 1).getType();
+        TypeMirror lastParameterType = parameters.get(parameters.size() - 1).asType();
+        return !types.isAssignable(
+                types.erasure(lastArgumentType), types.erasure(lastParameterType));
+    }
+
+    /**
+     * Returns the type of the variable-arity parameter of {@code method} at a variable-arity
+     * invocation, the type of the array that the CFG creates for the variable-arity arguments. The
+     * type arguments of the receiver, or of the bound of a receiver of a type variable type, are
+     * substituted, and if the element type of the parameter is a type parameter of {@code method},
+     * it is the least upper bound of the types of the boxed variable-arity arguments, or the
+     * erasure of the type parameter if there is none. This approximates the type arguments that
+     * javac infers; a type that differs only means that the expression does not match the
+     * invocation.
+     *
+     * @param method a variable-arity method
+     * @param receiverType the type of the receiver of an instance method, or null
+     * @param varargs the variable-arity arguments
+     * @return the type of the variable-arity parameter at the invocation
+     */
+    private TypeMirror varargsTypeAtInvocation(
+            ExecutableElement method,
+            @Nullable TypeMirror receiverType,
+            List<JavaExpression> varargs) {
+        List<? extends VariableElement> parameters = method.getParameters();
+        TypeMirror declaredType = parameters.get(parameters.size() - 1).asType();
+        Context context = InternalUtils.getJavacContext(env);
+        com.sun.tools.javac.code.Types javacTypes =
+                com.sun.tools.javac.code.Types.instance(context);
+        TypeMirror varargsType = declaredType;
+        if (receiverType != null
+                && (receiverType.getKind() == TypeKind.DECLARED
+                        || receiverType.getKind() == TypeKind.TYPEVAR)) {
+            List<Type> paramTypes =
+                    javacTypes.memberType((Type) receiverType, (Symbol) method).getParameterTypes();
+            varargsType = paramTypes.get(paramTypes.size() - 1);
+        }
+        TypeMirror elementType = ((ArrayType) varargsType).getComponentType();
+        if (elementType.getKind() == TypeKind.TYPEVAR
+                && method.getTypeParameters().contains(((TypeVariable) elementType).asElement())) {
+            Types types = env.getTypeUtils();
+            TypeMirror lub = null;
+            for (JavaExpression vararg : varargs) {
+                TypeMirror argType = vararg.getType();
+                if (argType.getKind().isPrimitive()) {
+                    argType = types.boxedClass((PrimitiveType) argType).asType();
+                }
+                lub = lub == null ? argType : TypesUtils.leastUpperBound(lub, argType, env);
+            }
+            if (lub == null) {
+                lub = types.erasure(elementType);
+            }
+            // Types#getArrayType rejects an intersection type, which a least upper bound can be.
+            varargsType = new Type.ArrayType((Type) lub, Symtab.instance(context).arrayClass);
+        }
+        return varargsType;
     }
 
     /**
@@ -775,6 +900,15 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             ExecutableElement element =
                     resolver.findMethod(
                             methodName, receiverType, pathToCompilationUnit, argumentTypes);
+            if (element == null) {
+                element =
+                        resolver.findMethod(
+                                methodName,
+                                receiverType,
+                                pathToCompilationUnit,
+                                argumentTypes,
+                                true);
+            }
             if (element != null) {
                 return element;
             }
@@ -962,7 +1096,7 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             String identifier = memberSelectTree.getIdentifier().toString();
             JavacParseResult<ExpressionTree> jpr = JavacParse.parseExpression(identifier);
             if (jpr.hasParseError()) {
-                throw new Error(identifier + " :" + jpr.getParseErrorMessages());
+                throw new BugInCF("%s: %s", identifier, jpr.getParseErrorMessages());
             }
             ExpressionTree parsed = jpr.getTree();
 
@@ -1016,9 +1150,6 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
         } else if (typeTree instanceof JCTree.JCTypeApply) {
             return convertTreeToTypeMirror(((JCTree.JCTypeApply) typeTree).getType());
         } else {
-            System.out.printf(
-                    "convertTreeToTypeMirror does not handle %s [%s]%n",
-                    typeTree, typeTree.getClass().getSimpleName());
             return null;
         }
     }

@@ -1,8 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.CompoundAssignmentTree;
-import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -31,6 +29,8 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutab
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
+import org.checkerframework.framework.type.QualifierHierarchy;
+import org.checkerframework.framework.type.TypeHierarchy;
 import org.checkerframework.framework.type.TypeVariableSubstitutor;
 import org.checkerframework.framework.type.poly.QualifierPolymorphism;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -40,11 +40,10 @@ import org.checkerframework.framework.util.typeinference8.constraint.Typing;
 import org.checkerframework.framework.util.typeinference8.util.CheckedExceptionsUtil;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.framework.util.typeinference8.util.Theta;
+import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
-import org.checkerframework.javacutil.SwitchExpressionScanner;
-import org.checkerframework.javacutil.SwitchExpressionScanner.FunctionalSwitchExpressionScanner;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
@@ -57,6 +56,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -70,6 +70,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -101,17 +102,30 @@ public class InferenceFactory {
      */
     public @Nullable ProperType getTargetType() {
         ProperType target = getTargetTypeOfContext();
-        if (target != null
-                && target.getAnnotatedType().getKind() == TypeKind.WILDCARD
-                && ((AnnotatedWildcardType) target.getAnnotatedType()).isTypeArgOfRawType()) {
-            // The expression is assigned to a type argument of a raw type, such as the return type
-            // of the function type of a raw Supplier.  Its Java target type is the erasure, so it
-            // constrains nothing, and the Checker Framework ignores type arguments of raw types
-            // in subtyping checks.  A wildcard is not a type that an expression can have, so
-            // using it as the target type makes inference fail.
-            return null;
+        if (target == null || !AnnotatedTypes.isTypeArgOfRawType(target.getAnnotatedType())) {
+            return target;
         }
-        return target;
+        // The expression is assigned to a type argument of a raw type, such as the return type of
+        // the function type of a raw Supplier.  A wildcard is not a type that an expression can
+        // have, so using it as the target type makes inference fail.
+        Tree expression = context.pathToExpression.getLeaf();
+        if (expression instanceof MemberReferenceTree) {
+            TypeMirror javaType = TreeUtils.typeOf(expression);
+            if (javaType.getKind() == TypeKind.DECLARED) {
+                // A method reference needs a target type to determine its function type.  Its Java
+                // target type is the erasure of the type argument's bound, a raw functional
+                // interface type.  Use it, as AnnotatedTypeFactory#getFnInterfaceFromTree does for
+                // a lambda or a method reference whose target is a type argument of a raw type.
+                AnnotatedTypeMirror rawType =
+                        AnnotatedTypeMirror.createType(javaType, typeFactory, false);
+                typeFactory.addDefaultAnnotations(rawType);
+                rawType.replaceAnnotations(target.getAnnotatedType().getEffectiveAnnotations());
+                return new ProperType(rawType, javaType, context);
+            }
+        }
+        // A method invocation's Java target type is the erasure, so it constrains nothing, and the
+        // Checker Framework ignores type arguments of raw types in subtyping checks.
+        return null;
     }
 
     /**
@@ -126,9 +140,27 @@ public class InferenceFactory {
         TreePath path = context.pathToExpression;
         Tree context = TreePathUtil.getContextForPolyExpression(path);
         if (context == null) {
-            AnnotatedTypeMirror dummy = factory.getDummyAssignedTo((ExpressionTree) path.getLeaf());
+            ExpressionTree leaf = (ExpressionTree) path.getLeaf();
+            AnnotatedTypeMirror dummy = factory.getDummyAssignedTo(leaf);
             if (dummy == null || dummy.containsCapturedTypes()) {
                 return null;
+            }
+            if (leaf instanceof NewClassTree
+                    && TreeUtils.isAnonymousDiamondTree((NewClassTree) leaf)
+                    && dummy.getKind() == TypeKind.DECLARED
+                    && ElementUtils.isAnonymous(
+                            ((DeclaredType) dummy.getUnderlyingType()).asElement())) {
+                // A type factory that returns the type of the expression itself, as
+                // ValueAnnotatedTypeFactory does, returns the anonymous class for
+                // `new C<>(args) {...}`. The type arguments being inferred are those of C, so the
+                // target is the anonymous class's supertype C<...>, not the anonymous class, of
+                // which C<...> is not a subtype.
+                DeclaredType superJavaType =
+                        (DeclaredType) TreeUtils.typeOf(((NewClassTree) leaf).getIdentifier());
+                AnnotatedDeclaredType superType =
+                        (AnnotatedDeclaredType)
+                                AnnotatedTypeMirror.createType(superJavaType, factory, false);
+                dummy = AnnotatedTypes.asSuper(factory, dummy, superType);
             }
             return new ProperType(dummy, dummy.getUnderlyingType(), this.context);
         }
@@ -171,8 +203,7 @@ public class InferenceFactory {
             case NEW_CLASS:
                 NewClassTree newClassTree = (NewClassTree) context;
                 AnnotatedExecutableType constructorType =
-                        factory.constructorFromUseWithoutTypeArgInference(newClassTree)
-                                .executableType;
+                        constructorTypeForInference(factory, newClassTree);
                 AnnotatedTypeMirror constATM =
                         assignedToExecutable(
                                 path, newClassTree, newClassTree.getArguments(), constructorType);
@@ -184,8 +215,7 @@ public class InferenceFactory {
             case NEW_ARRAY:
                 NewArrayTree newArrayTree = (NewArrayTree) context;
                 ArrayType arrayType = (ArrayType) TreeUtils.typeOf(newArrayTree);
-                AnnotatedArrayType type = factory.getAnnotatedType((NewArrayTree) context);
-                AnnotatedTypeMirror component = type.getComponentType();
+                AnnotatedTypeMirror component = factory.getInitializerTargetType(newArrayTree);
                 return new ProperType(component, arrayType.getComponentType(), this.context);
             case LAMBDA_EXPRESSION:
                 {
@@ -213,17 +243,9 @@ public class InferenceFactory {
                     return new ProperType(res, res.getUnderlyingType(), this.context);
                 }
             default:
-                if (context.getKind().asInterface() == CompoundAssignmentTree.class) {
-                    // 11 Tree kinds are compound assignments, so don't use it in the switch
-                    ExpressionTree var = ((CompoundAssignmentTree) context).getVariable();
-                    AnnotatedTypeMirror res = factory.getAnnotatedTypeLhs(var);
-
-                    return new ProperType(res, TreeUtils.typeOf(var), this.context);
-                } else {
-                    throw new BugInCF(
-                            "Unexpected assignment context.%nKind: %s%nTree: %s",
-                            context.getKind(), context);
-                }
+                throw new BugInCF(
+                        "Unexpected assignment context.%nKind: %s%nTree: %s",
+                        context.getKind(), context);
         }
     }
 
@@ -363,17 +385,11 @@ public class InferenceFactory {
         argumentTree = TreeUtils.withoutParens(argumentTree);
         if (argumentTree == path.getLeaf()) {
             return true;
-        } else if (argumentTree instanceof ConditionalExpressionTree) {
-            ConditionalExpressionTree conditionalExpressionTree =
-                    (ConditionalExpressionTree) argumentTree;
-            return isArgument(path, conditionalExpressionTree.getTrueExpression())
-                    || isArgument(path, conditionalExpressionTree.getFalseExpression());
-        } else if (TreeUtils.isSwitchExpression(argumentTree)) {
-            SwitchExpressionScanner<Boolean, Void> scanner =
-                    new FunctionalSwitchExpressionScanner<>(
-                            (tree, unused) -> isArgument(path, tree),
-                            (r1, r2) -> (r1 != null && r1) || (r2 != null && r2));
-            return scanner.scanSwitchExpression(argumentTree, null);
+        }
+        for (ExpressionTree result : TreeUtils.getResultExpressions(argumentTree)) {
+            if (isArgument(path, result)) {
+                return true;
+            }
         }
         return false;
     }
@@ -423,7 +439,12 @@ public class InferenceFactory {
         assert expressionTree instanceof NewClassTree
                 || expressionTree instanceof MethodInvocationTree;
 
-        ExecutableElement ele = (ExecutableElement) TreeUtils.elementFromUse(expressionTree);
+        ExecutableElement ele =
+                expressionTree instanceof NewClassTree
+                                && TreeUtils.isAnonymousDiamondTree((NewClassTree) expressionTree)
+                        // See constructorTypeForInference.
+                        ? TreeUtils.getSuperConstructor((NewClassTree) expressionTree)
+                        : (ExecutableElement) TreeUtils.elementFromUse(expressionTree);
         ExecutableType executableType = null;
         // First adapt to receiver
         if (!ElementUtils.isStatic(ele)) {
@@ -443,6 +464,7 @@ public class InferenceFactory {
                     if (expressionTree instanceof NewClassTree) {
                         // No receiver for the constructor.
                         executableType = (ExecutableType) ele.asType();
+                        break;
                     } else {
                         throw new BugInCF("Method not found");
                     }
@@ -524,7 +546,40 @@ public class InferenceFactory {
         JavacProcessingEnvironment javacEnv = (JavacProcessingEnvironment) processingEnv;
         Types types = Types.instance(javacEnv.getContext());
 
+        // A type variable is a subtype of its upper bound, but javac's Types#isSubtype compares
+        // with the lower bound of a captured type variable instead.  So for a type variable whose
+        // upper bound is a captured type variable with a lower bound, such as the capture of
+        // `? super Integer`, Types#lub yields an intersection of the two type variables.
+        if (hasUpperBound(t1, t2, types)) {
+            return t2;
+        }
+        if (hasUpperBound(t2, t1, types)) {
+            return t1;
+        }
         return types.lub(t1, t2);
+    }
+
+    /**
+     * Returns true if {@code type} is a type variable that has the type variable {@code bound} as
+     * its upper bound, directly or through the upper bounds of other type variables.
+     *
+     * @param type a type
+     * @param bound a type
+     * @param types the javac types utilities
+     * @return true if {@code type} is a type variable that is bounded by the type variable {@code
+     *     bound}
+     */
+    private static boolean hasUpperBound(Type type, Type bound, Types types) {
+        if (bound.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        while (type.getKind() == TypeKind.TYPEVAR) {
+            type = type.getUpperBound();
+            if (types.isSameType(type, bound)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -659,24 +714,23 @@ public class InferenceFactory {
         TypeMirror preColonTreeType = TreeUtils.typeOf(memRef.getQualifierExpression());
         if (TreeUtils.isDiamondMemberReference(memRef)
                 || TreeUtils.isLikeDiamondMemberReference(memRef)) {
-            // If memRef is a constructor or method of a generic class whose type argument isn't
-            // specified such as HashSet::new or HashSet::put
-            // then add variables for the type arguments to the class.
+            // If memRef is a constructor or method of a generic class whose type arguments are
+            // not specified, such as HashSet::new or HashSet::put, then add variables for the type
+            // arguments of the class.
             TypeElement classEle = (TypeElement) ((Type) preColonTreeType).asElement();
-            DeclaredType classTypeMirror = (DeclaredType) classEle.asType();
+            AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(classEle);
 
-            AnnotatedDeclaredType classType =
-                    (AnnotatedDeclaredType)
-                            typeFactory.getAnnotatedType(classTypeMirror.asElement());
-
-            if (((Type) preColonTreeType).getTypeArguments().isEmpty()) {
-                Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
-                for (TypeMirror typeMirror : classTypeMirror.getTypeArguments()) {
-                    if (typeMirror.getKind() != TypeKind.TYPEVAR) {
-                        throw new BugInCF("Expected type variable, found: %s", typeMirror);
-                    }
-                    TypeVariable pl = (TypeVariable) typeMirror;
-                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
+            // For a member type of a raw type, such as Outer.Inner::m, the type parameters of the
+            // enclosing types need variables, too. For a constructor reference, such as
+            // Inner::new, the enclosing instance determines the type arguments of the enclosing
+            // types, so they are not inferred.
+            boolean inferEnclosingTypes = TreeUtils.isLikeDiamondMemberReference(memRef);
+            for (AnnotatedDeclaredType type = classType;
+                    type != null;
+                    type = inferEnclosingTypes ? type.getEnclosingType() : null) {
+                for (AnnotatedTypeMirror typeArg : type.getTypeArguments()) {
+                    AnnotatedTypeVariable atv = (AnnotatedTypeVariable) typeArg;
+                    TypeVariable pl = atv.getUnderlyingType();
                     @SuppressWarnings("interning:interned.object.creation")
                     Variable al = new @Interned Variable(atv, pl, memRef, context, map);
                     map.put(pl, al);
@@ -746,21 +800,32 @@ public class InferenceFactory {
      *
      * @param tree invocation tree that created the capture bound
      * @param capturedType type that should be captured
+     * @param capturedTypeArgs the type arguments of {@code capturedType}
      * @return a mapping of the type variables of {@code capturedType} to capture inference
      *     variables
      */
-    public Theta createThetaForCapture(ExpressionTree tree, AbstractType capturedType) {
+    public Theta createThetaForCapture(
+            ExpressionTree tree, AbstractType capturedType, List<AbstractType> capturedTypeArgs) {
         // Don't save this theta, because there is also a noncapture theta for this tree.
         DeclaredType underlying = (DeclaredType) capturedType.getJavaType();
         TypeElement ele = TypesUtils.getTypeElement(underlying);
         AnnotatedDeclaredType classType = typeFactory.getAnnotatedType(ele);
         Iterator<AnnotatedTypeMirror> iter = classType.getTypeArguments().iterator();
+        Iterator<AbstractType> typeArgs = capturedTypeArgs.iterator();
         Theta map = new Theta();
         for (TypeParameterElement pEle : ele.getTypeParameters()) {
             TypeVariable pl = (TypeVariable) pEle.asType();
             AnnotatedTypeVariable atv = (AnnotatedTypeVariable) iter.next();
+            AbstractType typeArg = typeArgs.next();
             @SuppressWarnings("interning:interned.object.creation")
-            CaptureVariable al = new @Interned CaptureVariable(atv, pl, tree, context, map);
+            CaptureVariable al =
+                    new @Interned CaptureVariable(
+                            atv,
+                            pl,
+                            tree,
+                            context,
+                            map,
+                            typeArg.getTypeKind() == TypeKind.WILDCARD ? typeArg : null);
             map.put(pl, al);
         }
         for (Variable v : map.values()) {
@@ -788,12 +853,71 @@ public class InferenceFactory {
                             .executableType;
             resolvePolyQualifiers((MethodInvocationTree) invocation, executableType);
         } else {
-            executableType =
-                    typeFactory.constructorFromUseWithoutTypeArgInference((NewClassTree) invocation)
-                            .executableType;
+            executableType = constructorTypeForInference(typeFactory, (NewClassTree) invocation);
         }
         ExecutableType javaType = getTypeOfMethodAdaptedToUse(invocation, context);
+        if (javaType.getTypeVariables().isEmpty() && !executableType.getTypeVariables().isEmpty()) {
+            // javac considers the receiver raw, so its type of the method is the erasure and has
+            // no type parameters, but the annotated type of the receiver is not raw and the
+            // annotated method type is generic. This is so for a receiver whose enclosing type
+            // is a type variable, as u.new Inner() for <U extends Outer<String>>. Use the Java
+            // type that corresponds to the annotated method type, as for an invocation that is
+            // not nested in another one.
+            javaType = executableType.getUnderlyingType();
+        }
         return new InvocationType(executableType, javaType, invocation, context);
+    }
+
+    /**
+     * Returns a short description of {@code invocation} for the history of a constraint. Unlike
+     * {@code invocation.toString()}, it does not print an anonymous class body or a lambda
+     * argument, which can be large, and it is built eagerly for every constraint.
+     *
+     * @param invocation a method or constructor invocation
+     * @return a short description of {@code invocation}
+     */
+    public static String describe(ExpressionTree invocation) {
+        if (invocation instanceof MethodInvocationTree) {
+            return ((MethodInvocationTree) invocation).getMethodSelect() + "(...)";
+        } else if (invocation instanceof NewClassTree) {
+            return "new " + ((NewClassTree) invocation).getIdentifier() + "(...)";
+        }
+        return invocation.toString();
+    }
+
+    /**
+     * Returns true if {@code expression} is a poly expression (JLS 15.2). Unlike {@link
+     * TreeUtils#isPolyExpression(ExpressionTree)}, this is also true for an anonymous class created
+     * with a diamond, as in {@code new C<>(args) {...}}, which is a poly expression (JLS 15.9) that
+     * javac marks as standalone once it has attributed the anonymous class.
+     *
+     * @param expression an expression
+     * @return true if {@code expression} is a poly expression
+     */
+    public static boolean isPolyExpression(ExpressionTree expression) {
+        ExpressionTree e = TreeUtils.withoutParens(expression);
+        if (e instanceof NewClassTree && TreeUtils.isAnonymousDiamondTree((NewClassTree) e)) {
+            return true;
+        }
+        return TreeUtils.isPolyExpression(expression);
+    }
+
+    /**
+     * Returns the type of the constructor that {@code newClassTree} invokes, before type argument
+     * inference. For an anonymous class created with a diamond, {@code new C<>(args) {...}}, this
+     * is the type of the super constructor as a member of the generic superclass, because the type
+     * arguments of the superclass are inferred as for {@code new C<>(args)} (JLS 15.9.3).
+     *
+     * @param typeFactory the type factory
+     * @param newClassTree a constructor invocation
+     * @return the type of the invoked constructor, before type argument inference
+     */
+    private static AnnotatedExecutableType constructorTypeForInference(
+            AnnotatedTypeFactory typeFactory, NewClassTree newClassTree) {
+        if (TreeUtils.isAnonymousDiamondTree(newClassTree)) {
+            return typeFactory.getAnonymousDiamondSuperConstructor(newClassTree);
+        }
+        return typeFactory.constructorFromUseWithoutTypeArgInference(newClassTree).executableType;
     }
 
     /**
@@ -852,7 +976,7 @@ public class InferenceFactory {
                             ? params.get(Math.min(i, params.size() - 1))
                             : (i < params.size() ? params.get(i) : null);
             if (param != null
-                    && TreeUtils.isPolyExpression(args.get(i))
+                    && isPolyExpression(args.get(i))
                     && poly.hasPolymorphicQualifiers(param)) {
                 return;
             }
@@ -908,25 +1032,18 @@ public class InferenceFactory {
         final MemberReferenceKind memRefKind = MemberReferenceKind.getMemberReferenceKind(memRef);
         AnnotatedTypeMirror enclosingType;
 
-        if (memRef.getMode() == ReferenceMode.NEW) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (TreeUtils.isDiamondMemberReference(memRef)) {
-                // The member reference is HashMap::new so the type arguments for HashMap must be
-                // inferred.
-                // So use the type declared type.
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.UNBOUND) {
-            enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
-            if (enclosingType.getKind() == TypeKind.DECLARED
-                    && ((AnnotatedDeclaredType) enclosingType).isUnderlyingTypeRaw()) {
-                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
-                enclosingType = typeFactory.getAnnotatedType(typeEle);
-            }
-        } else if (memRefKind == MemberReferenceKind.STATIC) {
+        if (memRef.getMode() == ReferenceMode.NEW
+                || memRefKind == MemberReferenceKind.UNBOUND
+                || memRefKind == MemberReferenceKind.STATIC) {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
+            if (TreeUtils.isDiamondMemberReference(memRef)
+                    || TreeUtils.isLikeDiamondMemberReference(memRef)) {
+                // For a raw type, as in HashMap::new or Outer.Inner::m, the type arguments are
+                // inferred, so use the declared type.
+                TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
+                enclosingType = typeFactory.getAnnotatedType(typeEle);
+            }
         } else { // memRefKind == MemberReferenceKind.BOUND
             // The tree before :: is an expression.
             enclosingType = typeFactory.getAnnotatedType(preColonTree);
@@ -936,9 +1053,24 @@ public class InferenceFactory {
         ExecutableElement compileTimeDeclaration =
                 (ExecutableElement) TreeUtils.elementFromTree(memRef);
 
-        if (enclosingType.getKind() == TypeKind.DECLARED) {
+        // For an unbound method reference, the first parameter of the function type is a subtype
+        // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
+        // parameterization.
+        AnnotatedTypeMirror referenceType = enclosingType;
+        // A raw type has no non-wildcard parameterization, and a member of a raw type has the
+        // erasure of its declared type (JLS 4.8), so a raw type stays raw.
+        if (enclosingType.getKind() == TypeKind.DECLARED
+                && !TypesUtils.isRawOrMemberOfRaw(enclosingType.getUnderlyingType())) {
+            // The type to search for the compile-time declaration is the capture of the type
+            // before :: and of its enclosing types (JLS 15.13.1), so that the type of a member of
+            // Cell<? super Integer> or Cell<? super Integer>.Inner mentions a captured type
+            // variable, as the type of the equivalent method invocation does. makeGround then
+            // substitutes the type arguments, including those of the enclosing types.
             enclosingType =
-                    AbstractType.makeGround((AnnotatedDeclaredType) enclosingType, typeFactory);
+                    AbstractType.makeGround(
+                            AbstractType.captureWithEnclosingTypes(
+                                    (AnnotatedDeclaredType) enclosingType, context),
+                            typeFactory);
         }
         // The type of the compileTimeDeclaration if it were invoked with a receiver expression
         // of type {@code type}
@@ -948,18 +1080,27 @@ public class InferenceFactory {
                         .executableType;
 
         if (target != null) {
-            resolvePolyQualifiers(compileTimeType, target);
+            resolvePolyQualifiers(memRef, compileTimeType, target);
         }
 
-        if (enclosingType.getKind() == TypeKind.DECLARED && memRefKind.isUnbound()) {
-            // If compileTimeDeclaration is declared in a super class, then the receiver type is
-            // changed to that super type. For method references, it should remain the given
-            // enclosing type.
-            compileTimeType.setReceiverType((AnnotatedDeclaredType) enclosingType);
+        // For an unbound method reference, the first parameter of the function type is a subtype
+        // of ReferenceType, not of the receiver type of compileTimeDeclaration: that method may be
+        // declared in a superclass, or, for a method of an array type, in Object or javac's
+        // synthetic class Array, which is not a supertype of any array type. The type keeps the
+        // primary qualifiers of the non-wildcard parameterization, as the receiver check of a
+        // method reference ignores those of ReferenceType.
+        AnnotatedTypeMirror unboundReceiverType = null;
+        if (memRefKind.isUnbound()) {
+            unboundReceiverType = referenceType.shallowCopy();
+            unboundReceiverType.replaceAnnotations(enclosingType.getAnnotations());
         }
 
         return new InvocationType(
-                compileTimeType, compileTimeType.getUnderlyingType(), memRef, context);
+                compileTimeType,
+                compileTimeType.getUnderlyingType(),
+                unboundReceiverType,
+                memRef,
+                context);
     }
 
     /**
@@ -972,16 +1113,23 @@ public class InferenceFactory {
      * constraints are built keeps a polymorphic qualifier from reaching the solver as a concrete
      * qualifier, which would make an otherwise-satisfiable inference problem unsatisfiable.
      *
+     * <p>As there, the polymorphic qualifiers are instantiated from the parameter types of the
+     * function type and, for a constructor reference, from the annotations written on the
+     * constructed type, as {@code @A} in {@code @A C::new}.
+     *
      * <p>Resolution is skipped unless every parameter type of the function type is a proper type:
      * an inference variable does not yet have a qualifier with which to instantiate a polymorphic
      * qualifier.
      *
+     * @param memRef the method reference
      * @param compileTimeType the type of the compile-time declaration of a method reference; it is
      *     side-effected
      * @param target the target type of the method reference
      */
     private void resolvePolyQualifiers(
-            AnnotatedExecutableType compileTimeType, AbstractType target) {
+            MemberReferenceTree memRef,
+            AnnotatedExecutableType compileTimeType,
+            AbstractType target) {
         if (!(typeFactory instanceof GenericAnnotatedTypeFactory)) {
             return;
         }
@@ -1000,7 +1148,7 @@ public class InferenceFactory {
                 return;
             }
         }
-        poly.resolve(target.getFunctionType().first, compileTimeType);
+        poly.resolve(memRef, target.getFunctionType().first, compileTimeType);
     }
 
     /**
@@ -1076,6 +1224,19 @@ public class InferenceFactory {
      * @return the least upper bounds of {@code properTypes}
      */
     public ProperType lub(Set<ProperType> properTypes) {
+        return lub(properTypes, null);
+    }
+
+    /**
+     * Returns the least upper bounds of {@code properTypes}, whose Java type is {@code javaLub} if
+     * it is not null.
+     *
+     * @param properTypes types to lub
+     * @param javaLub the Java type of the least upper bound, or null to compute it with javac's
+     *     least upper bound
+     * @return the least upper bounds of {@code properTypes}
+     */
+    public ProperType lub(Set<ProperType> properTypes, @Nullable TypeMirror javaLub) {
         if (properTypes.isEmpty()) {
             return null;
         }
@@ -1091,21 +1252,14 @@ public class InferenceFactory {
                 lubTM = tm;
                 ignoreAnnotations = properType.ignoreAnnotations;
             } else {
-                lubTM = lub(context.env, lubTM, tm);
-                if (properType.ignoreAnnotations == ignoreAnnotations) {
-                    lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
-                } else if (properType.ignoreAnnotations) {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    lubATM,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
-                } else {
-                    lubATM =
-                            AnnotatedTypes.asSuper(
-                                    typeFactory,
-                                    atm,
-                                    AnnotatedTypeMirror.createType(lubTM, typeFactory, false));
+                lubTM = javaLub != null ? javaLub : lub(context.env, lubTM, tm);
+                AnnotatedTypeMirror annotated = properType.ignoreAnnotations ? lubATM : atm;
+                lubATM = AnnotatedTypes.leastUpperBound(typeFactory, lubATM, atm, lubTM);
+                if (properType.ignoreAnnotations != ignoreAnnotations) {
+                    // Only the primary annotations of one type are ignored: take those of the
+                    // other type.
+                    lubATM.replaceAnnotations(annotated.getAnnotations());
+                    ignoreAnnotations = false;
                 }
             }
         }
@@ -1134,6 +1288,13 @@ public class InferenceFactory {
     /**
      * Returns the greatest lower bound of {@code a} and {@code b}.
      *
+     * <p>javac's greatest lower bound ({@code Types#glbFlattened}) can drop a captured type
+     * variable with a lower bound, such as the capture of {@code ? super T}: if the other type is a
+     * subtype of the captured type variable, or if there is no intersection of the two types, as
+     * for two types that are not interfaces. Then the result is the greatest lower bound with the
+     * lower bound of the captured type variable instead, whose annotations a subtype of the
+     * captured type variable must have.
+     *
      * @param a type to glb
      * @param b type to glb
      * @return the greatest lower bound of {@code a} and {@code b}
@@ -1142,6 +1303,15 @@ public class InferenceFactory {
         Type aJavaType = (Type) a.getJavaType();
         Type bJavaType = (Type) b.getJavaType();
         TypeMirror glb = TypesUtils.greatestLowerBound(aJavaType, bJavaType, context.env);
+        if (glb.getKind() != TypeKind.ERROR) {
+            AbstractType aLower = lowerBoundsOfDroppedCaptures(a, glb);
+            AbstractType bLower = lowerBoundsOfDroppedCaptures(b, glb);
+            if (aLower != null || bLower != null) {
+                // javac computed glb from the lower bounds of the captured type variables, so
+                // the annotated type must be computed from them, too.
+                return glb(aLower != null ? aLower : a, bLower != null ? bLower : b);
+            }
+        }
 
         AnnotatedTypeMirror aAtm = a.getAnnotatedType();
         AnnotatedTypeMirror bAtm = b.getAnnotatedType();
@@ -1152,6 +1322,13 @@ public class InferenceFactory {
             } else {
                 glbATM.replaceAnnotations(aAtm.getAnnotations());
             }
+        }
+        // annotatedGLB need not return a subtype of a type variable without a primary annotation.
+        if (!a.ignoreAnnotations) {
+            glbATM = glbBelowTypeVariable(glbATM, aAtm, b);
+        }
+        if (!b.ignoreAnnotations) {
+            glbATM = glbBelowTypeVariable(glbATM, bAtm, a);
         }
         if (context.types.isSameType(aJavaType, (Type) glb)) {
             return a.create(glbATM, glb, false);
@@ -1169,6 +1346,131 @@ public class InferenceFactory {
 
         assert a.isProper() && b.isProper();
         return new ProperType(glbATM, glb, context, a.ignoreAnnotations && b.ignoreAnnotations);
+    }
+
+    /**
+     * Returns {@code glb}, or a subtype of it that is also a subtype of {@code bound}, if {@code
+     * glb} is a use of a type variable with a primary annotation that is not a subtype of the type
+     * variable {@code bound}.
+     *
+     * <p>{@link AnnotatedTypes#annotatedGLB} gives the greatest lower bound of {@code @Nullable U}
+     * and {@code T}, where {@code U extends T}, a primary annotation: the greatest lower bound of
+     * {@code @Nullable} and the annotation on the upper bound of {@code T}. The result,
+     * {@code @Nullable U} for {@code T extends @Nullable Object}, is not a subtype of {@code T}, so
+     * an inference variable that is instantiated to it does not satisfy its upper bound {@code T}.
+     *
+     * <p>The type variable as declared, without a primary annotation, is the greatest lower bound
+     * if it is a subtype of both types: {@code U} for {@code @Nullable U} and {@code T}, and {@code
+     * T} for {@code @Nullable T} and {@code T}. Otherwise, the result is {@code glb} with its
+     * primary annotations lowered to the annotations on the lower bound of {@code bound}.
+     *
+     * @param glb the annotated greatest lower bound of {@code bound} and {@code other}
+     * @param bound one of the two types whose greatest lower bound is {@code glb}; its annotations
+     *     are not ignored
+     * @param other the other of the two types
+     * @return {@code glb}, or a subtype of {@code glb} that is a subtype of {@code bound}
+     */
+    private AnnotatedTypeMirror glbBelowTypeVariable(
+            AnnotatedTypeMirror glb, AnnotatedTypeMirror bound, AbstractType other) {
+        if (glb.getKind() != TypeKind.TYPEVAR
+                || bound.getKind() != TypeKind.TYPEVAR
+                || glb.getAnnotations().isEmpty()) {
+            return glb;
+        }
+        TypeHierarchy typeHierarchy = typeFactory.getTypeHierarchy();
+        if (typeHierarchy.isSubtype(glb, bound)) {
+            return glb;
+        }
+
+        TypeVariable glbJavaType = (TypeVariable) glb.getUnderlyingType();
+        AnnotatedTypeMirror declared = null;
+        if (context.types.isSameType((Type) glbJavaType, (Type) bound.getUnderlyingType())) {
+            declared = bound;
+        } else if (!TypesUtils.isCapturedTypeVariable(glbJavaType)) {
+            declared = typeFactory.getAnnotatedType(glbJavaType.asElement()).asUse();
+        }
+        if (declared != null
+                && typeHierarchy.isSubtype(declared, bound)
+                && (other.ignoreAnnotations
+                        || typeHierarchy.isSubtype(declared, other.getAnnotatedType()))) {
+            return declared.deepCopy();
+        }
+
+        QualifierHierarchy qualHierarchy = typeFactory.getQualifierHierarchy();
+        AnnotationMirrorSet lowerBoundAnnos =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, bound);
+        AnnotatedTypeMirror result = glb.deepCopy();
+        for (AnnotationMirror anno : glb.getAnnotations()) {
+            AnnotationMirror lowerBoundAnno =
+                    qualHierarchy.findAnnotationInSameHierarchy(lowerBoundAnnos, anno);
+            if (lowerBoundAnno != null) {
+                AnnotationMirror lowered =
+                        qualHierarchy.greatestLowerBoundQualifiersOnly(anno, lowerBoundAnno);
+                if (lowered != null) {
+                    result.replaceAnnotation(lowered);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns {@code type}, where each captured type variable with a lower bound that javac
+     * replaced by that lower bound to compute {@code glb} is replaced by it, too. Such a captured
+     * type variable is {@code type} itself or a bound of the intersection type {@code type}, and it
+     * is not a bound of {@code glb}.
+     *
+     * @param type one of the types whose greatest lower bound is {@code glb}
+     * @param glb javac's greatest lower bound of {@code type} and another type
+     * @return {@code type} with the lower bounds of the captured type variables that are not in
+     *     {@code glb}, or null if there are none
+     */
+    private @Nullable AbstractType lowerBoundsOfDroppedCaptures(AbstractType type, TypeMirror glb) {
+        switch (type.getTypeKind()) {
+            case TYPEVAR:
+                if (TypesUtils.isCapturedTypeVariable(type.getJavaType())
+                        && type.isLowerBoundTypeVariable()
+                        && !isTypeOrIntersectionBound(type.getJavaType(), glb)) {
+                    return type.getTypeVarLowerBound();
+                }
+                return null;
+            case INTERSECTION:
+                Set<AbstractType> newBounds = new LinkedHashSet<>();
+                boolean changed = false;
+                for (AbstractType bound : type.getIntersectionBounds()) {
+                    AbstractType newBound = lowerBoundsOfDroppedCaptures(bound, glb);
+                    if (newBound != null) {
+                        changed = true;
+                        newBounds.add(newBound);
+                    } else {
+                        newBounds.add(bound);
+                    }
+                }
+                return changed ? glb(newBounds) : null;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Returns true if {@code type} is {@code other} or one of the bounds of the intersection type
+     * {@code other}.
+     *
+     * @param type a type
+     * @param other a type
+     * @return true if {@code type} is {@code other} or one of the bounds of the intersection type
+     *     {@code other}
+     */
+    private boolean isTypeOrIntersectionBound(TypeMirror type, TypeMirror other) {
+        if (other.getKind() == TypeKind.INTERSECTION) {
+            for (TypeMirror bound : ((IntersectionType) other).getBounds()) {
+                if (context.modelTypes.isSameType(type, bound)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return context.modelTypes.isSameType(type, other);
     }
 
     /**
@@ -1205,9 +1507,16 @@ public class InferenceFactory {
                         context.typeFactory,
                         targetType.getAnnotatedType(),
                         ele);
-        Iterator<AnnotatedTypeMirror> iter = functionType.getThrownTypes().iterator();
-        for (TypeMirror thrownType : ele.getThrownTypes()) {
-            AbstractType ei = InferenceType.create(iter.next(), thrownType, map, context);
+        // Use the thrown types of the function type, in which the type arguments of the target
+        // type are substituted, together with their own underlying types. The declared thrown
+        // types of the function's method may differ: for a target type ThrowingSupplier<Exception>
+        // of an interface that declares `String get() throws E`, the function type throws
+        // Exception, a class type, where the method declares the type variable E. A pair of a
+        // type variable and a class type made InferenceType.create cast the class type to a type
+        // variable.
+        for (AnnotatedTypeMirror thrownAtm : functionType.getThrownTypes()) {
+            AbstractType ei =
+                    InferenceType.create(thrownAtm, thrownAtm.getUnderlyingType(), map, context);
             if (ei.isProper()) {
                 properTypes.add((ProperType) ei);
             } else {
@@ -1221,6 +1530,12 @@ public class InferenceFactory {
         }
         if (es.isEmpty()) {
             return ConstraintSet.TRUE;
+        }
+        // JLS 18.2.5: each ei that is not a proper type gets the bound "throws ei", even if the
+        // lambda or method reference throws no checked exception, so that ei resolves to
+        // RuntimeException if nothing else constrains it.
+        for (UseOfVariable ei : es) {
+            ei.setHasThrowsBound(true);
         }
         List<? extends AnnotatedTypeMirror> thrownTypes;
         List<? extends TypeMirror> thrownTypeMirrors;
@@ -1238,29 +1553,34 @@ public class InferenceFactory {
             }
             thrownTypeMirrors = underlyingTypes;
         } else {
-            thrownTypeMirrors =
-                    TypesUtils.findFunctionType(TreeUtils.typeOf(expression), context.env)
-                            .getThrownTypes();
-            thrownTypes =
+            // JLS 18.2.5: the checked exceptions that the compile-time declaration of the method
+            // reference can throw, not those of the function type of its target.
+            List<AnnotatedTypeMirror> checked = new ArrayList<>();
+            List<TypeMirror> underlyingTypes = new ArrayList<>();
+            ExecutableElement declaration =
+                    (ExecutableElement) TreeUtils.elementFromTree((MemberReferenceTree) expression);
+            for (AnnotatedTypeMirror thrownType :
                     compileTimeDeclarationType((MemberReferenceTree) expression, targetType)
                             .getAnnotatedType()
-                            .getThrownTypes();
-            if (thrownTypes.size() != thrownTypeMirrors.size()) {
-                // TODO: the thrown types are not stored in the ExecutableElements, so the above
-                // method doesn't find any thrown types.  Below gets the types thrown type from the
-                // ExecutableType and just adds default annotations.  This is just a work around for
-                // this problem.  We need to figure out how to get the type with the correct
-                // annotations.
-                List<AnnotatedTypeMirror> thrownTypesNew =
-                        new ArrayList<>(thrownTypeMirrors.size());
-                for (TypeMirror thrown : thrownTypeMirrors) {
-                    AnnotatedTypeMirror thrownATM =
-                            AnnotatedTypeMirror.createType(thrown, context.typeFactory, false);
-                    context.typeFactory.addDefaultAnnotations(thrownATM);
-                    thrownTypesNew.add(thrownATM);
+                            .getThrownTypes()) {
+                TypeMirror underlying = thrownType.getUnderlyingType();
+                // The type arguments that a generic method reference infers are not known here,
+                // so a thrown type variable of the method is skipped, as if it were inferred to
+                // be RuntimeException, which it is if nothing else constrains it (JLS 18.4).
+                if (underlying.getKind() == TypeKind.TYPEVAR
+                        && declaration
+                                .getTypeParameters()
+                                .contains(((TypeVariable) underlying).asElement())) {
+                    continue;
                 }
-                thrownTypes = thrownTypesNew;
+                if (!context.env.getTypeUtils().isSubtype(underlying, context.runtimeEx)
+                        && !context.env.getTypeUtils().isSubtype(underlying, context.error)) {
+                    checked.add(thrownType);
+                    underlyingTypes.add(underlying);
+                }
             }
+            thrownTypes = checked;
+            thrownTypeMirrors = underlyingTypes;
         }
 
         Iterator<? extends AnnotatedTypeMirror> iter2 = thrownTypes.iterator();
@@ -1280,7 +1600,6 @@ public class InferenceFactory {
                                     new ProperType(xiAtm, xi, context),
                                     ei,
                                     TypeConstraint.Kind.SUBTYPE));
-                    ei.setHasThrowsBound(true);
                 }
             }
         }
@@ -1355,7 +1674,9 @@ public class InferenceFactory {
     }
 
     /**
-     * Returns the result of substituting {@code typeArg} for {@code typeVar} in {@code types}.
+     * Returns the result of substituting {@code typeArg} for {@code typeVar} in {@code types}. Each
+     * type argument is a fresh type variable; this substitution is also applied to its bounds, by
+     * side effect.
      *
      * @param typeVar type variables
      * @param typeArg type arguments
@@ -1364,37 +1685,16 @@ public class InferenceFactory {
      */
     public List<AbstractType> getSubsTypeArgs(
             List<TypeVariable> typeVar, List<AbstractType> typeArg, List<Variable> types) {
-        List<TypeMirror> javaTypeArgs = new ArrayList<>();
-        // Recursive types:
-        for (int i = 0; i < typeArg.size(); i++) {
-            Variable ai = types.get(i);
-            TypeMirror inst = typeArg.get(i).getJavaType();
-            TypeVariable typeVariableI = ai.getJavaType();
-            if (ContainsInferenceVariable.hasAnyTypeVariable(
-                    Collections.singleton(typeVariableI), inst)) {
-                // If the instantiation of ai includes a reference to ai,
-                // then substitute ai with an unbound wildcard.  This isn't quite right but I'm not
-                // sure how to make recursive types Java types.
-                // TODO: This causes problems when incorporating the bounds.
-                TypeMirror unbound = context.env.getTypeUtils().getWildcardType(null, null);
-                inst =
-                        TypesUtils.substitute(
-                                inst,
-                                Collections.singletonList(typeVariableI),
-                                Collections.singletonList(unbound),
-                                context.env);
-                javaTypeArgs.add(inst);
-            } else {
-                javaTypeArgs.add(inst);
-            }
+        List<TypeMirror> javaTypeArgs = new ArrayList<>(typeArg.size());
+        for (AbstractType inst : typeArg) {
+            javaTypeArgs.add(inst.getJavaType());
         }
-
-        for (int i = 0; i < typeVar.size(); i++) {
-            TypeMirror javaTypeArg = javaTypeArgs.get(i);
-            TypeMirror x = TypesUtils.substitute(javaTypeArg, typeVar, javaTypeArgs, context.env);
-            javaTypeArgs.remove(i);
-            javaTypeArgs.add(i, x);
-        }
+        // Each type argument is a fresh type variable whose bounds may refer to any of the type
+        // variables, including its own (an F-bound). Make those bounds refer to the fresh type
+        // variables instead, in place, so that the result is consistent with the annotated types
+        // below and, for example, a fresh type variable whose bound refers to another one is a
+        // subtype of it.
+        TypesUtils.substituteInBounds(javaTypeArgs, typeVar, context.env);
 
         Map<TypeVariable, AnnotatedTypeMirror> map = new HashMap<>();
 
@@ -1408,23 +1708,24 @@ public class InferenceFactory {
             map.put(typeVariableI, inst.getAnnotatedType());
         }
 
+        TypeVariableSubstitutor typeVarSubstitutor = typeFactory.getTypeVarSubstitutor();
+        // Substitute in the bounds of all the fresh type variables at once, so that the bounds
+        // of an annotated use of one of them are its final bounds, whatever the order.
+        List<AnnotatedTypeMirror> freshTypeVars = new ArrayList<>(typeArgsATM.size());
+        for (AnnotatedTypeMirror type : typeArgsATM) {
+            if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+                freshTypeVars.add(type);
+            }
+        }
+        typeVarSubstitutor.substituteInBoundsWithoutCopyingTypeArguments(map, freshTypeVars);
+
         Iterator<TypeMirror> iter = javaTypeArgs.iterator();
         // Instantiations that refer to another variable
         List<AbstractType> subsTypeArg = new ArrayList<>();
         for (AnnotatedTypeMirror type : typeArgsATM) {
-            TypeVariableSubstitutor typeVarSubstitutor = typeFactory.getTypeVarSubstitutor();
             AnnotatedTypeMirror subs;
             if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
-                AnnotatedTypeVariable capTypeVar = (AnnotatedTypeVariable) type;
-                AnnotatedTypeMirror upperBound =
-                        typeVarSubstitutor.substituteWithoutCopyingTypeArguments(
-                                map, capTypeVar.getUpperBound());
-                AnnotatedTypeMirror lowerBound =
-                        typeVarSubstitutor.substituteWithoutCopyingTypeArguments(
-                                map, capTypeVar.getLowerBound());
-                capTypeVar.setUpperBound(upperBound);
-                capTypeVar.setLowerBound(lowerBound);
-                subs = capTypeVar;
+                subs = type;
             } else {
                 subs = typeVarSubstitutor.substituteWithoutCopyingTypeArguments(map, type);
             }

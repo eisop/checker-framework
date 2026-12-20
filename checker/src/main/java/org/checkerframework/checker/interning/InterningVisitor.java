@@ -126,12 +126,6 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         ExpressionTree leftOp = tree.getLeftOperand();
         ExpressionTree rightOp = tree.getRightOperand();
 
-        // Check passes if either arg is null.
-        if (leftOp.getKind() == Tree.Kind.NULL_LITERAL
-                || rightOp.getKind() == Tree.Kind.NULL_LITERAL) {
-            return super.visitBinary(tree, p);
-        }
-
         AnnotatedTypeMirror left = atypeFactory.getAnnotatedType(leftOp);
         AnnotatedTypeMirror right = atypeFactory.getAnnotatedType(rightOp);
 
@@ -140,6 +134,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
             return super.visitBinary(tree, p);
         }
 
+        // Check passes if either arg is @InternedDistinct, such as null, parenthesized or not.
         if (left.hasEffectiveAnnotation(INTERNED_DISTINCT)
                 || right.hasEffectiveAnnotation(INTERNED_DISTINCT)) {
             return super.visitBinary(tree, p);
@@ -349,16 +344,17 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
 
     @Override
     protected void checkConstructorResult(
-            AnnotatedExecutableType constructorType, ExecutableElement constructorElement) {
-        if (constructorElement.getEnclosingElement().getKind() == ElementKind.ENUM) {
+            AnnotatedExecutableType constructorType, MethodTree constructorTree) {
+        if (TreeUtils.elementFromDeclaration(constructorTree).getEnclosingElement().getKind()
+                == ElementKind.ENUM) {
             // Enums constructor are only called once per enum constant.
             return;
         }
-        super.checkConstructorResult(constructorType, constructorElement);
+        super.checkConstructorResult(constructorType, constructorTree);
     }
 
     @Override
-    public boolean validateTypeOf(Tree tree) {
+    protected boolean validateTypeOfUncached(Tree tree) {
         // Don't check the result type of a constructor, because it must be @UnknownInterned, even
         // if the type on the class declaration is @Interned.
         if (tree instanceof MethodTree && TreeUtils.isConstructor((MethodTree) tree)) {
@@ -377,7 +373,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                 }
             }
         }
-        return super.validateTypeOf(tree);
+        return super.validateTypeOfUncached(tree);
     }
 
     /**
@@ -392,7 +388,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         if (constructor.getReturnType().hasAnnotation(Interned.class)) {
             return true;
         }
-        TreePath path = getCurrentPath();
+        TreePath path = atypeFactory.getPath(newInternedObject);
         if (path != null) {
             TreePath parentPath = path.getParentPath();
             while (parentPath != null && parentPath.getLeaf() instanceof ParenthesizedTree) {
@@ -562,9 +558,11 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
 
                     @Override
                     public Boolean visitReturn(ReturnTree tree, Void p) {
-                        ExpressionTree expr = tree.getExpression();
-                        return (expr != null
-                                && expr.getKind() == Tree.Kind.INT_LITERAL
+                        if (tree.getExpression() == null) {
+                            return false;
+                        }
+                        ExpressionTree expr = TreeUtils.withoutParens(tree.getExpression());
+                        return (expr.getKind() == Tree.Kind.INT_LITERAL
                                 && ((LiteralTree) expr).getValue().equals(0));
                     }
                 };
@@ -663,8 +661,10 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         if (e.getKind() != Tree.Kind.NOT_EQUAL_TO) {
                             return false;
                         }
-                        ExpressionTree neqLeft = ((BinaryTree) e).getLeftOperand();
-                        ExpressionTree neqRight = ((BinaryTree) e).getRightOperand();
+                        ExpressionTree neqLeft =
+                                TreeUtils.withoutParens(((BinaryTree) e).getLeftOperand());
+                        ExpressionTree neqRight =
+                                TreeUtils.withoutParens(((BinaryTree) e).getRightOperand());
                         return (((TreeUtils.sameTree(neqLeft, e1)
                                                 || TreeUtils.sameTree(neqLeft, e2))
                                         && neqRight.getKind() == Tree.Kind.NULL_LITERAL)
@@ -681,9 +681,8 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
 
                         if (tree.getKind() == Tree.Kind.CONDITIONAL_OR) {
                             if (TreeUtils.sameTree(leftTree, topBinaryTree)) {
-                                // left is "a==b"
-                                // check right, which should be a.equals(b) or b.equals(a) or
-                                // similar
+                                // The left operand is a == b; the right operand should be
+                                // a.equals(b), b.equals(a), or similar.
                                 return visit(rightTree, p);
                             } else {
                                 return false;
@@ -691,7 +690,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         }
 
                         if (tree.getKind() == Tree.Kind.CONDITIONAL_AND) {
-                            // looking for: (a != null && a.equals(b)))
+                            // looking for: (a != null && a.equals(b))
                             if (isNeqNull(leftTree, left, right)) {
                                 return visit(rightTree, p);
                             }
@@ -707,7 +706,8 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         // looking for: (a != null ? a.equals(b) : false)
                         ExpressionTree cond = tree.getCondition();
                         ExpressionTree trueExp = tree.getTrueExpression();
-                        ExpressionTree falseExp = tree.getFalseExpression();
+                        ExpressionTree falseExp =
+                                TreeUtils.withoutParens(tree.getFalseExpression());
                         if (isNeqNull(cond, left, right)
                                 && (falseExp.getKind() == Tree.Kind.BOOLEAN_LITERAL)
                                 && ((LiteralTree) falseExp).getValue().equals(false)) {
@@ -787,44 +787,35 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
         Element lhs = TreeUtils.elementFromUse((IdentifierTree) left);
         Element rhs = TreeUtils.elementFromUse((IdentifierTree) right);
 
-        // looking for ((a == b || a.compareTo(b) == 0)
+        // looking for (a == b || a.compareTo(b) == 0)
         Heuristics.Matcher matcherEqOrCompareTo =
                 new Heuristics.Matcher() {
 
                     @Override
                     public Boolean visitBinary(BinaryTree tree, Void p) {
-                        if (tree.getKind() == Tree.Kind.EQUAL_TO) { // a.compareTo(b) == 0
-                            ExpressionTree leftTree =
-                                    tree.getLeftOperand(); // looking for a.compareTo(b) or
-                            // b.compareTo(a)
-                            ExpressionTree rightTree = tree.getRightOperand(); // looking for 0
-
-                            if (rightTree.getKind() != Tree.Kind.INT_LITERAL) {
-                                return false;
-                            }
-                            LiteralTree rightLiteral = (LiteralTree) rightTree;
-                            if (!rightLiteral.getValue().equals(0)) {
-                                return false;
-                            }
-
-                            return visit(leftTree, p);
-                        } else {
-                            // a == b || a.compareTo(b) == 0
-                            @SuppressWarnings(
-                                    "interning:assignment.type.incompatible" // AST node comparisons
-                            )
-                            @InternedDistinct ExpressionTree leftTree = tree.getLeftOperand(); // looking for a==b
+                        if (tree.getKind() == Tree.Kind.EQUAL_TO) {
+                            // Looking for a.compareTo(b) == 0 or b.compareTo(a) == 0. visit
+                            // unwraps the parentheses of the left operand.
                             ExpressionTree rightTree =
-                                    tree.getRightOperand(); // looking for a.compareTo(b) == 0
-                            // or b.compareTo(a) == 0
-                            if (leftTree != topBinaryTree) {
+                                    TreeUtils.withoutParens(tree.getRightOperand());
+                            if (rightTree.getKind() != Tree.Kind.INT_LITERAL
+                                    || !((LiteralTree) rightTree).getValue().equals(0)) {
                                 return false;
                             }
-                            if (rightTree.getKind() != Tree.Kind.EQUAL_TO) {
-                                return false;
-                            }
-                            return visit(rightTree, p);
+                            return visit(tree.getLeftOperand(), p);
                         }
+
+                        // Looking for a == b || a.compareTo(b) == 0, where a == b is
+                        // topBinaryTree.
+                        // The comparison of AST nodes by identity is intended.
+                        @SuppressWarnings("interning:not.interned")
+                        boolean leftIsTop =
+                                TreeUtils.withoutParens(tree.getLeftOperand()) == topBinaryTree;
+                        ExpressionTree rightTree = TreeUtils.withoutParens(tree.getRightOperand());
+                        if (!leftIsTop || rightTree.getKind() != Tree.Kind.EQUAL_TO) {
+                            return false;
+                        }
+                        return visit(rightTree, p);
                     }
 
                     @Override
@@ -838,7 +829,7 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                         if (args.size() != 1) {
                             return false;
                         }
-                        ExpressionTree arg = args.get(0);
+                        ExpressionTree arg = TreeUtils.withoutParens(args.get(0));
                         if (!(arg instanceof IdentifierTree)) {
                             return false;
                         }
@@ -849,11 +840,12 @@ public final class InterningVisitor extends BaseTypeVisitor<InterningAnnotatedTy
                             return false;
                         }
                         MemberSelectTree member = (MemberSelectTree) exp;
-                        if (!(member.getExpression() instanceof IdentifierTree)) {
+                        ExpressionTree receiver = TreeUtils.withoutParens(member.getExpression());
+                        if (!(receiver instanceof IdentifierTree)) {
                             return false;
                         }
 
-                        Element refElt = TreeUtils.elementFromUse(member.getExpression());
+                        Element refElt = TreeUtils.elementFromUse(receiver);
 
                         if (!((refElt.equals(lhs) && argElt.equals(rhs))
                                 || (refElt.equals(rhs) && argElt.equals(lhs)))) {

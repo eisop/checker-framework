@@ -38,15 +38,7 @@ else
 fi
 echo "JAVA_HOME=${JAVA_HOME}"
 
-# Using `(cd "$CHECKERFRAMEWORK" && ./gradlew getGitScripts -q)` leads to infinite regress.
-GIT_SCRIPTS="${SCRIPT_DIR}/.git-scripts"
-if [ -d "$GIT_SCRIPTS" ]; then
-  (cd "$GIT_SCRIPTS" && (git pull -q || true))
-else
-  (cd "${SCRIPT_DIR}" \
-    && (git clone --depth=1 -q https://github.com/eisop-plume-lib/git-scripts.git .git-scripts \
-      || (sleep 60 && git clone --depth=1 -q https://github.com/eisop-plume-lib/git-scripts.git .git-scripts)))
-fi
+source "$SCRIPT_DIR"/git-scripts.sh
 
 # Clone the annotated JDK into ../jdk .
 "$GIT_SCRIPTS/git-clone-related" ${DEBUG_FLAG} eisop jdk
@@ -57,11 +49,11 @@ if [ -z "$CIRCLECI" ]; then
   # echo "NO_WRITE_VERIFICATION_METADATA=$NO_WRITE_VERIFICATION_METADATA"
   if [ -z "${NO_WRITE_VERIFICATION_METADATA+x}" ]; then
     # Note that "timeout" is not compatible with shell functions.
-    TERM=dumb timeout 300 ./gradlew --write-verification-metadata sha256 help --dry-run --quiet \
-      || { echo "./gradlew --write-verification-metadata sha256 help --dry-run failed; sleeping before trying again." \
+    TERM=dumb timeout 300 ./gradlew resolveDependencies --quiet \
+      || { echo "./gradlew resolveDependencies failed; sleeping before trying again." \
         && sleep 1m \
-        && echo "Trying again: ./gradlew --write-verification-metadata sha256 help --dry-run" \
-        && TERM=dumb timeout 300 ./gradlew --write-verification-metadata sha256 help --dry-run --quiet; }
+        && echo "Trying again: ./gradlew resolveDependencies" \
+        && TERM=dumb timeout 300 ./gradlew resolveDependencies --quiet; }
   fi
 fi
 

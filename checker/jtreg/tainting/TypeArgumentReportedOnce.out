@@ -1,0 +1,48 @@
+TypeArgumentReportedOnce.java:25:36: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:26:28: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:27:23: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:28:26: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:29:15: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:30:16: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:31:27: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:32:39: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:33:16: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:33:37: compiler.err.proc.messager: [enhancedfor.type.incompatible] incompatible types in enhanced for loop.
+found   : @Tainted G<@Untainted String>
+required: @Tainted G<@Tainted String>
+TypeArgumentReportedOnce.java:37:19: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:40:7: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:52:26: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:53:26: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of I.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:54:28: compiler.err.proc.messager: [type.argument.type.incompatible] incompatible type argument for type parameter T of G.
+found   : @Tainted String
+required: @Untainted Object
+TypeArgumentReportedOnce.java:56:20: compiler.err.proc.messager: [type.invalid.conflicting.annos] invalid type: conflicting annotations [@Untainted, @Tainted] in type "@Tainted TypeArgumentReportedOnce.@Untainted @Tainted <anonymous TypeArgumentReportedOnce$5>"
+TypeArgumentReportedOnce.java:57:20: compiler.err.proc.messager: [type.invalid.conflicting.annos] invalid type: conflicting annotations [@Untainted, @Tainted] in type "@Tainted TypeArgumentReportedOnce.@Untainted @Tainted <anonymous TypeArgumentReportedOnce$6>"
+17 errors

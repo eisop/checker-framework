@@ -16,6 +16,7 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.DeepCopyable;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TypeKindUtils;
+import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
 import java.lang.annotation.Annotation;
@@ -158,7 +159,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             case DECLARED:
             // An ERROR type is a class whose class file is not on the classpath.  javac reported no
             // error, because it completes such a symbol lazily and never needs it, so treat the
-            // type like any other declared type.  See eisop issue 2094 and typetools issue 8055.
+            // type like any other declared type.
             case ERROR:
                 result =
                         new AnnotatedDeclaredType((DeclaredType) type, atypeFactory, isDeclaration);
@@ -832,24 +833,6 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
     }
 
     /**
-     * Remove an annotation that is in the same qualifier hierarchy as the parameter, unless it's
-     * the top annotation.
-     *
-     * @param a an annotation from the same qualifier hierarchy
-     * @return if an annotation was removed
-     * @deprecated This will be removed in a future release
-     */
-    @Deprecated // 2023-06-15
-    public boolean removeNonTopAnnotationInHierarchy(AnnotationMirror a) {
-        AnnotationMirror prev = this.getAnnotationInHierarchy(a);
-        QualifierHierarchy qualHierarchy = this.atypeFactory.getQualifierHierarchy();
-        if (prev != null && !prev.equals(qualHierarchy.getTopAnnotation(a))) {
-            return this.removeAnnotation(prev);
-        }
-        return false;
-    }
-
-    /**
      * Removes multiple primary annotations from the type.
      *
      * @param annotations the annotations to remove
@@ -1183,7 +1166,11 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             isUnderlyingTypeRaw =
                     !declty.getTypeArguments().isEmpty() && type.getTypeArguments().isEmpty();
 
-            TypeMirror encl = type.getEnclosingType();
+            // For an inner class instance creation such as `t.new Inner()`, the enclosing type can
+            // be a type variable or an intersection type.
+            TypeMirror encl =
+                    TypesUtils.enclosingTypeAsDeclaringClass(
+                            type.getEnclosingType(), typeelem, atypeFactory.getProcessingEnv());
             if (encl.getKind() == TypeKind.DECLARED) {
                 this.enclosingType =
                         (AnnotatedDeclaredType) createType(encl, atypeFactory, declaration);
@@ -1238,7 +1225,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             // MyClass<T extends List<T>>, then the type variable is a declaration, i.e. the first
             // T, but the reference to the type variable is a use, i.e. the second T.  When "this"
             // is converted to a use, then both type variables are uses and should be the same
-            // object.
+            // object; a reference with a primary annotation, as @Nullable T, is a qualified copy
+            // with that annotation instead, which shares the components of the type variable.
             // The code below does this.
             List<AnnotatedTypeMirror> resultTypeArgs = result.getTypeArguments();
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(resultTypeArgs.size());
@@ -1246,15 +1234,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
                 mapping.put(typeVar.getUnderlyingType(), typeVar);
             }
-            for (AnnotatedTypeMirror typeArg : resultTypeArgs) {
-                AnnotatedTypeVariable typeVar = (AnnotatedTypeVariable) typeArg;
-                AnnotatedTypeMirror upperBound =
-                        atypeFactory
-                                .getTypeVarSubstitutor()
-                                .substituteWithoutCopyingTypeArguments(
-                                        mapping, typeVar.getUpperBound());
-                typeVar.setUpperBound(upperBound);
-            }
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(mapping, resultTypeArgs);
 
             return result;
         }
@@ -1323,13 +1305,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                     typeArgs.add(atmWild);
                     typeParameterToWildcard.put(typeParameterVar, atmWild);
                 }
-                TypeVariableSubstitutor suber = atypeFactory.getTypeVarSubstitutor();
-                for (AnnotatedTypeMirror atm : typeArgs) {
-                    AnnotatedWildcardType wildcardType = (AnnotatedWildcardType) atm;
-                    wildcardType.setExtendsBound(
-                            suber.substituteWithoutCopyingTypeArguments(
-                                    typeParameterToWildcard, wildcardType.getExtendsBound()));
-                }
+                atypeFactory
+                        .getTypeVarSubstitutor()
+                        .substituteInBoundsWithoutCopyingTypeArguments(
+                                typeParameterToWildcard, typeArgs);
             } else if (isDeclaration()) {
                 for (TypeMirror javaTypeArg : javaTypeArgs) {
                     AnnotatedTypeMirror typeArg =
@@ -1441,7 +1420,17 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             erased.addAnnotations(this.getAnnotationsField());
             AnnotatedDeclaredType erasedEnclosing = erased.getEnclosingType();
             AnnotatedDeclaredType thisEnclosing = this.getEnclosingType();
-            while (erasedEnclosing != null) {
+            // The enclosing types of this type need not be those of its underlying type: for an
+            // anonymous class `outer.new Inner() {}`, the enclosing type is the type of `outer`
+            // (see AnnotatedTypeFactory#getConstructorReceiverType), but javac's is the class
+            // that lexically encloses the anonymous class. Copy annotations only while both
+            // chains are at the same class.
+            while (erasedEnclosing != null
+                    && thisEnclosing != null
+                    && erasedEnclosing
+                            .getUnderlyingType()
+                            .asElement()
+                            .equals(thisEnclosing.getUnderlyingType().asElement())) {
                 erasedEnclosing.addAnnotations(thisEnclosing.getAnnotationsField());
                 erasedEnclosing = erasedEnclosing.getEnclosingType();
                 thisEnclosing = thisEnclosing.getEnclosingType();
@@ -2119,15 +2108,22 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             return shallowCopy(true);
         }
 
+        /**
+         * {@inheritDoc}
+         *
+         * <p>The erasure of an array type {@code T[]} is {@code |T|[]}. The underlying type is
+         * erased along with the component type, so that the two agree: the erasure of {@code
+         * List<String>[]} has the underlying type {@code List[]}.
+         *
+         * @return the erasure of this array type
+         */
         @Override
         public AnnotatedArrayType getErased() {
-            // IMPORTANT NOTE: The returned type is a fresh Object because
-            // the componentType is the only component of arrays and the
-            // call to getErased will return a fresh object.
-            // | T[ ] | = |T| [ ]
-            AnnotatedArrayType at = shallowCopy();
-            AnnotatedTypeMirror ct = at.getComponentType().getErased();
-            at.setComponentType(ct);
+            AnnotatedArrayType at =
+                    new AnnotatedArrayType(
+                            (ArrayType) atypeFactory.types.erasure(underlyingType), atypeFactory);
+            at.addAnnotations(this.getAnnotationsField());
+            at.setComponentType(getComponentType().getErased());
             return at;
         }
     }
@@ -2239,11 +2235,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             result.declaration = false;
             Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>(4);
             mapping.put(getUnderlyingType(), result);
-            AnnotatedTypeMirror upperBound =
-                    atypeFactory
-                            .getTypeVarSubstitutor()
-                            .substituteWithoutCopyingTypeArguments(mapping, result.getUpperBound());
-            result.setUpperBound(upperBound);
+            atypeFactory
+                    .getTypeVarSubstitutor()
+                    .substituteInBoundsWithoutCopyingTypeArguments(
+                            mapping, Collections.singletonList(result));
 
             return result;
         }
@@ -2293,12 +2288,45 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          */
         public AnnotatedTypeMirror getLowerBound() {
             if (lowerBound == null) { // lazy init
-                BoundsInitializer.initializeBounds(this);
-                fixupBoundAnnotations();
-                freezeLazyComponent(lowerBound);
-                freezeLazyComponent(upperBound);
+                initializeBounds();
             }
             return lowerBound;
+        }
+
+        /**
+         * Initializes both bounds from the underlying type. A use also gets the annotations written
+         * on the bounds of its declaration, in the declaration's element or in an annotation file,
+         * as a use created from a tree or for an element has them (see {@code
+         * TypeFromTypeTreeVisitor#getTypeVariableFromDeclaration} and {@code TypeVarUseApplier}).
+         * Otherwise the bounds of a use created from a {@link TypeMirror}, such as in a supertype
+         * taken from a class's element, would only be defaulted. A use that {@link
+         * BoundsInitializer} creates inside a bound, such as {@code S} in {@code T extends
+         * Comparable<S>}, is not annotated: its bounds are set eagerly, and annotating them could
+         * create such a use again, without end for an F-bound.
+         */
+        private void initializeBounds() {
+            BoundsInitializer.initializeBounds(this);
+            if (annotatesBoundsFromDeclaration()) {
+                ElementAnnotationApplier.annotateTypeVariableUse(this, atypeFactory);
+            }
+            fixupBoundAnnotations();
+            freezeLazyComponent(lowerBound);
+            freezeLazyComponent(upperBound);
+        }
+
+        /**
+         * Returns true if lazily initializing the bounds of this type variable annotates them from
+         * its declaration (see {@link #initializeBounds}): it is a use, not a declaration or a
+         * captured type variable, and no annotation file is being parsed (the parser annotates the
+         * types it creates).
+         *
+         * @return true if lazily initializing the bounds of this type variable annotates them from
+         *     its declaration
+         */
+        /*package-private*/ boolean annotatesBoundsFromDeclaration() {
+            return !declaration
+                    && !TypesUtils.isCapturedTypeVariable(getUnderlyingType())
+                    && !atypeFactory.isParsingAnnotationFile();
         }
 
         // If the lower bound was not present in underlyingType, then its annotation was defaulted
@@ -2359,17 +2387,15 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
 
         /**
          * Returns the upper bound of the type variable, possibly lazily initializing it. Attention:
-         * If the upper bound is lazily initialized, it will not contain any annotations! Callers of
-         * the method have to make sure that an AnnotatedTypeFactory first processed the bound.
+         * If the upper bound is lazily initialized, it contains only the annotations written on the
+         * declaration's bound, not the defaults! Callers of the method have to make sure that an
+         * AnnotatedTypeFactory first processed the bound.
          *
          * @return the upper bound type of this type variable
          */
         public AnnotatedTypeMirror getUpperBound() {
             if (upperBound == null) { // lazy init
-                BoundsInitializer.initializeBounds(this);
-                fixupBoundAnnotations();
-                freezeLazyComponent(upperBound);
-                freezeLazyComponent(lowerBound);
+                initializeBounds();
             }
             return upperBound;
         }
@@ -2990,6 +3016,19 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         /**
          * {@inheritDoc}
          *
+         * <p>The erasure of an intersection type {@code A & B} is {@code |A|}, the erasure of its
+         * first bound.
+         *
+         * @return the erasure of the first bound of this intersection type
+         */
+        @Override
+        public AnnotatedTypeMirror getErased() {
+            return getBounds().get(0).getErased();
+        }
+
+        /**
+         * {@inheritDoc}
+         *
          * <p>This returns the same types as {@link #getBounds()}.
          *
          * @return the direct super types of this
@@ -3055,17 +3094,15 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          * variable's own intersection upper bound, only after each bound has already been
          * independently defaulted, so the combining hook sees every bound's real qualifier; calling
          * it any earlier for that position would see only bounds' explicit annotations, since
-         * defaulting has not run yet, exactly like the intersection cast target case below. A type
-         * variable's own intersection upper bound is summarized only when the enclosing {@code
-         * AnnotatedTypeFactory} runs {@code QualifierDefaults}; one that does not (there is one in
-         * this repository, used only for debugging output) leaves it unsummarized.
+         * defaulting has not run yet. A type variable's own intersection upper bound is summarized
+         * only when the enclosing {@code AnnotatedTypeFactory} runs {@code QualifierDefaults}; one
+         * that does not (there is one in this repository, used only for debugging output) leaves it
+         * unsummarized.
          *
-         * <p>An intersection cast target's construction also calls this method, but before
-         * defaulting, so only explicit annotations are seen there; a hierarchy no bound constrains
-         * explicitly is simply left out of the summary, because a cast target's remaining
-         * hierarchies are instead filled from the cast operand by {@code
-         * PropagationTreeAnnotator#visitTypeCast}, not by {@code QualifierDefaults}. See {@code
-         * framework/tests/lubglb/IntersectionBoundDefaulting.java}.
+         * <p>For an intersection cast target, {@code PropagationTreeAnnotator#visitTypeCast} calls
+         * this method, after it gave each bound the cast operand's qualifier in every hierarchy in
+         * which that bound has no written qualifier, as for the target of a cast to a
+         * non-intersection type. See {@code framework/tests/lubglb/IntersectionCastBounds.java}.
          */
         public void summarizeBounds() {
             QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
@@ -3273,20 +3310,6 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      */
     public List<? extends AnnotatedTypeMirror> directSupertypes() {
         return SupertypeFinder.directSupertypes(this);
-    }
-
-    /**
-     * Returns true if this type has a primary annotation in the same hierarchy as {@code
-     * annotation}.
-     *
-     * @param annotation the qualifier hierarchy to check for
-     * @return true iff this type has a primary annotation in the same hierarchy as {@code
-     *     annotation}.
-     * @deprecated use {@link #hasAnnotationInHierarchy(AnnotationMirror)}
-     */
-    @Deprecated // 2023-06-15
-    public boolean isAnnotatedInHierarchy(AnnotationMirror annotation) {
-        return hasAnnotationInHierarchy(annotation);
     }
 
     /** An ERROR TypeKind was found. */

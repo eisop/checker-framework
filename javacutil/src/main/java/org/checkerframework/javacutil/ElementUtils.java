@@ -75,6 +75,15 @@ public class ElementUtils {
     private static final Map<Element, @CanonicalName @Interned String> qualifiedNameCache =
             Collections.synchronizedMap(new WeakHashMap<>());
 
+    /**
+     * Cache mapping a class's source file object to whether it is a source file being compiled. See
+     * {@link #isElementFromSourceCodeImpl}: the answer depends only on the file object, and
+     * computing it constructs a {@link java.net.URI}, which is expensive relative to the frequent
+     * calls.
+     */
+    private static final Map<JavaFileObject, Boolean> isCompiledSourceFileCache =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
     /** The value of Flags.COMPACT_RECORD_CONSTRUCTOR which does not exist in Java 9 or 11. */
     private static final long Flags_COMPACT_RECORD_CONSTRUCTOR = 1L << 51;
 
@@ -370,14 +379,26 @@ public class ElementUtils {
     /**
      * Returns a user-friendly name for the given method, which includes the name of the enclosing
      * type. Does not return {@code "<init>"} or {@code "<clinit>"} as
-     * ExecutableElement.getSimpleName() does.
+     * ExecutableElement.getSimpleName() does. For a member of an anonymous class, which has no
+     * name, the enclosing type is described as {@code "anonymous "} followed by the simple name of
+     * its supertype.
      *
      * @param element a method declaration
      * @return a user-friendly name for the method
      */
     public static CharSequence getSimpleDescription(ExecutableElement element) {
-        String enclosingTypeName =
-                ((TypeElement) element.getEnclosingElement()).getSimpleName().toString();
+        TypeElement enclosingType = (TypeElement) element.getEnclosingElement();
+        String enclosingTypeName = enclosingType.getSimpleName().toString();
+        if (enclosingTypeName.isEmpty()) {
+            List<? extends TypeMirror> interfaces = enclosingType.getInterfaces();
+            TypeMirror supertype =
+                    interfaces.isEmpty() ? enclosingType.getSuperclass() : interfaces.get(0);
+            enclosingTypeName =
+                    "anonymous "
+                            + (supertype.getKind() == TypeKind.DECLARED
+                                    ? ((DeclaredType) supertype).asElement().getSimpleName()
+                                    : supertype);
+        }
         Name methodName = element.getSimpleName();
         switch (methodName.toString()) {
             case "<init>":
@@ -459,9 +480,19 @@ public class ElementUtils {
         // This is a bit of a hack to avoid treating JDK as source files. JDK files' toUri() method
         // returns just the name of the file (e.g. "Object.java"), but any file actually being
         // compiled returns a file URI to the source file.
-        return symbol.sourcefile != null
-                && symbol.sourcefile.getKind() == JavaFileObject.Kind.SOURCE
-                && symbol.sourcefile.toUri().toString().startsWith("file:");
+        JavaFileObject sourcefile = symbol.sourcefile;
+        if (sourcefile == null) {
+            return false;
+        }
+        Boolean cached = isCompiledSourceFileCache.get(sourcefile);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result =
+                sourcefile.getKind() == JavaFileObject.Kind.SOURCE
+                        && sourcefile.toUri().toString().startsWith("file:");
+        isCompiledSourceFileCache.put(sourcefile, result);
+        return result;
     }
 
     /**
@@ -609,12 +640,15 @@ public class ElementUtils {
      *
      * @param element the element to test
      * @return true if {@code element} is "com.sun.tools.javac.comp.Resolve$SymbolNotFoundError"
+     * @deprecated This method is unused and will be removed. Its name is misleading: it returns
+     *     false for every erroneous element except a {@code SymbolNotFoundError}.
      */
+    @Deprecated // 2026-11-12
     public static boolean isError(Element element) {
-        // TODO: Class.getName() is not documented to be interned. Either use equals() or find a
-        // better way to check this.
+        // The JVM interns class names, as the annotated JDK's @Interned on Class.getName() records,
+        // so == is correct; the Interning Checker reports equals() here as unnecessary.
         return element.getClass().getName()
-                == "com.sun.tools.javac.comp.Resolve$SymbolNotFoundError"; // interned
+                == "com.sun.tools.javac.comp.Resolve$SymbolNotFoundError";
     }
 
     /**
@@ -643,6 +677,37 @@ public class ElementUtils {
             }
         }
         return element.getKind() == ElementKind.METHOD && !ElementUtils.isStatic(element);
+    }
+
+    /**
+     * Returns the class in which a simple name of the member class {@code memberClass}, used in the
+     * body of {@code scope}, is found, as javac determines it: the innermost class among {@code
+     * scope} and its lexically enclosing classes that is the class that declares {@code
+     * memberClass} or a subclass of it. Like javac, this also applies to a private member class or
+     * one without an access modifier, which a subclass does not inherit: the enclosing instance of
+     * such a member class is still that of the innermost such class. For a name in the header of a
+     * class, pass the class that encloses it, as the members of a class are not in scope in its
+     * header.
+     *
+     * @param scope the class in whose body the simple name is used
+     * @param memberClass a member class
+     * @return the class in which a simple name of {@code memberClass} is found, or null if there is
+     *     none
+     */
+    public static @Nullable TypeElement findClassWithMember(
+            TypeElement scope, TypeElement memberClass) {
+        Element declaring = memberClass.getEnclosingElement();
+        for (TypeElement outer = scope; outer != null; outer = strictEnclosingTypeElement(outer)) {
+            if (outer.equals(declaring)) {
+                return outer;
+            }
+            for (TypeElement sup = getSuperClass(outer); sup != null; sup = getSuperClass(sup)) {
+                if (sup.equals(declaring)) {
+                    return outer;
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -943,7 +1008,35 @@ public class ElementUtils {
      * @return true if the element is a binding variable
      */
     public static boolean isBindingVariable(Element element) {
-        return SystemUtil.jreVersion >= 16 && "BINDING_VARIABLE".equals(element.getKind().name());
+        return element.getKind() == BINDING_VARIABLE_KIND;
+    }
+
+    /**
+     * {@code ElementKind.BINDING_VARIABLE} on JDK 16 or later, otherwise null. JDK 14 and 15 have
+     * the constant for a preview feature, which {@link #isBindingVariable} does not recognize.
+     */
+    private static final @Nullable ElementKind BINDING_VARIABLE_KIND =
+            SystemUtil.jreVersion >= 16 ? elementKind("BINDING_VARIABLE") : null;
+
+    /**
+     * {@code ElementKind.RECORD}, or null on a JDK whose {@code ElementKind} has no such constant.
+     */
+    private static final @Nullable ElementKind RECORD_KIND = elementKind("RECORD");
+
+    /**
+     * Returns the {@code ElementKind} constant with the given name, or null on a JDK whose {@code
+     * ElementKind} has no such constant. Constants added after JDK 8 cannot be named directly,
+     * since the code is compiled for JDK 8.
+     *
+     * @param name the name of the constant
+     * @return the constant, or null if it does not exist
+     */
+    private static @Nullable ElementKind elementKind(String name) {
+        try {
+            return ElementKind.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
@@ -1121,9 +1214,154 @@ public class ElementUtils {
      * @param e1 an element
      * @param e2 an element
      * @return true if the two elements are in the same class
+     * @deprecated This method is unused and will be removed.
      */
+    @Deprecated // 2026-11-12
     public static boolean inSameClass(Element e1, Element e2) {
         return e1.getEnclosingElement().equals(e2.getEnclosingElement());
+    }
+
+    /**
+     * Returns true if {@code member} is a member of {@code type}: {@code type} declares it, or
+     * inherits it from a supertype (JLS 8.2, 8.3, 8.4.8, 8.5, 9.2).
+     *
+     * <ul>
+     *   <li>Constructors and initializers are not members.
+     *   <li>A private member is not inherited.
+     *   <li>A member with package access is inherited only through classes in its package.
+     *   <li>A static method of an interface is not inherited.
+     *   <li>A field or member class is not inherited through a class that declares a field or
+     *       member class of the same name, which hides it.
+     *   <li>An interface has a member for each public instance method of {@code Object}.
+     * </ul>
+     *
+     * <p>A method is assumed not to be overridden or hidden on the way to {@code type}; this holds
+     * for the method that javac resolves for a use of a method name in {@code type}.
+     *
+     * @param member a field, method, or member class
+     * @param type a class or interface
+     * @return true if {@code member} is declared in or inherited by {@code type}
+     */
+    public static boolean isMemberOf(Element member, TypeElement type) {
+        ElementKind kind = member.getKind();
+        if (kind == ElementKind.CONSTRUCTOR
+                || kind == ElementKind.STATIC_INIT
+                || kind == ElementKind.INSTANCE_INIT) {
+            return false;
+        }
+        TypeElement declaringType = strictEnclosingTypeElement(member);
+        if (declaringType == null) {
+            return false;
+        }
+        if (type.equals(declaringType)) {
+            return true;
+        }
+        Set<Modifier> modifiers = member.getModifiers();
+        if (modifiers.contains(Modifier.PRIVATE)) {
+            return false;
+        }
+        boolean declaredInInterface = declaringType.getKind().isInterface();
+        if (declaredInInterface
+                && kind == ElementKind.METHOD
+                && modifiers.contains(Modifier.STATIC)) {
+            return false;
+        }
+        if (type.getKind().isInterface() && isObject(declaringType)) {
+            return kind == ElementKind.METHOD
+                    && modifiers.contains(Modifier.PUBLIC)
+                    && !modifiers.contains(Modifier.STATIC);
+        }
+        boolean packageAccess =
+                !modifiers.contains(Modifier.PUBLIC)
+                        && !modifiers.contains(Modifier.PROTECTED)
+                        && !declaredInInterface;
+        return inheritsFrom(
+                type,
+                declaringType,
+                member,
+                packageAccess ? enclosingPackage(declaringType) : null);
+    }
+
+    /**
+     * Returns true if {@code type} is {@code supertype}, or inherits {@code member} from it: it is
+     * a subtype of {@code supertype} through classes and interfaces that are all in {@code pkg}, if
+     * it is non-null, and none of which, other than {@code supertype}, hides {@code member}.
+     *
+     * @param type a class or interface
+     * @param supertype the class or interface that declares {@code member}
+     * @param member a field, method, or member class of {@code supertype}
+     * @param pkg the package that every type between {@code type} and {@code supertype} must be in,
+     *     or null
+     * @return true if {@code type} is {@code supertype} or inherits {@code member} from it
+     */
+    private static boolean inheritsFrom(
+            TypeElement type, TypeElement supertype, Element member, @Nullable PackageElement pkg) {
+        if (type.equals(supertype)) {
+            return true;
+        }
+        if (pkg != null && !enclosingPackage(type).equals(pkg)) {
+            return false;
+        }
+        if (hides(type, member)) {
+            return false;
+        }
+        if (inheritsFromDirectSupertype(type.getSuperclass(), supertype, member, pkg)) {
+            return true;
+        }
+        for (TypeMirror directSupertype : type.getInterfaces()) {
+            if (inheritsFromDirectSupertype(directSupertype, supertype, member, pkg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if {@code directSupertype} is a declared type whose element {@link #inheritsFrom
+     * inherits} {@code member} from {@code supertype}.
+     *
+     * @param directSupertype a direct supertype of a class or interface; may be of kind {@code
+     *     NONE}
+     * @param supertype the class or interface that declares {@code member}
+     * @param member a field, method, or member class of {@code supertype}
+     * @param pkg the package that every type between {@code directSupertype} and {@code supertype}
+     *     must be in, or null
+     * @return true if {@code directSupertype} inherits {@code member} from {@code supertype}
+     */
+    private static boolean inheritsFromDirectSupertype(
+            TypeMirror directSupertype,
+            TypeElement supertype,
+            Element member,
+            @Nullable PackageElement pkg) {
+        return directSupertype.getKind() == TypeKind.DECLARED
+                && inheritsFrom(
+                        (TypeElement) ((DeclaredType) directSupertype).asElement(),
+                        supertype,
+                        member,
+                        pkg);
+    }
+
+    /**
+     * Returns true if {@code type} declares a field or member class of the same name as {@code
+     * member}, which is a field or member class, respectively.
+     *
+     * @param type a class or interface
+     * @param member a field, method, or member class of a supertype of {@code type}
+     * @return true if {@code type} hides {@code member}
+     */
+    private static boolean hides(TypeElement type, Element member) {
+        boolean isField = member.getKind().isField();
+        if (!isField && !(member instanceof TypeElement)) {
+            return false;
+        }
+        Name name = member.getSimpleName();
+        for (Element enclosed : type.getEnclosedElements()) {
+            if ((isField ? enclosed.getKind().isField() : enclosed instanceof TypeElement)
+                    && enclosed.getSimpleName() == name) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1134,8 +1372,7 @@ public class ElementUtils {
      * @return whether the element is of the kind RECORD
      */
     public static boolean isRecordElement(Element elt) {
-        ElementKind kind = elt.getKind();
-        return kind.name().equals("RECORD");
+        return elt.getKind() == RECORD_KIND;
     }
 
     /**

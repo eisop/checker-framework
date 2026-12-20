@@ -1,0 +1,3 @@
+MethodRefOnlyUses.java:26:33: compiler.err.proc.messager: (contracts.precondition.methodref.invalid)
+MethodRefOnlyUses.java:27:46: compiler.err.proc.messager: (contracts.precondition.not.satisfied)
+2 errors

@@ -11,15 +11,18 @@ import org.checkerframework.checker.nullness.qual.PolyKeyFor;
 import org.checkerframework.checker.nullness.qual.UnknownKeyFor;
 import org.checkerframework.checker.signature.qual.CanonicalName;
 import org.checkerframework.common.basetype.BaseTypeChecker;
+import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.dataflow.util.NodeUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
+import org.checkerframework.framework.flow.CFAbstractAnalysis.FieldInitialValue;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.SubtypeIsSupersetQualifierHierarchy;
@@ -36,12 +39,16 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Parameterizable;
+import javax.lang.model.element.TypeParameterElement;
 
+/** The annotated type factory for the Key For Checker. */
 public class KeyForAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
                 KeyForValue, KeyForStore, KeyForTransfer, KeyForAnalysis> {
@@ -83,6 +90,9 @@ public class KeyForAnnotatedTypeFactory
      */
     private final boolean assumeKeyFor;
 
+    /** Decides whether the dataflow analysis of a method can refine any type. */
+    private final KeyForFlowRefinementSources flowRefinementSources;
+
     /**
      * Creates a new KeyForAnnotatedTypeFactory.
      *
@@ -93,6 +103,7 @@ public class KeyForAnnotatedTypeFactory
         super(checker, true);
 
         assumeKeyFor = checker.hasOption("assumeKeyFor");
+        flowRefinementSources = new KeyForFlowRefinementSources(this);
 
         // Add compatibility annotations:
         addAliasedTypeAnnotation(
@@ -106,6 +117,42 @@ public class KeyForAnnotatedTypeFactory
         // sideEffectsUnrefineAliases = true;
 
         this.postInit();
+    }
+
+    @Override
+    protected boolean isFlowAnalysisRedundant(
+            CFGMethod method, List<FieldInitialValue<KeyForValue>> fieldValues) {
+        return flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues)
+                && !hasKeyForLowerBound(TreeUtils.elementFromDeclaration(method.getMethod()));
+    }
+
+    /**
+     * Returns true if a type parameter of {@code method} or of a class or method that encloses it
+     * has a lower bound other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>} or
+     * {@code class C<@KeyFor("m") T>}. A local variable whose type is such a type variable has the
+     * lower bound of the type variable only through the dataflow analysis; without it, the local
+     * variable has the default {@code @UnknownKeyFor}.
+     *
+     * @param method a method
+     * @return true if a type parameter of {@code method} or of a class or method that encloses it
+     *     has a lower bound other than {@code @UnknownKeyFor}
+     */
+    private boolean hasKeyForLowerBound(ExecutableElement method) {
+        for (Element e = method; e != null; e = e.getEnclosingElement()) {
+            if (!(e instanceof Parameterizable)) {
+                continue;
+            }
+            for (TypeParameterElement typeParameter : ((Parameterizable) e).getTypeParameters()) {
+                AnnotatedTypeVariable typeVariable =
+                        (AnnotatedTypeVariable) getAnnotatedType(typeParameter);
+                AnnotationMirror lowerBound =
+                        typeVariable.getLowerBound().getAnnotationInHierarchy(UNKNOWNKEYFOR);
+                if (lowerBound != null && !AnnotationUtils.areSame(lowerBound, UNKNOWNKEYFOR)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override
@@ -204,32 +251,62 @@ public class KeyForAnnotatedTypeFactory
                 getSupportedTypeQualifiers(), processingEnv, KeyForAnnotatedTypeFactory.this);
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.containsKey}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.get}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.put}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapPut, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.containsKey}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Node node) {
         return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.get}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.put}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Node node) {
         return NodeUtils.isMethodInvocation(node, mapPut, getProcessingEnv());
     }
@@ -280,14 +357,16 @@ public class KeyForAnnotatedTypeFactory
             if (!hasDependentAnnotations()) {
                 return;
             }
-            Element methodElt = TreeUtils.elementFromUse(methodInvocationTree);
+            ExecutableElement methodElt = TreeUtils.elementFromUse(methodInvocationTree);
 
             // The annotations on `declaredMethodType` will be copied to `methodType`.
             AnnotatedExecutableType declaredMethodType =
-                    (AnnotatedExecutableType) atypeFactory.getAnnotatedType(methodElt);
+                    atypeFactory.getFrozenAnnotatedType(methodElt);
             if (!hasDependentType(declaredMethodType)) {
                 return;
             }
+            // convertAnnotatedTypeMirror modifies the type.
+            declaredMethodType = declaredMethodType.deepCopy();
 
             StringToJavaExpression stringToJavaExpr;
             stringToJavaExpr =
@@ -307,7 +386,7 @@ public class KeyForAnnotatedTypeFactory
                     };
 
             convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
-            this.viewpointAdaptedCopier.visit(declaredMethodType, methodType);
+            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }
     }

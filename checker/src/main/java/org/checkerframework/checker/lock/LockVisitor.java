@@ -5,9 +5,13 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayAccessTree;
 import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -15,6 +19,7 @@ import com.sun.source.tree.SynchronizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.lock.LockAnnotatedTypeFactory.SideEffectAnnotation;
@@ -29,11 +34,12 @@ import org.checkerframework.checker.lock.qual.LockHeld;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.common.basetype.BaseTypeVisitor;
+import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
+import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
-import org.checkerframework.dataflow.qual.Deterministic;
-import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractValue;
 import org.checkerframework.framework.type.AnnotatedTypeFactory.ParameterizedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -44,8 +50,10 @@ import org.checkerframework.framework.util.dependenttypes.DependentTypesError;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypeSystemError;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
@@ -64,6 +72,9 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
@@ -310,7 +321,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
             if (guardSatisfied != null) {
                 ExpressionTree receiverTree = TreeUtils.getReceiverTree(methodInvocationTree);
                 if (receiverTree == null) {
-                    checkLockOfImplicitThis(methodInvocationTree, effectiveGb);
+                    checkLockOfImplicitThis(methodInvocationTree, methodCallReceiver);
                 } else {
                     checkLock(receiverTree, effectiveGb);
                 }
@@ -319,6 +330,272 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         }
 
         return false;
+    }
+
+    /**
+     * Skips the receiver subtype check of a method reference to a method with a
+     * {@code @GuardSatisfied} receiver, such as {@code Object::getClass}, if the receiver it is
+     * invoked with is {@code @GuardedBy({})}. The function can be invoked at any time, when it is
+     * not known which locks are held, so a receiver that is guarded by a lock is still rejected.
+     *
+     * @param tree the method reference
+     * @param receiverDecl the type of the receiver of the referenced method
+     * @param receiverArg the type of the receiver that the referenced method is invoked with
+     * @return true if the receiver subtype check can be skipped
+     */
+    @Override
+    protected boolean skipMethodReferenceReceiverSubtypeCheck(
+            MemberReferenceTree tree,
+            AnnotatedTypeMirror receiverDecl,
+            AnnotatedTypeMirror receiverArg) {
+        AnnotationMirror declGb =
+                receiverDecl.getAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        if (declGb == null || !atypeFactory.areSameByClass(declGb, checkerGuardSatisfiedClass)) {
+            return false;
+        }
+        AnnotationMirror argGb =
+                receiverArg.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        return AnnotationUtils.areSame(argGb, atypeFactory.GUARDEDBY);
+    }
+
+    /**
+     * Checks that the receiver that a method reference binds, as in {@code expr::m}, is not
+     * {@code @GuardSatisfied}, because the function can be invoked after the locks that guard the
+     * receiver are released. That the referenced method has no precondition, such as
+     * {@code @Holding}, is checked by {@link BaseTypeVisitor}, because the function can be invoked
+     * when the lock is not held.
+     */
+    @Override
+    public Void visitMemberReference(MemberReferenceTree tree, Void p) {
+        AnnotatedTypeMirror boundReceiver;
+        switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
+            case BOUND:
+                boundReceiver = atypeFactory.getAnnotatedType(tree.getQualifierExpression());
+                break;
+            case SUPER:
+                boundReceiver = atypeFactory.getSelfType(tree);
+                break;
+            default:
+                boundReceiver = null;
+                break;
+        }
+        if (isGuardSatisfied(boundReceiver)) {
+            checker.reportError(
+                    tree.getQualifierExpression(),
+                    "guardsatisfied.capture.disallowed",
+                    tree.getQualifierExpression());
+        }
+
+        return super.visitMemberReference(tree, p);
+    }
+
+    /**
+     * Returns true if the given type is {@code @GuardSatisfied}.
+     *
+     * @param type a type, or null
+     * @return true if the given type is {@code @GuardSatisfied}
+     */
+    private boolean isGuardSatisfied(@Nullable AnnotatedTypeMirror type) {
+        if (type == null) {
+            return false;
+        }
+        AnnotationMirror gb = type.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        return gb != null && atypeFactory.areSameByClass(gb, checkerGuardSatisfiedClass);
+    }
+
+    /**
+     * Reports an error if {@code tree} is a use of a {@code @GuardSatisfied} reference that a
+     * lambda expression or a local or anonymous class captures: a local variable or formal
+     * parameter that is declared outside of it, or the receiver of the method that encloses it,
+     * whether the receiver is used as {@code this}, as {@code super}, or implicitly. The lambda
+     * body or the class body can be executed after the locks that guard the value are released.
+     * {@link #checkGuardSatisfiedCaptureOfQualifiedThis} checks a use of the receiver as {@code
+     * Outer.this}.
+     *
+     * @param tree an identifier
+     */
+    @SuppressWarnings("interning:not.interned") // AST node comparison
+    private void checkGuardSatisfiedCapture(IdentifierTree tree) {
+        Tree parent = getCurrentPath().getParentPath().getLeaf();
+        if (parent instanceof MemberReferenceTree
+                && ((MemberReferenceTree) parent).getQualifierExpression() == tree) {
+            // visitMemberReference reports a @GuardSatisfied receiver that a method reference
+            // binds, also in a lambda expression.
+            return;
+        }
+        Element element = TreeUtils.elementFromUse(tree);
+        if (!(element instanceof VariableElement || element instanceof ExecutableElement)) {
+            return;
+        }
+        boolean isLocalVariable =
+                element instanceof VariableElement && !element.getKind().isField();
+        if (!isLocalVariable && ElementUtils.isStatic(element)) {
+            return;
+        }
+
+        // The innermost lambda expression, method, or class that encloses the use.
+        Tree enclosing = null;
+        for (TreePath path = getCurrentPath().getParentPath();
+                path != null;
+                path = path.getParentPath()) {
+            Tree leaf = path.getLeaf();
+            if (leaf instanceof LambdaExpressionTree
+                    || leaf instanceof MethodTree
+                    || leaf instanceof ClassTree) {
+                enclosing = leaf;
+                break;
+            }
+        }
+        if (enclosing == null) {
+            return;
+        }
+
+        boolean captured;
+        if (isLocalVariable) {
+            // The variable is in scope at the use, so it is declared either in `enclosing` or
+            // before it; in the latter case, the lambda expression or class captures it.
+            captured =
+                    ((Symbol.VarSymbol) element).pos < TreeUtils.getStartPosition(enclosing)
+                            && isGuardSatisfied(atypeFactory.getAnnotatedType(tree));
+        } else {
+            // `this`, `super`, or a member that is accessed through an implicit `this`.
+            AnnotatedTypeMirror receiver =
+                    InternalUtils.isThisName(tree.getName())
+                                    || InternalUtils.isSuperName(tree.getName())
+                            ? atypeFactory.getSelfType(tree)
+                            : atypeFactory.getReceiverType(tree);
+            TypeElement receiverElt = TypesUtils.getTypeElement(receiver.getUnderlyingType());
+            captured =
+                    isGuardSatisfied(receiver)
+                            && receiverElt != null
+                            && isThisCaptured(receiverElt);
+        }
+        if (captured) {
+            checker.reportError(
+                    tree, "guardsatisfied.capture.disallowed", isLocalVariable ? tree : "this");
+        }
+    }
+
+    /**
+     * Reports an error if {@code tree} is a use of a {@code @GuardSatisfied} receiver as {@code
+     * Outer.this} or {@code Outer.super} that a lambda expression or a local or anonymous class
+     * captures.
+     *
+     * @param tree a member select
+     * @see #checkGuardSatisfiedCapture
+     */
+    @SuppressWarnings("interning:not.interned") // AST node comparison
+    private void checkGuardSatisfiedCaptureOfQualifiedThis(MemberSelectTree tree) {
+        TypeElement thisClass = qualifiedThisClass(tree);
+        if (thisClass == null) {
+            return;
+        }
+        Tree parent = getCurrentPath().getParentPath().getLeaf();
+        if (parent instanceof MemberReferenceTree
+                && ((MemberReferenceTree) parent).getQualifierExpression() == tree) {
+            // visitMemberReference reports a @GuardSatisfied receiver that a method reference
+            // binds.
+            return;
+        }
+        if (isGuardSatisfied(atypeFactory.getAnnotatedType(tree)) && isThisCaptured(thisClass)) {
+            checker.reportError(tree, "guardsatisfied.capture.disallowed", tree);
+        }
+    }
+
+    /**
+     * If {@code tree} is {@code C.this} or {@code C.super} for a class {@code C}, returns {@code
+     * C}. Such an expression is the instance of {@code C} that is the innermost enclosing instance
+     * of that class, or {@code this} if {@code C} is the class that contains the expression. If
+     * {@code tree} is {@code I.super} for an interface {@code I}, which is {@code this}, returns
+     * the class that contains the current path.
+     *
+     * @param tree a tree in the code at the current path
+     * @return the class whose instance {@code tree} is a qualified {@code this} or {@code super}
+     *     of, or null if {@code tree} is not such an expression
+     */
+    private @Nullable TypeElement qualifiedThisClass(Tree tree) {
+        if (tree instanceof ExpressionTree) {
+            tree = TreeUtils.withoutParens((ExpressionTree) tree);
+        }
+        if (!(tree instanceof MemberSelectTree)) {
+            return null;
+        }
+        MemberSelectTree memberSelect = (MemberSelectTree) tree;
+        if (!InternalUtils.isThisName(memberSelect.getIdentifier())
+                && !InternalUtils.isSuperName(memberSelect.getIdentifier())) {
+            return null;
+        }
+        Element qualifier = TreeUtils.elementFromTree(memberSelect.getExpression());
+        if (qualifier == null) {
+            return null;
+        } else if (qualifier.getKind().isClass()) {
+            return (TypeElement) qualifier;
+        } else if (qualifier.getKind().isInterface()) {
+            ClassTree enclosingClass = TreePathUtil.enclosingClass(getCurrentPath());
+            return enclosingClass == null ? null : TreeUtils.elementFromDeclaration(enclosingClass);
+        } else {
+            return null;
+        }
+    }
+
+    /**
+     * Returns true if the code at the current path is in a lambda expression or in a local or
+     * anonymous class that captures the instance of {@code thisClass} that the code can refer to:
+     * the value of {@code this} in the method, constructor, or initializer of {@code thisClass}
+     * that contains the lambda expression or the declaration of the class.
+     *
+     * @param thisClass a class that encloses the current path
+     * @return true if a lambda expression or a local or anonymous class captures the instance of
+     *     {@code thisClass} that the code at the current path can refer to
+     */
+    private boolean isThisCaptured(TypeElement thisClass) {
+        for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+            Tree leaf = path.getLeaf();
+            if (leaf instanceof LambdaExpressionTree) {
+                return true;
+            } else if (leaf instanceof ClassTree) {
+                TypeElement classElt = TreeUtils.elementFromDeclaration((ClassTree) leaf);
+                if (classElt.equals(thisClass)) {
+                    return false;
+                } else if (classElt.getNestingKind() != NestingKind.MEMBER) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the path to the declaration of the local or anonymous class through which the code at
+     * the current path refers to an instance of {@code thisClass}: the class that is declared in a
+     * method, constructor, or initializer of {@code thisClass} and that contains the current path.
+     * The instance is then the value of {@code this} where that class is declared, and the
+     * expressions in its type are relative to that location; see {@link
+     * LockAnnotatedTypeFactory#getSelfType(Tree)}.
+     *
+     * @param thisClass a class
+     * @return the path to the declaration of the local or anonymous class whose enclosing instance
+     *     is the instance of {@code thisClass}, or null if the current path is not in such a class
+     */
+    private @Nullable TreePath pathToLocalClassIn(TypeElement thisClass) {
+        TreePath inner = null;
+        for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+            Tree leaf = path.getLeaf();
+            if (!(leaf instanceof ClassTree)) {
+                continue;
+            }
+            TypeElement classElt = TreeUtils.elementFromDeclaration((ClassTree) leaf);
+            if (classElt.equals(thisClass)) {
+                if (inner == null) {
+                    return null;
+                }
+                TypeElement innerElt =
+                        TreeUtils.elementFromDeclaration((ClassTree) inner.getLeaf());
+                return innerElt.getNestingKind() == NestingKind.MEMBER ? null : inner;
+            }
+            inner = path;
+        }
+        return null;
     }
 
     @Override
@@ -337,7 +614,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
 
     @Override
     protected void checkConstructorResult(
-            AnnotatedExecutableType constructorType, ExecutableElement constructorElement) {
+            AnnotatedExecutableType constructorType, MethodTree constructorTree) {
         // Newly created objects are guarded by nothing, so allow @GuardedBy({}) on constructor
         // results.
         AnnotationMirror anno =
@@ -346,7 +623,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                         .getAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
         if (AnnotationUtils.areSame(anno, atypeFactory.GUARDEDBYUNKNOWN)
                 || AnnotationUtils.areSame(anno, atypeFactory.GUARDEDBYBOTTOM)) {
-            checker.reportWarning(constructorElement, "inconsistent.constructor.type", anno, null);
+            checker.reportWarning(constructorTree, "inconsistent.constructor.type", anno, null);
         }
     }
 
@@ -425,6 +702,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
 
     @Override
     public Void visitMemberSelect(MemberSelectTree tree, Void p) {
+        checkGuardSatisfiedCaptureOfQualifiedThis(tree);
         if (TreeUtils.isFieldAccess(tree)) {
             AnnotatedTypeMirror atmOfReceiver = atypeFactory.getAnnotatedType(tree.getExpression());
             // The atmOfReceiver for "void.class" is TypeKind.VOID, which isn't annotated so avoid
@@ -523,6 +801,37 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 atmOfReceiver.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
         checkLock(tree.getExpression(), gb);
         return super.visitArrayAccess(tree, p);
+    }
+
+    /**
+     * Checks the lock of the expression of an enhanced for loop, which the loop dereferences: it
+     * calls {@code iterator()} on an {@code Iterable} or reads the length and the elements of an
+     * array.
+     */
+    @Override
+    public Void visitEnhancedForLoop(EnhancedForLoopTree tree, Void p) {
+        ExpressionTree iterated = tree.getExpression();
+        AnnotationMirror gb =
+                atypeFactory
+                        .getAnnotatedType(iterated)
+                        .getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
+        checkLock(iterated, gb);
+        return super.visitEnhancedForLoop(tree, p);
+    }
+
+    /**
+     * Does not check the synthetic {@code iterator()} call of an enhanced for loop: {@link
+     * #visitEnhancedForLoop} checks the lock of the loop's expression instead. Checking the call
+     * like an explicit call would require a {@code @GuardSatisfied} receiver on {@code
+     * Iterable.iterator()} and on every override of it.
+     */
+    @Override
+    protected void checkSyntheticMethodInvocation(
+            MethodInvocationNode node, MethodInvocationTree tree) {
+        if (node.getTarget().getMethod().getSimpleName().contentEquals("iterator")) {
+            return;
+        }
+        super.checkSyntheticMethodInvocation(node, tree);
     }
 
     /**
@@ -807,7 +1116,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 TypesUtils.typeFromClass(
                         Lock.class, types, processingEnvironment.getElementUtils());
 
-        if (types.isSubtype(types.erasure(lockExpressionType), lockInterfaceTypeMirror)) {
+        if (TypesUtils.isErasedSubtype(lockExpressionType, lockInterfaceTypeMirror, types)) {
             ensureExpressionIsEffectivelyFinal(lockExpression);
         }
     }
@@ -844,10 +1153,9 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         ensureExpressionIsEffectivelyFinal(synchronizedExpression);
 
         TypeMirror expressionType =
-                types.erasure(
-                        atypeFactory.getAnnotatedType(synchronizedExpression).getUnderlyingType());
+                atypeFactory.getAnnotatedType(synchronizedExpression).getUnderlyingType();
 
-        if (types.isSubtype(expressionType, lockInterfaceTypeMirror)) {
+        if (TypesUtils.isErasedSubtype(expressionType, lockInterfaceTypeMirror, types)) {
             checker.reportError(tree, "explicit.lock.synchronized");
         }
 
@@ -870,13 +1178,13 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
 
     /**
      * Ensures that each variable accessed in an expression is final or effectively final and that
-     * each called method in the expression is @Deterministic. Issues an error otherwise.
-     * Recursively performs this check on method arguments. Only intended to be used on the
-     * expression of a synchronized block.
+     * each called method in the expression is pure (deterministic and side-effect-free). Issues an
+     * error otherwise. Recursively performs this check on method arguments. Only intended to be
+     * used on the expression of a synchronized block.
      *
      * <p>Example: given the expression var1.field1.method1(var2.method2()).field2, var1, var2,
      * field1 and field2 are enforced to be final or effectively final, and method1 and method2 are
-     * enforced to be @Deterministic.
+     * enforced to be pure.
      *
      * @param lockExpressionTree the expression tree of a synchronized block
      * @return true if the check succeeds, false if an error message was issued
@@ -910,14 +1218,14 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                     }
                     return result;
                 case METHOD_INVOCATION:
-                    Element elem = TreeUtils.elementFromUse(tree);
-                    if (atypeFactory.getDeclAnnotationNoAliases(elem, Deterministic.class) == null
-                            && atypeFactory.getDeclAnnotationNoAliases(elem, Pure.class) == null) {
+                    MethodInvocationTree methodInvocationTree = (MethodInvocationTree) tree;
+                    ExecutableElement method = TreeUtils.elementFromUse(methodInvocationTree);
+                    // A deterministic method that is not side-effect-free may change the heap, so
+                    // two evaluations of the call could return different locks.
+                    if (!PurityUtils.isPure(atypeFactory, method)) {
                         checker.reportError(tree, "lock.expression.not.final", lockExpressionTree);
                         return false;
                     }
-
-                    MethodInvocationTree methodInvocationTree = (MethodInvocationTree) tree;
 
                     for (ExpressionTree argTree : methodInvocationTree.getArguments()) {
                         result = ensureExpressionIsEffectivelyFinal(argTree) && result;
@@ -1106,6 +1414,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
     @Override
     @SuppressWarnings("interning:not.interned") // AST node comparison
     public Void visitIdentifier(IdentifierTree tree, Void p) {
+        checkGuardSatisfiedCapture(tree);
         // If the identifier is a field accessed via an implicit this, then check the lock of this.
         // (All other field accesses are checked in visitMemberSelect.)
         if (TreeUtils.isFieldAccess(tree)) {
@@ -1115,11 +1424,17 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
             if ((!(parent instanceof MemberSelectTree)
                             || ((MemberSelectTree) parent).getExpression() == tree)
                     && !ElementUtils.isStatic(TreeUtils.elementFromUse(tree))) {
-                AnnotationMirror guardedBy =
-                        atypeFactory
-                                .getSelfType(tree)
-                                .getAnnotationInHierarchy(atypeFactory.GUARDEDBY);
-                checkLockOfImplicitThis(tree, guardedBy);
+                AnnotatedDeclaredType selfType = atypeFactory.getSelfType(tree);
+                checkLockOfImplicitThis(tree, selfType);
+                // A field of an enclosing class is accessed through an enclosing instance, which
+                // is reached through `this`.
+                AnnotatedTypeMirror receiver = atypeFactory.getReceiverType(tree);
+                if (receiver != null
+                        && !selfType.getUnderlyingType()
+                                .asElement()
+                                .equals(TypesUtils.getTypeElement(receiver.getUnderlyingType()))) {
+                    checkLockOfImplicitThis(tree, receiver);
+                }
             }
         }
         return super.visitIdentifier(tree, p);
@@ -1179,8 +1494,19 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         checkLock(tree, gbAnno);
     }
 
-    private void checkLockOfImplicitThis(Tree tree, AnnotationMirror gbAnno) {
-        checkLockOfThisOrTree(tree, true, gbAnno);
+    /**
+     * Checks the lock of the implicit receiver of the given tree.
+     *
+     * @param tree a tree with an implicit receiver: {@code this} or an enclosing instance
+     * @param receiver the type of the implicit receiver
+     */
+    private void checkLockOfImplicitThis(Tree tree, AnnotatedTypeMirror receiver) {
+        TypeElement thisClass = TypesUtils.getTypeElement(receiver.getUnderlyingType());
+        checkLockOfThisOrTree(
+                tree,
+                true,
+                receiver.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN),
+                thisClass);
     }
 
     /**
@@ -1191,7 +1517,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      * @return true if the check succeeds, false if an error message was issued
      */
     private boolean checkLock(Tree tree, AnnotationMirror gbAnno) {
-        return checkLockOfThisOrTree(tree, false, gbAnno);
+        return checkLockOfThisOrTree(tree, false, gbAnno, qualifiedThisClass(tree));
     }
 
     /**
@@ -1200,10 +1526,15 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      * @param tree a tree whose lock to check
      * @param implicitThis true if checking the lock of the implicit {@code this}
      * @param gbAnno a {@code @GuardedBy} annotation
+     * @param thisClass the class that the checked expression is {@code this} or an enclosing
+     *     instance of, or null if the expression is neither
      * @return true if the check succeeds, false if an error message was issued
      */
     private boolean checkLockOfThisOrTree(
-            Tree tree, boolean implicitThis, AnnotationMirror gbAnno) {
+            Tree tree,
+            boolean implicitThis,
+            AnnotationMirror gbAnno,
+            @Nullable TypeElement thisClass) {
         if (gbAnno == null) {
             throw new TypeSystemError("LockVisitor.checkLock: gbAnno cannot be null");
         }
@@ -1215,7 +1546,18 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
             return true;
         }
 
-        List<LockExpression> expressions = getLockExpressions(implicitThis, gbAnno, tree);
+        // If the lock is checked for the enclosing instance of a local or anonymous class, the
+        // location where that class is declared: the expressions of gbAnno are relative to it.
+        TreePath enclosingInstancePath = null;
+        if (thisClass != null) {
+            TreePath localClassPath = pathToLocalClassIn(thisClass);
+            if (localClassPath != null) {
+                enclosingInstancePath = localClassPath.getParentPath();
+            }
+        }
+
+        List<LockExpression> expressions =
+                getLockExpressions(implicitThis, gbAnno, tree, enclosingInstancePath);
         if (expressions.isEmpty()) {
             return true;
         }
@@ -1231,7 +1573,12 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 checker.reportError(
                         tree, "expression.unparsable.type.invalid", expression.expressionString);
                 result = false;
-            } else if (!isLockHeld(expression.lockExpression, store)) {
+            } else if ((enclosingInstancePath != null
+                            && expression.lockExpression.containsOfClass(ThisReference.class))
+                    || !isLockHeld(expression.lockExpression, store)) {
+                // A store does not distinguish `this` from an enclosing instance. So, in a local
+                // or anonymous class, a lock that is `this` of the enclosing method, or that is
+                // reached through it, is never known to be held.
                 checker.reportError(tree, "lock.not.held", expression.lockExpression.toString());
                 result = false;
             }
@@ -1262,8 +1609,21 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         return lockAnno != null && atypeFactory.areSameByClass(lockAnno, LockHeld.class);
     }
 
+    /**
+     * Returns the lock expressions of a {@code @GuardedBy} annotation.
+     *
+     * @param implicitThis true if the annotation is that of the implicit receiver of {@code tree}
+     * @param gbAnno a {@code @GuardedBy} annotation
+     * @param tree the tree whose type, or whose implicit receiver's type, has the annotation
+     * @param expressionPath the location that the expressions of {@code gbAnno} are relative to, or
+     *     null if it is the current path
+     * @return the lock expressions of {@code gbAnno}
+     */
     private List<LockExpression> getLockExpressions(
-            boolean implicitThis, AnnotationMirror gbAnno, Tree tree) {
+            boolean implicitThis,
+            AnnotationMirror gbAnno,
+            Tree tree,
+            @Nullable TreePath expressionPath) {
 
         List<String> expressions =
                 AnnotationUtils.getElementValueArray(
@@ -1286,20 +1646,21 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         if (implicitThis) {
             self = pseudoReceiver;
         } else if (TreeUtils.isExpressionTree(tree)) {
-            self = JavaExpression.fromTree((ExpressionTree) tree);
+            self = JavaExpression.fromTree((ExpressionTree) tree, enclosingType);
         } else {
             self = new Unknown(tree);
         }
 
+        TreePath path = expressionPath != null ? expressionPath : currentPath;
         return CollectionsPlume.mapList(
-                expression -> parseExpressionString(expression, currentPath, self), expressions);
+                expression -> parseExpressionString(expression, path, self), expressions);
     }
 
     /**
      * Parse a Java expression.
      *
      * @param expression the Java expression
-     * @param path the path to the expression
+     * @param path the location that the expression is relative to
      * @param itself the self expression
      * @return the parsed expression
      */
@@ -1320,7 +1681,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                     lockExpression.lockExpression = itself;
                     if (!atypeFactory.isExpressionEffectivelyFinal(lockExpression.lockExpression)) {
                         checker.reportError(
-                                path.getLeaf(),
+                                getCurrentPath().getLeaf(),
                                 "lock.expression.not.final",
                                 lockExpression.lockExpression);
                     }
@@ -1331,7 +1692,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                                     itself.toString() + "." + remainingExpression, path, checker);
                     if (!atypeFactory.isExpressionEffectivelyFinal(lockExpression.lockExpression)) {
                         checker.reportError(
-                                path.getLeaf(),
+                                getCurrentPath().getLeaf(),
                                 "lock.expression.not.final",
                                 lockExpression.lockExpression);
                     }

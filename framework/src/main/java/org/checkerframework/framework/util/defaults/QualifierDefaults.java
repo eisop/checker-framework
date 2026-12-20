@@ -56,6 +56,7 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 
@@ -197,14 +198,15 @@ public class QualifierDefaults {
             new IdentityHashMap<>();
 
     /**
-     * Defaults added via {@link #addElementDefault}, tracked separately from the {@link
-     * #elementDefaults} memoization cache so that {@link #defaultsAtDirect} can treat a
-     * programmatically-added default as part of an element's own direct contribution -- the same
-     * way it treats a written {@code @DefaultQualifier} -- rather than it being visible only
-     * through {@link #elementDefaults}, which {@link #propagatingDefaultsAt} does not consult (see
-     * that method). Without this, a default added on a package would apply to that package's own
-     * elements but silently fail to reach any of its subpackages, and adding a default on any
-     * element would bypass written annotations and parent defaults.
+     * Defaults added via {@link #addElementDefault} and {@link #addPackageDefault}, tracked
+     * separately from the {@link #elementDefaults} memoization cache so that {@link
+     * #defaultsAtDirect} can treat a programmatically-added default as part of an element's own
+     * direct contribution -- the same way it treats a written {@code @DefaultQualifier} -- rather
+     * than it being visible only through {@link #elementDefaults}, which {@link
+     * #propagatingDefaultsAt} does not consult (see that method). Without this, a default added on
+     * a package would apply to that package's own elements but silently fail to reach any of its
+     * subpackages, and adding a default on any element would bypass written annotations and parent
+     * defaults.
      */
     private final IdentityHashMap<Element, DefaultSet> programmaticElementDefaults =
             new IdentityHashMap<>();
@@ -482,7 +484,7 @@ public class QualifierDefaults {
                 if (conflictsWithExistingDefaults(defaults, qualifier, location)) {
                     continue;
                 }
-                addUncheckedCodeDefault(mode, qualifier, location, true);
+                addUncheckedCodeDefault(mode, qualifier, location);
             }
         }
     }
@@ -510,8 +512,8 @@ public class QualifierDefaults {
 
     /**
      * Returns true if {@code anno} may be applied at {@code location} as a programmatic default
-     * (e.g., via {@link #addCheckedCodeDefault}, {@link #addUncheckedCodeDefault}, or {@link
-     * #addElementDefault}).
+     * (e.g., via {@link #addCheckedCodeDefault}, {@link #addUncheckedCodeDefault}, {@link
+     * #addElementDefault}, or {@link #addPackageDefault}).
      *
      * <p>If {@code anno} carries a {@link ProgrammaticDefaultLocations} meta-annotation, its
      * locations are checked. Otherwise, falls back to {@link #permittedAtLocation(AnnotationMirror,
@@ -603,37 +605,44 @@ public class QualifierDefaults {
     }
 
     /**
-     * Adds a default annotation. A programmer may override this by writing the @DefaultQualifier
-     * annotation on an element.
+     * Adds a default annotation for checked code. A programmer may override this by writing the
+     * {@code @DefaultQualifier} annotation on an element.
      *
-     * @param absoluteDefaultAnno the default annotation mirror
-     * @param location the type use location
-     * @param applyToSubpackages whether the default should be inherited by subpackages
-     */
-    public void addCheckedCodeDefault(
-            AnnotationMirror absoluteDefaultAnno,
-            TypeUseLocation location,
-            boolean applyToSubpackages) {
-        if (!permittedAtProgrammaticLocation(absoluteDefaultAnno, location)) {
-            throw new TypeSystemError(
-                    "The default qualifier %s is not permitted at location %s by its @TargetLocations or @ProgrammaticDefaultLocations meta-annotation.",
-                    absoluteDefaultAnno, location);
-        }
-        checkDuplicates(checkedCodeDefaults, absoluteDefaultAnno, location);
-        checkedCodeDefaults.add(new Default(absoluteDefaultAnno, location, applyToSubpackages));
-        invalidateFusedDefaults();
-    }
-
-    /**
-     * Adds a default annotation that also applies to subpackages, if applicable. A programmer may
-     * override this by writing the @DefaultQualifier annotation on an element.
+     * <p>A checked-code default applies to all checked code; it is not scoped to a package.
      *
      * @param absoluteDefaultAnno the default annotation mirror
      * @param location the type use location
      */
     public void addCheckedCodeDefault(
             AnnotationMirror absoluteDefaultAnno, TypeUseLocation location) {
-        addCheckedCodeDefault(absoluteDefaultAnno, location, true);
+        if (!permittedAtProgrammaticLocation(absoluteDefaultAnno, location)) {
+            throw new TypeSystemError(
+                    "The default qualifier %s is not permitted at location %s by its @TargetLocations or @ProgrammaticDefaultLocations meta-annotation.",
+                    absoluteDefaultAnno, location);
+        }
+        Default d = new Default(absoluteDefaultAnno, location, true);
+        checkDuplicates(checkedCodeDefaults, d);
+        checkedCodeDefaults.add(d);
+        invalidateFusedDefaults();
+    }
+
+    /**
+     * Adds a default annotation for checked code.
+     *
+     * @param absoluteDefaultAnno the default annotation mirror
+     * @param location the type use location
+     * @param applyToSubpackages ignored
+     * @deprecated {@code applyToSubpackages} has no effect, because a checked-code default is not
+     *     scoped to a package. Use {@link #addCheckedCodeDefault(AnnotationMirror,
+     *     TypeUseLocation)}, or {@link #addPackageDefault} for a default of one package that need
+     *     not apply to its subpackages.
+     */
+    @Deprecated // 2026-11-19
+    public void addCheckedCodeDefault(
+            AnnotationMirror absoluteDefaultAnno,
+            TypeUseLocation location,
+            boolean applyToSubpackages) {
+        addCheckedCodeDefault(absoluteDefaultAnno, location);
     }
 
     /**
@@ -641,29 +650,10 @@ public class QualifierDefaults {
      *
      * @param uncheckedDefaultAnno the default annotation mirror
      * @param location the type use location
-     * @param applyToSubpackages whether the default should be inherited by subpackages
-     */
-    public void addConservativeUncheckedCodeDefault(
-            AnnotationMirror uncheckedDefaultAnno,
-            TypeUseLocation location,
-            boolean applyToSubpackages) {
-        addUncheckedCodeDefault(
-                UncheckedDefaultsMode.CONSERVATIVE,
-                uncheckedDefaultAnno,
-                location,
-                applyToSubpackages);
-    }
-
-    /**
-     * Add a conservative default annotation for unchecked elements that also applies to
-     * subpackages, if applicable.
-     *
-     * @param uncheckedDefaultAnno the default annotation mirror
-     * @param location the type use location
      */
     public void addConservativeUncheckedCodeDefault(
             AnnotationMirror uncheckedDefaultAnno, TypeUseLocation location) {
-        addConservativeUncheckedCodeDefault(uncheckedDefaultAnno, location, true);
+        addUncheckedCodeDefault(UncheckedDefaultsMode.CONSERVATIVE, uncheckedDefaultAnno, location);
     }
 
     /**
@@ -671,53 +661,34 @@ public class QualifierDefaults {
      *
      * @param uncheckedDefaultAnno the default annotation mirror
      * @param location the type use location
-     * @param applyToSubpackages whether the default should be inherited by subpackages
-     */
-    public void addPermissiveUncheckedCodeDefault(
-            AnnotationMirror uncheckedDefaultAnno,
-            TypeUseLocation location,
-            boolean applyToSubpackages) {
-        addUncheckedCodeDefault(
-                UncheckedDefaultsMode.PERMISSIVE,
-                uncheckedDefaultAnno,
-                location,
-                applyToSubpackages);
-    }
-
-    /**
-     * Add a permissive default annotation for unchecked elements that also applies to subpackages,
-     * if applicable.
-     *
-     * @param uncheckedDefaultAnno the default annotation mirror
-     * @param location the type use location
      */
     public void addPermissiveUncheckedCodeDefault(
             AnnotationMirror uncheckedDefaultAnno, TypeUseLocation location) {
-        addPermissiveUncheckedCodeDefault(uncheckedDefaultAnno, location, true);
+        addUncheckedCodeDefault(UncheckedDefaultsMode.PERMISSIVE, uncheckedDefaultAnno, location);
     }
 
     /**
-     * Adds an unchecked-code default for a mode.
+     * Adds an unchecked-code default for a mode. Like a checked-code default, it is not scoped to a
+     * package.
      *
      * @param mode the unchecked defaulting mode
      * @param uncheckedDefaultAnno the default annotation mirror
      * @param location the type use location
-     * @param applyToSubpackages whether the default should be inherited by subpackages
      */
     private void addUncheckedCodeDefault(
             UncheckedDefaultsMode mode,
             AnnotationMirror uncheckedDefaultAnno,
-            TypeUseLocation location,
-            boolean applyToSubpackages) {
+            TypeUseLocation location) {
         if (!permittedAtProgrammaticLocation(uncheckedDefaultAnno, location)) {
             throw new TypeSystemError(
                     "The unchecked code default qualifier %s is not permitted at location %s by its @TargetLocations or @ProgrammaticDefaultLocations meta-annotation.",
                     uncheckedDefaultAnno, location);
         }
         DefaultSet defaults = defaultsFor(mode);
-        checkDuplicates(defaults, uncheckedDefaultAnno, location);
+        Default d = new Default(uncheckedDefaultAnno, location, true);
+        checkDuplicates(defaults, d);
         checkIsValidUncheckedCodeLocation(uncheckedDefaultAnno, location);
-        defaults.add(new Default(uncheckedDefaultAnno, location, applyToSubpackages));
+        defaults.add(d);
         invalidateFusedDefaults();
     }
 
@@ -749,27 +720,26 @@ public class QualifierDefaults {
     }
 
     /**
-     * Add an unchecked-code default annotation for unchecked elements that also applies to
-     * subpackages, if applicable.
+     * Add an unchecked-code default annotation for unchecked elements.
      *
      * @param uncheckedDefaultAnno the default annotation mirror
      * @param location the type use location
-     * @param applyToSubpackages whether the default should be inherited by subpackages
+     * @param applyToSubpackages ignored, because an unchecked-code default is not scoped to a
+     *     package
      * @deprecated Use {@link #addConservativeUncheckedCodeDefault(AnnotationMirror,
-     *     TypeUseLocation, boolean)} or {@link #addPermissiveUncheckedCodeDefault(AnnotationMirror,
-     *     TypeUseLocation, boolean)}.
+     *     TypeUseLocation)} or {@link #addPermissiveUncheckedCodeDefault(AnnotationMirror,
+     *     TypeUseLocation)}.
      */
-    @Deprecated
+    @Deprecated // 2026-09-25
     public void addUncheckedCodeDefault(
             AnnotationMirror uncheckedDefaultAnno,
             TypeUseLocation location,
             boolean applyToSubpackages) {
-        addConservativeUncheckedCodeDefault(uncheckedDefaultAnno, location, applyToSubpackages);
+        addConservativeUncheckedCodeDefault(uncheckedDefaultAnno, location);
     }
 
     /**
-     * Add an unchecked-code default annotation for unchecked elements that also applies to
-     * subpackages.
+     * Add an unchecked-code default annotation for unchecked elements.
      *
      * @param uncheckedDefaultAnno the default annotation mirror
      * @param location the type use location
@@ -777,10 +747,10 @@ public class QualifierDefaults {
      *     TypeUseLocation)} or {@link #addPermissiveUncheckedCodeDefault(AnnotationMirror,
      *     TypeUseLocation)}.
      */
-    @Deprecated
+    @Deprecated // 2026-09-25
     public void addUncheckedCodeDefault(
             AnnotationMirror uncheckedDefaultAnno, TypeUseLocation location) {
-        addConservativeUncheckedCodeDefault(uncheckedDefaultAnno, location, true);
+        addConservativeUncheckedCodeDefault(uncheckedDefaultAnno, location);
     }
 
     /**
@@ -793,7 +763,7 @@ public class QualifierDefaults {
      *     TypeUseLocation[])} or {@link #addPermissiveUncheckedCodeDefaults(AnnotationMirror,
      *     TypeUseLocation[])}.
      */
-    @Deprecated
+    @Deprecated // 2026-09-25
     public void addUncheckedCodeDefaults(
             AnnotationMirror absoluteDefaultAnno, TypeUseLocation[] locations) {
         addConservativeUncheckedCodeDefaults(absoluteDefaultAnno, locations);
@@ -837,6 +807,9 @@ public class QualifierDefaults {
      * Only one qualifier from a hierarchy can be the default for a location, so a type system must
      * not register one that contradicts what a user is permitted to write.
      *
+     * <p>A default on a package also applies to its subpackages; use {@link #addPackageDefault} for
+     * one that does not.
+     *
      * @param elem the scope to set the default within
      * @param elementDefaultAnno the default to set
      * @param location the location to apply the default to
@@ -844,6 +817,47 @@ public class QualifierDefaults {
      */
     public void addElementDefault(
             Element elem, AnnotationMirror elementDefaultAnno, TypeUseLocation location) {
+        addProgrammaticElementDefault(
+                "addElementDefault", elem, elementDefaultAnno, location, true);
+    }
+
+    /**
+     * Sets the default annotations for a package, like {@link #addElementDefault}, and says whether
+     * the default also applies to the package's subpackages, like the {@code applyToSubpackages}
+     * element of {@code @DefaultQualifier}.
+     *
+     * @param pkg the package to set the default within
+     * @param packageDefaultAnno the default to set
+     * @param location the location to apply the default to
+     * @param applyToSubpackages whether the default also applies to the subpackages of {@code pkg}
+     * @throws TypeSystemError if called after type checking has begun
+     */
+    public void addPackageDefault(
+            PackageElement pkg,
+            AnnotationMirror packageDefaultAnno,
+            TypeUseLocation location,
+            boolean applyToSubpackages) {
+        addProgrammaticElementDefault(
+                "addPackageDefault", pkg, packageDefaultAnno, location, applyToSubpackages);
+    }
+
+    /**
+     * Implements {@link #addElementDefault} and {@link #addPackageDefault}.
+     *
+     * @param method the name of the public method that was called, for error messages
+     * @param elem the scope to set the default within
+     * @param elementDefaultAnno the default to set
+     * @param location the location to apply the default to
+     * @param applyToSubpackages whether the default also applies to the subpackages of {@code
+     *     elem}; true unless {@code elem} is a package
+     * @throws TypeSystemError if called after type checking has begun
+     */
+    private void addProgrammaticElementDefault(
+            String method,
+            Element elem,
+            AnnotationMirror elementDefaultAnno,
+            TypeUseLocation location,
+            boolean applyToSubpackages) {
         if (!permittedAtProgrammaticLocation(elementDefaultAnno, location)) {
             throw new TypeSystemError(
                     "The default qualifier %s on %s %s is not permitted at location %s by its @TargetLocations or @ProgrammaticDefaultLocations meta-annotation.",
@@ -854,23 +868,22 @@ public class QualifierDefaults {
             // (including while annotation files are parsed) and becomes non-null when the first
             // compilation unit is handed to AnnotatedTypeFactory#setRoot.
             throw new TypeSystemError(
-                    "QualifierDefaults.addElementDefault(%s, %s, %s) was called after type"
+                    "QualifierDefaults.%s(%s, %s, %s) was called after type"
                             + " checking began. Programmatic element defaults must be registered"
                             + " while the type factory is being initialized: already-computed"
                             + " types and already-computed dataflow results are not recomputed"
                             + " and already-issued diagnostics cannot be retracted, so a default"
                             + " added now would apply to only part of the program.",
-                    elem, elementDefaultAnno, location);
+                    method, elem, elementDefaultAnno, location);
         }
+        Default d = new Default(elementDefaultAnno, location, applyToSubpackages);
         DefaultSet progSet = programmaticElementDefaults.get(elem);
         if (progSet != null) {
-            checkDuplicates(progSet, elementDefaultAnno, location);
+            checkDuplicates(progSet, d);
         } else {
             progSet = new DefaultSet();
             programmaticElementDefaults.put(elem, progSet);
         }
-        // TODO: expose applyToSubpackages
-        Default d = new Default(elementDefaultAnno, location, true);
         progSet.add(d);
         // Clear cached element defaults so subsequent queries recompute and merge with written
         // annotations and enclosing/parent defaults.
@@ -909,23 +922,20 @@ public class QualifierDefaults {
     }
 
     /**
-     * Throws {@link BugInCF} if making {@code newAnno} the default at {@code newLoc} would conflict
-     * with one of {@code previousDefaults}, as {@link #findConflictingDefault} defines conflict:
-     * only one qualifier from a hierarchy can be the default for a location.
+     * Throws {@link BugInCF} if adding {@code newDefault} would conflict with one of {@code
+     * previousDefaults}, as {@link #findConflictingDefault} defines conflict: only one qualifier
+     * from a hierarchy can be the default for a location.
      *
-     * @param previousDefaults the defaults that {@code newAnno} is about to be added to
-     * @param newAnno the annotation to make the default
-     * @param newLoc the location to make it the default for
+     * @param previousDefaults the defaults that {@code newDefault} is about to be added to
+     * @param newDefault the default to add
      */
-    private void checkDuplicates(
-            DefaultSet previousDefaults, AnnotationMirror newAnno, TypeUseLocation newLoc) {
-        if (conflictsWithExistingDefaults(previousDefaults, newAnno, newLoc)) {
+    private void checkDuplicates(DefaultSet previousDefaults, Default newDefault) {
+        if (conflictsWithExistingDefaults(previousDefaults, newDefault.anno, newDefault.location)) {
             throw new BugInCF(
                     "Only one qualifier from a hierarchy can be the default. Existing: "
                             + previousDefaults
                             + " and new: "
-                            // TODO: expose applyToSubpackages
-                            + new Default(newAnno, newLoc, true));
+                            + newDefault);
         }
     }
 
@@ -955,20 +965,21 @@ public class QualifierDefaults {
      * @param elt the element whose {@code @DefaultQualifier} annotations conflict
      * @param newDefault the default that is discarded because of the conflict
      * @param conflicting the default it conflicts with, which stays in effect
-     * @param isError whether to report an error rather than a warning; true for a declaration in
-     *     source, which the user can edit, and false for one read from bytecode
+     * @param tree the declaration of {@code elt}, for a declaration in source, which the user can
+     *     edit and which gets an error; null for an element read from bytecode, which gets a
+     *     warning
      */
     private void reportConflictingWrittenDefaults(
-            Element elt, Default newDefault, Default conflicting, boolean isError) {
+            Element elt, Default newDefault, Default conflicting, @Nullable Tree tree) {
         DefaultSet alreadyReported =
                 reportedConflictingDefaults.computeIfAbsent(elt, key -> new DefaultSet());
         if (!alreadyReported.add(newDefault)) {
             return;
         }
-        if (isError) {
+        if (tree != null) {
             atypeFactory
                     .getChecker()
-                    .reportError(elt, "conflicting.defaults", elt, newDefault, conflicting);
+                    .reportError(tree, "conflicting.defaults", elt, newDefault, conflicting);
         } else {
             atypeFactory
                     .getChecker()
@@ -981,10 +992,11 @@ public class QualifierDefaults {
      * locations prohibited by the qualifier's {@link TargetLocations} meta-annotation.
      *
      * @param elt a declaration in source
+     * @param tree the declaration of {@code elt}, on which the diagnostics are reported
      */
-    public void checkDefaultQualifiers(Element elt) {
-        checkTargetLocations(elt);
-        checkConflictingDefaults(elt);
+    public void checkDefaultQualifiers(Element elt, Tree tree) {
+        checkTargetLocations(elt, tree);
+        checkConflictingDefaults(elt, tree);
     }
 
     /**
@@ -993,8 +1005,9 @@ public class QualifierDefaults {
      * meta-annotation.
      *
      * @param elt an element that may carry @DefaultQualifier annotations
+     * @param tree the declaration of {@code elt}, on which the errors are reported
      */
-    public void checkTargetLocations(Element elt) {
+    public void checkTargetLocations(Element elt, Tree tree) {
         List<AnnotationMirror> dqAnnos = atypeFactory.getDefaultQualifierAnnotations(elt);
         if (dqAnnos.isEmpty()) {
             return;
@@ -1020,7 +1033,7 @@ public class QualifierDefaults {
                 if (!permittedAtLocation(anno, loc)) {
                     atypeFactory
                             .getChecker()
-                            .reportError(elt, "default.qualifier.prohibited.location", anno, loc);
+                            .reportError(tree, "default.qualifier.prohibited.location", anno, loc);
                 }
             }
         }
@@ -1036,8 +1049,9 @@ public class QualifierDefaults {
      * compiled it never runs at all. The winner is decided by source order, as it is there.
      *
      * @param elt a declaration in source
+     * @param tree the declaration of {@code elt}, on which the errors are reported
      */
-    public void checkConflictingDefaults(Element elt) {
+    public void checkConflictingDefaults(Element elt, Tree tree) {
         List<AnnotationMirror> dqAnnos = atypeFactory.getDefaultQualifierAnnotations(elt);
         if (dqAnnos.size() < 2) {
             // A single @DefaultQualifier cannot conflict with itself: its locations are distinct
@@ -1059,7 +1073,7 @@ public class QualifierDefaults {
                 if (conflicting == null) {
                     qualifiers.add(d);
                 } else {
-                    reportConflictingWrittenDefaults(elt, d, conflicting, true);
+                    reportConflictingWrittenDefaults(elt, d, conflicting, tree);
                 }
             }
         }
@@ -1351,14 +1365,13 @@ public class QualifierDefaults {
      * defaults with {@code applyToSubpackages = true}, merged with what its parent package makes
      * available to it.
      *
-     * <p>This is not {@link #defaultsAt}({@code pkg}) filtered by {@code applyToSubpackages};
-     * computing it that way is <a
-     * href="https://github.com/eisop/checker-framework/issues/2037">eisop#2037</a>. Shadowing is a
-     * statement about one scope: a nearer default that does not itself apply to subpackages wins at
-     * {@code pkg} only, so it must not discard the farther default it shadowed there -- deeper
-     * packages, where nothing shadows it, still need it. So a default replaces a farther one here
-     * only if it too has {@code applyToSubpackages = true}. It still wins at {@code pkg} itself,
-     * via {@link #defaultsAt}, which merges {@code pkg}'s own defaults over this method's result.
+     * <p>This is not {@link #defaultsAt}({@code pkg}) filtered by {@code applyToSubpackages}, which
+     * would lose defaults. Shadowing is a statement about one scope: a nearer default that does not
+     * itself apply to subpackages wins at {@code pkg} only, so it must not discard the farther
+     * default it shadowed there -- deeper packages, where nothing shadows it, still need it. So a
+     * default replaces a farther one here only if it too has {@code applyToSubpackages = true}. It
+     * still wins at {@code pkg} itself, via {@link #defaultsAt}, which merges {@code pkg}'s own
+     * defaults over this method's result.
      *
      * @param pkg a package, or null for no package
      * @return the defaults {@code pkg} makes available to its own subpackages
@@ -1453,8 +1466,9 @@ public class QualifierDefaults {
      * annotations that apply to {@code elt}, the one appearing first in the source wins and each
      * later one is discarded. An annotation that is an alias for {@code @DefaultQualifier} (such as
      * {@code @NullMarked}) participates at its own source position, so reordering the annotations
-     * on a declaration changes which one wins. Written against {@link #addElementDefault} is a
-     * {@link TypeSystemError}, since only a type system, not a user, can cause it.
+     * on a declaration changes which one wins. Written against {@link #addElementDefault} or {@link
+     * #addPackageDefault} is a {@link TypeSystemError}, since only a type system, not a user, can
+     * cause it.
      *
      * @param elt the element
      * @return the defaults that apply directly to {@code elt}, or null if it has none
@@ -1493,7 +1507,7 @@ public class QualifierDefaults {
                     // method happens to run.  An element read from bytecode has no declaration to
                     // visit, so it is reported here instead, and only when asked for.
                     if (warnBytecodeConflicts && !ElementUtils.isElementFromSourceCode(elt)) {
-                        reportConflictingWrittenDefaults(elt, d, conflicting, false);
+                        reportConflictingWrittenDefaults(elt, d, conflicting, null);
                     }
                 }
             }
@@ -1645,9 +1659,9 @@ public class QualifierDefaults {
      * avoiding costly content-based hashing of the set.
      *
      * <p>A {@code DefaultSet} that reaches this cache must never be mutated afterwards. The sets in
-     * {@link #programmaticElementDefaults} are mutated in place, by {@link #addElementDefault}, but
-     * they never reach it: {@link #defaultsAtDirect} copies their contents into a set of its own
-     * rather than handing one of them out.
+     * {@link #programmaticElementDefaults} are mutated in place, by {@link #addElementDefault} and
+     * {@link #addPackageDefault}, but they never reach it: {@link #defaultsAtDirect} copies their
+     * contents into a set of its own rather than handing one of them out.
      *
      * @param defaults the scope's defaults
      * @param mode which set of unchecked-code defaults to include, or null for none
@@ -1760,7 +1774,19 @@ public class QualifierDefaults {
             Element annotationScope, AnnotatedTypeMirror type, boolean fromTree) {
         DefaultApplierElement applier =
                 createDefaultApplierElement(atypeFactory, annotationScope, type, fromTree);
+        applier.applyDefaults(fusedDefaultsAt(annotationScope));
+    }
 
+    /**
+     * Returns the defaults to apply, in precedence order, to a type in the scope of {@code
+     * annotationScope}: the defaults in scope there, then the conservative or permissive
+     * unchecked-code defaults if they apply to that element, then the checked-code defaults.
+     *
+     * @param annotationScope the element representing the nearest enclosing default annotation
+     *     scope for the type
+     * @return the fused, ordered default list (shared and read-only; callers must not mutate it)
+     */
+    private List<Default> fusedDefaultsAt(Element annotationScope) {
         DefaultSet defaults = defaultsAt(annotationScope);
         UncheckedDefaultsMode mode;
         if (applyConservativeDefaults(annotationScope)) {
@@ -1771,8 +1797,7 @@ public class QualifierDefaults {
             // Checked code: fold in no unchecked-code defaults.
             mode = null;
         }
-
-        applier.applyDefaults(fusedDefaultsFor(defaults, mode));
+        return fusedDefaultsFor(defaults, mode);
     }
 
     /**
@@ -2246,16 +2271,26 @@ public class QualifierDefaults {
             if (hasVisited(type)) {
                 return null;
             }
-            if (type.isDeclaration()) {
-                // For a type variable declaration, apply the defaults to the bounds. Do not apply
-                // `TYPE_VARIABLE_USE` defaults.
-                visitBounds(type, type.getUpperBound(), type.getLowerBound(), true);
-                return null;
-            }
 
             // Always descend into the bounds FIRST so the bound/OTHERWISE defaults apply there
             // before any primary defaults (e.g., LOCAL_VARIABLE) can be smeared onto them.
-            visitBounds(type, type.getUpperBound(), type.getLowerBound(), true);
+            //
+            // The bounds belong to the type variable's declaration, so they get the defaults in
+            // scope there, not at this use: an UPPER_BOUND default on a method must not change the
+            // bound of the class's type variable, which the method's callers do not see.
+            List<Default> useSiteDefaults = outer.fusedDefaults;
+            outer.fusedDefaults = boundDefaults(type, useSiteDefaults);
+            try {
+                visitBounds(type, type.getUpperBound(), type.getLowerBound(), true);
+            } finally {
+                outer.fusedDefaults = useSiteDefaults;
+            }
+
+            if (type.isDeclaration()) {
+                // For a type variable declaration, only the bounds are defaulted. Do not apply
+                // `TYPE_VARIABLE_USE` defaults.
+                return null;
+            }
 
             boolean isTopLevelType = type == outer.type;
             boolean isLocalVariable =
@@ -2282,6 +2317,28 @@ public class QualifierDefaults {
                 }
             }
             return null;
+        }
+
+        /**
+         * Returns the defaults to apply to the bounds of {@code type}: those in scope at the
+         * element that declares the type variable. A captured type variable is declared nowhere;
+         * its bounds come from the wildcard at this use, so they get the use site's defaults.
+         *
+         * @param type a type variable, a declaration or a use
+         * @param useSiteDefaults the defaults in scope at the type being defaulted
+         * @return the defaults to apply to the bounds of {@code type}
+         */
+        private List<Default> boundDefaults(
+                AnnotatedTypeVariable type, List<Default> useSiteDefaults) {
+            TypeVariable typeVar = type.getUnderlyingType();
+            if (TypesUtils.isCapturedTypeVariable(typeVar)) {
+                return useSiteDefaults;
+            }
+            Element declaring = ((TypeParameterElement) typeVar.asElement()).getGenericElement();
+            if (declaring == null || declaring.equals(outer.scope)) {
+                return useSiteDefaults;
+            }
+            return fusedDefaultsAt(declaring);
         }
 
         @Override
@@ -2421,8 +2478,7 @@ public class QualifierDefaults {
             return prev;
         }
 
-        TreePath declaredTypeVarEle = atypeFactory.getTreeUtils().getPath(typeParamElem);
-        Tree typeParamDecl = declaredTypeVarEle == null ? null : declaredTypeVarEle.getLeaf();
+        TypeParameterTree typeParamDecl = typeParameterTree(typeParamElem);
 
         final BoundType boundType;
         if (typeParamDecl == null) {
@@ -2439,26 +2495,50 @@ public class QualifierDefaults {
                 boundType = BoundType.TYPEVAR_UPPER;
             }
         } else {
-            if (typeParamDecl instanceof TypeParameterTree) {
-                TypeParameterTree tptree = (TypeParameterTree) typeParamDecl;
-
-                List<? extends Tree> bnds = tptree.getBounds();
-                if (bnds != null && !bnds.isEmpty()) {
-                    boundType = BoundType.TYPEVAR_UPPER;
-                } else {
-                    boundType = BoundType.TYPEVAR_UNBOUNDED;
-                }
+            List<? extends Tree> bnds = typeParamDecl.getBounds();
+            if (bnds != null && !bnds.isEmpty()) {
+                boundType = BoundType.TYPEVAR_UPPER;
             } else {
-                throw new BugInCF(
-                        StringsPlume.joinLines(
-                                "Unexpected tree type for typeVar Element:",
-                                "typeParamElem=" + typeParamElem,
-                                typeParamDecl));
+                boundType = BoundType.TYPEVAR_UNBOUNDED;
             }
         }
 
         elementToBoundType.put(typeParamElem, boundType);
         return boundType;
+    }
+
+    /**
+     * Returns the declaration of a type parameter, or null if its source code is not available.
+     * Looks among the type parameters of its generic class or method rather than searching the
+     * whole compilation unit for it, which made checking a file quadratic in its number of type
+     * parameters.
+     *
+     * @param typeParamElem a type parameter
+     * @return the declaration of {@code typeParamElem}, or null if its source code is not available
+     */
+    private @Nullable TypeParameterTree typeParameterTree(TypeParameterElement typeParamElem) {
+        // declarationFromElement finds nothing without a current compilation unit, and the caller
+        // caches the result, so a source type parameter looked up then would keep the bound type
+        // of one from bytecode.
+        assert atypeFactory.getRoot() != null
+                        || !ElementUtils.isElementFromSourceCode(typeParamElem)
+                : "No compilation unit to look up source type parameter " + typeParamElem;
+        Tree genericDecl = atypeFactory.declarationFromElement(typeParamElem.getGenericElement());
+        List<? extends TypeParameterTree> typeParams;
+        if (genericDecl instanceof MethodTree) {
+            typeParams = ((MethodTree) genericDecl).getTypeParameters();
+        } else if (genericDecl instanceof ClassTree) {
+            typeParams = ((ClassTree) genericDecl).getTypeParameters();
+        } else {
+            return null;
+        }
+        Name name = typeParamElem.getSimpleName();
+        for (TypeParameterTree typeParam : typeParams) {
+            if (typeParam.getName() == name) {
+                return typeParam;
+            }
+        }
+        return null;
     }
 
     /**

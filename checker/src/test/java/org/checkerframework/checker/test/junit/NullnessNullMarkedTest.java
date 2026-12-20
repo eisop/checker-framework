@@ -1,7 +1,7 @@
 package org.checkerframework.checker.test.junit;
 
 import org.checkerframework.framework.test.CheckerFrameworkPerDirectoryTest;
-import org.checkerframework.framework.test.TestUtilities;
+import org.checkerframework.javacutil.SystemUtil;
 import org.junit.Test;
 import org.junit.runners.Parameterized.Parameters;
 
@@ -41,7 +41,7 @@ public class NullnessNullMarkedTest extends CheckerFrameworkPerDirectoryTest {
          * java.lang.annotation.ElementType.MODULE" when it reads @NullMarked, which the test
          * harness counts as an unexpected diagnostic and fails on.
          */
-        if (TestUtilities.IS_AT_LEAST_9_JVM) {
+        if (SystemUtil.jreVersion >= 9) {
             super.run();
         }
     }

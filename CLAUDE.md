@@ -60,7 +60,13 @@ The Gradle subprojects matter; in rough dependency order:
 ./gradlew :checker:test --tests "<class>"  # one test class
 ./checker/bin-devel/test-cftests-junit.sh  # what CI runs
 ORG_GRADLE_PROJECT_useJdkVersion=21 ./gradlew test  # cross-JDK
+./gradlew test -PmaxParallelForks=2      # fewer test JVMs at once
 ```
+
+Outside CI, each test task runs one test JVM per processor by default, each with up to 4 GB of
+heap, and Gradle may run several test tasks at once; `--max-workers` caps the total. On a machine
+with less memory than that, pass `-PmaxParallelForks` (or `--max-workers`), and do not run two
+builds at once.
 
 CI scripts live in [`checker/bin-devel/test-*.sh`](checker/bin-devel/);
 reproducing a CI failure locally usually means running the matching
@@ -86,6 +92,12 @@ not by itself a reason to prefer it over jtreg.
 For the mechanics of jtreg itself — version gating, `@ignore`, and why a
 green run may not have run your test — see
 [`.claude/skills/cf-jtreg/SKILL.md`](.claude/skills/cf-jtreg/SKILL.md).
+
+**All-systems tests.** A file in `framework/tests/all-systems/` is checked by
+every checker whose JUnit class lists `"all-systems"`, and must produce no
+diagnostic under any of them. Run all of those classes, not just Nullness,
+before pushing a change to one; the command is in the cf-patch-style skill's "Test
+requirements".
 
 ## Commit and PR conventions
 
@@ -113,6 +125,19 @@ don't run are only covered there. The short version:
   one issue per line while the release is unreleased, so two PRs adding a
   number do not conflict; see
   [`docs/developer/README-eisop.md`](docs/developer/README-eisop.md).
+- **Worktrees and PRs.** Name a worktree `wt-<PR number>` (or `wt-<topic>`
+  until the PR exists). `git worktree list` together with
+  `gh pr list --author @me --json number,headRefName` maps PRs to worktrees.
+  Use one worktree per branch and run builds from inside it: the shell's
+  working directory resets between commands, so `cd` in the same command.
+- **Before every commit:** `./gradlew spotlessApply`, then stage all files
+  it changed. `make style-check` does not cover the Java files under
+  `checker/tests/`. Re-run a test whose `// :: error:` comments may have
+  moved when spotless reformatted it.
+- **Closing keywords:** one `Fixes #N.` line per issue. "Fixes #1 and #2"
+  closes only #1.
+- **Pushing and CI:** push once per finished task, not after every commit,
+  and look at CI 10 minutes after the push; see the cf-patch-style skill.
 - **Branch naming for perf/correctness audits:**
   `review-<package>` or `perf-<package>` matches recent practice
   (e.g., `Review of common/basetype package (#1721)`).
@@ -131,9 +156,10 @@ Read that skill before proposing any perf change. The short version:
    to avoid re-proposing optimizations that have already been applied
    or that have been tried and rejected.
 4. Produce a minimal patch with a JFR-backed commit message.
-5. Run `./gradlew alltests` before submitting — perf patches frequently
-   break subtle semantics (the `AnnotationMirrorSet#addAll` two-path
-   bug is the canonical example).
+5. Run the focused tests locally and let CI run `alltests` -- perf patches
+   frequently break subtle semantics (the `AnnotationMirrorSet#addAll`
+   two-path bug is the canonical example), so treat a CI failure as a real
+   regression.
 
 ## Things to be careful about
 
@@ -174,6 +200,13 @@ Read that skill before proposing any perf change. The short version:
   for an actual consumer; if the only implementation is the default you just
   wrote, inline it instead. (This is the design-decision analogue of "verify
   before claiming": don't assume a use case, demonstrate one.)
+- **Name new members like their neighbors.** Before adding a method, field,
+  or option, check how the analogous members of the same class are named and
+  follow that pattern: the boolean hooks of `SourceChecker` and
+  `AnnotatedTypeFactory` are `shouldSkipDefs`, `shouldStoreInBytecode`, ...,
+  so a new one is `shouldX`, not `reportsX`. If more than one name is
+  plausible, ask the maintainer before pushing: a rename after the push costs
+  another full CI run.
 - **`git format-patch` output is preferred** for non-trivial work, with
   each patch standalone and committable.
 

@@ -347,7 +347,9 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     protected void applyInferredAnnotations(AnnotatedTypeMirror type, CFValue inferred) {
         // Inference can widen an IntRange beyond the values possible for the Java type. Change the
         // annotation here so it is no wider than is possible.
-        TypeMirror t = inferred.getUnderlyingType();
+        // A value of a type-variable or wildcard type, as X for <X extends Integer>, is converted
+        // through its boxed primitive bound.
+        TypeMirror t = TypesUtils.boxedPrimitiveBound(inferred.getUnderlyingType());
         AnnotationMirrorSet inferredAnnos = inferred.getAnnotations();
         AnnotationMirror intRange =
                 AnnotationUtils.getAnnotationByName(inferredAnnos, INTRANGE_NAME);
@@ -645,11 +647,14 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     /**
      * Determine the primitive integral TypeKind for the given integral type.
      *
-     * @param type the type to convert, must be an integral type, boxed or primitive
+     * @param type the type to convert, must be an integral type, boxed or primitive, or a type
+     *     variable, wildcard, or intersection type with such a bound (see {@link
+     *     TypesUtils#boxedPrimitiveBound})
      * @return one of INT, SHORT, BYTE, CHAR, or LONG
      */
     private static TypeKind toPrimitiveIntegralTypeKind(TypeMirror type) {
-        TypeKind typeKind = TypeKindUtils.primitiveOrBoxedToTypeKind(type);
+        TypeKind typeKind =
+                TypeKindUtils.primitiveOrBoxedToTypeKind(TypesUtils.boxedPrimitiveBound(type));
         if (typeKind != null && TypeKindUtils.isIntegral(typeKind)) {
             return typeKind;
         }
@@ -730,12 +735,13 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
      * IntRangeFromGTENegativeOne} to {@link IntRange}. Any other annotation is just returned.
      *
      * @param anm any annotation mirror
-     * @param typeMirror the Java type on which {@code anm} is written
+     * @param writtenType the Java type on which {@code anm} is written
      * @return the int range annotation is that equivalent to {@code anm}, or {@code anm} if one
      *     doesn't exist
      */
     /*package-private*/ AnnotationMirror convertSpecialIntRangeToStandardIntRange(
-            AnnotationMirror anm, TypeMirror typeMirror) {
+            AnnotationMirror anm, TypeMirror writtenType) {
+        TypeMirror typeMirror = TypesUtils.boxedPrimitiveBound(writtenType);
         TypeKind primitiveKind;
         if (TypesUtils.isPrimitive(typeMirror)) {
             primitiveKind = typeMirror.getKind();
@@ -851,7 +857,9 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
      */
     /*package-private*/ AnnotationMirror createArrayLengthResultAnnotation(
             AnnotatedTypeMirror type) {
-        AnnotationMirror arrayAnno = type.getAnnotationInHierarchy(UNKNOWNVAL);
+        // A use of a type variable without a primary annotation has the annotation of its upper
+        // bound.
+        AnnotationMirror arrayAnno = type.getEffectiveAnnotationInHierarchy(UNKNOWNVAL);
         switch (AnnotationUtils.annotationName(arrayAnno)) {
             case ARRAYLEN_NAME:
                 // array.length, where array : @ArrayLen(x)
@@ -920,17 +928,25 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
             return createStringAnnotation(stringVals);
         }
 
+        TypeMirror numericType = TypesUtils.boxedPrimitiveBound(resultType);
         TypeKind primitiveKind;
-        if (TypesUtils.isPrimitive(resultType)) {
-            primitiveKind = resultType.getKind();
-        } else if (TypesUtils.isBoxedPrimitive(resultType)) {
-            primitiveKind = types.unboxedType(resultType).getKind();
+        if (TypesUtils.isPrimitive(numericType)) {
+            primitiveKind = numericType.getKind();
+        } else if (TypesUtils.isBoxedPrimitive(numericType)) {
+            primitiveKind = types.unboxedType(numericType).getKind();
         } else {
             return UNKNOWNVAL;
         }
 
+        // The values of a Value annotation that does not fit the Java type, as @StringVal on an
+        // Integer, are not values of the result type: any value is possible.
         switch (primitiveKind) {
             case BOOLEAN:
+                for (Object o : values) {
+                    if (!(o instanceof Boolean)) {
+                        return UNKNOWNVAL;
+                    }
+                }
                 List<Boolean> boolVals =
                         CollectionsPlume.mapList((Object o) -> (Boolean) o, values);
                 return createBooleanAnnotation(boolVals);
@@ -945,8 +961,10 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 for (Object o : values) {
                     if (o instanceof Character) {
                         characterVals.add((Character) o);
-                    } else {
+                    } else if (o instanceof Number) {
                         numberVals.add((Number) o);
+                    } else {
+                        return UNKNOWNVAL;
                     }
                 }
                 if (numberVals.isEmpty()) {
@@ -959,8 +977,10 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 for (Object o : values) {
                     if (o instanceof Number) {
                         charVals.add((char) ((Number) o).intValue());
-                    } else {
+                    } else if (o instanceof Character) {
                         charVals.add((char) o);
+                    } else {
+                        return UNKNOWNVAL;
                     }
                 }
                 return createCharAnnotation(charVals);

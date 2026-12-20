@@ -75,7 +75,7 @@ public class RegexVisitor extends BaseTypeVisitor<RegexAnnotatedTypeFactory> {
              * Case 1: Don't require a Regex annotation on the String argument to Pattern.compile if the
              * Pattern.LITERAL flag is passed.
              */
-            ExpressionTree flagParam = tree.getArguments().get(1);
+            ExpressionTree flagParam = TreeUtils.withoutParens(tree.getArguments().get(1));
             if (flagParam instanceof MemberSelectTree) {
                 MemberSelectTree memSelect = (MemberSelectTree) flagParam;
                 if (TreeUtils.isSpecificFieldAccess(memSelect, patternLiteral)) {
@@ -94,7 +94,7 @@ public class RegexVisitor extends BaseTypeVisitor<RegexAnnotatedTypeFactory> {
                 || TreeUtils.isMethodInvocation(tree, matchResultStartInt, env)) {
             // Case 2: Checks calls to {@code MatchResult.start}, {@code MatchResult.end} and {@code
             // MatchResult.group} to ensure that a valid group number is passed.
-            ExpressionTree group = tree.getArguments().get(0);
+            ExpressionTree group = TreeUtils.withoutParens(tree.getArguments().get(0));
             if (group.getKind() == Tree.Kind.INT_LITERAL) {
                 LiteralTree literal = (LiteralTree) group;
                 int paramGroups = (Integer) literal.getValue();

@@ -319,6 +319,15 @@ class MyClass {
 
 You may write multiple
 \refqualclass{framework/qual}{DefaultQualifier} annotations at a single location.
+They must not set different qualifiers from the same type hierarchy as the
+default for the same location:  for example,
+\<@DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.FIELD)>
+together with
+\<@DefaultQualifier(value = Nullable.class, locations = TypeUseLocation.FIELD)>.
+The Checker Framework issues a \<conflicting.defaults> error for such a
+declaration and uses the default that is written first.  (For a declaration
+read from a class file, which you cannot edit, it issues a warning instead.)
+Writing the same default twice is redundant but permitted.
 
 If \code{@DefaultQualifier}[\code{s}] is placed on a package (via the
 \<package-info.java> file), then it applies to the given package \emph{and}
@@ -333,7 +342,7 @@ permitted by the qualifier's \refqualclass{framework/qual}{TargetLocations}
 meta-annotation.  If \code{@DefaultQualifier} specifies a location prohibited
 by the qualifier's \code{@TargetLocations} (or if \code{locations} is omitted
 and the qualifier cannot be applied to all locations), the Checker Framework
-issues a compile-time error.  For example, bottom qualifiers typically
+issues a \<default.qualifier.prohibited.location> error.  For example, bottom qualifiers typically
 restrict their target locations to lower and upper bounds (preventing
 programmers from writing them explicitly on parameters, return types, or
 fields); therefore, attempting to set a bottom qualifier as a default on
@@ -599,6 +608,11 @@ then there is no need for
 defaults:  the \<.class> file has an explicit qualifier at each type use.
 (Furthermore, unless warnings were suppressed, those qualifiers are
 guaranteed to be correct.)
+The exception is code that the checker treated as unchecked, because of
+\<-AuseConservativeDefaultsForUncheckedCode=source> or
+\<-AusePermissiveDefaultsForUncheckedCode=source>:  the defaults it gave that
+code are not stored, so its \<.class> file contains only the qualifiers
+written in the source code, as if it had not been compiled using the checker.
 %% True, but it distracts from the point of this section.
 % When you are performing pluggable type-checking,
 % it is best if the compiler only reads such \<.class> files.
@@ -738,6 +752,11 @@ the result type of the constructor declaration.  It is possible to write a cast
 for the cast.  For either syntax, the Checker Framework will issue a
 warning that it cannot verify that the cast is correct.  The programmer may
 suppress the warning if the code is correct.
+
+A constructor reference \<MyClass::new> has the same type as \<new MyClass()>,
+and \<@Anno MyClass::new> as \<new @Anno MyClass()>.  An array constructor
+reference, such as \<Object[]::new>, has the qualifiers of a constructor result
+where it does not write one.
 
 
 \sectionAndLabel{Type refinement (flow-sensitive type qualifier inference)}{type-refinement}
@@ -1182,14 +1201,9 @@ Actually, it is necessary to use \refqualclass{dataflow/qual}{Pure} which
 means both \<@Deterministic> and \<@SideEffectFree>, because determinism
 alone does not prevent a method from modifying the heap (or having an
 intervening method do so), which may cause subsequent calls to return a
-different value.
-
-(Currently, the Checker Framework optimistically assumes that repeated invocations
-of any \<@Deterministic> method return the same value even if the method is not
-\<@SideEffectFree>. This assumption is sound only when purity checking is enabled
-via \<-AcheckPurityAnnotations>, because purity checking forbids side effects in
-\<@Deterministic> methods. Therefore, do not write \<@Deterministic> on a method
-that has side effects; write \<@Pure> instead.)
+different value.  The Checker Framework therefore assumes that repeated calls
+return the same value only for a method that is both \<@Deterministic> and
+\<@SideEffectFree>.
 
 If you change the declaration of \code{getField} to
 

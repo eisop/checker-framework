@@ -175,14 +175,18 @@ class Client {
 The Nullness Checker issues this error message:
 
 \begin{Verbatim}
-Graph.java:14: error: [type.argument.type.incompatible] incompatible types in type argument.
+Graph.java:14: error: [type.argument.type.incompatible] incompatible type argument for type parameter N of Graph.
   @Nullable Graph<@KeyFor("g.nodes") String> g;
                   ^
   found   : @KeyFor("this.g.nodes") String
-  required: T [ extends @UnknownKeyFor Object super @UnknownKeyFor NullType ]
+  required: N [ extends Object super NullType ]
 \end{Verbatim}
 
-Note that the upper and lower bounds are both \<@UnknownKeyFor>.  You can
+\noindent
+The upper and lower bounds of \<N> are both \<@UnknownKeyFor>, which the
+message does not print by default; with \<-AprintAllQualifiers>, the
+required type is \<N [ extends @UnknownKeyFor Object super @UnknownKeyFor
+NullType ]>.  You can
 make the code type-check by writing a lower bound, which is written before
 the type variable name (Section~\ref{generics-instantiation}):
 

@@ -2,7 +2,7 @@ package org.checkerframework.checker.nullness;
 
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
-import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.Tree;
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -18,17 +18,15 @@ import org.checkerframework.dataflow.cfg.node.MethodAccessNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.NullLiteralNode;
-import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.cfg.node.ThrowNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
-import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractStore;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
+import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
-import org.checkerframework.framework.type.visitor.SimpleAnnotatedTypeScanner;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -43,9 +41,6 @@ import java.util.Queue;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.VariableElement;
-import javax.lang.model.type.TypeKind;
-import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 
 /**
@@ -57,13 +52,13 @@ import javax.lang.model.util.Elements;
  *       Nullable} if the result is true.
  *   <li>If an expression is dereferenced, then it can safely be assumed to non-null in the future.
  *       If it would not be, then the dereference would have raised a {@link NullPointerException}.
- *   <li>Tracks whether {@link PolyNull} is known to be {@link NonNull} or {@link Nullable} (or not
- *       known to be either).
+ *   <li>Tracks whether the current invocation is known to instantiate {@link PolyNull} as {@link
+ *       Nullable}, because a {@link PolyNull} expression was found to be null, and if so gives
+ *       {@link Nullable} values the {@link PolyNull} form.
  * </ol>
  */
 public class NullnessNoInitTransfer
-        extends CFAbstractTransfer<
-                NullnessNoInitValue, NullnessNoInitStore, NullnessNoInitTransfer> {
+        extends CFAbstractTransfer<CFValue, NullnessNoInitStore, NullnessNoInitTransfer> {
 
     /** The @{@link NonNull} annotation. */
     protected final AnnotationMirror NONNULL;
@@ -107,10 +102,6 @@ public class NullnessNoInitTransfer
      * are assumed to be non-null.
      */
     private final boolean nonNullAssumptionAfterInvocation;
-
-    /** Reusable scanner for {@link #containsPolyNullNotAtTopLevel}; reset before each visit. */
-    private final ContainsPolyNullNotAtTopLevelScanner polyNullScanner =
-            new ContainsPolyNullNotAtTopLevelScanner();
 
     /**
      * Create a new NullnessTransfer for the given analysis.
@@ -175,8 +166,7 @@ public class NullnessNoInitTransfer
      * @param result the transfer result
      * @param node the node to make non-null
      */
-    protected void makeNonNull(
-            TransferResult<NullnessNoInitValue, NullnessNoInitStore> result, Node node) {
+    protected void makeNonNull(TransferResult<CFValue, NullnessNoInitStore> result, Node node) {
         if (result.containsTwoStores()) {
             makeNonNull(result.getThenStore(), node);
             makeNonNull(result.getElseStore(), node);
@@ -190,38 +180,57 @@ public class NullnessNoInitTransfer
      *
      * @param result the result to refine
      */
-    protected void refineToNonNull(
-            TransferResult<NullnessNoInitValue, NullnessNoInitStore> result) {
-        NullnessNoInitValue oldResultValue = result.getResultValue();
-        NullnessNoInitValue refinedResultValue =
+    protected void refineToNonNull(TransferResult<CFValue, NullnessNoInitStore> result) {
+        CFValue oldResultValue = result.getResultValue();
+        CFValue refinedResultValue =
                 analysis.createSingleAnnotationValue(NONNULL, oldResultValue.getUnderlyingType());
-        NullnessNoInitValue newResultValue = refinedResultValue.mostSpecific(oldResultValue, null);
+        CFValue newResultValue = refinedResultValue.mostSpecific(oldResultValue, null);
         result.setResultValue(newResultValue);
     }
 
     @Override
-    protected @Nullable NullnessNoInitValue finishValue(
-            @Nullable NullnessNoInitValue value, NullnessNoInitStore store) {
+    protected @Nullable CFValue finishValue(@Nullable CFValue value, NullnessNoInitStore store) {
         value = super.finishValue(value, store);
-        if (value != null) {
-            value.setPolyNullNonNull(store.isPolyNullNonNull());
-            value.setPolyNullNull(store.isPolyNullNull());
-        }
-        return value;
+        return resolvePolyNull(value, store.isPolyNullNull());
     }
 
     @Override
-    protected @Nullable NullnessNoInitValue finishValue(
-            @Nullable NullnessNoInitValue value,
-            NullnessNoInitStore thenStore,
-            NullnessNoInitStore elseStore) {
+    protected @Nullable CFValue finishValue(
+            @Nullable CFValue value, NullnessNoInitStore thenStore, NullnessNoInitStore elseStore) {
         value = super.finishValue(value, thenStore, elseStore);
-        if (value != null) {
-            value.setPolyNullNonNull(
-                    thenStore.isPolyNullNonNull() && elseStore.isPolyNullNonNull());
-            value.setPolyNullNull(thenStore.isPolyNullNull() && elseStore.isPolyNullNull());
+        return resolvePolyNull(value, thenStore.isPolyNullNull() && elseStore.isPolyNullNull());
+    }
+
+    /**
+     * Where the current invocation is known to instantiate {@code @PolyNull} as {@code @Nullable},
+     * the two qualifiers denote the same type, so this gives a {@code @Nullable} value the
+     * {@code @PolyNull} form, which is compatible with a {@code @PolyNull} variable, parameter, or
+     * return type. For example:
+     *
+     * <pre>
+     * &#64;PolyNull String foo(@PolyNull String param) {
+     *     if (param == null) {
+     *         // This invocation instantiates @PolyNull as @Nullable, so null has type @PolyNull.
+     *         param = null;
+     *     }
+     *     return param;
+     * }
+     * </pre>
+     *
+     * @param value a value, or null
+     * @param polyNullNull whether the current invocation is known to instantiate {@code @PolyNull}
+     *     as {@code @Nullable}
+     * @return {@code value} in the {@code @PolyNull} form if {@code polyNullNull} holds and it is
+     *     {@code @Nullable}, otherwise {@code value} itself
+     */
+    private @Nullable CFValue resolvePolyNull(@Nullable CFValue value, boolean polyNullNull) {
+        if (!polyNullNull || value == null || !value.getAnnotations().contains(NULLABLE)) {
+            return value;
         }
-        return value;
+        AnnotationMirrorSet resolvedAnnos = new AnnotationMirrorSet(value.getAnnotations());
+        resolvedAnnos.remove(NULLABLE);
+        resolvedAnnos.add(POLYNULL);
+        return analysis.createAbstractValue(resolvedAnnos, value.getUnderlyingType());
     }
 
     /**
@@ -232,14 +241,13 @@ public class NullnessNoInitTransfer
      * description).
      */
     @Override
-    protected TransferResult<NullnessNoInitValue, NullnessNoInitStore>
-            strengthenAnnotationOfEqualTo(
-                    TransferResult<NullnessNoInitValue, NullnessNoInitStore> res,
-                    Node firstNode,
-                    Node secondNode,
-                    NullnessNoInitValue firstValue,
-                    NullnessNoInitValue secondValue,
-                    boolean notEqualTo) {
+    protected TransferResult<CFValue, NullnessNoInitStore> strengthenAnnotationOfEqualTo(
+            TransferResult<CFValue, NullnessNoInitStore> res,
+            Node firstNode,
+            Node secondNode,
+            CFValue firstValue,
+            CFValue secondValue,
+            boolean notEqualTo) {
         res =
                 super.strengthenAnnotationOfEqualTo(
                         res, firstNode, secondNode, firstValue, secondValue, notEqualTo);
@@ -251,8 +259,6 @@ public class NullnessNoInitTransfer
             for (Node secondPart : secondParts) {
                 JavaExpression secondInternal = JavaExpression.fromNode(secondPart);
                 if (CFAbstractStore.canInsertJavaExpression(secondInternal)) {
-                    thenStore = thenStore == null ? res.getThenStore() : thenStore;
-                    elseStore = elseStore == null ? res.getElseStore() : elseStore;
                     if (notEqualTo) {
                         thenStore.insertValue(secondInternal, NONNULL);
                     } else {
@@ -264,118 +270,30 @@ public class NullnessNoInitTransfer
             if (secondValue != null
                     && nullnessTypeFactory.containsSameByClass(
                             secondValue.getAnnotations(), PolyNull.class)) {
-                thenStore = thenStore == null ? res.getThenStore() : thenStore;
-                elseStore = elseStore == null ? res.getElseStore() : elseStore;
-                // TODO: methodTree is null for lambdas.  Handle that case.  See Issue3850.java.
-                MethodTree methodTree = analysis.getEnclosingMethod(secondNode.getTree());
-                ExecutableElement methodElem =
-                        methodTree == null ? null : TreeUtils.elementFromDeclaration(methodTree);
                 if (notEqualTo) {
                     elseStore.setPolyNullNull(true);
-                    if (methodElem != null && polyNullIsNonNull(methodElem, thenStore)) {
-                        thenStore.setPolyNullNonNull(true);
-                    }
                 } else {
                     thenStore.setPolyNullNull(true);
-                    if (methodElem != null && polyNullIsNonNull(methodElem, elseStore)) {
-                        elseStore.setPolyNullNonNull(true);
-                    }
                 }
             }
 
-            if (thenStore != null) {
-                return new ConditionalTransferResult<>(res.getResultValue(), thenStore, elseStore);
-            }
+            return new ConditionalTransferResult<>(res.getResultValue(), thenStore, elseStore);
         }
         return res;
     }
 
-    /**
-     * Returns true if every formal parameter that is declared as @PolyNull is currently known to be
-     * non-null.
-     *
-     * @param method a method
-     * @param s a store
-     * @return true if every formal parameter declared as @PolyNull is non-null
-     */
-    private boolean polyNullIsNonNull(ExecutableElement method, NullnessNoInitStore s) {
-        // No need to check the receiver, which is always non-null.
-        for (VariableElement var : method.getParameters()) {
-            AnnotatedTypeMirror varType = nullnessTypeFactory.fromElement(var);
-
-            if (containsPolyNullNotAtTopLevel(varType)) {
-                return false;
-            }
-
-            if (varType.hasAnnotation(POLYNULL)) {
-                NullnessNoInitValue v = s.getValue(new LocalVariable(var));
-                if (!AnnotationUtils.containsSameByName(v.getAnnotations(), NONNULL)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /**
-     * A scanner that returns true if there is an occurrence of @PolyNull that is not at the top
-     * level.
-     */
-    // Not static so it can access field POLYNULL.
-    private class ContainsPolyNullNotAtTopLevelScanner
-            extends SimpleAnnotatedTypeScanner<Boolean, Void> {
-        /**
-         * True if the top-level type has not yet been processed (by the first call to
-         * defaultAction).
-         */
-        private boolean isTopLevel = true;
-
-        /** Create a ContainsPolyNullNotAtTopLevelScanner. */
-        ContainsPolyNullNotAtTopLevelScanner() {
-            super(Boolean::logicalOr, false);
-        }
-
-        @Override
-        public void reset() {
-            isTopLevel = true;
-            super.reset();
-        }
-
-        @Override
-        protected Boolean defaultAction(AnnotatedTypeMirror type, Void p) {
-            if (isTopLevel) {
-                isTopLevel = false;
-                return false;
-            } else {
-                return type.hasAnnotation(POLYNULL);
-            }
-        }
-    }
-
-    /**
-     * Returns true if there is an occurrence of @PolyNull that is not at the top level.
-     *
-     * @param t a type
-     * @return true if there is an occurrence of @PolyNull that is not at the top level
-     */
-    private boolean containsPolyNullNotAtTopLevel(AnnotatedTypeMirror t) {
-        return polyNullScanner.visit(t);
-    }
-
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitArrayAccess(
-            ArrayAccessNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> p) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result =
-                super.visitArrayAccess(n, p);
+    public TransferResult<CFValue, NullnessNoInitStore> visitArrayAccess(
+            ArrayAccessNode n, TransferInput<CFValue, NullnessNoInitStore> p) {
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitArrayAccess(n, p);
         makeNonNull(result, n.getArray());
         return result;
     }
 
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitInstanceOf(
-            InstanceOfNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> p) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result =
-                super.visitInstanceOf(n, p);
+    public TransferResult<CFValue, NullnessNoInitStore> visitInstanceOf(
+            InstanceOfNode n, TransferInput<CFValue, NullnessNoInitStore> p) {
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitInstanceOf(n, p);
         NullnessNoInitStore thenStore = result.getThenStore();
         NullnessNoInitStore elseStore = result.getElseStore();
         makeNonNull(thenStore, n.getOperand());
@@ -383,10 +301,9 @@ public class NullnessNoInitTransfer
     }
 
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitMethodAccess(
-            MethodAccessNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> p) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result =
-                super.visitMethodAccess(n, p);
+    public TransferResult<CFValue, NullnessNoInitStore> visitMethodAccess(
+            MethodAccessNode n, TransferInput<CFValue, NullnessNoInitStore> p) {
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitMethodAccess(n, p);
         // The receiver of an instance method access is non-null. A static method access does not
         // ensure that the receiver is non-null.
         if (!n.isStatic()) {
@@ -396,10 +313,9 @@ public class NullnessNoInitTransfer
     }
 
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitFieldAccess(
-            FieldAccessNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> p) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result =
-                super.visitFieldAccess(n, p);
+    public TransferResult<CFValue, NullnessNoInitStore> visitFieldAccess(
+            FieldAccessNode n, TransferInput<CFValue, NullnessNoInitStore> p) {
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitFieldAccess(n, p);
         // The receiver of an instance field access is non-null. A static field access does not
         // ensure that the receiver is non-null.
         if (!n.isStatic()) {
@@ -409,9 +325,9 @@ public class NullnessNoInitTransfer
     }
 
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitThrow(
-            ThrowNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> p) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result = super.visitThrow(n, p);
+    public TransferResult<CFValue, NullnessNoInitStore> visitThrow(
+            ThrowNode n, TransferInput<CFValue, NullnessNoInitStore> p) {
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitThrow(n, p);
         makeNonNull(result, n.getExpression());
         return result;
     }
@@ -431,7 +347,10 @@ public class NullnessNoInitTransfer
      *
      * <ul>
      *   <li>Given a call m.get(k), if k is @KeyFor("m") and m's value type is @NonNull, then the
-     *       result is @NonNull in the thenStore and elseStore of the transfer result.
+     *       result is @NonNull in the thenStore and elseStore of the transfer result. If m's key
+     *       type is @NonNull, k must also be non-null, because null is not a key of m.
+     *   <li>Given a call m.containsKey(k), if m's key type is @NonNull, then k is @NonNull in the
+     *       thenStore of the transfer result.
      * </ul>
      *
      * <p>Provided that q is of a type that implements interface java.util.Queue:
@@ -444,8 +363,8 @@ public class NullnessNoInitTransfer
      * </ul>
      */
     @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitMethodInvocation(
-            MethodInvocationNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> in) {
+    public TransferResult<CFValue, NullnessNoInitStore> visitMethodInvocation(
+            MethodInvocationNode n, TransferInput<CFValue, NullnessNoInitStore> in) {
         Node receiver = n.getTarget().getReceiver();
         JavaExpression receiverExpr = JavaExpression.fromNode(receiver);
         // Capture whether the queue is known to be non-empty before the superclass mutates the
@@ -455,8 +374,7 @@ public class NullnessNoInitTransfer
                         && receiverExpr != null
                         && in.getRegularStore().isQueueNonEmpty(receiverExpr);
 
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result =
-                super.visitMethodInvocation(n, in);
+        TransferResult<CFValue, NullnessNoInitStore> result = super.visitMethodInvocation(n, in);
 
         MethodInvocationTree tree = n.getTree();
         ExecutableElement method = TreeUtils.elementFromUse(tree);
@@ -475,7 +393,7 @@ public class NullnessNoInitTransfer
         // The point of this is to prevent cascaded errors -- the Nullness Checker will issue a
         // warning for the method invocation, but not for subsequent uses of the argument.  See test
         // case FlowNullness.java.
-        AnnotatedExecutableType methodType = nullnessTypeFactory.getAnnotatedType(method);
+        AnnotatedExecutableType methodType = nullnessTypeFactory.getFrozenAnnotatedType(method);
         List<AnnotatedTypeMirror> methodParams = methodType.getParameterTypes();
         List<? extends ExpressionTree> methodArgs = tree.getArguments();
         for (int i = 0; i < methodParams.size() && i < methodArgs.size(); ++i) {
@@ -489,22 +407,37 @@ public class NullnessNoInitTransfer
         }
 
         // Refine result to @NonNull if n is an invocation of Map.get, the argument is a key for
-        // the map, and the map's value type is not @Nullable.
+        // the map, and the map's value type is not @Nullable. null is not a key of a map whose key
+        // type is non-null, so for such a map the argument must also be non-null: a null may have
+        // a @KeyFor type without being a key, as a field that is not initialized.
         if (nullnessTypeFactory.isMapGet(n)) {
+            AnnotatedTypeMirror receiverType = nullnessTypeFactory.getReceiverType(tree);
             boolean isKeyFor;
             if (keyForTypeFactory != null) {
                 String mapName = JavaExpression.fromNode(receiver).toString();
-                isKeyFor = keyForTypeFactory.isKeyForMap(mapName, methodArgs.get(0));
+                isKeyFor =
+                        keyForTypeFactory.isKeyForMap(mapName, methodArgs.get(0))
+                                && (!isKeyTypeNonNull(receiverType)
+                                        || methodParams.get(0).hasAnnotation(NONNULL)
+                                        || isNonNull(in, n.getArgument(0)));
             } else {
                 isKeyFor = assumeKeyFor;
             }
-            if (isKeyFor) {
-                AnnotatedTypeMirror receiverType = nullnessTypeFactory.getReceiverType(n.getTree());
-                if (!isValueTypeNullable(receiverType)) {
-                    makeNonNull(result, n);
-                    refineToNonNull(result);
-                }
+            if (isKeyFor && !isValueTypeNullable(receiverType)) {
+                makeNonNull(result, n);
+                refineToNonNull(result);
             }
+        }
+
+        // null is not a key of a map whose key type is non-null, so an argument for which
+        // containsKey returns true is non-null.
+        if (nullnessTypeFactory.isMapContainsKey(n)
+                && isKeyTypeNonNull(nullnessTypeFactory.getReceiverType(tree))) {
+            // For a regular result, getElseStore returns a copy of the store.
+            NullnessNoInitStore thenStore = result.getThenStore();
+            NullnessNoInitStore elseStore = result.getElseStore();
+            makeNonNull(thenStore, n.getArgument(0));
+            result = new ConditionalTransferResult<>(result.getResultValue(), thenStore, elseStore);
         }
 
         // Handle Collection.isEmpty(): mark receiver as non-empty in the false branch. Restricted
@@ -531,6 +464,49 @@ public class NullnessNoInitTransfer
         }
 
         return result;
+    }
+
+    /**
+     * Returns true if the value of {@code node} is non-null: either dataflow refined it to
+     * {@code @NonNull}, or its type is {@code @NonNull}, as for a type variable with a non-null
+     * upper bound.
+     *
+     * @param in the transfer input
+     * @param node a node
+     * @return true if the value of {@code node} is non-null
+     */
+    private boolean isNonNull(TransferInput<CFValue, NullnessNoInitStore> in, Node node) {
+        CFValue value = in.getValueOfSubNode(node);
+        if (value != null && AnnotationUtils.containsSame(value.getAnnotations(), NONNULL)) {
+            return true;
+        }
+        Tree tree = node.getTree();
+        if (tree == null) {
+            return false;
+        }
+        AnnotationMirror anno =
+                nullnessTypeFactory
+                        .getAnnotatedType(tree)
+                        .getEffectiveAnnotationInHierarchy(NONNULL);
+        return anno != null && AnnotationUtils.areSame(anno, NONNULL);
+    }
+
+    /**
+     * Returns true if the key type (the K type argument to Map) of {@code mapOrSubtype} is
+     * non-null. For a type variable or wildcard, that requires a non-null upper bound.
+     *
+     * @param mapOrSubtype the Map type, or a subtype
+     * @return true if the key type of {@code mapOrSubtype} is non-null
+     */
+    private boolean isKeyTypeNonNull(AnnotatedTypeMirror mapOrSubtype) {
+        AnnotatedDeclaredType mapType =
+                AnnotatedTypes.asSuper(nullnessTypeFactory, mapOrSubtype, MAP_TYPE);
+        if (mapType.getTypeArguments().size() != 2) {
+            return false;
+        }
+        AnnotationMirror anno =
+                mapType.getTypeArguments().get(0).getEffectiveAnnotationInHierarchy(NONNULL);
+        return anno != null && AnnotationUtils.areSame(anno, NONNULL);
     }
 
     /**
@@ -570,31 +546,5 @@ public class NullnessNoInitTransfer
         }
         AnnotatedTypeMirror elementType = queueType.getTypeArguments().get(0);
         return elementType.hasEffectiveAnnotation(NONNULL);
-    }
-
-    @Override
-    public TransferResult<NullnessNoInitValue, NullnessNoInitStore> visitReturn(
-            ReturnNode n, TransferInput<NullnessNoInitValue, NullnessNoInitStore> in) {
-        TransferResult<NullnessNoInitValue, NullnessNoInitStore> result = super.visitReturn(n, in);
-
-        if (result.getResultValue() == null) {
-            // Make sure there is a value for return statements, to record (at this return
-            // statement) the values of isPolyNullNotNull and isPolyNullNull.
-            return recreateTransferResult(createDummyValue(), result);
-        } else {
-            return result;
-        }
-    }
-
-    /**
-     * Creates a dummy abstract value (whose type is not supposed to be looked at).
-     *
-     * @return a dummy abstract value
-     */
-    private NullnessNoInitValue createDummyValue() {
-        TypeMirror dummy = analysis.getEnv().getTypeUtils().getPrimitiveType(TypeKind.BOOLEAN);
-        AnnotationMirrorSet annos = new AnnotationMirrorSet();
-        annos.addAll(nullnessTypeFactory.getQualifierHierarchy().getBottomAnnotations());
-        return new NullnessNoInitValue(analysis, annos, dummy);
     }
 }

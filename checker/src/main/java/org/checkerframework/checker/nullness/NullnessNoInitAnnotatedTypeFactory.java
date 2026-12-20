@@ -14,7 +14,6 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
-import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
@@ -39,6 +38,7 @@ import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.util.NodeUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
+import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.DefaultQualifier;
 import org.checkerframework.framework.qual.TypeUseLocation;
@@ -60,8 +60,10 @@ import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.typeannotator.DefaultForTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.ListTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.TypeAnnotator;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -82,10 +84,7 @@ import javax.lang.model.type.TypeMirror;
 /** The annotated type factory for the nullness type-system. */
 public class NullnessNoInitAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
-                NullnessNoInitValue,
-                NullnessNoInitStore,
-                NullnessNoInitTransfer,
-                NullnessNoInitAnalysis> {
+                CFValue, NullnessNoInitStore, NullnessNoInitTransfer, NullnessNoInitAnalysis> {
 
     /** The @{@link NonNull} annotation. */
     protected final AnnotationMirror NONNULL = AnnotationBuilder.fromClass(elements, NonNull.class);
@@ -123,6 +122,10 @@ public class NullnessNoInitAnnotatedTypeFactory
     /** The Map.get method. */
     private final ExecutableElement mapGet =
             TreeUtils.getMethod("java.util.Map", "get", 1, processingEnv);
+
+    /** The Map.containsKey method. */
+    private final ExecutableElement mapContainsKey =
+            TreeUtils.getMethod("java.util.Map", "containsKey", 1, processingEnv);
 
     /** The Collection.isEmpty method. */
     private final ExecutableElement collectionIsEmpty =
@@ -577,37 +580,6 @@ public class NullnessNoInitAnnotatedTypeFactory
     }
 
     /**
-     * For types of left-hand side of an assignment, this method replaces {@link PolyNull} with
-     * {@link Nullable} (or with {@link NonNull} if the org.checkerframework.dataflow analysis has
-     * determined that this is allowed soundly. For example:
-     *
-     * <pre> @PolyNull String foo(@PolyNull String param) {
-     *    if (param == null) {
-     *        //  @PolyNull is really @Nullable, so change
-     *        // the type of param to @Nullable.
-     *        param = null;
-     *    }
-     *    return param;
-     * }
-     * </pre>
-     *
-     * @param lhsType type to replace whose polymorphic qualifier will be replaced
-     * @param context tree used to get dataflow value
-     */
-    protected void replacePolyQualifier(AnnotatedTypeMirror lhsType, Tree context) {
-        if (lhsType.hasAnnotation(PolyNull.class)) {
-            NullnessNoInitValue inferred = getInferredValueFor(context);
-            if (inferred != null) {
-                if (inferred.isPolyNullNonNull()) {
-                    lhsType.replaceAnnotation(NONNULL);
-                } else if (inferred.isPolyNullNull()) {
-                    lhsType.replaceAnnotation(NULLABLE);
-                }
-            }
-        }
-    }
-
-    /**
      * Replaces {@link ReadWriteDynamicNull} on the left-hand side of an assignment with {@link
      * NonNull}: the field is written, so the value stored into it must not be null.
      *
@@ -636,8 +608,7 @@ public class NullnessNoInitAnnotatedTypeFactory
 
     @Override
     public NullnessNoInitTransfer createFlowTransferFunction(
-            CFAbstractAnalysis<NullnessNoInitValue, NullnessNoInitStore, NullnessNoInitTransfer>
-                    analysis) {
+            CFAbstractAnalysis<CFValue, NullnessNoInitStore, NullnessNoInitTransfer> analysis) {
         return new NullnessNoInitTransfer((NullnessNoInitAnalysis) analysis);
     }
 
@@ -676,13 +647,6 @@ public class NullnessNoInitAnnotatedTypeFactory
         List<AnnotatedTypeMirror> typeArgs = returnAdt.getTypeArguments();
         AnnotatedTypeVariable classWildcardArg = (AnnotatedTypeVariable) typeArgs.get(0);
         classWildcardArg.getUpperBound().replaceAnnotation(NONNULL);
-    }
-
-    @Override
-    public AnnotatedTypeMirror getMethodReturnType(MethodTree m, ReturnTree r) {
-        AnnotatedTypeMirror result = super.getMethodReturnType(m, r);
-        replacePolyQualifier(result, r);
-        return result;
     }
 
     @Override
@@ -830,8 +794,39 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (elt.getKind() == ElementKind.EXCEPTION_PARAMETER) {
                 // case 9. exception parameter
                 type.addMissingAnnotation(NONNULL);
+            } else if (ElementUtils.isBindingVariable(elt)) {
+                addNullMatchingComponentAnnotation(tree, type);
             }
             return null;
+        }
+
+        /**
+         * Gives the variable of a nested pattern that matches null the nullness of its record
+         * component, unless the pattern is annotated explicitly. The type may already contain the
+         * default annotation for binding variables, which this method replaces.
+         *
+         * @param bindingVariable the declaration of a binding variable
+         * @param type the type of {@code bindingVariable} or of a use of it; is side-effected by
+         *     this method
+         */
+        private void addNullMatchingComponentAnnotation(
+                VariableTree bindingVariable, AnnotatedTypeMirror type) {
+            AnnotatedTypeMirror componentType =
+                    AnnotatedTypes.getNullMatchingComponentType(
+                            NullnessNoInitAnnotatedTypeFactory.this, bindingVariable);
+            if (componentType == null) {
+                return;
+            }
+            AnnotatedTypeMirror explicitType =
+                    fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
+            if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
+                return;
+            }
+            AnnotationMirror componentAnno =
+                    componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
+            if (componentAnno != null) {
+                type.replaceAnnotation(componentAnno);
+            }
         }
 
         @Override
@@ -847,6 +842,11 @@ public class NullnessNoInitAnnotatedTypeFactory
                 // visitIdentifier. This should already be handled by applying the defaults anyway.
                 // case 9. exception parameter
                 type.replaceAnnotation(NONNULL);
+            } else if (ElementUtils.isBindingVariable(elt)) {
+                Tree decl = declarationFromElement(elt);
+                if (decl instanceof VariableTree) {
+                    addNullMatchingComponentAnnotation((VariableTree) decl, type);
+                }
             }
 
             // Make primitive variable @NonNull in case the Initialization Checker
@@ -1138,9 +1138,8 @@ public class NullnessNoInitAnnotatedTypeFactory
     protected boolean containsNullnessAnnotation(List<? extends AnnotationTree> annoTrees) {
         for (AnnotationTree annoTree : annoTrees) {
             AnnotationMirror am = TreeUtils.annotationFromAnnotationTree(annoTree);
-            // If this condition changes, update
-            // NullnessNoInitVisitor#removeNullnessAnnotationFixes,
-            // which offers a removal fix for exactly the annotations this method flags.
+            // If this condition changes, update NullnessNoInitVisitor#nullnessAnnotationTrees,
+            // whose suggested fixes address exactly the annotations this method flags.
             if (isNullnessAnnotation(am) && AnnotationUtils.isTypeUseAnnotation(am)) {
                 return true;
             }
@@ -1345,6 +1344,16 @@ public class NullnessNoInitAnnotatedTypeFactory
      */
     public boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
+    }
+
+    /**
+     * Returns true if {@code node} is an invocation of Map.containsKey.
+     *
+     * @param node a CFG node
+     * @return true if {@code node} is an invocation of Map.containsKey
+     */
+    public boolean isMapContainsKey(Node node) {
+        return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
     /**

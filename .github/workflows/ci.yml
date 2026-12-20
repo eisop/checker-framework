@@ -19,18 +19,18 @@ permissions:
 
 env:
   PRIMARY_JDK: "21"
-  USE_BAZEL_VERSION: "9.2.0"
+  USE_BAZEL_VERSION: "9.3.3"
   # Pinned pre-release JDK build, from jdk.java.net. Renovate bumps JDK_EA_BUILD;
   # JDK_EA_MAJOR changes by hand when the next feature release opens.
   JDK_EA_MAJOR: "28"
-  JDK_EA_BUILD: "18"
+  JDK_EA_BUILD: "25"
 
 jobs:
   # All Linux test suites across all supported JDKs in a single parallel matrix.
   linux-tests:
     name: ${{ matrix.script }} on JDK ${{ matrix.java.version }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
     strategy:
       fail-fast: true
       matrix:
@@ -60,6 +60,7 @@ jobs:
           - {script: 'typecheck-part1', java: {version: '8', experimental: false}}
           - {script: 'typecheck-part2', java: {version: '8', experimental: false}}
           - {script: 'guava', java: {version: '8', experimental: false}}
+          - {script: 'cftests-junit-jdk21', java: {version: '8', experimental: false}}
           # --- JDK 28 (experimental) ---
           - {script: 'cftests-junit-part1', java: {version: '28', experimental: true}}
           - {script: 'cftests-junit-part2', java: {version: '28', experimental: true}}
@@ -110,6 +111,8 @@ jobs:
           fetch-depth: 1
 
       - name: Set up test environment
+        # Setup normally takes 1-5 minutes; one that takes 15 is stuck (apt, cache restore), so fail it early.
+        timeout-minutes: 15
         uses: ./.github/actions/setup-test-env
         with:
           primary-jdk: ${{ env.PRIMARY_JDK }}
@@ -117,24 +120,65 @@ jobs:
           jdk-ea-major: ${{ env.JDK_EA_MAJOR }}
           jdk-ea-build: ${{ env.JDK_EA_BUILD }}
           script: ${{ matrix.script }}
-          cache-read-only: ${{ github.ref != 'refs/heads/master' && matrix.java.version != env.PRIMARY_JDK }}
+          # Only master writes caches, which pull requests then read.  A pull request's own
+          # entries help only its reruns, and they push master's entries out of the cache.
+          # On master, only one job per JDK writes the Gradle cache; the other jobs on that JDK
+          # read it.  An entry from every job overflowed the repository's 10 GB cache limit.
+          cache-read-only: ${{ github.ref != 'refs/heads/master' || matrix.script != 'cftests-junit-part1' }}
 
       - name: Run test script checker/bin-devel/test-${{ matrix.script }}
         run: ./checker/bin-devel/test-${{ matrix.script }}.sh
         env:
           ORG_GRADLE_PROJECT_useJdkVersion: ${{ matrix.java.version }}
           JAVA_VERSION: ${{ matrix.java.version }}
+          # The release scripts and the web site generator query the GitHub API, which limits
+          # requests without a token.
+          GITHUB_TOKEN: ${{ matrix.script == 'release' && github.token || '' }}
 
-  # Sanity tests on Windows and macOS.
+      - name: Add the dependencies of the example builds to the Gradle cache
+        if: ${{ github.ref == 'refs/heads/master' && matrix.script == 'cftests-junit-part1' }}
+        continue-on-error: true
+        run: ./checker/bin-devel/resolve-example-dependencies.sh
+
+      # See "Key the Maven cache by the script" in setup-test-env.
+      - name: Remove the local snapshots from the Maven repository
+        if: ${{ github.ref == 'refs/heads/master' && env.MAVEN_CACHE_KEY != '' && env.MAVEN_CACHE_HIT != 'true' && matrix.java.version == env.PRIMARY_JDK }}
+        run: rm -rf ~/.m2/repository/io/github/eisop/*/*-SNAPSHOT
+      - name: Save the Maven repository
+        if: ${{ github.ref == 'refs/heads/master' && env.MAVEN_CACHE_KEY != '' && env.MAVEN_CACHE_HIT != 'true' && matrix.java.version == env.PRIMARY_JDK }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ env.MAVEN_CACHE_KEY }}
+
+      # The zip files that test-release.sh built, for the nightly-zips job of the scheduled run.
+      - name: Keep the zip files for the nightly build
+        if: ${{ github.event_name == 'schedule' && matrix.script == 'release' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-zips
+          path: |
+            build/checker-framework-*.zip
+            build/annotation-file-utilities-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      # What the job downloaded instead of restoring it from a cache.
+      - name: List the downloaded files
+        if: ${{ !cancelled() }}
+        run: ./checker/bin-devel/list-downloads.sh "$RUNNER_TEMP/downloads-marker"
+
+  # Tests of the platform-dependent code on Windows and macOS; see test-otheros.sh.  One job per
+  # operating system, as macOS runners are often not available.
   otheros:
     name: ${{ matrix.script }} on JDK ${{ matrix.java_version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: ['windows-latest', 'macos-latest']
-        script: ['cftests-junit']
+        script: ['otheros']
         java_version: [21]
     env:
       JAVA_VERSION: ${{ matrix.java_version }}
@@ -142,18 +186,33 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up JDK ${{ matrix.java_version }}
-        uses: actions/setup-java@v6.0.1
+        timeout-minutes: 10
+        uses: actions/setup-java@v6.3.0
         with:
           java-version: ${{ matrix.java_version }}
           distribution: 'zulu'
 
+      # As in setup-test-env.
+      - name: Remove the javac problem matchers
+        shell: bash
+        run: |
+          echo "::remove-matcher owner=javac::"
+          echo "::remove-matcher owner=maven-javac::"
+
+      # After setup-java, which writes its own ~/.m2/settings.xml.
+      - name: Use Google's mirror of Maven Central
+        uses: ./.github/actions/maven-central-mirror
+
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.0
+        timeout-minutes: 10
+        uses: gradle/actions/setup-gradle@v6.5.0
         with:
+          # As for linux-tests, one job per operating system writes the cache.
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       - name: Install coreutils on macOS
         if: ${{ matrix.os == 'macos-latest' }}
+        timeout-minutes: 10
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -161,6 +220,7 @@ jobs:
 
       - name: Install wget on Windows
         if: ${{ matrix.os == 'windows-latest' }}
+        timeout-minutes: 10
         run: choco install wget --no-progress
 
       - name: Run test script checker/bin-devel/test-${{ matrix.script }}
@@ -173,7 +233,7 @@ jobs:
   # wants to attach.
   dev-jars:
     name: Development jars
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -181,13 +241,15 @@ jobs:
           fetch-depth: 1
 
       - name: Set up test environment
+        timeout-minutes: 15
         uses: ./.github/actions/setup-test-env
         with:
           primary-jdk: ${{ env.PRIMARY_JDK }}
           target-jdk: ${{ env.PRIMARY_JDK }}
           jdk-ea-major: ${{ env.JDK_EA_MAJOR }}
           jdk-ea-build: ${{ env.JDK_EA_BUILD }}
-          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+          # Reads the cache that cftests-junit-part1 on the same JDK writes.
+          cache-read-only: 'true'
 
       - name: Build the jars
         run: ./gradlew assembleForJavac
@@ -198,3 +260,71 @@ jobs:
           path: checker/dist/*.jar
           if-no-files-found: error
           retention-days: 30
+
+  # Attach the zip files of master to the "nightly" prerelease, replacing those of the previous
+  # night.  The web site's generator publishes them as the development version of the web site,
+  # https://eisop.github.io/cf/dev/, so that problems in the manual and the zip files show up
+  # before a release.  Only the scheduled run, and only when its tests pass, so the development
+  # version is a master that passed CI.  Not gated on otheros: GitHub cancels its macOS job on
+  # about half of the scheduled runs for lack of runners.
+  #
+  # The prerelease is never the latest release: GitHub's "latest release", which the release
+  # scripts and the web site use, excludes prereleases.  It is updated in place rather than
+  # recreated, because creating a release notifies everyone who watches the repository's releases.
+  nightly-zips:
+    name: Nightly build
+    needs: linux-tests
+    if: ${{ github.event_name == 'schedule' && github.repository == 'eisop/checker-framework' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      # To move the tag and to replace the files of the prerelease.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # gh works on this repository without a checkout.
+      GH_REPO: ${{ github.repository }}
+      TAG: nightly
+    steps:
+      - name: Check whether master changed since the last nightly build
+        id: check
+        run: |
+          # gh prints the error response on stdout when there is no tag yet.
+          built=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2> /dev/null) || built=""
+          echo "master: $GITHUB_SHA; last nightly build: ${built:-none}"
+          if [ "$built" = "$GITHUB_SHA" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "master has not changed since the last nightly build." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v8
+        if: ${{ steps.check.outputs.changed == 'true' }}
+        with:
+          name: nightly-zips
+          path: zips
+
+      - name: Attach the zip files to the prerelease
+        if: ${{ steps.check.outputs.changed == 'true' }}
+        run: |
+          files=(zips/checker-framework-*.zip zips/annotation-file-utilities-*.zip)
+          notes="The zip files of master at $GITHUB_SHA, built $(date -u +%Y-%m-%d) by the scheduled CI run.  Not a release."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --latest=false --title "Nightly build" --notes "$notes"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nightly build" --notes "$notes"
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+          # Remove the files of earlier versions, whose names differ.
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for asset in $assets; do
+            case " ${files[*]##*/} " in
+              *" $asset "*) ;;
+              *) gh release delete-asset "$TAG" "$asset" --yes ;;
+            esac
+          done
+          # Last, so that a failed upload is retried the next night.  gh release create made the
+          # tag; deleting it by hand turns the release into a draft, and the tag is made again.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true \
+            || gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
