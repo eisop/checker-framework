@@ -7,8 +7,10 @@ import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.ControlFlowGraph;
 import org.checkerframework.dataflow.cfg.block.Block;
+import org.checkerframework.dataflow.cfg.node.AssignmentNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.VariableDeclarationNode;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
@@ -21,6 +23,7 @@ import org.checkerframework.framework.type.TypeHierarchy;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -260,15 +263,18 @@ public abstract class CFAbstractAnalysis<
 
     /**
      * For the control flow graph being analyzed, a map from each local variable to the blocks of
-     * the nodes that read it, directly or through an operand. It is computed when the type of the
-     * initializer of a variable declared using {@code var} first changes, which is rare, and reset
-     * for each control flow graph; null until then.
+     * the nodes that read it; see {@link #computeBlocksReadingVariable}. It is computed when the
+     * type of the initializer of a variable declared using {@code var} first changes, which is
+     * rare, and reset for each control flow graph; null until then.
      */
     private @Nullable IdentityHashMap<VariableElement, Set<Block>> blocksReadingVariable = null;
 
     @Override
     protected void initFields(ControlFlowGraph cfg) {
         blocksReadingVariable = null;
+        // A change recorded outside updateNodeValues, as while the analysis of a block is re-run
+        // to compute a store, does not concern this control flow graph.
+        atypeFactory.getAndClearVarWithChangedInitializerType();
         super.initFields(cfg);
     }
 
@@ -283,8 +289,9 @@ public abstract class CFAbstractAnalysis<
      * be unchanged although its type arguments changed. Only a block that already has an input is
      * added: a block without one has not been reached yet, and will be visited with the new type
      * when it is, or is reachable only through an ignored exception. Adding a block to the worklist
-     * does not change its input, and the node of the initializer is visited again only when its own
-     * input changes, as usual, so the analysis still terminates.
+     * does not change its input. An added block can contain the node of an initializer, also that
+     * of {@code node}, which is then visited again; its type changes again only if the annotations
+     * of a type that it is computed from changed, so the analysis still terminates.
      */
     @Override
     protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
@@ -307,41 +314,73 @@ public abstract class CFAbstractAnalysis<
      * Returns a map from each local variable read in {@code cfg} to the blocks of the nodes that
      * read it, directly or through an operand, which may be in another block.
      *
+     * <p>A node that reads an artificial variable also reads the variables read by the expressions
+     * assigned to that variable. The control flow graph uses an artificial variable for the result
+     * of a {@code switch} expression and for the iterator or the array of an enhanced {@code for}
+     * loop; the type of a node that reads it is computed from the trees of those expressions.
+     *
      * @param cfg a control flow graph
      * @return a map from each local variable read in {@code cfg} to the blocks that read it
      */
     private static IdentityHashMap<VariableElement, Set<Block>> computeBlocksReadingVariable(
             ControlFlowGraph cfg) {
         IdentityHashMap<VariableElement, Set<Block>> result = new IdentityHashMap<>();
-        for (Node n : cfg.getAllNodes()) {
-            Block block = n.getBlock();
-            if (block == null) {
-                continue;
+        Set<VariableElement> artificialVariables =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        // For each read of a variable in an expression assigned to a local variable, the assigned
+        // variable and the variable read, at the same index.
+        List<VariableElement> assignedVariables = new ArrayList<>();
+        List<VariableElement> variablesReadByAssigned = new ArrayList<>();
+        for (Block block : cfg.getAllBlocks()) {
+            for (Node n : block.getNodes()) {
+                if (n instanceof VariableDeclarationNode && !n.getInSource()) {
+                    artificialVariables.add(
+                            TreeUtils.elementFromDeclaration(
+                                    ((VariableDeclarationNode) n).getTree()));
+                }
+                VariableElement assigned = null;
+                if (n instanceof AssignmentNode) {
+                    Node target = ((AssignmentNode) n).getTarget();
+                    if (target instanceof LocalVariableNode) {
+                        assigned = ((LocalVariableNode) target).getElement();
+                    }
+                }
+                List<Node> nodes = new ArrayList<>(n.getTransitiveOperands());
+                nodes.add(n);
+                for (Node operand : nodes) {
+                    if (operand instanceof LocalVariableNode && !operand.isLValue()) {
+                        VariableElement read = ((LocalVariableNode) operand).getElement();
+                        result.computeIfAbsent(
+                                        read,
+                                        k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                                .add(block);
+                        if (assigned != null) {
+                            assignedVariables.add(assigned);
+                            variablesReadByAssigned.add(read);
+                        }
+                    }
+                }
             }
-            addIfRead(result, n, block);
-            for (Node operand : n.getTransitiveOperands()) {
-                addIfRead(result, operand, block);
+        }
+        if (artificialVariables.isEmpty()) {
+            return result;
+        }
+        // An artificial variable can be assigned an expression that reads another one.
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int i = 0; i < assignedVariables.size(); i++) {
+                VariableElement assigned = assignedVariables.get(i);
+                Set<Block> blocks =
+                        artificialVariables.contains(assigned) ? result.get(assigned) : null;
+                if (blocks != null) {
+                    Set<Block> blocksOfRead = result.get(variablesReadByAssigned.get(i));
+                    assert blocksOfRead != null : "@AssumeAssertion(nullness): added above";
+                    changed |= blocksOfRead.addAll(blocks);
+                }
             }
         }
         return result;
-    }
-
-    /**
-     * If {@code node} reads a local variable, adds {@code block} to the blocks of that variable in
-     * {@code map}.
-     *
-     * @param map a map from local variables to blocks
-     * @param node a node
-     * @param block the block of {@code node} or of a node that has {@code node} as an operand
-     */
-    private static void addIfRead(
-            IdentityHashMap<VariableElement, Set<Block>> map, Node node, Block block) {
-        if (node instanceof LocalVariableNode && !node.isLValue()) {
-            map.computeIfAbsent(
-                            ((LocalVariableNode) node).getElement(),
-                            k -> Collections.newSetFromMap(new IdentityHashMap<>()))
-                    .add(block);
-        }
     }
 
     @Override

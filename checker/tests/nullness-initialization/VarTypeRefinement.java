@@ -274,6 +274,70 @@ public class VarTypeRefinement {
         }
     }
 
+    // The control flow graph reads x through an artificial variable for the iterator of the loop,
+    // so the nodes of the loop do not read x themselves.
+    void loopEnhancedFor(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = single2(s, s = "a");
+            for (var e : x) {
+                // :: error: (dereference.of.nullable)
+                e.toString();
+            }
+            for (@Nullable String e : x) {
+                // :: error: (dereference.of.nullable)
+                e.toString();
+            }
+            s = t;
+            t = null;
+        }
+    }
+
+    static <T extends @Nullable Object> T[] array2(T t, Object o) {
+        throw new RuntimeException();
+    }
+
+    void loopEnhancedForArray(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            var x = array2(s, s = "a");
+            for (@Nullable String e : x) {
+                // :: error: (dereference.of.nullable)
+                e.toString();
+            }
+            s = t;
+            t = null;
+        }
+    }
+
+    @Nullable List<? extends Number> wildcardField;
+
+    // The type of the initializer has a captured type variable, which is a new one each time the
+    // type is computed. The analysis must not visit the uses of x again and again.
+    void capturedTypeInFinally() {
+        try {
+            single("");
+        } finally {
+            var x = this.wildcardField;
+            if (x != null) {
+                x.toString();
+            }
+        }
+    }
+
+    void capturedTypeInLoop(boolean b) {
+        String s = null;
+        while (b) {
+            var x = this.wildcardField;
+            var y = x;
+            if (y != null) {
+                var z = y.get(0);
+                z.toString();
+            }
+            s = "a";
+        }
+    }
+
     void localClassNullable(@Nullable String s) {
         var x = single(s);
         class Local {

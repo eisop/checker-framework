@@ -293,9 +293,31 @@ public abstract class GenericAnnotatedTypeFactory<
             new IdentityHashMap<>();
 
     /**
-     * The variable whose initializer's node the analysis has just computed, if the type recorded in
-     * {@link #varInitializerTypes} for it differs from the type recorded in an earlier pass;
-     * otherwise null. See {@link #getAndClearVarWithChangedInitializerType()}.
+     * Compares two types of the same expression, computed at different times, by their annotations
+     * only. Their underlying types are the same, except that each computation can create new
+     * captured type variables and new instances of inferred types, with which {@link
+     * AnnotatedTypeMirror#equals} is false.
+     */
+    private final EqualityAtmComparer sameAnnotationsComparer =
+            new EqualityAtmComparer() {
+                @Override
+                protected boolean compare(
+                        @Nullable AnnotatedTypeMirror type1, @Nullable AnnotatedTypeMirror type2) {
+                    if (type1 == type2) {
+                        return true;
+                    }
+                    if (type1 == null || type2 == null) {
+                        return false;
+                    }
+                    return type1.getKind() == type2.getKind() && arePrimaryAnnosEqual(type1, type2);
+                }
+            };
+
+    /**
+     * The variable whose initializer's node the analysis has just computed, if the annotations of
+     * the type recorded in {@link #varInitializerTypes} for it differ from those of the type
+     * recorded in an earlier pass; otherwise null. See {@link
+     * #getAndClearVarWithChangedInitializerType()}.
      */
     private @Nullable VariableElement varWithChangedInitializerType = null;
 
@@ -1669,7 +1691,7 @@ public abstract class GenericAnnotatedTypeFactory<
                     isAnalyzingNodeOf(expr) ? getVarDeclarationOfInitializer(expr) : null;
             if (varTree != null) {
                 AnnotatedTypeMirror previous = varInitializerTypes.put(expr, type.deepCopy());
-                if (previous != null && !previous.equals(type)) {
+                if (previous != null && !sameAnnotationsComparer.visit(previous, type, null)) {
                     varWithChangedInitializerType = TreeUtils.elementFromDeclaration(varTree);
                 }
             }
@@ -1679,8 +1701,8 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Returns the variable declared using {@code var} whose initializer's node the dataflow
-     * analysis has just computed, if the type of the initializer differs from its type in an
-     * earlier pass; otherwise null. Resets this state.
+     * analysis has just computed, if the annotations of the type of the initializer differ from
+     * those of its type in an earlier pass; otherwise null. Resets this state.
      *
      * <p>The types of the uses of the variable are computed from the type of the initializer (see
      * {@link #getVarInitializerType}), so the analysis must then visit them again. The values of
