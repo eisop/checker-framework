@@ -278,8 +278,16 @@ public abstract class GenericAnnotatedTypeFactory<
      * The types of the initializers of variables whose types are computed from them (see {@link
      * AnnotatedTypeFactory#isVarWithInitializer}), as the running dataflow analysis computed them
      * at their nodes, in its latest pass over them. It is part of the state of the analysis and is
-     * used whether or not types are cached; see {@link #getVarInitializerType}. It is cleared when
-     * the analysis of a top-level class starts and ends.
+     * used whether or not types are cached; see {@link #getVarInitializerType}.
+     *
+     * <p>It is cleared when the analysis of a top-level class starts and ends, so the analyses of
+     * the nested classes, methods, and lambdas of that class share it. A lambda or a class in the
+     * scope of a variable is analyzed after the method that declares the variable, and then reads
+     * the type from the last pass over that method. A tree with several nodes, such as an
+     * initializer in a {@code finally} block, which the control flow graph copies for each way of
+     * leaving the {@code try} block, has one entry: the type computed at the node visited last.
+     * When an entry changes, the analysis visits the uses of the variable again, in all copies; see
+     * {@link #getAndClearVarWithChangedInitializerType()}.
      */
     private final IdentityHashMap<ExpressionTree, AnnotatedTypeMirror> varInitializerTypes =
             new IdentityHashMap<>();

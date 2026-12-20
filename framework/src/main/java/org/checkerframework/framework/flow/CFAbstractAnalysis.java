@@ -24,8 +24,10 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -257,22 +259,43 @@ public abstract class CFAbstractAnalysis<
     }
 
     /**
+     * For the control flow graph being analyzed, a map from each local variable to the blocks of
+     * the nodes that read it, directly or through an operand. It is computed when the type of the
+     * initializer of a variable declared using {@code var} first changes, which is rare, and reset
+     * for each control flow graph; null until then.
+     */
+    private @Nullable IdentityHashMap<VariableElement, Set<Block>> blocksReadingVariable = null;
+
+    @Override
+    protected void initFields(ControlFlowGraph cfg) {
+        blocksReadingVariable = null;
+        super.initFields(cfg);
+    }
+
+    /**
      * {@inheritDoc}
      *
      * <p>If {@code node} is the initializer of a variable declared using {@code var} whose type
-     * changed, also adds the blocks that use the variable to the worklist, as the types of the uses
-     * are computed from it; see {@link
-     * GenericAnnotatedTypeFactory#getAndClearVarWithChangedInitializerType()}.
+     * changed, also adds the blocks that read the variable to the worklist; see {@link
+     * GenericAnnotatedTypeFactory#getAndClearVarWithChangedInitializerType()}. The type of such a
+     * use, and of the expressions that contain it, is computed from the type of the initializer,
+     * but the value of the initializer and the store keep only its primary annotations, so they can
+     * be unchanged although its type arguments changed. Only a block that already has an input is
+     * added: a block without one has not been reached yet, and will be visited with the new type
+     * when it is, or is reachable only through an ignored exception. Adding a block to the worklist
+     * does not change its input, and the node of the initializer is visited again only when its own
+     * input changes, as usual, so the analysis still terminates.
      */
     @Override
     protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
         boolean changed = super.updateNodeValues(node, transferResult);
         VariableElement var = atypeFactory.getAndClearVarWithChangedInitializerType();
         if (var != null && cfg != null) {
-            for (Node n : cfg.getAllNodes()) {
-                Block block = n.getBlock();
-                if (block != null
-                        && (isUseOf(n, var) || anyMatch(n.getTransitiveOperands(), var))) {
+            if (blocksReadingVariable == null) {
+                blocksReadingVariable = computeBlocksReadingVariable(cfg);
+            }
+            for (Block block : blocksReadingVariable.getOrDefault(var, Collections.emptySet())) {
+                if (getInputBefore(block) != null) {
                     addToWorklist(block);
                 }
             }
@@ -281,33 +304,44 @@ public abstract class CFAbstractAnalysis<
     }
 
     /**
-     * Returns true if {@code node} reads the local variable {@code var}.
+     * Returns a map from each local variable read in {@code cfg} to the blocks of the nodes that
+     * read it, directly or through an operand, which may be in another block.
      *
-     * @param node a node
-     * @param var a local variable
-     * @return true if {@code node} reads {@code var}
+     * @param cfg a control flow graph
+     * @return a map from each local variable read in {@code cfg} to the blocks that read it
      */
-    @SuppressWarnings("interning:not.interned") // Looking for the exact element.
-    private static boolean isUseOf(Node node, VariableElement var) {
-        return node instanceof LocalVariableNode
-                && !node.isLValue()
-                && ((LocalVariableNode) node).getElement() == var;
+    private static IdentityHashMap<VariableElement, Set<Block>> computeBlocksReadingVariable(
+            ControlFlowGraph cfg) {
+        IdentityHashMap<VariableElement, Set<Block>> result = new IdentityHashMap<>();
+        for (Node n : cfg.getAllNodes()) {
+            Block block = n.getBlock();
+            if (block == null) {
+                continue;
+            }
+            addIfRead(result, n, block);
+            for (Node operand : n.getTransitiveOperands()) {
+                addIfRead(result, operand, block);
+            }
+        }
+        return result;
     }
 
     /**
-     * Returns true if one of {@code nodes} reads the local variable {@code var}.
+     * If {@code node} reads a local variable, adds {@code block} to the blocks of that variable in
+     * {@code map}.
      *
-     * @param nodes nodes
-     * @param var a local variable
-     * @return true if one of {@code nodes} reads {@code var}
+     * @param map a map from local variables to blocks
+     * @param node a node
+     * @param block the block of {@code node} or of a node that has {@code node} as an operand
      */
-    private static boolean anyMatch(Collection<Node> nodes, VariableElement var) {
-        for (Node n : nodes) {
-            if (isUseOf(n, var)) {
-                return true;
-            }
+    private static void addIfRead(
+            IdentityHashMap<VariableElement, Set<Block>> map, Node node, Block block) {
+        if (node instanceof LocalVariableNode && !node.isLValue()) {
+            map.computeIfAbsent(
+                            ((LocalVariableNode) node).getElement(),
+                            k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                    .add(block);
         }
-        return false;
     }
 
     @Override
