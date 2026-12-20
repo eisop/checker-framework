@@ -339,6 +339,16 @@ public abstract class GenericAnnotatedTypeFactory<
     private @Nullable VariableElement varWithChangedInitializerType = null;
 
     /**
+     * The types of initializers that {@link #getVarInitializerType} computed, because none was
+     * recorded, during the outermost call of it that is running; null if none is running. The type
+     * of an initializer can depend on the types of other variables whose types are computed from
+     * their initializers, and computing each of them again for each path through these dependencies
+     * would take exponential time.
+     */
+    private @Nullable IdentityHashMap<VariableTree, AnnotatedTypeMirror>
+            varInitializerTypesInQuery = null;
+
+    /**
      * Should the analysis assume that side effects to a value can change the type of aliased
      * references?
      *
@@ -1760,7 +1770,26 @@ public abstract class GenericAnnotatedTypeFactory<
                 return recorded.deepCopy();
             }
         }
-        return getAnnotatedTypeWithRefinement(initializer);
+        IdentityHashMap<VariableTree, AnnotatedTypeMirror> computed = varInitializerTypesInQuery;
+        boolean isOutermost = computed == null;
+        if (computed == null) {
+            computed = new IdentityHashMap<>();
+            varInitializerTypesInQuery = computed;
+        } else {
+            AnnotatedTypeMirror type = computed.get(varTree);
+            if (type != null) {
+                return type.deepCopy();
+            }
+        }
+        try {
+            AnnotatedTypeMirror type = getAnnotatedTypeWithRefinement(initializer);
+            computed.put(varTree, type.deepCopy());
+            return type;
+        } finally {
+            if (isOutermost) {
+                varInitializerTypesInQuery = null;
+            }
+        }
     }
 
     /**
@@ -2199,6 +2228,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 Pair<LambdaExpressionTree, @Nullable Store> lambdaPair =
                         lambdaQueueInMethod.remove();
                 LambdaExpressionTree lambda = lambdaPair.first;
+                removeCachedTypesInLambda(lambda);
                 ControlFlowGraph cfgLambda =
                         analyze(
                                 classQueueInMethod,

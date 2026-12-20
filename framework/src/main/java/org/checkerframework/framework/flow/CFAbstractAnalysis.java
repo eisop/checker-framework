@@ -1,5 +1,9 @@
 package org.checkerframework.framework.flow;
 
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
+
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.analysis.ForwardAnalysisImpl;
@@ -263,15 +267,26 @@ public abstract class CFAbstractAnalysis<
 
     /**
      * For the control flow graph being analyzed, a map from each local variable to the blocks of
-     * the nodes that read it; see {@link #computeBlocksReadingVariable}. It is computed when the
-     * type of the initializer of a variable declared using {@code var} first changes, which is
-     * rare, and reset for each control flow graph; null until then.
+     * the nodes that use it; see {@link #computeBlocksUsingVariable}. It is computed when the type
+     * of the initializer of a variable declared using {@code var} first changes, which is rare, and
+     * reset for each control flow graph; null until then.
      */
-    private @Nullable IdentityHashMap<VariableElement, Set<Block>> blocksReadingVariable = null;
+    private @Nullable IdentityHashMap<VariableElement, Set<Block>> blocksUsingVariable = null;
+
+    /**
+     * For the control flow graph being analyzed, a map from each node that is an operand of the
+     * initializer of a variable declared using {@code var}, and is in another block than the
+     * initializer, to the blocks of those initializers; see {@link
+     * #computeVarInitializerBlocksByOperand}. It is computed when the analysis of the control flow
+     * graph first updates the value of a node, and reset for each control flow graph; null until
+     * then.
+     */
+    private @Nullable IdentityHashMap<Node, Set<Block>> varInitializerBlocksByOperand = null;
 
     @Override
     protected void initFields(ControlFlowGraph cfg) {
-        blocksReadingVariable = null;
+        blocksUsingVariable = null;
+        varInitializerBlocksByOperand = null;
         // A change recorded outside updateNodeValues, as while the analysis of a block is re-run
         // to compute a store, does not concern this control flow graph.
         atypeFactory.getAndClearVarWithChangedInitializerType();
@@ -281,62 +296,151 @@ public abstract class CFAbstractAnalysis<
     /**
      * {@inheritDoc}
      *
-     * <p>If {@code node} is the initializer of a variable declared using {@code var} whose type
-     * changed, also adds the blocks that read the variable to the worklist; see {@link
-     * GenericAnnotatedTypeFactory#getAndClearVarWithChangedInitializerType()}. The type of such a
-     * use, and of the expressions that contain it, is computed from the type of the initializer,
-     * but the value of the initializer and the store keep only its primary annotations, so they can
-     * be unchanged although its type arguments changed. Only a block that already has an input is
-     * added: a block without one has not been reached yet, and will be visited with the new type
-     * when it is, or is reachable only through an ignored exception. Adding a block to the worklist
-     * does not change its input. An added block can contain the node of an initializer, also that
-     * of {@code node}, which is then visited again; its type changes again only if the annotations
-     * of a type that it is computed from changed, so the analysis still terminates.
+     * <p>The type of a variable declared using {@code var} with an initializer is the type that the
+     * analysis computed at the node of the initializer (see {@link
+     * GenericAnnotatedTypeFactory#getAndClearVarWithChangedInitializerType()}). This method makes
+     * the analysis visit again the nodes whose types depend on it, when it can have changed:
+     *
+     * <ul>
+     *   <li>If {@code node} is the initializer of such a variable, and the annotations of its type
+     *       changed, this adds the blocks that use the variable to the worklist. The type of such a
+     *       use, and of the expressions that contain it, is computed from the type of the
+     *       initializer, but the value of the initializer and the store keep only its primary
+     *       annotations, so they can be unchanged although its type arguments changed.
+     *   <li>If {@code node} is an operand of the initializer of such a variable in another block,
+     *       this adds the block of the initializer to the worklist. The type of the initializer is
+     *       computed from the value of {@code node}, but the input of that block can be unchanged
+     *       although the value of {@code node} changed: for example, a method call between them can
+     *       remove the refinement of a field from the store in every pass.
+     * </ul>
+     *
+     * <p>Only a block that already has an input is added: a block without one has not been reached
+     * yet, and will be visited with the new type when it is, or is reachable only through an
+     * ignored exception. Adding a block to the worklist does not change its input. An added block
+     * can contain the node of an initializer, also that of {@code node}, which is then visited
+     * again; its type changes again only if the annotations of a type that it is computed from
+     * changed, so the analysis still terminates.
      */
     @Override
     protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
         boolean changed = super.updateNodeValues(node, transferResult);
+        if (cfg == null) {
+            return changed;
+        }
+        if (varInitializerBlocksByOperand == null) {
+            varInitializerBlocksByOperand = computeVarInitializerBlocksByOperand(cfg);
+        }
+        Set<Block> initializerBlocks = varInitializerBlocksByOperand.get(node);
+        if (initializerBlocks != null) {
+            addToWorklistIfReached(initializerBlocks);
+        }
         VariableElement var = atypeFactory.getAndClearVarWithChangedInitializerType();
-        if (var != null && cfg != null) {
-            if (blocksReadingVariable == null) {
-                blocksReadingVariable = computeBlocksReadingVariable(cfg);
+        if (var != null) {
+            if (blocksUsingVariable == null) {
+                blocksUsingVariable = computeBlocksUsingVariable(cfg);
             }
-            for (Block block : blocksReadingVariable.getOrDefault(var, Collections.emptySet())) {
-                if (getInputBefore(block) != null) {
-                    addToWorklist(block);
-                }
-            }
+            addToWorklistIfReached(blocksUsingVariable.getOrDefault(var, Collections.emptySet()));
         }
         return changed;
     }
 
     /**
-     * Returns a map from each local variable read in {@code cfg} to the blocks of the nodes that
-     * read it, directly or through an operand, which may be in another block.
+     * Adds each of {@code blocks} that already has an input to the worklist.
      *
-     * <p>A node that reads an artificial variable also reads the variables read by the expressions
-     * assigned to that variable. The control flow graph uses an artificial variable for the result
-     * of a {@code switch} expression and for the iterator or the array of an enhanced {@code for}
-     * loop; the type of a node that reads it is computed from the trees of those expressions.
+     * @param blocks blocks of the control flow graph being analyzed
+     */
+    private void addToWorklistIfReached(Set<Block> blocks) {
+        for (Block block : blocks) {
+            if (getInputBefore(block) != null) {
+                addToWorklist(block);
+            }
+        }
+    }
+
+    /**
+     * Returns true if {@code tree} declares a variable using {@code var} with an initializer, whose
+     * type is computed from the initializer.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} declares a variable using {@code var} with an initializer
+     */
+    private static boolean isVarWithInitializer(Tree tree) {
+        return tree instanceof VariableTree
+                && ((VariableTree) tree).getInitializer() != null
+                && TreeUtils.isVariableTreeDeclaredUsingVar((VariableTree) tree);
+    }
+
+    /**
+     * Returns a map from each node of {@code cfg} that is an operand of the initializer of a
+     * variable declared using {@code var}, directly or transitively, and is in another block than
+     * the node of the initializer, to the blocks of those initializers.
      *
      * @param cfg a control flow graph
-     * @return a map from each local variable read in {@code cfg} to the blocks that read it
+     * @return a map from operands of {@code var} initializers in other blocks to the blocks of the
+     *     initializers
      */
-    private static IdentityHashMap<VariableElement, Set<Block>> computeBlocksReadingVariable(
+    private static IdentityHashMap<Node, Set<Block>> computeVarInitializerBlocksByOperand(
             ControlFlowGraph cfg) {
-        IdentityHashMap<VariableElement, Set<Block>> result = new IdentityHashMap<>();
-        Set<VariableElement> artificialVariables =
-                Collections.newSetFromMap(new IdentityHashMap<>());
-        // For each read of a variable in an expression assigned to a local variable, the assigned
-        // variable and the variable read, at the same index.
-        List<VariableElement> assignedVariables = new ArrayList<>();
-        List<VariableElement> variablesReadByAssigned = new ArrayList<>();
+        IdentityHashMap<Node, Set<Block>> result = new IdentityHashMap<>();
         for (Block block : cfg.getAllBlocks()) {
             for (Node n : block.getNodes()) {
-                if (n instanceof VariableDeclarationNode && !n.getInSource()) {
-                    artificialVariables.add(
-                            TreeUtils.elementFromDeclaration(
-                                    ((VariableDeclarationNode) n).getTree()));
+                if (!(n instanceof AssignmentNode) || !isVarWithInitializer(n.getTree())) {
+                    continue;
+                }
+                Node initializer = ((AssignmentNode) n).getExpression();
+                Block initializerBlock = initializer.getBlock();
+                if (initializerBlock == null) {
+                    continue;
+                }
+                for (Node operand : initializer.getTransitiveOperands()) {
+                    @SuppressWarnings("interning:not.interned") // Looking for the exact block.
+                    boolean isOtherBlock = operand.getBlock() != initializerBlock;
+                    if (isOtherBlock) {
+                        result.computeIfAbsent(
+                                        operand,
+                                        k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                                .add(initializerBlock);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns a map from each local variable used in {@code cfg} to the blocks of the nodes that
+     * read it or assign it, directly or through an operand, which may be in another block. The type
+     * of an assignment is the type of the variable assigned.
+     *
+     * <p>A node that uses a variable whose type is computed from the expressions assigned to it
+     * also uses the variables used by those expressions. Such a variable is an artificial variable
+     * of the control flow graph, for the result of a {@code switch} expression and for the iterator
+     * or the array of an enhanced {@code for} loop, or a variable declared using {@code var} with
+     * an initializer that is an assignment, whose type is not recorded at its node: the type of a
+     * node that uses it is computed from the trees of those expressions.
+     *
+     * @param cfg a control flow graph
+     * @return a map from each local variable used in {@code cfg} to the blocks that use it
+     */
+    private static IdentityHashMap<VariableElement, Set<Block>> computeBlocksUsingVariable(
+            ControlFlowGraph cfg) {
+        IdentityHashMap<VariableElement, Set<Block>> result = new IdentityHashMap<>();
+        Set<VariableElement> variablesTypedByAssigned =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        // For each use of a variable in an expression assigned to a local variable, the assigned
+        // variable and the variable used, at the same index.
+        List<VariableElement> assignedVariables = new ArrayList<>();
+        List<VariableElement> variablesUsedByAssigned = new ArrayList<>();
+        for (Block block : cfg.getAllBlocks()) {
+            for (Node n : block.getNodes()) {
+                if (n instanceof VariableDeclarationNode) {
+                    VariableTree decl = ((VariableDeclarationNode) n).getTree();
+                    if (!n.getInSource()
+                            || (isVarWithInitializer(decl)
+                                    && TreeUtils.withoutParens(decl.getInitializer())
+                                            instanceof AssignmentTree)) {
+                        variablesTypedByAssigned.add(TreeUtils.elementFromDeclaration(decl));
+                    }
                 }
                 VariableElement assigned = null;
                 if (n instanceof AssignmentNode) {
@@ -348,35 +452,35 @@ public abstract class CFAbstractAnalysis<
                 List<Node> nodes = new ArrayList<>(n.getTransitiveOperands());
                 nodes.add(n);
                 for (Node operand : nodes) {
-                    if (operand instanceof LocalVariableNode && !operand.isLValue()) {
-                        VariableElement read = ((LocalVariableNode) operand).getElement();
+                    if (operand instanceof LocalVariableNode) {
+                        VariableElement used = ((LocalVariableNode) operand).getElement();
                         result.computeIfAbsent(
-                                        read,
+                                        used,
                                         k -> Collections.newSetFromMap(new IdentityHashMap<>()))
                                 .add(block);
                         if (assigned != null) {
                             assignedVariables.add(assigned);
-                            variablesReadByAssigned.add(read);
+                            variablesUsedByAssigned.add(used);
                         }
                     }
                 }
             }
         }
-        if (artificialVariables.isEmpty()) {
+        if (variablesTypedByAssigned.isEmpty()) {
             return result;
         }
-        // An artificial variable can be assigned an expression that reads another one.
+        // Such a variable can be assigned an expression that uses another one.
         boolean changed = true;
         while (changed) {
             changed = false;
             for (int i = 0; i < assignedVariables.size(); i++) {
                 VariableElement assigned = assignedVariables.get(i);
                 Set<Block> blocks =
-                        artificialVariables.contains(assigned) ? result.get(assigned) : null;
+                        variablesTypedByAssigned.contains(assigned) ? result.get(assigned) : null;
                 if (blocks != null) {
-                    Set<Block> blocksOfRead = result.get(variablesReadByAssigned.get(i));
-                    assert blocksOfRead != null : "@AssumeAssertion(nullness): added above";
-                    changed |= blocksOfRead.addAll(blocks);
+                    Set<Block> blocksOfUse = result.get(variablesUsedByAssigned.get(i));
+                    assert blocksOfUse != null : "@AssumeAssertion(nullness): added above";
+                    changed |= blocksOfUse.addAll(blocks);
                 }
             }
         }

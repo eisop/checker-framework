@@ -3247,6 +3247,46 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Removes the cached types of the parameters of {@code lambda}, if it is implicitly typed, and
+     * of the expressions in its body. This is called before the body is analyzed. These types can
+     * have been computed during the analysis of the enclosing method or lambda, as when the type
+     * arguments of an invocation whose argument is {@code lambda} are inferred. The types of the
+     * parameters of an implicitly typed lambda are inferred from the enclosing expression, so they
+     * are those of the pass in which they were computed, which can be an earlier pass over a loop
+     * whose types changed later, as the type of a variable whose type is computed from its
+     * initializer (see {@link #isVarWithInitializer(VariableTree)}) can.
+     *
+     * @param lambda a lambda expression whose body is about to be analyzed
+     */
+    /*package-private*/ void removeCachedTypesInLambda(LambdaExpressionTree lambda) {
+        if (!shouldCache) {
+            return;
+        }
+        if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
+            for (VariableTree param : lambda.getParameters()) {
+                fromMemberTreeCache.remove(param);
+                VariableElement elt = TreeUtils.elementFromDeclaration(param);
+                elementCache.remove(elt);
+                if (elementTypeCache != null) {
+                    elementTypeCache.remove(elt);
+                }
+            }
+        }
+        IdentityHashMap<Tree, AnnotatedTypeMirror> cache = fromExpressionTreeCache;
+        if (!cache.isEmpty()) {
+            new com.sun.source.util.TreeScanner<Void, Void>() {
+                @Override
+                public Void scan(@Nullable Tree tree, Void p) {
+                    if (tree != null) {
+                        cache.remove(tree);
+                    }
+                    return super.scan(tree, p);
+                }
+            }.scan(lambda.getBody(), null);
+        }
+    }
+
+    /**
      * Returns true if the type of a variable declared using {@code var} with an initializer (see
      * {@link #isVarWithInitializer(VariableTree)}) can be cached and a cached type of it can be
      * used. Such a type is computed from the refined type of the initializer, so it can change

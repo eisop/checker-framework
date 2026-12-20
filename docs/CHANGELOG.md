@@ -753,6 +753,11 @@ so assigning it to a variable with less precise type arguments can be an error: 
 above, `List<@Nullable String> y = x;` is. The refinements are still lost for an initializer that is
 a `switch` expression.
 
+Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda could keep types inferred in
+an earlier pass of the dataflow analysis over a loop, and errors in the body of the lambda were
+missed, such as `e.toString()` in `x.stream().map(e -> e.toString())` in a loop in which the
+elements of `x` become nullable.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
