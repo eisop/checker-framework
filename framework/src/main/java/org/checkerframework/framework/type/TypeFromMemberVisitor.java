@@ -29,6 +29,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -58,15 +59,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         if (variableTree.getInitializer() != null
                 && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
             // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
-            // The refined type of the initializer, also when flow refinement is disabled, as
-            // while the type of the left-hand side of an assignment is computed: the type of the
-            // variable must not depend on whether it is first computed with flow refinement.
             ExpressionTree initializer = variableTree.getInitializer();
-            result =
-                    f instanceof GenericAnnotatedTypeFactory
-                            ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
-                                    .getAnnotatedTypeWithRefinement(initializer)
-                            : f.getAnnotatedType(initializer);
+            result = withRefinement(f, () -> f.getAnnotatedType(initializer));
             // Let normal defaulting happen for the primary annotation.
             result.clearAnnotations();
         } else if (variableTree.getType() == null
@@ -74,8 +68,10 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // VariableTree#getType returns null for binding variables from a
             // DeconstructionPatternTree.
             result = f.type(variableTree);
+            TypeKind varKind = result.getKind();
             AnnotatedTypeMirror varType =
-                    varTypeWithoutInitializer(variableTree, elt, result.getKind(), f);
+                    withRefinement(
+                            f, () -> varTypeWithoutInitializer(variableTree, elt, varKind, f));
             if (varType != null) {
                 result = varType;
             }
@@ -415,6 +411,25 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return funcTypeParam;
         }
         return null;
+    }
+
+    /**
+     * Returns the result of {@code computation}, which computes the types from which the type of a
+     * variable declared using {@code var} is computed, with flow refinement, also while flow
+     * refinement is disabled, as while the type of the left-hand side of an assignment is computed:
+     * the type of the variable must not depend on whether it is first computed with flow
+     * refinement.
+     *
+     * @param <T> the type of the result
+     * @param f the type factory
+     * @param computation a computation of annotated types
+     * @return the result of {@code computation}
+     */
+    private static <T> T withRefinement(AnnotatedTypeFactory f, Supplier<T> computation) {
+        if (f instanceof GenericAnnotatedTypeFactory) {
+            return ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f).computeWithRefinement(computation);
+        }
+        return computation.get();
     }
 
     /**

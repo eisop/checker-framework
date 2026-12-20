@@ -3202,7 +3202,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (canCacheVarType()) {
             return true;
         }
-        if (elt.getKind() != ElementKind.LOCAL_VARIABLE) {
+        if (elt.getKind() != ElementKind.LOCAL_VARIABLE && !ElementUtils.isBindingVariable(elt)) {
             return true;
         }
         Tree decl = declarationFromElement(elt);
@@ -3210,9 +3210,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns false if {@code decl} is the declaration of a local variable declared using {@code
-     * var}, whose type is computed from the refined type of its initializer, and {@link
-     * #canCacheVarType()} is false.
+     * Returns false if {@code decl} is the declaration of a local or pattern variable declared
+     * using {@code var}, whose type is computed from a refined type (see {@link
+     * #canCacheVarType()}), and {@link #canCacheVarType()} is false.
      *
      * @param decl a declaration
      * @return false if the type of {@code decl} cannot be cached now
@@ -3222,18 +3222,22 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             return true;
         }
         VariableTree varTree = (VariableTree) decl;
-        return !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
-                || TreeUtils.elementFromDeclaration(varTree).getKind()
-                        != ElementKind.LOCAL_VARIABLE;
+        if (!TreeUtils.isVariableTreeDeclaredUsingVar(varTree)) {
+            return true;
+        }
+        Element elt = TreeUtils.elementFromDeclaration(varTree);
+        return elt.getKind() != ElementKind.LOCAL_VARIABLE && !ElementUtils.isBindingVariable(elt);
     }
 
     /**
-     * Returns true if the type of a local variable declared using {@code var} can be cached and a
-     * cached type of it can be used. Such a type is computed from the refined type of the
-     * initializer of the variable, so it can change while a dataflow analysis is running. This
-     * implementation, which performs no dataflow analysis, returns true.
+     * Returns true if the type of a local or pattern variable declared using {@code var} can be
+     * cached and a cached type of it can be used. Such a type is computed from the refined type of
+     * the initializer of the variable, of the expression of its enhanced {@code for} loop, or of
+     * the value that its pattern is matched against, so it can change while a dataflow analysis is
+     * running. This implementation, which performs no dataflow analysis, returns true.
      *
-     * @return true if the type of a local variable declared using {@code var} can be cached
+     * @return true if the type of a local or pattern variable declared using {@code var} can be
+     *     cached
      */
     protected boolean canCacheVarType() {
         return true;

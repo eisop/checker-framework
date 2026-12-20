@@ -693,8 +693,8 @@ A variable declared using `var` without an initializer has the type arguments of
 computed from, like a `var` variable with an initializer: the element type of the expression of an
 enhanced for loop, as in `for (var x : list)`, or the type of the record component that a pattern
 variable is bound to, as in `o instanceof Box(var x)`. Previously the type arguments were defaulted,
-which caused false positives and false negatives. A `var` loop variable without a written qualifier
-is not checked against the element type, as a `var` variable is not checked against its initializer.
+which caused false positives and false negatives. As for a `var` variable with an initializer, the
+type arguments include the dataflow refinements of the expression.
 
 The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
 the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.

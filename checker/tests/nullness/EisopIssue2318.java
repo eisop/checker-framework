@@ -4,6 +4,8 @@
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.framework.qual.DefaultQualifier;
+import org.checkerframework.framework.qual.TypeUseLocation;
 
 import java.util.List;
 import java.util.Map;
@@ -110,21 +112,47 @@ class EisopIssue2318 {
         throw new Error();
     }
 
-    // The element type depends on the refinement of s; the loop variable is not checked against it.
+    // The element type depends on the refinement of s, and so does the type of x.
     static void refinedExpression(@Nullable String s) {
         if (s != null) {
             for (var x : single(s)) {
-                @Nullable String y = x;
+                String y = x;
             }
         }
     }
 
-    // A type argument of the element type depends on the refinement of s, which the type of x does
-    // not take into account; a declaration annotation does not make the loop variable checked.
+    // A type argument of the element type depends on the refinement of s, and so does the type of
+    // x, also with a declaration annotation.
     static void refinedTypeArgument(@Nullable String s) {
         if (s != null) {
-            for (var x : single(single(s))) {}
-            for (@SuppressWarnings("unused") var x : single(single(s))) {}
+            for (var x : single(single(s))) {
+                List<String> y = x;
+            }
+            for (@SuppressWarnings("unused") var x : single(single(s))) {
+                List<String> y = x;
+            }
         }
+    }
+
+    // In the second pass over the loop, s is null.
+    static void refinedInLoop(boolean b) {
+        String s = "a";
+        while (b) {
+            for (var x : single(single(s))) {
+                // :: error: (assignment.type.incompatible)
+                List<String> y = x;
+            }
+            s = null;
+        }
+    }
+
+    // The loop variable gets the default qualifier for local variables, which is checked against
+    // the element type.
+    @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.LOCAL_VARIABLE)
+    static void nonNullLocals(List<@Nullable String> l, @Nullable String[] a) {
+        // :: error: (enhancedfor.type.incompatible)
+        for (var x : l) {}
+        // :: error: (enhancedfor.type.incompatible)
+        for (var x : a) {}
     }
 }

@@ -5,6 +5,7 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -119,6 +120,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -1460,12 +1462,13 @@ public abstract class GenericAnnotatedTypeFactory<
      * {@code foo(bar(), id(x))} also types the later argument {@code id(x)}, whose node has not
      * been visited yet. A backward analysis would need another rule.
      *
-     * <p>The cached type of the initializer of a local variable declared using {@code var} is also
-     * used while the analysis computes a node outside the declaration. The type of the variable is
-     * computed from it, and is needed only where the variable is in scope, after the declaration:
-     * the node of the initializer was visited before the current node in the current pass, or, for
-     * a lambda or a class in the scope of the variable, in the finished analysis of the enclosing
-     * method.
+     * <p>The cached type of the initializer of a local variable declared using {@code var}, or of
+     * the expression of an enhanced {@code for} loop whose variable is declared using {@code var},
+     * is also used while the analysis computes a node outside the declaration or expression. The
+     * type of the variable is computed from it, and is needed only where the variable is in scope,
+     * after the declaration or expression: its node was visited before the current node in the
+     * current pass, or, for a lambda or a class in the scope of the variable, in the finished
+     * analysis of the enclosing method.
      */
     @Override
     protected boolean canUseCachedFlowDependentType(ExpressionTree tree) {
@@ -1474,7 +1477,7 @@ public abstract class GenericAnnotatedTypeFactory<
         }
         return flowAnalysisDepth == 0
                 || isEvaluatedBeforeAnalyzedTree(tree)
-                || isVarInitializerOutsideAnalyzedTree(tree);
+                || isVarTypeSourceOutsideAnalyzedTree(tree);
     }
 
     /**
@@ -1629,14 +1632,15 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Returns true if {@code tree} is the initializer of a local variable declared using {@code
-     * var} and the tree whose node the dataflow analysis is computing is not part of that
-     * declaration.
+     * var}, or the expression of an enhanced {@code for} loop whose variable is declared using
+     * {@code var}, and the tree whose node the dataflow analysis is computing is not part of that
+     * declaration or expression.
      *
      * @param tree an expression tree
-     * @return true if {@code tree} is the initializer of a local variable declared using {@code
-     *     var} and the dataflow analysis is computing the node of a tree outside that declaration
+     * @return true if the type of a variable declared using {@code var} is computed from {@code
+     *     tree} and the dataflow analysis is computing the node of a tree outside it
      */
-    private boolean isVarInitializerOutsideAnalyzedTree(ExpressionTree tree) {
+    private boolean isVarTypeSourceOutsideAnalyzedTree(ExpressionTree tree) {
         Tree current = getAnalyzedTree();
         if (current == null) {
             return false;
@@ -1646,16 +1650,27 @@ public abstract class GenericAnnotatedTypeFactory<
             return false;
         }
         Tree parent = path.getParentPath().getLeaf();
-        if (!(parent instanceof VariableTree)) {
-            return false;
-        }
-        VariableTree varTree = (VariableTree) parent;
-        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-        boolean isInitializer = varTree.getInitializer() == tree;
-        if (!isInitializer
-                || !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
-                || TreeUtils.elementFromDeclaration(varTree).getKind()
-                        != ElementKind.LOCAL_VARIABLE) {
+        Tree source;
+        if (parent instanceof VariableTree) {
+            VariableTree varTree = (VariableTree) parent;
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean isInitializer = varTree.getInitializer() == tree;
+            if (!isInitializer
+                    || !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
+                    || TreeUtils.elementFromDeclaration(varTree).getKind()
+                            != ElementKind.LOCAL_VARIABLE) {
+                return false;
+            }
+            source = varTree;
+        } else if (parent instanceof EnhancedForLoopTree) {
+            EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean isExpression = loop.getExpression() == tree;
+            if (!isExpression || !TreeUtils.isVariableTreeDeclaredUsingVar(loop.getVariable())) {
+                return false;
+            }
+            source = tree;
+        } else {
             return false;
         }
         TreePath currentPath = getPath(current);
@@ -1664,8 +1679,8 @@ public abstract class GenericAnnotatedTypeFactory<
         }
         for (TreePath p = currentPath; p != null; p = p.getParentPath()) {
             @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-            boolean inDeclaration = p.getLeaf() == varTree;
-            if (inDeclaration) {
+            boolean inSource = p.getLeaf() == source;
+            if (inSource) {
                 return false;
             }
         }
@@ -2789,10 +2804,24 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return the refined type of the expression tree
      */
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithRefinement(Tree tree) {
+        return computeWithRefinement(() -> getAnnotatedType(tree));
+    }
+
+    /**
+     * Returns the result of {@code computation}, which computes annotated types, with flow
+     * refinement, as long as everUseFlow is true, even while flow refinement is disabled; see
+     * {@link #getAnnotatedTypeWithRefinement(Tree)}. This method is an implementation detail and
+     * visible inside the package only.
+     *
+     * @param <T> the type of the result
+     * @param computation a computation of annotated types
+     * @return the result of {@code computation}
+     */
+    /*package-private*/ <T> T computeWithRefinement(Supplier<T> computation) {
         boolean oldUseFlow = useFlow;
         useFlow = everUseFlow;
         try {
-            return getAnnotatedType(tree);
+            return computation.get();
         } finally {
             useFlow = oldUseFlow;
         }
