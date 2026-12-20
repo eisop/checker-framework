@@ -88,4 +88,118 @@ public class VarTypeRefinement {
             List<String> y = x;
         }
     }
+
+    void loopAssignment(boolean b) {
+        String s = "a";
+        while (b) {
+            var x = single(s);
+            var y = x = x;
+            // :: error: (assignment.type.incompatible)
+            List<String> z = y;
+            s = null;
+        }
+    }
+
+    void loopAssignmentDereference(boolean b) {
+        String s = "a";
+        while (b) {
+            var x = single(s);
+            // :: error: (dereference.of.nullable)
+            (x = x).get(0).toString();
+            s = null;
+        }
+    }
+
+    void loopBranch(boolean b, boolean c) {
+        String s = "a";
+        while (b) {
+            var x = single(s);
+            if (c) {
+                var y = x.get(0);
+                // :: error: (dereference.of.nullable)
+                y.toString();
+            }
+            s = null;
+        }
+    }
+
+    void chained(@Nullable String s) {
+        if (s != null) {
+            var x = single(s);
+            s = null;
+            var y = x.get(0);
+            y.toString();
+        }
+    }
+
+    void chainedConditional(@Nullable String s) {
+        var x = s != null ? single(s) : single("");
+        var y = x.get(0);
+        y.toString();
+    }
+
+    void parenthesizedInitializer(@Nullable String s) {
+        if (s != null) {
+            var x = ((single(s)));
+            s = null;
+            var y = x.get(0);
+            y.toString();
+            List<String> z = x;
+        }
+    }
+
+    void inFinally(@Nullable String s, boolean b) {
+        try {
+            if (b) {
+                throw new RuntimeException();
+            }
+        } finally {
+            if (s != null) {
+                var x = single(s);
+                var y = x.get(0);
+                y.toString();
+            }
+        }
+    }
+
+    static class Resource<T extends @Nullable Object> implements AutoCloseable {
+        T value;
+
+        Resource(T value) {
+            this.value = value;
+        }
+
+        T get() {
+            return value;
+        }
+
+        @Override
+        public void close() {}
+    }
+
+    static <T extends @Nullable Object> Resource<T> resource(T value) {
+        return new Resource<>(value);
+    }
+
+    void refinedResource(@Nullable String s) {
+        if (s != null) {
+            try (var x = resource(s)) {
+                Resource<String> z = x;
+                x.get().toString();
+            }
+        }
+    }
+
+    void loopResource(boolean b) {
+        String s = "a";
+        while (b) {
+            try (var x = resource(s)) {
+                // :: error: (assignment.type.incompatible)
+                Resource<String> z = x;
+                // :: error: (dereference.of.nullable)
+                x.get().toString();
+            }
+            s = null;
+        }
+    }
 }

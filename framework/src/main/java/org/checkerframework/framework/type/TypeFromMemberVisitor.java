@@ -3,7 +3,6 @@ package org.checkerframework.framework.type;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
@@ -53,18 +52,16 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // Skip propagation of annotations when initializer can be null.
         // E.g.
         // for (var i : list) {}
-        if (variableTree.getInitializer() != null
-                && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
+        if (AnnotatedTypeFactory.isVarWithInitializer(variableTree)) {
             // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
             // The refined type of the initializer, also when flow refinement is disabled, as
             // while the type of the left-hand side of an assignment is computed: the type of the
             // variable must not depend on whether it is first computed with flow refinement.
-            ExpressionTree initializer = variableTree.getInitializer();
             result =
                     f instanceof GenericAnnotatedTypeFactory
                             ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
-                                    .getAnnotatedTypeWithRefinement(initializer)
-                            : f.getAnnotatedType(initializer);
+                                    .getVarInitializerType(variableTree)
+                            : f.getAnnotatedType(variableTree.getInitializer());
             // Let normal defaulting happen for the primary annotation.
             result.clearAnnotations();
         } else if (variableTree.getType() == null

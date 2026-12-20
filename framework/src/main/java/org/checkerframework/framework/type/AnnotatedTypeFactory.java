@@ -3132,13 +3132,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * the dataflow store and on whether type argument inference is running.
      *
      * <p>Identifiers, including {@code this} and {@code super}, and {@code C.this} are not
-     * flow-dependent: their types are cached on the first query and reused in every later phase. A
-     * factory's {@link #getSelfType} may still read the dataflow store, as the Initialization
-     * Checker's does to choose the type frame of {@code this}. The type it then caches is the one
-     * computed from the store before the tree's node when the transfer function of that node first
-     * queried it during the analysis of its CFG. A later query, with the cache or with {@code
-     * -AatfDoNotCache}, reads the store before that node as well, whether it comes from the
-     * finished analysis or from a re-run of the node's block ({@code
+     * flow-dependent: their types are cached on the first query and reused in every later phase.
+     * The exception is a use of a variable whose type is computed from the refined type of its
+     * initializer, which {@link #canCacheTypeOfUse} excludes from caching while its type can
+     * change. A factory's {@link #getSelfType} may still read the dataflow store, as the
+     * Initialization Checker's does to choose the type frame of {@code this}. The type it then
+     * caches is the one computed from the store before the tree's node when the transfer function
+     * of that node first queried it during the analysis of its CFG. A later query, with the cache
+     * or with {@code -AatfDoNotCache}, reads the store before that node as well, whether it comes
+     * from the finished analysis or from a re-run of the node's block ({@code
      * AbstractAnalysis#getStoreBefore(Tree, Map)}).
      *
      * @param tree an expression tree without enclosing parentheses
@@ -3171,24 +3173,35 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @return true if type argument inference may be running
      */
-    private boolean isInferring() {
+    /*package-private*/ boolean isInferring() {
         return !(typeArgumentInference instanceof DefaultTypeArgumentInference)
                 || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring();
     }
 
     /**
-     * Returns false if {@code tree} is a use of a variable whose type cannot be cached now; see
-     * {@link #canCacheTypeOfDeclaration(Tree)}.
+     * Returns false if the type of {@code tree} is the type of a variable whose type cannot be
+     * cached now: {@code tree} is a use of the variable or an assignment to it. See {@link
+     * #canCacheTypeOfDeclaration(Tree)}.
      *
-     * @param tree an expression tree
-     * @return false if {@code tree} is a use of a variable whose type cannot be cached now
+     * @param tree an expression tree without enclosing parentheses
+     * @return false if the type of {@code tree} is the type of a variable whose type cannot be
+     *     cached now
      */
     private boolean canCacheTypeOfUse(ExpressionTree tree) {
-        if (canCacheVarType() || !(tree instanceof IdentifierTree)) {
+        if (canCacheTypeOfVarWithInitializer()) {
             return true;
         }
-        Element elt = TreeUtils.elementFromTree(tree);
-        return elt == null || canCacheTypeOfDeclaration(elt);
+        switch (tree.getKind()) {
+            case IDENTIFIER:
+                Element elt = TreeUtils.elementFromTree(tree);
+                return elt == null || canCacheTypeOfDeclaration(elt);
+            case ASSIGNMENT:
+                // The type of an assignment is the type of its left-hand side.
+                return canCacheTypeOfUse(
+                        TreeUtils.withoutParens(((AssignmentTree) tree).getVariable()));
+            default:
+                return true;
+        }
     }
 
     /**
@@ -3199,10 +3212,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return false if the type of the declaration of {@code elt} cannot be cached now
      */
     private boolean canCacheTypeOfDeclaration(Element elt) {
-        if (canCacheVarType()) {
-            return true;
-        }
-        if (elt.getKind() != ElementKind.LOCAL_VARIABLE) {
+        if (canCacheTypeOfVarWithInitializer() || !ElementUtils.isLocalVariable(elt)) {
             return true;
         }
         Tree decl = declarationFromElement(elt);
@@ -3210,32 +3220,43 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns false if {@code decl} is the declaration of a local variable declared using {@code
-     * var}, whose type is computed from the refined type of its initializer, and {@link
-     * #canCacheVarType()} is false.
+     * Returns false if {@code decl} is a variable whose type is computed from the refined type of
+     * its initializer (see {@link #isVarWithInitializer(VariableTree)}) and {@link
+     * #canCacheTypeOfVarWithInitializer()} is false.
      *
      * @param decl a declaration
      * @return false if the type of {@code decl} cannot be cached now
      */
     private boolean canCacheTypeOfDeclaration(Tree decl) {
-        if (canCacheVarType() || !(decl instanceof VariableTree)) {
-            return true;
-        }
-        VariableTree varTree = (VariableTree) decl;
-        return !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
-                || TreeUtils.elementFromDeclaration(varTree).getKind()
-                        != ElementKind.LOCAL_VARIABLE;
+        return canCacheTypeOfVarWithInitializer()
+                || !(decl instanceof VariableTree)
+                || !isVarWithInitializer((VariableTree) decl);
     }
 
     /**
-     * Returns true if the type of a local variable declared using {@code var} can be cached and a
-     * cached type of it can be used. Such a type is computed from the refined type of the
-     * initializer of the variable, so it can change while a dataflow analysis is running. This
-     * implementation, which performs no dataflow analysis, returns true.
+     * Returns true if {@code varTree} is declared using {@code var} and has an initializer: a local
+     * variable or a resource variable of a {@code try}-with-resources statement. Its type is
+     * computed from the refined type of the initializer.
      *
-     * @return true if the type of a local variable declared using {@code var} can be cached
+     * @param varTree a variable declaration
+     * @return true if {@code varTree} is declared using {@code var} and has an initializer
      */
-    protected boolean canCacheVarType() {
+    /*package-private*/ static boolean isVarWithInitializer(VariableTree varTree) {
+        return varTree.getInitializer() != null
+                && TreeUtils.isVariableTreeDeclaredUsingVar(varTree);
+    }
+
+    /**
+     * Returns true if the type of a variable declared using {@code var} with an initializer (see
+     * {@link #isVarWithInitializer(VariableTree)}) can be cached and a cached type of it can be
+     * used. Such a type is computed from the refined type of the initializer, so it can change
+     * while a dataflow analysis is running. This implementation, which performs no dataflow
+     * analysis, returns true.
+     *
+     * @return true if the type of a variable declared using {@code var} with an initializer can be
+     *     cached
+     */
+    protected boolean canCacheTypeOfVarWithInitializer() {
         return true;
     }
 

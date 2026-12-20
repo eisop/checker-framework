@@ -275,6 +275,16 @@ public abstract class GenericAnnotatedTypeFactory<
     private final Map<Tree, AnnotatedTypeMirror> initializerCache;
 
     /**
+     * The types of the initializers of variables whose types are computed from them (see {@link
+     * AnnotatedTypeFactory#isVarWithInitializer}), as the running dataflow analysis computed them
+     * at their nodes, in its latest pass over them. It is part of the state of the analysis and is
+     * used whether or not types are cached; see {@link #getVarInitializerType}. It is cleared when
+     * the analysis of a top-level class starts and ends.
+     */
+    private final IdentityHashMap<ExpressionTree, AnnotatedTypeMirror> varInitializerTypes =
+            new IdentityHashMap<>();
+
+    /**
      * Should the analysis assume that side effects to a value can change the type of aliased
      * references?
      *
@@ -1425,6 +1435,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * @param classTree the class to analyze
      */
     protected final void performFlowAnalysisForClass(ClassTree classTree) {
+        if (flowAnalysisDepth == 0) {
+            varInitializerTypes.clear();
+        }
         flowAnalysisDepth++;
         try {
             if (fromExpressionTreeCache != null) {
@@ -1439,6 +1452,9 @@ public abstract class GenericAnnotatedTypeFactory<
             performFlowAnalysisForClassImpl(classTree);
         } finally {
             flowAnalysisDepth--;
+            if (flowAnalysisDepth == 0) {
+                varInitializerTypes.clear();
+            }
         }
     }
 
@@ -1459,22 +1475,13 @@ public abstract class GenericAnnotatedTypeFactory<
      * an earlier pass over a loop: for example, inferring the type arguments of {@code bar()} in
      * {@code foo(bar(), id(x))} also types the later argument {@code id(x)}, whose node has not
      * been visited yet. A backward analysis would need another rule.
-     *
-     * <p>The cached type of the initializer of a local variable declared using {@code var} is also
-     * used while the analysis computes a node outside the declaration. The type of the variable is
-     * computed from it, and is needed only where the variable is in scope, after the declaration:
-     * the node of the initializer was visited before the current node in the current pass, or, for
-     * a lambda or a class in the scope of the variable, in the finished analysis of the enclosing
-     * method.
      */
     @Override
     protected boolean canUseCachedFlowDependentType(ExpressionTree tree) {
         if (useFlow != everUseFlow) {
             return false;
         }
-        return flowAnalysisDepth == 0
-                || isEvaluatedBeforeAnalyzedTree(tree)
-                || isVarInitializerOutsideAnalyzedTree(tree);
+        return flowAnalysisDepth == 0 || isEvaluatedBeforeAnalyzedTree(tree);
     }
 
     /**
@@ -1487,7 +1494,7 @@ public abstract class GenericAnnotatedTypeFactory<
      * which happens after the analysis of its class has started.
      */
     @Override
-    protected boolean canCacheVarType() {
+    protected boolean canCacheTypeOfVarWithInitializer() {
         return flowAnalysisDepth == 0;
     }
 
@@ -1628,48 +1635,97 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if {@code tree} is the initializer of a local variable declared using {@code
-     * var} and the tree whose node the dataflow analysis is computing is not part of that
-     * declaration.
+     * {@inheritDoc}
      *
-     * @param tree an expression tree
-     * @return true if {@code tree} is the initializer of a local variable declared using {@code
-     *     var} and the dataflow analysis is computing the node of a tree outside that declaration
+     * <p>While a dataflow analysis computes the node of the initializer of a variable whose type is
+     * computed from it (see {@link AnnotatedTypeFactory#isVarWithInitializer}), this records the
+     * type of the initializer for {@link #getVarInitializerType}.
      */
-    private boolean isVarInitializerOutsideAnalyzedTree(ExpressionTree tree) {
-        Tree current = getAnalyzedTree();
-        if (current == null) {
-            return false;
+    @Override
+    public AnnotatedTypeMirror getAnnotatedType(Tree tree) {
+        AnnotatedTypeMirror type = super.getAnnotatedType(tree);
+        if (flowAnalysisDepth > 0
+                && useFlow == everUseFlow
+                && !isInferring()
+                && TreeUtils.isExpressionTree(tree)) {
+            ExpressionTree expr = TreeUtils.withoutParens((ExpressionTree) tree);
+            if (isAnalyzingNodeOf(expr) && isVarInitializer(expr)) {
+                varInitializerTypes.put(expr, type.deepCopy());
+            }
         }
+        return type;
+    }
+
+    /**
+     * Returns the refined type of the initializer of {@code varTree}, a variable whose type is
+     * computed from it (see {@link AnnotatedTypeFactory#isVarWithInitializer}).
+     *
+     * <p>While a dataflow analysis computes a node outside the declaration, this is the type that
+     * the analysis computed at the node of the initializer. The variable is in scope only after its
+     * declaration, so that node was visited before the current node in the current pass; or, for a
+     * lambda or a class in the scope of the variable, in the finished analysis of the enclosing
+     * method. Computing the type of the initializer again at another node would not see the refined
+     * values of its subexpressions, which the analysis provides only for the operands of the
+     * current node.
+     *
+     * @param varTree a variable declared using {@code var} with an initializer
+     * @return the refined type of the initializer of {@code varTree}
+     */
+    /*package-private*/ AnnotatedTypeMirror getVarInitializerType(VariableTree varTree) {
+        ExpressionTree initializer = varTree.getInitializer();
+        if (flowAnalysisDepth > 0) {
+            AnnotatedTypeMirror recorded =
+                    varInitializerTypes.get(TreeUtils.withoutParens(initializer));
+            if (recorded != null && !isAnalyzingInside(varTree)) {
+                return recorded.deepCopy();
+            }
+        }
+        return getAnnotatedTypeWithRefinement(initializer);
+    }
+
+    /**
+     * Returns true if {@code tree}, possibly in parentheses, is the initializer of a variable whose
+     * type is computed from it (see {@link AnnotatedTypeFactory#isVarWithInitializer}).
+     *
+     * @param tree an expression tree without enclosing parentheses
+     * @return true if {@code tree} is the initializer of a variable whose type is computed from it
+     */
+    private boolean isVarInitializer(ExpressionTree tree) {
         TreePath path = getPath(tree);
         if (path == null || path.getParentPath() == null) {
             return false;
         }
-        Tree parent = path.getParentPath().getLeaf();
-        if (!(parent instanceof VariableTree)) {
+        Pair<Tree, Tree> enclosing = TreePathUtil.enclosingNonParen(path);
+        if (!(enclosing.first instanceof VariableTree)) {
             return false;
         }
-        VariableTree varTree = (VariableTree) parent;
+        VariableTree varTree = (VariableTree) enclosing.first;
         @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-        boolean isInitializer = varTree.getInitializer() == tree;
-        if (!isInitializer
-                || !TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
-                || TreeUtils.elementFromDeclaration(varTree).getKind()
-                        != ElementKind.LOCAL_VARIABLE) {
+        boolean isInitializer = varTree.getInitializer() == enclosing.second;
+        return isInitializer && isVarWithInitializer(varTree);
+    }
+
+    /**
+     * Returns true if the tree whose node the dataflow analysis is computing is {@code tree} or
+     * inside it.
+     *
+     * @param tree a tree
+     * @return true if the dataflow analysis is computing the node of {@code tree} or of a tree
+     *     inside it
+     */
+    private boolean isAnalyzingInside(Tree tree) {
+        Tree current = getAnalyzedTree();
+        if (current == null) {
             return false;
         }
-        TreePath currentPath = getPath(current);
-        if (currentPath == null) {
-            return false;
-        }
-        for (TreePath p = currentPath; p != null; p = p.getParentPath()) {
+        for (TreePath p = getPath(current); p != null; p = p.getParentPath()) {
             @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
-            boolean inDeclaration = p.getLeaf() == varTree;
-            if (inDeclaration) {
-                return false;
+            boolean inside = p.getLeaf() == tree;
+            if (inside) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     /**
