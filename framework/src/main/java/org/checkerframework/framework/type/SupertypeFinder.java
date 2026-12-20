@@ -200,12 +200,10 @@ final class SupertypeFinder {
             boolean isErased =
                     (((Symbol.ClassSymbol) typeElement).flags_field & Flags.TYPE_TRANSLATED) != 0;
             ClassTree classTree = isErased ? null : atypeFactory.trees.getTree(typeElement);
-            // Testing against enum and annotation. Ideally we can simply use element!
             if (classTree != null) {
                 supertypes.addAll(supertypesFromTree(type, classTree));
             } else {
                 supertypes.addAll(supertypesFromElement(type, typeElement));
-                // Element elem = type.getElement() == null ? typeElement : type.getElement();
             }
 
             if (typeElement.getKind() == ElementKind.ANNOTATION_TYPE) {
@@ -233,7 +231,7 @@ final class SupertypeFinder {
                 // The superclass is an inner class.
                 AnnotatedDeclaredType superclass = superTypesNew.get(0);
                 if (classTree == null) {
-                    // A class file does not record how the superclass was written; use the
+                    // The element does not record how the superclass was written; use the
                     // enclosing instance.
                     adaptSuperclassEnclosingType(type, superclass, null);
                 } else if (ElementUtils.isAnonymous(typeElement)) {
