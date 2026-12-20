@@ -710,6 +710,21 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 `class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
+The type variable that type argument inference creates for the capture of a `? extends` or unbounded
+wildcard in the result of a generic method has the lower bound of that capture, as in capture
+conversion, rather than the lower bound of the type parameter that it is inferred for. This removes
+false `argument.type.incompatible` errors: `getN(exact())` for
+`<T> NBox<@Nullable ? extends @Nullable List<T>> exact()` and
+`<A extends @Nullable Object> A getN(NBox<A> b)` is accepted, as `getN(b)` is for an
+`NBox<@Nullable ? extends @Nullable List<String>> b`. A capture whose lower bound is below that of
+the type parameter is reported with `type.argument.type.incompatible` instead: in the KeyFor
+hierarchy, `first(gen())` for `<T> List<? extends List<T>> gen()` and `<A> A first(List<A> l)`, as
+`first(p)` for a `List<? extends List<String>> p`, and also the diamond `new First<>(gen())` for
+`class First<A> { First(List<A> l) {} }`. If the lower bound of the wildcard has a polymorphic
+qualifier, the lower bound is computed as before, whether the polymorphic qualifier is not yet
+resolved, as for an argument that is itself a generic method invocation, or is a polymorphic
+qualifier of the enclosing method.
+
 The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
 `new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of
 the type parameters of `C`, as written type arguments are. Type argument inference can infer a type
@@ -921,6 +936,7 @@ eisop#2942
 eisop#2943
 eisop#2945
 eisop#2974
+eisop#2981
 eisop#2984
 eisop#2988
 eisop#3017
