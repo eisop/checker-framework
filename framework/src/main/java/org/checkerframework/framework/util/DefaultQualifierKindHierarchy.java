@@ -455,6 +455,12 @@ public class DefaultQualifierKindHierarchy implements QualifierKindHierarchy {
             if (rwMetaAnno == null) {
                 continue;
             }
+            if (qualifierKind.isPoly()) {
+                throw new TypeSystemError(
+                        "AnnotatedTypeFactory: %s cannot be both @PolymorphicQualifier and"
+                                + " @ReadWriteDynamicQualifier.",
+                        qualifierKind);
+            }
             if (directSuperMap.containsKey(qualifierKind)) {
                 throw new TypeSystemError(
                         "AnnotatedTypeFactory: %s is read-write dynamic and specifies super"
@@ -463,10 +469,17 @@ public class DefaultQualifierKindHierarchy implements QualifierKindHierarchy {
                         qualifierKind);
             }
 
+            DefaultQualifierKind top = findDynamicTop(qualifierKind, rwMetaAnno, directSuperMap);
+            if (top.dynamic != null) {
+                throw new TypeSystemError(
+                        "AnnotatedTypeFactory: Multiple read-write dynamic qualifiers found for"
+                                + " hierarchy %s: %s and %s.",
+                        top, top.dynamic, qualifierKind);
+            }
             qualifierKind.dynamic = qualifierKind;
-            qualifierKind.top = findDynamicTop(qualifierKind, rwMetaAnno, directSuperMap);
-            qualifierKind.strictSuperTypes = Collections.singleton(qualifierKind.top);
-            qualifierKind.top.dynamic = qualifierKind;
+            qualifierKind.top = top;
+            qualifierKind.strictSuperTypes = Collections.singleton(top);
+            top.dynamic = qualifierKind;
         }
     }
 

@@ -57,9 +57,6 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
     /** The set of top annotation mirrors. */
     protected final AnnotationMirrorSet tops;
 
-    /** A mapping from dynamic QualifierKinds to their corresponding AnnotationMirror. */
-    protected final Map<QualifierKind, AnnotationMirror> dynamicMap;
-
     /** The set of dynamic annotation mirrors. */
     protected final AnnotationMirrorSet dynamicAnnotations;
 
@@ -108,9 +105,7 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
         this.topsMap = Collections.unmodifiableMap(createTopsMap());
         this.tops = AnnotationMirrorSet.unmodifiableSet(topsMap.values());
 
-        this.dynamicMap = Collections.unmodifiableMap(createDynamicQualifierMap());
-
-        this.dynamicAnnotations = AnnotationMirrorSet.unmodifiableSet(dynamicMap.values());
+        this.dynamicAnnotations = createDynamicAnnotations();
 
         this.bottomsMap = Collections.unmodifiableMap(createBottomsMap());
         this.bottoms = AnnotationMirrorSet.unmodifiableSet(bottomsMap.values());
@@ -227,22 +222,20 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
     }
 
     /**
-     * Creates a mapping from QualifierKind to AnnotationMirror, where the QualifierKind is dynamic
-     * and the AnnotationMirror is the corresponding dynamic annotation in this hierarchy.
+     * Creates and returns the unmodifiable set of dynamic {@link AnnotationMirror}s.
      *
-     * @return a mapping from dynamic QualifierKind to corresponding dynamic AnnotationMirror
+     * @return the unmodifiable set of dynamic {@link AnnotationMirror}s
      */
     @RequiresNonNull({"this.qualifierKindHierarchy", "this.elements"})
-    protected Map<QualifierKind, AnnotationMirror> createDynamicQualifierMap(
+    protected AnnotationMirrorSet createDynamicAnnotations(
             @UnderInitialization ElementQualifierHierarchy this) {
-        Map<QualifierKind, AnnotationMirror> dynamicMap = new TreeMap<>();
+        AnnotationMirrorSet dynamic = new AnnotationMirrorSet();
         for (QualifierKind kind : qualifierKindHierarchy.allQualifierKinds()) {
             if (kind.isDynamicAnnotation()) {
-                dynamicMap.put(
-                        kind, AnnotationBuilder.fromClass(elements, kind.getAnnotationClass()));
+                dynamic.add(AnnotationBuilder.fromClass(elements, kind.getAnnotationClass()));
             }
         }
-        return dynamicMap;
+        return AnnotationMirrorSet.unmodifiableSet(dynamic);
     }
 
     /**

@@ -87,8 +87,8 @@ public @Interned interface QualifierKind extends Comparable<QualifierKind> {
     boolean isPoly();
 
     /**
-     * Returns true if this qualifier kind represents a dynamic annotation, such as
-     * {@code @ReadWriteDynamic}.
+     * Returns true if this qualifier kind represents a read-write dynamic qualifier, i.e., one
+     * meta-annotated with {@link org.checkerframework.framework.qual.ReadWriteDynamicQualifier}.
      *
      * @return true if this qualifier kind represents a dynamic annotation
      */
