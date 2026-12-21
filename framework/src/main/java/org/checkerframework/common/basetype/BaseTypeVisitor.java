@@ -3099,6 +3099,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         if (valid) {
             AnnotatedDeclaredType dt = atypeFactory.getAnnotatedType(tree);
+            checkDiamondTypeArguments(tree, dt);
             atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(dt, tree);
             checkConstructorInvocation(dt, constructorType, tree);
         }
@@ -4819,6 +4820,66 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
+     * Checks that the inferred type arguments of a class instance creation with a diamond, {@code
+     * new C<>(...)} or {@code new C<>(...) {...}}, are within the bounds of the type parameters of
+     * {@code C}. The type validator checks the type arguments of a type that is written, but not
+     * those of a diamond, which are inferred; and {@link #visitNewClass} checks the inferred type
+     * arguments of the constructor, which are those of its own type parameters, not of the class.
+     *
+     * @param tree a class instance creation
+     * @param type the type of {@code tree}
+     */
+    private void checkDiamondTypeArguments(NewClassTree tree, AnnotatedDeclaredType type) {
+        if (!TreeUtils.isDiamondTree(tree)) {
+            return;
+        }
+        if (tree.getClassBody() != null) {
+            // The type of an anonymous class creation is the anonymous class; check its direct
+            // supertype C<...>.
+            Element classElt = TreeUtils.elementFromTree(tree.getIdentifier());
+            AnnotatedDeclaredType superType = null;
+            for (AnnotatedDeclaredType directSuper : type.directSupertypes()) {
+                if (directSuper.getUnderlyingType().asElement().equals(classElt)) {
+                    superType = directSuper;
+                    break;
+                }
+            }
+            if (superType == null) {
+                throw new BugInCF("No supertype %s of anonymous class %s", classElt, type);
+            }
+            type = superType;
+        }
+        checkInferredClassTypeArguments(tree.getIdentifier(), type);
+    }
+
+    /**
+     * Checks that the type arguments of {@code type}, which were inferred for a diamond or for a
+     * constructor reference such as {@code C::new}, are within the bounds of the type parameters of
+     * its class. Type argument inference compares a type argument with the declared bounds, but a
+     * type variable, such as a captured type variable for an argument of type {@code Box<? extends
+     * List<String>>}, can be inferred with a lower bound below the lower bound of the type
+     * parameter. Nothing is checked if {@link
+     * org.checkerframework.framework.source.SourceChecker#shouldSkipUses(Element)} returns true for
+     * the class, as for written type arguments.
+     *
+     * @param tree the tree for error reporting
+     * @param type a use of a class with inferred type arguments
+     */
+    private void checkInferredClassTypeArguments(Tree tree, AnnotatedDeclaredType type) {
+        TypeElement element = (TypeElement) type.getUnderlyingType().asElement();
+        if (checker.shouldSkipUses(element)) {
+            return;
+        }
+        checkTypeArguments(
+                tree,
+                atypeFactory.typeVariablesFromUse(type, element),
+                type.getTypeArguments(),
+                Collections.emptyList(),
+                element.getSimpleName(),
+                element.getTypeParameters());
+    }
+
+    /**
      * Checks that the annotations on the type arguments supplied to a type or a method invocation
      * are within the bounds of the type variables as declared, and issues the
      * "type.argument.type.incompatible" error if they are not.
@@ -5566,6 +5627,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                                         memberReferenceTree, compileTimeDeclaration, enclosingType)
                                 .executableType
                         : preInference.executableType;
+        if (TreeUtils.isDiamondMemberReference(memberReferenceTree)) {
+            checkInferredClassTypeArguments(
+                    preColonTree, (AnnotatedDeclaredType) invocationType.getReturnType());
+        }
 
         if (functionalInterface.getKind() == TypeKind.DECLARED) {
             // The result of an array constructor reference is the array type, not the type that
