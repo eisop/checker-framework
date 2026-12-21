@@ -197,10 +197,10 @@ describes. A PR that closes an issue adds its number to that section's
 While a release is unreleased, that list is written **one issue per line**:
 
 ````text
-eisop#2089,
-eisop#2095,
-typetools#399,
-typetools#3203.
+eisop#2089
+eisop#2095
+typetools#399
+typetools#3203
 ````
 
 Adding a number then touches only the line it adds, so two PRs in flight merge
@@ -210,7 +210,7 @@ concurrent pair conflicts -- which, in one busy week, meant resolving the same
 conflict by hand seven times.
 
 `release_build.py` reflows the list of the version it releases into filled
-lines, in the release commit.
+lines, separated by commas and ending with a period, in the release commit.
 
 Entries stay in ascending numeric order, `eisop#NNNN` before `typetools#NNNN`.
 Refer to another project's issue in prose as plain text -- "typetools issue
@@ -221,7 +221,7 @@ which make GitHub post a cross-reference into that project's tracker.
 
 See [`maven-central-publishing.md`](maven-central-publishing.md) for how
 publishing is wired, how `release_push.py` publishes a release on Maven Central,
-and what it would take to publish nightly snapshots.
+and how nightly snapshots are published.
 
 See [`release/README-release-process.html`](release/README-release-process.html) for the
 release process.
