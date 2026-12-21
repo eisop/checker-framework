@@ -752,6 +752,14 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+When an annotation processor that runs before a checker, such as Lombok, claims all annotations of
+the first round of annotation processing, javac first runs the checker in a later round. On JDK 9
+and later, the checker now also checks the classes and packages declared in the source files given
+to javac, which are the root elements of the first round; previously it reported nothing for them.
+This applies to a subclass of `AbstractTypeProcessor` that supports `"*"`, as every checker does; a
+processor that supports only some annotations still processes only the root elements of the rounds
+in which javac calls it.
+
 The type of a local variable or resource variable declared using `var` is the type of its
 initializer, with dataflow refinements, as the dataflow analysis computes it the first time it
 analyzes the initializer; later requests for the type of the variable get the same type. The type
@@ -881,6 +889,7 @@ eisop#2420
 eisop#2446
 eisop#2524
 eisop#2555
+eisop#2635
 eisop#2691
 eisop#2692
 eisop#2693
