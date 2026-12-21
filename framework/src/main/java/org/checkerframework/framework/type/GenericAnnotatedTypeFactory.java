@@ -506,6 +506,7 @@ public abstract class GenericAnnotatedTypeFactory<
         this.finalLocalValuesByDeclarer.clear();
         this.flowAnalysisSkippedMethods.clear();
         this.varTypes.clear();
+        this.varTypesInOrder.clear();
         this.regularExitStores = new IdentityHashMap<>();
         this.exceptionalExitStores = new IdentityHashMap<>();
         this.returnStatementStores = new IdentityHashMap<>();
@@ -1964,10 +1965,10 @@ public abstract class GenericAnnotatedTypeFactory<
         // Analyze `method` and all lambdas contained in `method` until the type of the lambda
         // result expressions do not change.
         boolean firstIteration = true;
-        // The variables declared using `var` whose types were computed before this method is
-        // analyzed. The types of the others are computed again if the method is analyzed again.
-        Set<VariableTree> varTypesBefore = Collections.newSetFromMap(new IdentityHashMap<>());
-        varTypesBefore.addAll(varTypes.keySet());
+        // The types of the variables declared using `var` that are computed from now on, which
+        // are those at this index of varTypesInOrder and later, are computed again if the method
+        // is analyzed again.
+        int varTypesBefore = varTypesInOrder.size();
         while (true) {
             Queue<Pair<ClassTree, @Nullable Store>> classQueueInMethod = new ArrayDeque<>();
             Queue<Pair<LambdaExpressionTree, @Nullable Store>> lambdaQueueInMethod =
@@ -2030,12 +2031,13 @@ public abstract class GenericAnnotatedTypeFactory<
                 }
                 // The type of a variable declared using `var` in a lambda can have been computed
                 // by the inference of an enclosing invocation before the lambda was analyzed.
-                for (VariableTree varTree : new ArrayList<>(varTypes.keySet())) {
-                    if (!varTypesBefore.contains(varTree)) {
-                        varTypes.remove(varTree);
-                        removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
-                    }
+                List<VariableTree> computed =
+                        varTypesInOrder.subList(varTypesBefore, varTypesInOrder.size());
+                for (VariableTree varTree : computed) {
+                    varTypes.remove(varTree);
+                    removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
                 }
+                computed.clear();
                 firstIteration = false;
             }
         }
@@ -2736,6 +2738,9 @@ public abstract class GenericAnnotatedTypeFactory<
     private final IdentityHashMap<VariableTree, AnnotatedTypeMirror> varTypes =
             new IdentityHashMap<>();
 
+    /** The keys of {@link #varTypes}, in the order in which they were added. */
+    private final List<VariableTree> varTypesInOrder = new ArrayList<>();
+
     /**
      * {@inheritDoc}
      *
@@ -2753,6 +2758,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 VariableTree varTree = getVarDeclarationOfInitializer(expr);
                 if (varTree != null && !varTypes.containsKey(varTree)) {
                     varTypes.put(varTree, type.deepCopy());
+                    varTypesInOrder.add(varTree);
                 }
             }
         }
@@ -2805,6 +2811,7 @@ public abstract class GenericAnnotatedTypeFactory<
             assert initializer != null : "@AssumeAssertion(nullness): var with an initializer";
             type = getAnnotatedTypeWithReceiverRefinement(initializer).deepCopy();
             varTypes.put(varTree, type);
+            varTypesInOrder.add(varTree);
         }
         return type.deepCopy();
     }
@@ -2832,13 +2839,34 @@ public abstract class GenericAnnotatedTypeFactory<
     private final SameAnnotationsComparer sameAnnotationsComparer = new SameAnnotationsComparer();
 
     /**
-     * Compares the annotations of two types with the same structure, including the annotations of
-     * enclosing types, but not their underlying types.
+     * Compares the annotations of two types of the same expression, the initializer of a variable
+     * declared using {@code var}: the type of the variable and the type of the initializer at the
+     * end of the analysis. If their annotations are the same, the type of the initializer is a
+     * subtype of the type of the variable, and the check is redundant.
+     *
+     * <p>The annotations of enclosing types are compared, as they determine the types of members.
+     * The underlying types are not compared, as a captured type variable is a new one each time the
+     * type of the initializer is computed; their kinds are. Two types of the same expression have
+     * the same structure, but lists of component types of different lengths are not the same, so
+     * that a difference in structure does not skip the check.
+     *
+     * <p>This is not a general equality of annotated types.
      */
     private static class SameAnnotationsComparer extends EqualityAtmComparer {
 
         /** Creates a SameAnnotationsComparer. */
         SameAnnotationsComparer() {}
+
+        @Override
+        protected Boolean scan(
+                List<? extends AnnotatedTypeMirror> types1,
+                List<? extends AnnotatedTypeMirror> types2,
+                Void p) {
+            if (types1.size() != types2.size()) {
+                return false;
+            }
+            return super.scan(types1, types2, p);
+        }
 
         @Override
         protected boolean compare(

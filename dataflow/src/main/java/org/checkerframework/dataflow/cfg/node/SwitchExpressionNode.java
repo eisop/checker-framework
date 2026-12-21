@@ -27,7 +27,10 @@ public class SwitchExpressionNode extends Node {
      */
     private final LocalVariableNode switchExpressionVar;
 
-    /** The operands: the nodes of the result expressions, and {@link #switchExpressionVar}. */
+    /**
+     * The operands, unmodifiable: the nodes of the result expressions, and {@link
+     * #switchExpressionVar}.
+     */
     private final List<Node> operands;
 
     /**
@@ -58,9 +61,10 @@ public class SwitchExpressionNode extends Node {
 
         this.switchExpressionTree = switchExpressionTree;
         this.switchExpressionVar = switchExpressionVar;
-        this.operands = new ArrayList<>(resultNodes.size() + 1);
-        this.operands.addAll(resultNodes);
-        this.operands.add(switchExpressionVar);
+        List<Node> operands = new ArrayList<>(resultNodes.size() + 1);
+        operands.addAll(resultNodes);
+        operands.add(switchExpressionVar);
+        this.operands = Collections.unmodifiableList(operands);
     }
 
     @Override
@@ -86,7 +90,7 @@ public class SwitchExpressionNode extends Node {
     @Override
     @SideEffectFree
     public Collection<Node> getOperands() {
-        return Collections.unmodifiableList(operands);
+        return operands;
     }
 
     @Override
