@@ -7,6 +7,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AbstractAtmComboVisitor;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -344,6 +345,28 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         }
 
         boolean result = areAllEqual(type1.getBounds(), type2.getBounds());
+        visitHistory.put(type1, type2, currentTop, result);
+        return result;
+    }
+
+    /**
+     * Two union types are equal if:
+     *
+     * <ul>
+     *   <li>Their sets of primary annotations are equal
+     *   <li>Their alternatives are equal
+     * </ul>
+     */
+    @Override
+    public Boolean visitUnion_Union(AnnotatedUnionType type1, AnnotatedUnionType type2, Void p) {
+        if (!arePrimaryAnnosEqual(type1, type2)) {
+            return false;
+        }
+        List<AnnotatedDeclaredType> alternatives1 = type1.getAlternatives();
+        List<AnnotatedDeclaredType> alternatives2 = type2.getAlternatives();
+        boolean result =
+                alternatives1.size() == alternatives2.size()
+                        && areAllEqual(alternatives1, alternatives2);
         visitHistory.put(type1, type2, currentTop, result);
         return result;
     }

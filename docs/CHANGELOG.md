@@ -743,6 +743,9 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The checkers no longer crash when comparing two union types, such as a type argument inferred from a
+multi-catch exception parameter.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -949,6 +952,7 @@ eisop#2981
 eisop#2984
 eisop#2988
 eisop#3017
+eisop#3026
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
