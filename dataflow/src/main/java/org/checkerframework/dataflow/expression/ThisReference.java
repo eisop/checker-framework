@@ -43,8 +43,7 @@ public class ThisReference extends JavaExpression {
     }
 
     // The hash code of the class, which is also that of a SuperReference used in it: FieldAccess
-    // and
-    // MethodCall treat that `super` as equal to this `this`.
+    // and MethodCall can treat that `super` as equal to this `this`.
     @Override
     public int hashCode() {
         return Objects.hashCode(TypesUtils.getTypeElement(type));

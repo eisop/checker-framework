@@ -680,7 +680,8 @@ to no type parameter of the class.
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,
-`Outer.this.f` is neither `this.f` nor `super.f`.
+`Outer.this.f` is neither `this.f` nor `super.f`.  A refinement of `super.m()` for a pure method
+`m` applies to `this.m()` only if no subclass can override `m`.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -783,8 +784,10 @@ innermost class that encloses the tree to the new overloads
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
 gives it.  A `FieldAccess` through the `this` of one class does not equal one through the `this`
-of another class.  A `FieldAccess` or `MethodCall` through `super` equals one through the `this` of
-the class in which `super` is used, and no other; the `SuperReference` constructor takes that class.
+of another class.  A `FieldAccess` through `super` equals one through the `this` of the class in
+which `super` is used, and no other; the `SuperReference` constructor takes that class.  A
+`MethodCall` through `super` equals one through that `this` only if no subclass can override the
+method.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

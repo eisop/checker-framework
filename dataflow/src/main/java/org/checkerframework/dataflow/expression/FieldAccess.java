@@ -138,7 +138,9 @@ public class FieldAccess extends JavaExpression {
             return false;
         }
         FieldAccess other = (FieldAccess) je;
-        return this.receiver.syntacticEquals(other.receiver) && this.field.equals(other.field);
+        return (this.receiver.syntacticEquals(other.receiver)
+                        || SuperReference.isSuperAndThisOfSameClass(this.receiver, other.receiver))
+                && this.field.equals(other.field);
     }
 
     @Override

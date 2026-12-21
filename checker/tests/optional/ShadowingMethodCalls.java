@@ -59,10 +59,14 @@ public class ShadowingMethodCalls {
             if (super.getOpt().isPresent()) {
                 String s = super.getOpt().get();
             }
+            // A subclass of ClassB can override getOpt(), so super.getOpt() and this.getOpt() may
+            // call different implementations.
             if (super.getOpt().isPresent()) {
+                // :: error: (method.invocation.invalid)
                 String s = this.getOpt().get();
             }
             if (this.getOpt().isPresent()) {
+                // :: error: (method.invocation.invalid)
                 String s = super.getOpt().get();
             }
             if (this.getOpt().isPresent()) {

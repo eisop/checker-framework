@@ -111,6 +111,8 @@ public class EisopIssue2835Receivers {
             if (m() != null) {
                 m().toString();
                 this.m().toString();
+                // A subclass can override m(), so super.m() may call another implementation.
+                // :: error: (dereference.of.nullable)
                 super.m().toString();
                 needM();
                 this.needM();
@@ -120,6 +122,7 @@ public class EisopIssue2835Receivers {
                 needM();
             }
             if (super.m() != null) {
+                // :: error: (dereference.of.nullable)
                 m().toString();
             }
             if (hasM()) {

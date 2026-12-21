@@ -4,6 +4,8 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.javacutil.AnnotationProvider;
+import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -11,6 +13,8 @@ import java.util.StringJoiner;
 
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 /** A call to a @Deterministic method. */
@@ -188,8 +192,30 @@ public class MethodCall extends JavaExpression {
         MethodCall other = (MethodCall) obj;
         return method.equals(other.method)
                 && (receiver.equals(other.receiver)
-                        || SuperReference.isSuperAndThisOfSameClass(receiver, other.receiver))
+                        || (SuperReference.isSuperAndThisOfSameClass(receiver, other.receiver)
+                                && cannotBeOverridden(
+                                        receiver instanceof ThisReference
+                                                ? receiver
+                                                : other.receiver)))
                 && arguments.equals(other.arguments);
+    }
+
+    /**
+     * Returns true if no subclass of the class of {@code thisReference} can override {@link
+     * #method}. Then {@code super.m()}, which calls the implementation that the class of {@code
+     * thisReference} inherits, and {@code this.m()}, which calls that of the class of the object,
+     * call the same implementation.
+     *
+     * @param thisReference the {@code this} of the class in which {@code super} is used
+     * @return true if no subclass of the class of {@code thisReference} can override {@link
+     *     #method}
+     */
+    private boolean cannotBeOverridden(JavaExpression thisReference) {
+        if (ElementUtils.isFinal(method) || method.getModifiers().contains(Modifier.PRIVATE)) {
+            return true;
+        }
+        TypeElement thisClass = TypesUtils.getTypeElement(thisReference.getType());
+        return thisClass != null && ElementUtils.isFinal(thisClass);
     }
 
     /** Cache the hashCode. Recomputed if zero. */

@@ -1,6 +1,7 @@
 // When an inner class extends its outer class, `this.f` and `Outer.this.f` are fields of different
 // objects, so a refinement of one does not apply to the other. `super.f` is `this.f`, not
-// `Outer.this.f`, and likewise for a pure method call.
+// `Outer.this.f`. `super.m()` is `this.m()` only if no subclass can override `m`: `super.m()`
+// calls the implementation that the class inherits, and `this.m()` that of the class of the object.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
@@ -8,11 +9,19 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.nullness.qual.RequiresNonNull;
 import org.checkerframework.dataflow.qual.Pure;
 
+import java.util.ArrayDeque;
+import java.util.Queue;
+
 public class EisopIssue2968 {
     @Nullable Object f;
 
     @Pure
     @Nullable Object m() {
+        return f;
+    }
+
+    @Pure
+    final @Nullable Object fm() {
         return f;
     }
 
@@ -75,7 +84,31 @@ public class EisopIssue2968 {
 
         void superThenThisCall() {
             if (super.m() != null) {
+                // :: error: (dereference.of.nullable)
                 m().toString();
+            }
+            if (m() != null) {
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
+            }
+            if (super.fm() != null) {
+                fm().toString();
+            }
+            if (fm() != null) {
+                super.fm().toString();
+            }
+        }
+
+        void assignThroughSuperOrThis() {
+            if (this.f != null) {
+                super.f = null;
+                // :: error: (dereference.of.nullable)
+                this.f.toString();
+            }
+            if (super.f != null) {
+                this.f = null;
+                // :: error: (dereference.of.nullable)
+                super.f.toString();
             }
         }
 
@@ -137,6 +170,36 @@ public class EisopIssue2968 {
             f.toString();
             // :: error: (dereference.of.nullable)
             EisopIssue2968.this.f.toString();
+        }
+    }
+
+    static class QueueBase {
+        Queue<String> q = new ArrayDeque<>();
+    }
+
+    // An assignment through `this` or `super` invalidates what is known about the field through
+    // the other.
+    static class QueueSub extends QueueBase {
+        void superThenThis() {
+            if (!super.q.isEmpty()) {
+                this.q = new ArrayDeque<>();
+                // :: error: (dereference.of.nullable)
+                super.q.poll().toString();
+            }
+        }
+
+        void thisThenSuper() {
+            if (!this.q.isEmpty()) {
+                super.q = new ArrayDeque<>();
+                // :: error: (dereference.of.nullable)
+                q.poll().toString();
+            }
+        }
+
+        void noAssignment() {
+            if (!super.q.isEmpty()) {
+                q.poll().toString();
+            }
         }
     }
 }
