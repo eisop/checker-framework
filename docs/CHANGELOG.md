@@ -877,10 +877,12 @@ given range for such a type.
 ### Closed issues
 
 eisop#2292
+eisop#2310
 eisop#2318
 eisop#2390
 eisop#2392
 eisop#2393
+eisop#2394
 eisop#2395
 eisop#2396
 eisop#2397
@@ -950,6 +952,7 @@ eisop#2830
 eisop#2833
 eisop#2835
 eisop#2837
+eisop#2844
 eisop#2849
 eisop#2852
 eisop#2853
@@ -1773,15 +1776,15 @@ eisop#2081, eisop#2083, eisop#2084, eisop#2086, eisop#2089, eisop#2091, eisop#20
 eisop#2100, eisop#2104, eisop#2105, eisop#2106, eisop#2107, eisop#2114, eisop#2115, eisop#2135,
 eisop#2140, eisop#2146, eisop#2155, eisop#2156, eisop#2158, eisop#2159, eisop#2160, eisop#2163,
 eisop#2164, eisop#2179, eisop#2187, eisop#2224, eisop#2258, eisop#2259, eisop#2260, eisop#2261,
-eisop#2266, eisop#2267, eisop#2271, eisop#2287, eisop#2288, eisop#2290, eisop#2323, eisop#2324,
-eisop#2326, eisop#2329, eisop#2330, eisop#2332, eisop#2334, eisop#2335, eisop#2336, eisop#2337,
-eisop#2343, eisop#2344, eisop#2348, eisop#2349, eisop#2354, eisop#2355, eisop#2356, eisop#2357,
-eisop#2358, eisop#2366, eisop#2372, eisop#2389, eisop#2391, eisop#2404, eisop#2411, eisop#2418,
-eisop#2461, eisop#2478, eisop#2479, eisop#2485, eisop#2490, eisop#2491, eisop#2499, eisop#2574,
-eisop#2582, eisop#2590, eisop#2591, eisop#2592, eisop#2593, eisop#2594, eisop#2601, eisop#2602,
-eisop#2603, eisop#2612, eisop#2623, eisop#2625, eisop#2633, eisop#2640, eisop#2641, eisop#2642,
-eisop#2651, eisop#2655, eisop#2662, typetools#399, typetools#602, typetools#2816, typetools#3203,
-typetools#6291, typetools#8055.
+eisop#2266, eisop#2267, eisop#2271, eisop#2287, eisop#2288, eisop#2290, eisop#2294, eisop#2323,
+eisop#2324, eisop#2326, eisop#2329, eisop#2330, eisop#2332, eisop#2334, eisop#2335, eisop#2336,
+eisop#2337, eisop#2343, eisop#2344, eisop#2348, eisop#2349, eisop#2354, eisop#2355, eisop#2356,
+eisop#2357, eisop#2358, eisop#2366, eisop#2372, eisop#2389, eisop#2391, eisop#2404, eisop#2411,
+eisop#2418, eisop#2461, eisop#2478, eisop#2479, eisop#2485, eisop#2490, eisop#2491, eisop#2499,
+eisop#2574, eisop#2582, eisop#2590, eisop#2591, eisop#2592, eisop#2593, eisop#2594, eisop#2601,
+eisop#2602, eisop#2603, eisop#2612, eisop#2623, eisop#2625, eisop#2633, eisop#2640, eisop#2641,
+eisop#2642, eisop#2651, eisop#2655, eisop#2662, typetools#399, typetools#602, typetools#2816,
+typetools#3203, typetools#6291, typetools#8055.
 
 ## Version 3.55.1 (2026-04-03)
 
