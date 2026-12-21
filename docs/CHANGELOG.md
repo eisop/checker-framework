@@ -694,7 +694,9 @@ computed from, like a `var` variable with an initializer: the element type of th
 enhanced for loop, as in `for (var x : list)`, or the type of the record component that a pattern
 variable is bound to, as in `o instanceof Box(var x)`. Previously the type arguments were defaulted,
 which caused false positives and false negatives. As for a `var` variable with an initializer, the
-type arguments include the dataflow refinements of the expression.
+type arguments include the dataflow refinements of the expression, as the dataflow analysis computes
+them the first time it analyzes the expression. Where a later pass over a loop weakens the type of
+the expression, the error is reported at the loop or at the pattern variable.
 
 The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
 the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.
@@ -750,12 +752,16 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
-The type of a local variable declared using `var` is computed from the type of its initializer with
-the dataflow refinements of the initializer's subexpressions, as with `-AatfDoNotCache`. Without
-that option, it was often computed without them, which caused false positives: after
-`if (s != null)`, `var x = Collections.singletonList(s);` was a list of possibly-null elements, and
-after `String s = "a";` a list of elements under initialization, so `x.get(0).toString()` was an
-error.
+The type of a local variable or resource variable declared using `var` is the type of its
+initializer, with dataflow refinements, as the dataflow analysis computes it the first time it
+analyzes the initializer; later requests for the type of the variable get the same type. The type
+depended on when it was first requested and on whether types were cached, so diagnostics differed
+between the default mode and `-AatfDoNotCache`, and with caching, `null` could be passed where an
+alias of a box of non-null elements, returned by a method with a `@PolyNull` signature, was
+expected. The initializer is now checked against the type of the variable, as for a declaration with
+an explicit type: where a later pass over a loop weakens the type of the initializer, the error is
+reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
+the refinements of the result expressions.
 
 ### Implementation details
 
@@ -769,6 +775,15 @@ inherited member, or to a member of an enclosing class, the `this` that the cont
 gives it.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
+
+`CFAbstractTransfer.visitMarker` gives a `MarkerNode` no value. For the marker at the start of a
+resource declaration in a `try`-with-resources statement, it computed the type of the resource
+variable before the initializer was analyzed.
+
+The operands of a `SwitchExpressionNode` are the nodes of the result expressions and the synthetic
+variable to which they are assigned, and its constructor takes the nodes of the result expressions.
+The value of a switch expression is the more specific of the value of that variable and its type,
+which the type factory computes with the values of the result expressions.
 
 A new overload of `ViewpointAdaptJavaExpression.viewpointAdapt` takes the class whose member's
 declaration the adapted expression belongs to, so that the `this` of a class that encloses it is
@@ -965,6 +980,7 @@ eisop#2981
 eisop#2984
 eisop#2988
 eisop#3017
+eisop#3023
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

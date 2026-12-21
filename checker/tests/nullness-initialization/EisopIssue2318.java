@@ -134,12 +134,13 @@ class EisopIssue2318 {
         }
     }
 
-    // In the second pass over the loop, s is null.
+    // In the second pass over the loop, s is null. The type of x is computed in the first pass,
+    // and the element type of the second pass is checked against it.
     static void refinedInLoop(boolean b) {
         String s = "a";
         while (b) {
+            // :: error: (enhancedfor.type.incompatible)
             for (var x : single(single(s))) {
-                // :: error: (assignment.type.incompatible)
                 List<String> y = x;
             }
             s = null;

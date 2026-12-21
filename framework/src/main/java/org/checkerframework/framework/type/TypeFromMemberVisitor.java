@@ -4,7 +4,6 @@ import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
 import com.sun.source.tree.EnhancedForLoopTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
@@ -58,9 +57,12 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // variable without an initializer, as in `for (var i : list) {}`, is handled below.
         if (variableTree.getInitializer() != null
                 && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
-            // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
-            ExpressionTree initializer = variableTree.getInitializer();
-            result = withRefinement(f, () -> f.getAnnotatedType(initializer));
+            // The type of the initializer as first computed, with flow refinement; see
+            // GenericAnnotatedTypeFactory#getVarType.
+            result =
+                    f instanceof GenericAnnotatedTypeFactory
+                            ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f).getVarType(variableTree)
+                            : f.getAnnotatedType(variableTree.getInitializer());
             // Let normal defaulting happen for the primary annotation.
             result.clearAnnotations();
         } else if (variableTree.getType() == null
@@ -69,9 +71,15 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             // DeconstructionPatternTree.
             result = f.type(variableTree);
             TypeKind varKind = result.getKind();
+            Supplier<@Nullable AnnotatedTypeMirror> computeType =
+                    () -> varTypeWithoutInitializer(variableTree, elt, varKind, f);
+            // The type as first computed, with flow refinement; see
+            // GenericAnnotatedTypeFactory#getVarTypeWithoutInitializer.
             AnnotatedTypeMirror varType =
-                    withRefinement(
-                            f, () -> varTypeWithoutInitializer(variableTree, elt, varKind, f));
+                    f instanceof GenericAnnotatedTypeFactory
+                            ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
+                                    .getVarTypeWithoutInitializer(variableTree, computeType)
+                            : computeType.get();
             if (varType != null) {
                 result = varType;
             }
@@ -414,36 +422,18 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Returns the result of {@code computation}, which computes the types from which the type of a
-     * variable declared using {@code var} is computed, with flow refinement, also while flow
-     * refinement is disabled, as while the type of the left-hand side of an assignment is computed:
-     * the type of the variable must not depend on whether it is first computed with flow
-     * refinement.
-     *
-     * @param <T> the type of the result
-     * @param f the type factory
-     * @param computation a computation of annotated types
-     * @return the result of {@code computation}
-     */
-    private static <T> T withRefinement(AnnotatedTypeFactory f, Supplier<T> computation) {
-        if (f instanceof GenericAnnotatedTypeFactory) {
-            return ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f).computeWithRefinement(computation);
-        }
-        return computation.get();
-    }
-
-    /**
-     * Returns the type from which javac computes the type of {@code variableTree}, without its
-     * primary annotations. This is the type of an element of the expression of an enhanced for
-     * loop, or the type of the record component that a pattern variable is bound to. Returns null
-     * for another variable.
+     * Returns the type of {@code variableTree}, a variable without an initializer, computed from
+     * the type from which javac computes it: the type of an element of the expression of an
+     * enhanced for loop, or the type of the record component that a pattern variable is bound to.
+     * Returns null for another variable, or if the type is javac's type; see {@link
+     * #varTypeFromSourceType}.
      *
      * @param variableTree a variable without an initializer that is declared using {@code var} or
      *     has no type tree
      * @param elt the element of {@code variableTree}
      * @param varKind the kind of javac's type of {@code variableTree}
      * @param f the type factory
-     * @return the type from which javac computes the type of {@code variableTree}, or null
+     * @return the type of {@code variableTree} without primary annotations, or null
      */
     private static @Nullable AnnotatedTypeMirror varTypeWithoutInitializer(
             VariableTree variableTree, Element elt, TypeKind varKind, AnnotatedTypeFactory f) {
@@ -453,10 +443,25 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
                 elt.getKind() == ElementKind.LOCAL_VARIABLE
                         ? enhancedForElementType(variableTree, f)
                         : AnnotatedTypes.getRecordComponentType(f, variableTree);
+        return varTypeFromSourceType(type, varKind);
+    }
+
+    /**
+     * Returns the type of a variable declared using {@code var} without an initializer, computed
+     * from {@code type}, the type from which javac computes it, without primary annotations. javac
+     * computes the type of the variable as the upward projection of {@code type}: a wildcard or
+     * type variable is replaced by its upper bound. Returns null if javac projects the type
+     * further, or if {@code type} is null; then the type of the variable is javac's type.
+     *
+     * @param type the type from which javac computes the type of the variable, or null
+     * @param varKind the kind of javac's type of the variable
+     * @return the type of the variable without primary annotations, or null
+     */
+    /*package-private*/ static @Nullable AnnotatedTypeMirror varTypeFromSourceType(
+            @Nullable AnnotatedTypeMirror type, TypeKind varKind) {
         if (type == null) {
             return null;
         }
-        // javac's type of the variable is the upward projection of the type.
         boolean isBound = false;
         while (type.getKind() != varKind) {
             if (type.getKind() == TypeKind.WILDCARD) {

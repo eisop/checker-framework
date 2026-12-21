@@ -78,4 +78,51 @@ class EisopIssue2821 {
             default -> {}
         }
     }
+
+    record Box<T extends @Nullable Object>(T v) {}
+
+    static <T extends @Nullable Object> Box<T> box(T t) {
+        return new Box<>(t);
+    }
+
+    static <T extends @Nullable Object> List<T> single(T t) {
+        throw new Error();
+    }
+
+    // The type arguments of the record pattern are inferred from the refined type of the operand.
+    void refinedOperand(@Nullable String s) {
+        if (s != null) {
+            if (box(single(s)) instanceof Box(var l)) {
+                l.get(0).length();
+            }
+            switch (box(single(s))) {
+                case Box(var l) -> l.get(0).length();
+            }
+            int n =
+                    switch (box(single(s))) {
+                        case Box(var l) -> l.get(0).length();
+                    };
+        }
+        if (box(single(s)) instanceof Box(var l)) {
+            // :: error: (dereference.of.nullable)
+            l.get(0).length();
+        }
+    }
+
+    // In the second pass over the loop, s is null. The type of l is computed in the first pass,
+    // and the record component type of the second pass is checked against it.
+    void refinedOperandInLoop(boolean b) {
+        String s = "a";
+        while (b) {
+            // :: error: (assignment.type.incompatible)
+            if (box(single(s)) instanceof Box(var l)) {
+                l.get(0).length();
+            }
+            switch (box(single(s))) {
+                // :: error: (assignment.type.incompatible)
+                case Box(var l) -> l.get(0).length();
+            }
+            s = null;
+        }
+    }
 }

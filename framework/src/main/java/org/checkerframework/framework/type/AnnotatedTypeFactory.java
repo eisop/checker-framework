@@ -687,10 +687,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
      * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
-     * function of the element for checkers where {@link #shouldCacheElementType} holds. Null when
-     * {@code !shouldCache}. Stores frozen types, which {@link #getFrozenAnnotatedType(Element)}
-     * returns; {@link #getAnnotatedType(Element)} returns deep copies, since callers mutate the
-     * result.
+     * function of the element for checkers where {@link #shouldCacheElementType} holds. The type of
+     * a variable declared using {@code var} is the type of its initializer as the dataflow analysis
+     * first computes it; it is removed by {@link #removeFromElementCaches} when the analysis
+     * computes it again. Null when {@code !shouldCache}. Stores frozen types, which {@link
+     * #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)} returns deep
+     * copies, since callers mutate the result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -2347,8 +2349,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
         // holds it is a pure function of the element; a hit skips the whole fromElement +
         // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
-        boolean useCache =
-                shouldCache && shouldCacheElementType() && canCacheTypeOfDeclaration(elt);
+        boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
             if (cached != null) {
@@ -2805,8 +2806,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return AnnotatedTypeMirror of the element with explicitly-written and stub file annotations
      */
     public AnnotatedTypeMirror fromElement(Element elt) {
-        boolean useCache = shouldCache && canCacheTypeOfDeclaration(elt);
-        if (useCache) {
+        if (shouldCache) {
             AnnotatedTypeMirror cached = elementCache.get(elt);
             if (cached != null) {
                 return cached.deepCopy();
@@ -2874,7 +2874,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         // Caching is disabled if annotation files are being parsed, because calls to this
         // method before the annotation files are fully read can return incorrect results.
-        if (useCache && !isParsingAnnotationFile()) {
+        if (shouldCache && !isParsingAnnotationFile()) {
             elementCache.put(elt, frozenDeepCopy(type));
         }
         return type;
@@ -2992,8 +2992,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     "AnnotatedTypeFactory.fromMember: not a method or variable declaration: "
                             + tree);
         }
-        boolean useCache = shouldCache && canCacheTypeOfDeclaration(tree);
-        if (useCache) {
+        if (shouldCache) {
             AnnotatedTypeMirror cached = fromMemberTreeCache.get(tree);
             if (cached != null) {
                 return cached.deepCopy();
@@ -3016,7 +3015,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             }
         }
 
-        if (useCache) {
+        if (shouldCache) {
             fromMemberTreeCache.put(tree, frozenDeepCopy(result));
         }
 
@@ -3096,8 +3095,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         boolean write;
         if (!shouldCache) {
             read = write = false;
-        } else if (!canCacheTypeOfUse(tree)) {
-            read = write = false;
         } else if (!isFlowDependent(tree)) {
             read = write = true;
         } else if (isInferring()) {
@@ -3171,76 +3168,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @return true if type argument inference may be running
      */
-    private boolean isInferring() {
+    /*package-private*/ boolean isInferring() {
         return !(typeArgumentInference instanceof DefaultTypeArgumentInference)
                 || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring();
     }
 
     /**
-     * Returns false if {@code tree} is a use of a variable whose type cannot be cached now; see
-     * {@link #canCacheTypeOfDeclaration(Tree)}.
-     *
-     * @param tree an expression tree
-     * @return false if {@code tree} is a use of a variable whose type cannot be cached now
-     */
-    private boolean canCacheTypeOfUse(ExpressionTree tree) {
-        if (canCacheVarType() || !(tree instanceof IdentifierTree)) {
-            return true;
-        }
-        Element elt = TreeUtils.elementFromTree(tree);
-        return elt == null || canCacheTypeOfDeclaration(elt);
-    }
-
-    /**
-     * Returns false if the type of the declaration of {@code elt} is computed from the refined type
-     * of an expression and cannot be cached now; see {@link #canCacheTypeOfDeclaration(Tree)}.
+     * Removes the cached types of {@code elt}, if types are cached.
      *
      * @param elt an element
-     * @return false if the type of the declaration of {@code elt} cannot be cached now
      */
-    private boolean canCacheTypeOfDeclaration(Element elt) {
-        if (canCacheVarType()) {
-            return true;
+    /*package-private*/ void removeFromElementCaches(Element elt) {
+        if (elementCache != null) {
+            elementCache.remove(elt);
         }
-        if (elt.getKind() != ElementKind.LOCAL_VARIABLE && !ElementUtils.isBindingVariable(elt)) {
-            return true;
+        if (elementTypeCache != null) {
+            elementTypeCache.remove(elt);
         }
-        Tree decl = declarationFromElement(elt);
-        return decl == null || canCacheTypeOfDeclaration(decl);
-    }
-
-    /**
-     * Returns false if {@code decl} is the declaration of a local or pattern variable declared
-     * using {@code var}, whose type is computed from a refined type (see {@link
-     * #canCacheVarType()}), and {@link #canCacheVarType()} is false.
-     *
-     * @param decl a declaration
-     * @return false if the type of {@code decl} cannot be cached now
-     */
-    private boolean canCacheTypeOfDeclaration(Tree decl) {
-        if (canCacheVarType() || !(decl instanceof VariableTree)) {
-            return true;
-        }
-        VariableTree varTree = (VariableTree) decl;
-        if (!TreeUtils.isVariableTreeDeclaredUsingVar(varTree)) {
-            return true;
-        }
-        Element elt = TreeUtils.elementFromDeclaration(varTree);
-        return elt.getKind() != ElementKind.LOCAL_VARIABLE && !ElementUtils.isBindingVariable(elt);
-    }
-
-    /**
-     * Returns true if the type of a local or pattern variable declared using {@code var} can be
-     * cached and a cached type of it can be used. Such a type is computed from the refined type of
-     * the initializer of the variable, of the expression of its enhanced {@code for} loop, or of
-     * the value that its pattern is matched against, so it can change while a dataflow analysis is
-     * running. This implementation, which performs no dataflow analysis, returns true.
-     *
-     * @return true if the type of a local or pattern variable declared using {@code var} can be
-     *     cached
-     */
-    protected boolean canCacheVarType() {
-        return true;
     }
 
     /**
