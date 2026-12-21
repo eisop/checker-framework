@@ -1,0 +1,4 @@
+AnonymousOnlyUses.java:21:22: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:22:22: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:44:27: compiler.err.proc.messager: (argument.type.incompatible)
+3 errors

@@ -4394,7 +4394,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     /**
      * Cache for {@link #shouldSkipUses(Element)}. Maps the qualified name of an enclosing class to
-     * whether its uses should be skipped.
+     * whether its uses should be skipped. An anonymous or local class, whose qualified name is
+     * empty, is not cached.
      */
     private final IdentityHashMap<javax.lang.model.element.Name, Boolean> shouldSkipUsesCache =
             new IdentityHashMap<>();
@@ -4416,9 +4417,12 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                     "enclosingTypeElement(%s [%s]) => null%n", element, element.getClass());
         }
         javax.lang.model.element.Name qualifiedName = typeElement.getQualifiedName();
-        Boolean cached = shouldSkipUsesCache.get(qualifiedName);
-        if (cached != null) {
-            return cached;
+        boolean cacheable = qualifiedName.length() != 0;
+        if (cacheable) {
+            Boolean cached = shouldSkipUsesCache.get(qualifiedName);
+            if (cached != null) {
+                return cached;
+            }
         }
 
         @SuppressWarnings("signature:assignment.type.incompatible" // TypeElement.toString():
@@ -4426,7 +4430,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         )
         @FullyQualifiedName String name = typeElement.toString();
         boolean result = shouldSkipUses(name);
-        shouldSkipUsesCache.put(qualifiedName, result);
+        if (cacheable) {
+            shouldSkipUsesCache.put(qualifiedName, result);
+        }
         return result;
     }
 

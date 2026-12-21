@@ -743,6 +743,10 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+Under `-AonlyUses` and `-AskipUses`, an anonymous class creation is selected by the class or
+interface that the anonymous class extends or implements. Previously, `-AonlyUses` skipped every
+anonymous class creation, including its arguments and inferred type arguments.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -949,6 +953,7 @@ eisop#2981
 eisop#2984
 eisop#2988
 eisop#3017
+eisop#3019
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
