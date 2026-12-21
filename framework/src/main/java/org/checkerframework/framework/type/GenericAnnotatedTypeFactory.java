@@ -1964,6 +1964,10 @@ public abstract class GenericAnnotatedTypeFactory<
         // Analyze `method` and all lambdas contained in `method` until the type of the lambda
         // result expressions do not change.
         boolean firstIteration = true;
+        // The variables declared using `var` whose types were computed before this method is
+        // analyzed. The types of the others are computed again if the method is analyzed again.
+        Set<VariableTree> varTypesBefore = Collections.newSetFromMap(new IdentityHashMap<>());
+        varTypesBefore.addAll(varTypes.keySet());
         while (true) {
             Queue<Pair<ClassTree, @Nullable Store>> classQueueInMethod = new ArrayDeque<>();
             Queue<Pair<LambdaExpressionTree, @Nullable Store>> lambdaQueueInMethod =
@@ -2023,6 +2027,14 @@ public abstract class GenericAnnotatedTypeFactory<
                     fromExpressionTreeCache.clear();
                     fromMemberTreeCache.clear();
                     fromTypeTreeCache.clear();
+                }
+                // The type of a variable declared using `var` in a lambda can have been computed
+                // by the inference of an enclosing invocation before the lambda was analyzed.
+                for (VariableTree varTree : new ArrayList<>(varTypes.keySet())) {
+                    if (!varTypesBefore.contains(varTree)) {
+                        varTypes.remove(varTree);
+                        removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
+                    }
                 }
                 firstIteration = false;
             }
@@ -2775,7 +2787,10 @@ public abstract class GenericAnnotatedTypeFactory<
      * analysis computed the first time it visited the initializer, or, if the type of the variable
      * is requested before that, the type of the initializer with flow refinement at that time. The
      * same type is returned for every later request in the compilation unit, whether or not types
-     * are cached, so that a variable has one type, as if it were written in the declaration. {@code
+     * are cached, so that a variable has one type, as if it were written in the declaration. The
+     * exception is a method that is analyzed again because the result types of its lambdas changed:
+     * the types computed during its analysis are computed again, as the inference of an invocation
+     * can compute the type of a variable in a lambda before the lambda is analyzed. {@code
      * BaseTypeVisitor#visitVariable} checks that the initializer is compatible with it, as for a
      * declaration with an explicit type: the refined type of the initializer can be different when
      * the analysis has finished, for example after a later pass over a loop.
@@ -2792,6 +2807,65 @@ public abstract class GenericAnnotatedTypeFactory<
             varTypes.put(varTree, type);
         }
         return type.deepCopy();
+    }
+
+    /**
+     * Returns true if {@code varTree}, a variable declared using {@code var} with an initializer,
+     * has the type of its initializer: the annotations of the two types are the same, including
+     * those of type arguments and enclosing types. Then the initializer need not be checked against
+     * the type of the variable. The underlying types are not compared, as a captured type variable
+     * is a new one each time the type of the initializer is computed.
+     *
+     * @param varTree a variable declared using {@code var} with an initializer
+     * @return true if the type of {@code varTree} has the same annotations as the type of its
+     *     initializer
+     */
+    public boolean isVarTypeOfInitializer(VariableTree varTree) {
+        AnnotatedTypeMirror varType = varTypes.get(varTree);
+        ExpressionTree initializer = varTree.getInitializer();
+        return varType != null
+                && initializer != null
+                && sameAnnotationsComparer.visit(varType, getAnnotatedType(initializer), null);
+    }
+
+    /** Compares the annotations of two types, including those of enclosing types. */
+    private final SameAnnotationsComparer sameAnnotationsComparer = new SameAnnotationsComparer();
+
+    /**
+     * Compares the annotations of two types with the same structure, including the annotations of
+     * enclosing types, but not their underlying types.
+     */
+    private static class SameAnnotationsComparer extends EqualityAtmComparer {
+
+        /** Creates a SameAnnotationsComparer. */
+        SameAnnotationsComparer() {}
+
+        @Override
+        protected boolean compare(
+                @Nullable AnnotatedTypeMirror type1, @Nullable AnnotatedTypeMirror type2) {
+            if (type1 == type2) {
+                return true;
+            }
+            if (type1 == null || type2 == null) {
+                return false;
+            }
+            return type1.getKind() == type2.getKind() && arePrimaryAnnosEqual(type1, type2);
+        }
+
+        @Override
+        public Boolean visitDeclared_Declared(
+                AnnotatedDeclaredType type1, AnnotatedDeclaredType type2, Void p) {
+            if (visited.contains(type1, type2)) {
+                return visited.getResult(type1, type2);
+            }
+            Boolean result = super.visitDeclared_Declared(type1, type2, p);
+            AnnotatedDeclaredType enclosing1 = type1.getEnclosingType();
+            AnnotatedDeclaredType enclosing2 = type2.getEnclosingType();
+            if (enclosing1 == null || enclosing2 == null) {
+                return reduce(enclosing1 == enclosing2, result);
+            }
+            return scanAndReduce(enclosing1, enclosing2, p, result);
+        }
     }
 
     /**

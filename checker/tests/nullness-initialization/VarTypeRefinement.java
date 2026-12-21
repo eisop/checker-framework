@@ -11,6 +11,7 @@ import org.checkerframework.checker.nullness.qual.PolyNull;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 public class VarTypeRefinement {
 
@@ -570,5 +571,31 @@ public class VarTypeRefinement {
         var x = single(s);
         x = single(null);
         List<@Nullable String> y = x;
+    }
+
+    static <T extends @Nullable Object> T call(Supplier<T> s) {
+        return s.get();
+    }
+
+    // The inference of the invocation of call computes the type of x before the lambda is
+    // analyzed.
+    void inLambda() {
+        String r =
+                call(() -> {
+                    String s = "a";
+                    var x = single(s);
+                    return x.get(0);
+                });
+    }
+
+    void polyAliasInLambda(Box<String> box) {
+        String r =
+                call(() -> {
+                    String s = "a";
+                    var x = alias(s, box);
+                    // :: error: (assignment.type.incompatible)
+                    x.t = null;
+                    return "";
+                });
     }
 }

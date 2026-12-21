@@ -2089,10 +2089,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
                 // The type of a variable declared using `var` is the type of the initializer as
                 // first computed (see GenericAnnotatedTypeFactory#getVarType), which can differ
-                // from the type of the initializer when the analysis has finished. The programmer
-                // did not write that type, so it is not validated.
-                commonAssignmentCheck(
-                        variableType, tree.getInitializer(), "assignment.type.incompatible");
+                // from the type of the initializer when the analysis has finished. If they are
+                // the same, the check is not needed, and it could fail for a qualifier that is not
+                // a subtype of itself. The programmer did not write that type, so it is not
+                // validated.
+                if (!atypeFactory.isVarTypeOfInitializer(tree)) {
+                    commonAssignmentCheck(
+                            variableType, tree.getInitializer(), "assignment.type.incompatible");
+                }
             } else {
                 commonAssignmentCheck(tree, tree.getInitializer(), "assignment.type.incompatible");
             }
