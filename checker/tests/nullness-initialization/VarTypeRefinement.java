@@ -440,6 +440,61 @@ public class VarTypeRefinement {
         }
     }
 
+    static Outer<@PolyNull String>.Inner polyInner(@PolyNull String s) {
+        return new Outer<@PolyNull String>(s).new Inner();
+    }
+
+    static Outer<@PolyNull String>.Inner.Innermost polyInnermost(@PolyNull String s) {
+        return new Outer<@PolyNull String>(s).new Inner().new Innermost();
+    }
+
+    static List<@PolyNull String> polyList(@PolyNull String s) {
+        return Collections.singletonList(s);
+    }
+
+    // The Java type of the initializer is the declared return type in every pass; only the
+    // annotation of the type argument of the enclosing type changes.
+    void loopPolyEnclosingType(boolean b) {
+        String s = "a";
+        while (b) {
+            // :: error: (assignment.type.incompatible)
+            var x = polyInner(s);
+            x.get().toString();
+            s = null;
+        }
+    }
+
+    void loopPolyTwoEnclosingTypes(boolean b) {
+        String s = "a";
+        while (b) {
+            // :: error: (assignment.type.incompatible)
+            var x = polyInnermost(s);
+            x.get().toString();
+            s = null;
+        }
+    }
+
+    void loopPolyTypeArgument(boolean b) {
+        String s = "a";
+        while (b) {
+            // :: error: (assignment.type.incompatible)
+            var x = polyList(s);
+            x.get(0).toString();
+            s = null;
+        }
+    }
+
+    void refinedPolyEnclosingType(@Nullable String s) {
+        if (s != null) {
+            var x = polyInner(s);
+            x.get().toString();
+            var z = polyInnermost(s);
+            z.get().toString();
+            var l = polyList(s);
+            l.get(0).toString();
+        }
+    }
+
     void refinedEnclosingType(@Nullable String s) {
         if (s != null) {
             var x = inner(s, s = "a");
