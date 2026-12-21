@@ -131,6 +131,21 @@ public class EisopIssue2835Receivers {
                 this.m().toString();
                 needM();
             }
+            if (m() != null) {
+                super.needM();
+            }
+            if (super.m() != null) {
+                // :: error: (contracts.precondition.not.satisfied)
+                super.needM();
+            }
+            // The contract of super.hasM() is about m(), which dispatches dynamically.
+            if (super.hasM()) {
+                m().toString();
+                needM();
+                super.needM();
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
+            }
         }
 
         void arguments() {

@@ -28,6 +28,16 @@ public class SuperReference extends JavaExpression {
     }
 
     /**
+     * Returns the {@code this} of the class in which {@code super} is used, the object that this
+     * denotes.
+     *
+     * @return the {@code this} of the class in which {@code super} is used
+     */
+    ThisReference toThisReference() {
+        return new ThisReference(thisClass.asType());
+    }
+
+    /**
      * Returns true if one of {@code a} and {@code b} is a {@code super} and the other the {@code
      * this} of the class in which that {@code super} is used, so that both denote the same object.
      *
@@ -38,14 +48,31 @@ public class SuperReference extends JavaExpression {
      */
     static boolean isSuperAndThisOfSameClass(JavaExpression a, JavaExpression b) {
         if (a instanceof ThisReference && b instanceof SuperReference) {
-            JavaExpression tmp = a;
-            a = b;
-            b = tmp;
+            return isSuperOfThis((SuperReference) b, (ThisReference) a);
         }
         return a instanceof SuperReference
                 && b instanceof ThisReference
-                && Objects.equals(
-                        ((SuperReference) a).thisClass, TypesUtils.getTypeElement(b.getType()));
+                && isSuperOfThis((SuperReference) a, (ThisReference) b);
+    }
+
+    /**
+     * Returns true if {@code superRef} is used in the class of {@code thisRef}.
+     *
+     * @param superRef a {@code super} reference
+     * @param thisRef a {@code this} reference
+     * @return true if {@code superRef} is used in the class of {@code thisRef}
+     */
+    private static boolean isSuperOfThis(SuperReference superRef, ThisReference thisRef) {
+        return Objects.equals(superRef.thisClass, thisRef.getThisClass());
+    }
+
+    /**
+     * Returns the class in which {@code super} is used.
+     *
+     * @return the class in which {@code super} is used
+     */
+    TypeElement getThisClass() {
+        return thisClass;
     }
 
     @SuppressWarnings({
@@ -82,7 +109,7 @@ public class SuperReference extends JavaExpression {
 
     @Override
     public boolean syntacticEquals(JavaExpression je) {
-        return je instanceof SuperReference;
+        return equals(je);
     }
 
     @Override

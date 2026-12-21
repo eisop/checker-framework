@@ -69,6 +69,10 @@ public class EisopIssue2968 {
                 // :: error: (dereference.of.nullable)
                 super.m().toString();
             }
+            if (EisopIssue2968.this.fm() != null) {
+                // :: error: (dereference.of.nullable)
+                super.fm().toString();
+            }
         }
 
         void superThenOuter() {
@@ -79,6 +83,10 @@ public class EisopIssue2968 {
             if (super.m() != null) {
                 // :: error: (dereference.of.nullable)
                 EisopIssue2968.this.m().toString();
+            }
+            if (super.fm() != null) {
+                // :: error: (dereference.of.nullable)
+                EisopIssue2968.this.fm().toString();
             }
         }
 
@@ -170,6 +178,35 @@ public class EisopIssue2968 {
             f.toString();
             // :: error: (dereference.of.nullable)
             EisopIssue2968.this.f.toString();
+        }
+    }
+
+    // A contract on `Outer.this` of a method called through `super` is about the enclosing instance
+    // of this object.
+    class InnerSub extends Inner {
+        void ensOuterThroughSuper() {
+            super.ensOuter();
+            EisopIssue2968.this.f.toString();
+            // :: error: (dereference.of.nullable)
+            this.f.toString();
+        }
+
+        void reqOuterThroughSuper() {
+            if (EisopIssue2968.this.f != null) {
+                super.reqOuter();
+            }
+            if (f != null) {
+                // :: error: (contracts.precondition.not.satisfied)
+                super.reqOuter();
+            }
+        }
+
+        void hasOuterThroughSuper() {
+            if (super.hasOuter()) {
+                EisopIssue2968.this.m().toString();
+                // :: error: (dereference.of.nullable)
+                m().toString();
+            }
         }
     }
 

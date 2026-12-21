@@ -12,6 +12,13 @@ import javax.lang.model.element.TypeElement;
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
  *
+ * <p>If the expression that replaces {@link ThisReference}s is a {@link SuperReference}, as for a
+ * call {@code super.m()}, the receiver of a method call in the adapted expression is instead
+ * replaced by the {@code this} of the class in which {@code super} is used: that object is the
+ * same, and the call dispatches dynamically. A field access keeps {@code super}, which names the
+ * field also where a field of the subclass hides it. For the enclosing instances described next, a
+ * {@link SuperReference} is treated as that {@code this}.
+ *
  * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
  * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
  * whose declaration the expression belongs to is known, the {@code this} of a class that encloses
@@ -104,6 +111,13 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     private final @Nullable JavaExpression thisReference;
 
     /**
+     * The {@code this} that {@link #thisReference} denotes: itself if it is a {@link
+     * ThisReference}, the {@code this} of the class in which it is used if it is a {@link
+     * SuperReference}, and null otherwise.
+     */
+    private final @Nullable ThisReference thisOfReceiver;
+
+    /**
      * The class whose member's declaration the adapted expression belongs to, or null if it is not
      * known.
      */
@@ -128,6 +142,13 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             @Nullable TypeElement declaringClass) {
         this.args = args;
         this.thisReference = thisReference;
+        if (thisReference instanceof ThisReference) {
+            this.thisOfReceiver = (ThisReference) thisReference;
+        } else if (thisReference instanceof SuperReference) {
+            this.thisOfReceiver = ((SuperReference) thisReference).toThisReference();
+        } else {
+            this.thisOfReceiver = null;
+        }
         this.declaringClass = declaringClass;
     }
 
@@ -136,9 +157,9 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         if (thisReference == null) {
             return super.visitThisReference(thisExpr, unused);
         }
-        if (thisReference instanceof ThisReference) {
+        if (thisOfReceiver != null) {
             TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
-            TypeElement receiverClass = TypesUtils.getTypeElement(thisReference.getType());
+            TypeElement receiverClass = thisOfReceiver.getThisClass();
             if (exprClass != null
                     && receiverClass != null
                     && isOfEnclosingInstance(exprClass, receiverClass)) {
@@ -158,6 +179,22 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             }
         }
         return thisReference;
+    }
+
+    @Override
+    protected JavaExpression visitMethodCall(MethodCall methodCallExpr, Void unused) {
+        JavaExpression receiver = convert(methodCallExpr.getReceiver());
+        if (methodCallExpr.getReceiver() instanceof ThisReference
+                && receiver instanceof SuperReference) {
+            // The receiver of the call is the replacement `super`, so the call dispatches on the
+            // object that `super` denotes.
+            receiver = ((SuperReference) receiver).toThisReference();
+        }
+        return new MethodCall(
+                methodCallExpr.getType(),
+                methodCallExpr.getElement(),
+                receiver,
+                convert(methodCallExpr.getArguments()));
     }
 
     /**
