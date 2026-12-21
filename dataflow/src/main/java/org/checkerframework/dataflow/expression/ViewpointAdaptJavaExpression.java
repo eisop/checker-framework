@@ -12,12 +12,14 @@ import javax.lang.model.element.TypeElement;
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
  *
- * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
- * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
- * whose declaration the expression belongs to is known, the {@code this} of a class that encloses
- * it; otherwise, the {@code this} of a class that is not a superclass of the class of the
- * replacement. Such a {@link ThisReference} is replaced by the {@code this} of the corresponding
- * class that encloses the class of the replacement, or kept if that is the same class.
+ * <p>Some {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the
+ * class whose declaration the expression belongs to is known, the {@code this} of a class that
+ * encloses it; otherwise, the {@code this} of a class that is not a superclass of the class of the
+ * replacement. If the replacement is itself a {@link ThisReference}, such a {@link ThisReference}
+ * is replaced by the {@code this} of the corresponding class that encloses the class of the
+ * replacement, or kept if that is the same class. Otherwise, as for a local variable {@code i}, the
+ * enclosing instance of the replacement cannot be named and such a {@link ThisReference} is
+ * replaced by an {@link Unknown}.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -136,26 +138,29 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         if (thisReference == null) {
             return super.visitThisReference(thisExpr, unused);
         }
-        if (thisReference instanceof ThisReference) {
-            TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
-            TypeElement receiverClass = TypesUtils.getTypeElement(thisReference.getType());
-            if (exprClass != null
-                    && receiverClass != null
-                    && isOfEnclosingInstance(exprClass, receiverClass)) {
-                // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
-                // a class that encloses the declaration, as `Outer.this`.  For a receiver that is a
-                // `this` reference itself, that is the `this` of a class that encloses the class
-                // of the receiver: the same class, or a subclass of it if the class of the
-                // receiver is a subclass of the class of the declaration.  This assumes the
-                // lexically enclosing instance, not one passed explicitly as in `o.super()`.
-                TypeElement enclosingClass =
-                        JavaExpression.innermostEnclosingSubclass(
-                                ElementUtils.strictEnclosingTypeElement(receiverClass), exprClass);
-                if (enclosingClass == null || enclosingClass.equals(exprClass)) {
-                    return thisExpr;
-                }
-                return new ThisReference(enclosingClass.asType());
+        TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
+        TypeElement receiverClass = TypesUtils.getTypeElement(thisReference.getType());
+        if (exprClass != null
+                && receiverClass != null
+                && isOfEnclosingInstance(exprClass, receiverClass)) {
+            if (!(thisReference instanceof ThisReference)) {
+                // The enclosing instance of a receiver that is not a `this` reference, such as a
+                // local variable, cannot be named.
+                return new Unknown(thisExpr.getType(), thisExpr.toString());
             }
+            // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
+            // a class that encloses the declaration, as `Outer.this`.  For a receiver that is a
+            // `this` reference itself, that is the `this` of a class that encloses the class
+            // of the receiver: the same class, or a subclass of it if the class of the
+            // receiver is a subclass of the class of the declaration.  This assumes the
+            // lexically enclosing instance, not one passed explicitly as in `o.super()`.
+            TypeElement enclosingClass =
+                    JavaExpression.innermostEnclosingSubclass(
+                            ElementUtils.strictEnclosingTypeElement(receiverClass), exprClass);
+            if (enclosingClass == null || enclosingClass.equals(exprClass)) {
+                return thisExpr;
+            }
+            return new ThisReference(enclosingClass.asType());
         }
         return thisReference;
     }

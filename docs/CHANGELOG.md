@@ -771,6 +771,12 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+A contract that names the `this` of an enclosing class, such as
+`@EnsuresNonNull("Outer.this.f")`, is no longer applied to the receiver of a call whose receiver is
+not `this`, such as `i.m()` for a local variable `i`: the contract is about the enclosing instance
+of `i`, which cannot be named. Such a postcondition is ignored and such a precondition is reported
+as not satisfied.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
