@@ -571,12 +571,14 @@ final class SupertypeFinder {
                 }
             }
 
+            // The supertypes are written in the declaration of typeElement, so they get the
+            // defaults of that class, as the supertypes from the class tree do.
             for (int i = 0; i < supertypes.size(); i++) {
                 if (i == 0 && skipFirst) {
                     continue;
                 }
                 AnnotatedDeclaredType adt = supertypes.get(i);
-                atypeFactory.addComputedTypeAnnotations(adt.getUnderlyingType().asElement(), adt);
+                atypeFactory.addComputedTypeAnnotations(typeElement, adt);
             }
             return supertypes;
         }
@@ -630,8 +632,7 @@ final class SupertypeFinder {
                 // via toAnnotatedType(..., false) and is undefaulted. The element path defaults
                 // every supertype in a trailing loop; the tree path has none, so default it here.
                 AnnotatedDeclaredType enumSuperType = createEnumSuperType(type, elem);
-                atypeFactory.addComputedTypeAnnotations(
-                        enumSuperType.getUnderlyingType().asElement(), enumSuperType);
+                atypeFactory.addComputedTypeAnnotations(elem, enumSuperType);
                 supertypes.add(enumSuperType);
             }
             if (type.isUnderlyingTypeRaw()) {

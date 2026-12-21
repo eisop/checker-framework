@@ -743,6 +743,11 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The supertypes of a class that javac has already generated, such as a class declared earlier in the
+same file, now get the defaults of that class, as the supertypes of a class from its tree do.
+Before, the diagnostics for a class with `@DefaultQualifier` depended on the order of the classes in
+the compilation.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -949,6 +954,7 @@ eisop#2981
 eisop#2984
 eisop#2988
 eisop#3017
+eisop#3021
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
