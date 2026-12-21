@@ -689,6 +689,15 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+A variable declared using `var` without an initializer has the type arguments of the type that it is
+computed from, like a `var` variable with an initializer: the element type of the expression of an
+enhanced for loop, as in `for (var x : list)`, or the type of the record component that a pattern
+variable is bound to, as in `o instanceof Box(var x)`. Previously the type arguments were defaulted,
+which caused false positives and false negatives. As for a `var` variable with an initializer, the
+type arguments include the dataflow refinements of the expression, as the dataflow analysis computes
+them the first time it analyzes the expression. Where a later pass over a loop weakens the type of
+the expression, the error is reported at the loop or at the pattern variable.
+
 The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
 the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.
 For a class `Sub<E> extends Base<E>`, where `Base<E> implements Iterable<E>` is read from the source
@@ -860,6 +869,7 @@ given range for such a type.
 ### Closed issues
 
 eisop#2292
+eisop#2318
 eisop#2390
 eisop#2392
 eisop#2393
@@ -921,6 +931,7 @@ eisop#2816
 eisop#2817
 eisop#2818
 eisop#2820
+eisop#2821
 eisop#2822
 eisop#2823
 eisop#2826

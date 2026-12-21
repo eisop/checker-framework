@@ -2064,6 +2064,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     // Assignment checkers and pseudo-assignments
     // **********************************************************************
 
+    /**
+     * The value, if any, whose type has the annotations of the type recorded for the variable
+     * declared using {@code var} that it is assigned to; see {@link
+     * GenericAnnotatedTypeFactory#isVarTypeOf}. For it, {@link #commonAssignmentCheck(
+     * AnnotatedTypeMirror, AnnotatedTypeMirror, Tree, String, Object...)} compares only the primary
+     * annotations of the two types: the comparison of the other annotations is redundant, and it
+     * could fail for a qualifier that is not a subtype of itself. The checks other than subtyping,
+     * including those of subclasses, are performed as for any assignment.
+     */
+    private @Nullable Tree valueOfVarType = null;
+
     @Override
     public Void visitVariable(VariableTree tree, Void p) {
         // boilerplate
@@ -2089,20 +2100,51 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             if (TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
                 // The type of a variable declared using `var` is the type of the initializer as
                 // first computed (see GenericAnnotatedTypeFactory#getVarType), which can differ
-                // from the type of the initializer when the analysis has finished. If they are
-                // the same, the check is not needed, and it could fail for a qualifier that is not
-                // a subtype of itself. The programmer did not write that type, so it is not
-                // validated.
-                if (!atypeFactory.isVarTypeOfInitializer(tree)) {
+                // from the type of the initializer when the analysis has finished. The programmer
+                // did not write that type, so it is not validated.
+                ExpressionTree initializer = tree.getInitializer();
+                Tree oldValueOfVarType = valueOfVarType;
+                if (atypeFactory.isVarTypeOf(tree, atypeFactory.getAnnotatedType(initializer))) {
+                    valueOfVarType = initializer;
+                }
+                try {
                     commonAssignmentCheck(
-                            variableType, tree.getInitializer(), "assignment.type.incompatible");
+                            variableType, initializer, "assignment.type.incompatible");
+                } finally {
+                    valueOfVarType = oldValueOfVarType;
                 }
             } else {
                 commonAssignmentCheck(tree, tree.getInitializer(), "assignment.type.incompatible");
             }
-        } else {
+        } else if (ElementUtils.isBindingVariable(varElt)
+                && (tree.getType() == null || TreeUtils.isVariableTreeDeclaredUsingVar(tree))) {
+            // The type of a pattern variable declared using `var` is the type of the record
+            // component that it is bound to as first computed (see
+            // GenericAnnotatedTypeFactory#getVarType), which can differ from that type when the
+            // analysis has finished, for example after a later pass over a loop. The programmer
+            // did not write the type, so it is not validated.
+            AnnotatedTypeMirror componentType =
+                    AnnotatedTypes.getRecordComponentType(atypeFactory, tree);
+            if (componentType == null) {
+                validateTypeOf(tree);
+            } else {
+                Tree oldValueOfVarType = valueOfVarType;
+                if (atypeFactory.isVarTypeOf(tree, componentType)) {
+                    valueOfVarType = tree;
+                }
+                try {
+                    commonAssignmentCheck(
+                            variableType, componentType, tree, "assignment.type.incompatible");
+                } finally {
+                    valueOfVarType = oldValueOfVarType;
+                }
+            }
+        } else if (varElt.getKind() != ElementKind.LOCAL_VARIABLE
+                || !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
             // commonAssignmentCheck validates the type of `tree`,
             // so only validate if commonAssignmentCheck wasn't called.
+            // The variable of an enhanced for loop declared using `var` is not validated, as the
+            // programmer did not write its type; see visitEnhancedForLoop.
             validateTypeOf(tree);
         }
         // The type of a parameter of an implicitly typed lambda is the parameter type of the
@@ -2305,10 +2347,23 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotatedTypeMirror var = atypeFactory.getAnnotatedTypeLhs(tree.getVariable());
         AnnotatedTypeMirror iteratedType =
                 atypeFactory.getIterableElementType(tree.getExpression());
-        boolean valid = validateTypeOf(tree.getVariable());
+        // The type of a variable declared using `var` is computed from the element type as first
+        // computed (see GenericAnnotatedTypeFactory#getVarType). The programmer did not write that
+        // type, so it is not validated.
+        boolean valid =
+                TreeUtils.isVariableTreeDeclaredUsingVar(tree.getVariable())
+                        || validateTypeOf(tree.getVariable());
         if (valid) {
-            commonAssignmentCheck(
-                    var, iteratedType, tree.getExpression(), "enhancedfor.type.incompatible");
+            Tree oldValueOfVarType = valueOfVarType;
+            if (atypeFactory.isVarTypeOf(tree.getVariable(), iteratedType)) {
+                valueOfVarType = tree.getExpression();
+            }
+            try {
+                commonAssignmentCheck(
+                        var, iteratedType, tree.getExpression(), "enhancedfor.type.incompatible");
+            } finally {
+                valueOfVarType = oldValueOfVarType;
+            }
         }
         Void result = super.visitEnhancedForLoop(tree, p);
 
@@ -4363,7 +4418,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         commonAssignmentCheckStartDiagnostic(varType, valueType, valueExpTree);
 
         AnnotatedTypeMirror widenedValueType = atypeFactory.getWidenedType(valueType, varType);
-        boolean result = typeHierarchy.isSubtype(widenedValueType, varType);
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isValueOfVarType = valueExpTree == valueOfVarType;
+        boolean result =
+                isValueOfVarType
+                        ? typeHierarchy.isSubtypeShallowEffective(widenedValueType, varType)
+                        : typeHierarchy.isSubtype(widenedValueType, varType);
 
         // TODO: integrate with subtype test.
         if (result) {
