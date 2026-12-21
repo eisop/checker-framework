@@ -2862,7 +2862,7 @@ public abstract class GenericAnnotatedTypeFactory<
             AnnotatedDeclaredType enclosing1 = type1.getEnclosingType();
             AnnotatedDeclaredType enclosing2 = type2.getEnclosingType();
             if (enclosing1 == null || enclosing2 == null) {
-                return reduce(enclosing1 == enclosing2, result);
+                return reduce(enclosing1 == null && enclosing2 == null, result);
             }
             return scanAndReduce(enclosing1, enclosing2, p, result);
         }
