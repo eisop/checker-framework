@@ -54,8 +54,12 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         // for (var i : list) {}
         if (variableTree.getInitializer() != null
                 && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
-            // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
-            result = f.getAnnotatedType(variableTree.getInitializer());
+            // The type of the initializer as first computed, with flow refinement; see
+            // GenericAnnotatedTypeFactory#getVarType.
+            result =
+                    f instanceof GenericAnnotatedTypeFactory
+                            ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f).getVarType(variableTree)
+                            : f.getAnnotatedType(variableTree.getInitializer());
             // Let normal defaulting happen for the primary annotation.
             result.clearAnnotations();
         } else if (variableTree.getType() == null
