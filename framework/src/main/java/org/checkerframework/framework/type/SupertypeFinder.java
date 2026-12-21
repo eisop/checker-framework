@@ -7,6 +7,8 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
+import com.sun.tools.javac.code.Flags;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -189,13 +191,20 @@ final class SupertypeFinder {
                 }
             }
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            ClassTree classTree = atypeFactory.trees.getTree(typeElement);
-            // Testing against enum and annotation. Ideally we can simply use element!
+            // javac erases the tree of a class when it desugars the class or one of its
+            // subclasses. It usually discards the erased tree, but keeps the tree of a class that
+            // it does not generate a class file for, such as a superclass that it reads from the
+            // source path when -implicit:none is given. The header of an erased tree does not
+            // have the type arguments of the supertypes, so use the element instead, as for a
+            // class without a tree. Read flags_field rather than flags(), which can complete the
+            // symbol.
+            boolean isErased =
+                    (((Symbol.ClassSymbol) typeElement).flags_field & Flags.TYPE_TRANSLATED) != 0;
+            ClassTree classTree = isErased ? null : atypeFactory.trees.getTree(typeElement);
             if (classTree != null) {
                 supertypes.addAll(supertypesFromTree(type, classTree));
             } else {
                 supertypes.addAll(supertypesFromElement(type, typeElement));
-                // Element elem = type.getElement() == null ? typeElement : type.getElement();
             }
 
             if (typeElement.getKind() == ElementKind.ANNOTATION_TYPE) {
@@ -223,7 +232,7 @@ final class SupertypeFinder {
                 // The superclass is an inner class.
                 AnnotatedDeclaredType superclass = superTypesNew.get(0);
                 if (classTree == null) {
-                    // A class file does not record how the superclass was written; use the
+                    // The element does not record how the superclass was written; use the
                     // enclosing instance.
                     adaptSuperclassEnclosingType(type, superclass, null);
                 } else if (ElementUtils.isAnonymous(typeElement)) {
