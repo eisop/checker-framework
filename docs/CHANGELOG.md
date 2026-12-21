@@ -743,6 +743,13 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
+variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
+the key type of the receiver of `keySet` is now taken from the key type of the receiver viewed as a
+`Map`, not from its first type argument: for `class StrMap<V> extends HashMap<String, V>`, the keys
+of a `StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()`
+was accepted for such a key.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -948,6 +955,7 @@ eisop#2974
 eisop#2981
 eisop#2984
 eisop#2988
+eisop#3015
 eisop#3017
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

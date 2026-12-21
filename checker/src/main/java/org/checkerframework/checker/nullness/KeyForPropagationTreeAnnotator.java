@@ -11,6 +11,7 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
@@ -20,6 +21,7 @@ import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 
 /**
@@ -59,12 +61,16 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
     private final KeyForPropagator keyForPropagator;
     private final ExecutableElement keySetMethod;
 
+    /** The declared type of {@code java.util.Map}, to view a receiver of {@code keySet} as. */
+    private final AnnotatedDeclaredType mapType;
+
     public KeyForPropagationTreeAnnotator(
             AnnotatedTypeFactory atypeFactory, KeyForPropagator propagationTreeAnnotator) {
         super(atypeFactory);
         this.keyForPropagator = propagationTreeAnnotator;
         keySetMethod =
                 TreeUtils.getMethod("java.util.Map", "keySet", 0, atypeFactory.getProcessingEnv());
+        mapType = atypeFactory.fromElement((TypeElement) keySetMethod.getEnclosingElement());
     }
 
     /**
@@ -129,11 +135,12 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
 
             AnnotatedTypeMirror receiverType = atypeFactory.getReceiverType(tree);
             if (receiverType != null) {
-                AnnotatedDeclaredType receiverDeclaredType = (AnnotatedDeclaredType) receiverType;
+                // The receiver can be a subtype of Map with other type parameters, or a type
+                // variable whose bound is a Map.
+                AnnotatedDeclaredType receiverAsMap =
+                        AnnotatedTypes.asSuper(atypeFactory, receiverType, mapType);
                 mergeKeyForFromMapReceiverIntoKeySetReturn(
-                        receiverDeclaredType,
-                        keySetReturnType,
-                        (KeyForAnnotatedTypeFactory) atypeFactory);
+                        receiverAsMap, keySetReturnType, (KeyForAnnotatedTypeFactory) atypeFactory);
             }
         }
         return super.visitMethodInvocation(tree, type);
