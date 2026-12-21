@@ -1229,13 +1229,16 @@ reports a call to \<build()> before the required setters.  Not every
 Lombok feature has been tested this way, so prefer Delombok where you
 can.
 
-This does not work on JDK 8, where the checker checks only the classes
-generated in the rounds in which \<javac> runs it.  Nor does it help if
+This does not work on JDK 8, where the checker checks only the root
+elements of the rounds in which \<javac> runs it: a class generated in
+one round is a root element of the next round, so it is checked only if
+\<javac> runs the checker in that next round.  Nor does it help if
 \<javac> never runs the checker, as when a processor before it claims all
-annotations of the first round and no later round follows.  A class
-generated in a round in which \<javac> does not run the checker is not
-checked, either.  A class in a source file that is not given to \<javac>
-but found on the source path is not checked, as without Lombok.
+annotations of the first round and no later round follows.  A generated
+class that is a root element of a subsequent round in which \<javac> does
+not run the checker is not checked, either.  A class in a source file
+that is not given to \<javac> but found on the source path is not
+checked, as without Lombok.
 
 
 \subsectionAndLabel{Maven Projects using Lombok}{lombok-maven}
