@@ -2818,82 +2818,18 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Returns true if {@code varTree}, a variable declared using {@code var} with an initializer,
-     * has the type of its initializer: the annotations of the two types are the same, including
-     * those of type arguments and enclosing types. Then the initializer need not be checked against
-     * the type of the variable. The underlying types are not compared, as a captured type variable
-     * is a new one each time the type of the initializer is computed.
+     * has the type of its initializer, as {@link AnnotatedTypeMirror#equals} compares them. Then
+     * the initializer need not be checked against the type of the variable.
      *
      * @param varTree a variable declared using {@code var} with an initializer
-     * @return true if the type of {@code varTree} has the same annotations as the type of its
-     *     initializer
+     * @return true if the type of {@code varTree} equals the type of its initializer
      */
     public boolean isVarTypeOfInitializer(VariableTree varTree) {
         AnnotatedTypeMirror varType = varTypes.get(varTree);
         ExpressionTree initializer = varTree.getInitializer();
         return varType != null
                 && initializer != null
-                && sameAnnotationsComparer.visit(varType, getAnnotatedType(initializer), null);
-    }
-
-    /** Compares the annotations of two types, including those of enclosing types. */
-    private final SameAnnotationsComparer sameAnnotationsComparer = new SameAnnotationsComparer();
-
-    /**
-     * Compares the annotations of two types of the same expression, the initializer of a variable
-     * declared using {@code var}: the type of the variable and the type of the initializer at the
-     * end of the analysis. If their annotations are the same, the type of the initializer is a
-     * subtype of the type of the variable, and the check is redundant.
-     *
-     * <p>The annotations of enclosing types are compared, as they determine the types of members.
-     * The underlying types are not compared, as a captured type variable is a new one each time the
-     * type of the initializer is computed; their kinds are. Two types of the same expression have
-     * the same structure, but lists of component types of different lengths are not the same, so
-     * that a difference in structure does not skip the check.
-     *
-     * <p>This is not a general equality of annotated types.
-     */
-    private static class SameAnnotationsComparer extends EqualityAtmComparer {
-
-        /** Creates a SameAnnotationsComparer. */
-        SameAnnotationsComparer() {}
-
-        @Override
-        protected Boolean scan(
-                List<? extends AnnotatedTypeMirror> types1,
-                List<? extends AnnotatedTypeMirror> types2,
-                Void p) {
-            if (types1.size() != types2.size()) {
-                return false;
-            }
-            return super.scan(types1, types2, p);
-        }
-
-        @Override
-        protected boolean compare(
-                @Nullable AnnotatedTypeMirror type1, @Nullable AnnotatedTypeMirror type2) {
-            if (type1 == type2) {
-                return true;
-            }
-            if (type1 == null || type2 == null) {
-                return false;
-            }
-            return type1.getKind() == type2.getKind() && arePrimaryAnnosEqual(type1, type2);
-        }
-
-        @Override
-        public Boolean visitDeclared_Declared(
-                AnnotatedDeclaredType type1, AnnotatedDeclaredType type2, Void p) {
-            if (visited.contains(type1, type2)) {
-                return visited.getResult(type1, type2);
-            }
-            Boolean result = super.visitDeclared_Declared(type1, type2, p);
-            AnnotatedDeclaredType enclosing1 = type1.getEnclosingType();
-            AnnotatedDeclaredType enclosing2 = type2.getEnclosingType();
-            if (enclosing1 == null || enclosing2 == null) {
-                return reduce(enclosing1 == null && enclosing2 == null, result);
-            }
-            return scanAndReduce(enclosing1, enclosing2, p, result);
-        }
+                && varType.equals(getAnnotatedType(initializer));
     }
 
     /**

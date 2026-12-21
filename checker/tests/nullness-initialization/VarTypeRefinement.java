@@ -450,6 +450,33 @@ public class VarTypeRefinement {
         }
     }
 
+    Outer<? extends @Nullable String>.@Nullable Inner nullableWildcardInner = null;
+
+    Outer<? extends String>.Inner wildcardInner = inner("a", "");
+
+    // The type argument of the enclosing type is a wildcard.
+    void wildcardEnclosingType() {
+        var x = this.nullableWildcardInner;
+        if (x != null) {
+            // :: error: (dereference.of.nullable)
+            x.get().toString();
+        }
+        var y = this.wildcardInner;
+        y.get().toString();
+    }
+
+    void wildcardEnclosingTypeInLoop(boolean b) {
+        while (b) {
+            var x = this.wildcardInner;
+            x.get().toString();
+            var y = this.nullableWildcardInner;
+            if (y != null) {
+                // :: error: (dereference.of.nullable)
+                y.get().toString();
+            }
+        }
+    }
+
     static class Box<T extends @Nullable Object> {
         T t;
 
