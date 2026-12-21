@@ -2,6 +2,9 @@ import com.sun.source.util.TreePath;
 
 import org.checkerframework.javacutil.AbstractTypeProcessor;
 
+import java.util.Collections;
+import java.util.Set;
+
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.PackageElement;
@@ -14,6 +17,16 @@ public class RecordingProcessor extends AbstractTypeProcessor {
     @Override
     public SourceVersion getSupportedSourceVersion() {
         return SourceVersion.latestSupported();
+    }
+
+    /**
+     * Supports the option that the jtreg task passes to every compilation, so that javac does not
+     * warn that no processor recognizes it when this is the only processor besides one that claims
+     * nothing.
+     */
+    @Override
+    public Set<String> getSupportedOptions() {
+        return Collections.singleton("noJreVersionCheck");
     }
 
     @Override
