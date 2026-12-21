@@ -58,12 +58,21 @@ import javax.lang.model.type.TypeKind;
  *     org.checkerframework.checker.nullness.KeyForAnnotatedTypeFactory#constructorFromUse(com.sun.source.tree.NewClassTree)
  */
 public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
+    /** The propagator that copies {@code @KeyFor} annotations between type arguments. */
     private final KeyForPropagator keyForPropagator;
+
+    /** The {@code java.util.Map#keySet()} method. */
     private final ExecutableElement keySetMethod;
 
     /** The declared type of {@code java.util.Map}, to view a receiver of {@code keySet} as. */
     private final AnnotatedDeclaredType mapType;
 
+    /**
+     * Creates a KeyForPropagationTreeAnnotator.
+     *
+     * @param atypeFactory the type factory
+     * @param propagationTreeAnnotator the propagator that copies {@code @KeyFor} annotations
+     */
     public KeyForPropagationTreeAnnotator(
             AnnotatedTypeFactory atypeFactory, KeyForPropagator propagationTreeAnnotator) {
         super(atypeFactory);
