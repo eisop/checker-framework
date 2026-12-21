@@ -59,9 +59,12 @@ import javax.tools.JavaFileObject;
  *       getSupportedAnnotationTypes}, {@link #getSupportedOptions getSupportedOptions}, and {@link
  *       #getSupportedSourceVersion getSupportedSourceVersion}. These methods are only called once
  *       per run, not on each round.
- *   <li>For each class containing a supported annotation, the tool calls {@link
- *       #typeProcess(TypeElement, TreePath) typeProcess} method on the {@code Processor}. The class
- *       is guaranteed to be type-checked Java code and all the tree type and symbol information is
+ *   <li>For each class that is a root element of a round in which the tool calls {@link #process
+ *       process}, the tool calls {@link #typeProcess(TypeElement, TreePath) typeProcess} method on
+ *       the {@code Processor}. On JDK 9 and later, for a processor that supports {@code "*"}, these
+ *       include the classes of the first round even if an earlier processor claimed all its
+ *       annotations, provided that the tool calls this processor in a later round. The class is
+ *       guaranteed to be type-checked Java code and all the tree type and symbol information is
  *       resolved.
  *   <li>Finally, the tool calls the {@link #typeProcessingOver typeProcessingOver} method on the
  *       {@code Processor}.
@@ -109,7 +112,10 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      */
     private boolean hasInvokedTypeProcessingOver = false;
 
-    /** Whether {@link #process} has registered the types declared in the input files. */
+    /**
+     * Whether {@link #process} has been called, and has thus registered the types declared in the
+     * input files if needed.
+     */
     private boolean hasRegisteredInputFiles = false;
 
     /** The TaskListener registered for completion of attribution. */
@@ -202,7 +208,7 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
             Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
         if (!hasRegisteredInputFiles) {
             hasRegisteredInputFiles = true;
-            if (SystemUtil.jreVersion >= 9) {
+            if (SystemUtil.jreVersion >= 9 && getSupportedAnnotationTypes().contains("*")) {
                 registerInputFiles();
             }
         }
@@ -219,14 +225,23 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      * Registers the names of the types and packages declared in the source files that are given to
      * javac, which are the root elements of the first round of annotation processing.
      *
-     * <p>javac calls a processor in the first round only if another processor has not claimed all
-     * annotations of that round, as Lombok does, so {@link #process} cannot rely on seeing the root
-     * elements of the first round. This method runs at the first call of {@link #process}, so it
-     * helps only if there is a later round in which javac calls this processor, as Lombok forces.
-     * Classes generated in a round in which this processor was not called remain unregistered.
+     * <p>javac calls a processor that supports {@code "*"} in every round, unless an earlier
+     * processor has claimed all annotations of that round, as Lombok does in the first round. Then
+     * {@link #process} is first called in a later round, and the root elements of the first round
+     * are not among those it sees. {@link #process} calls this method at its first call, for a
+     * processor that supports {@code "*"}, so that the classes of the first round are still
+     * processed. This helps only if javac calls this processor in a later round, as Lombok forces.
+     * A class generated in the first round is a root element of the second round, so it is
+     * registered if javac calls this processor in the second round, as with Lombok. Only the root
+     * elements of a later round in which javac does not call this processor either remain
+     * unregistered.
+     *
+     * <p>A processor that supports only some annotations is not called in a round without them, so
+     * a first call in a later round is expected; this method is not called for it, and it processes
+     * only the root elements of the rounds in which it is called.
      *
      * <p>The classes that javac has entered include those of a source file that is not given to
-     * javac but found on the source path; they are not root elements.
+     * javac but found on the source path; they are not root elements and are not registered.
      *
      * <p>Only called on JDK 9 and later, which have {@link Arguments#getFileObjects}.
      */
