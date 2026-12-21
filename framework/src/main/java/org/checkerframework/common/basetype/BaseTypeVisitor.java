@@ -2102,11 +2102,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
         } else if (ElementUtils.isBindingVariable(varElt)
                 && (tree.getType() == null || TreeUtils.isVariableTreeDeclaredUsingVar(tree))) {
-            // The type of a pattern variable declared using `var` is computed from the type of the
-            // record component that it is bound to, as first computed (see
-            // GenericAnnotatedTypeFactory#getVarTypeWithoutInitializer), which can differ from
-            // that type when the analysis has finished, for example after a later pass over a
-            // loop. The programmer did not write the type, so it is not validated.
+            // The type of a pattern variable declared using `var` is the type of the record
+            // component that it is bound to as first computed (see
+            // GenericAnnotatedTypeFactory#getVarType), which can differ from that type when the
+            // analysis has finished, for example after a later pass over a loop. The programmer
+            // did not write the type, so it is not validated.
             AnnotatedTypeMirror componentType =
                     AnnotatedTypes.getRecordComponentType(atypeFactory, tree);
             if (componentType != null) {

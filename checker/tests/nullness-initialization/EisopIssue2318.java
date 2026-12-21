@@ -7,8 +7,10 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.qual.DefaultQualifier;
 import org.checkerframework.framework.qual.TypeUseLocation;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 class EisopIssue2318 {
     static void nullableArgs(List<List<@Nullable String>> l) {
@@ -155,5 +157,88 @@ class EisopIssue2318 {
         for (var x : l) {}
         // :: error: (enhancedfor.type.incompatible)
         for (var x : a) {}
+    }
+
+    interface Bound<A extends @Nullable Object, E> {
+        A get();
+    }
+
+    abstract static class FBoundedNullable<E extends Bound<@Nullable String, E>>
+            implements Iterable<E> {}
+
+    // The element type is a captured type variable whose bound mentions it. javac projects the type
+    // of x to Bound<String, ?>, but the type of x keeps the annotations of the element type.
+    static void fBoundedNullable(FBoundedNullable<?> f) {
+        for (var x : f) {
+            @Nullable String s = x.get();
+            // :: error: (dereference.of.nullable)
+            x.get().length();
+        }
+    }
+
+    abstract static class Lists<T extends @Nullable Object> implements Iterable<List<T>> {}
+
+    static void lowerBounded(Lists<? super String> f) {
+        for (var x : f) {
+            x.add("s");
+            // :: error: (argument.type.incompatible)
+            x.add(null);
+        }
+    }
+
+    static void nullableLowerBound(Lists<? super @Nullable String> f) {
+        for (var x : f) {
+            x.add(null);
+            // :: error: (dereference.of.nullable)
+            x.get(0).toString();
+        }
+    }
+
+    abstract static class CharSequenceLists<T extends @Nullable CharSequence>
+            implements Iterable<List<T>> {}
+
+    static void reassignCaptured(CharSequenceLists<?> g) {
+        for (var x : g) {
+            List<@Nullable String> s = new ArrayList<>();
+            x = s;
+        }
+    }
+
+    static <T extends @Nullable Object> T call(Supplier<T> s) {
+        return s.get();
+    }
+
+    // The lambda is analyzed again when its result type changes, and the type of x is computed
+    // again.
+    static String inLambda() {
+        return call(() -> {
+            String s = "a";
+            for (var x : single(single(s))) {
+                return x.get(0);
+            }
+            return "b";
+        });
+    }
+
+    static void inLambdaNullable(@Nullable String n) {
+        call(() -> {
+            for (var x : single(single(n))) {
+                // :: error: (dereference.of.nullable)
+                return x.get(0).length();
+            }
+            return 0;
+        });
+    }
+
+    static void conditional(boolean b, @Nullable String s, @Nullable String t) {
+        if (s != null && t != null) {
+            for (var x : b ? single(single(s)) : single(single(t))) {
+                x.get(0).length();
+            }
+        }
+        for (var x : b ? single(single(s)) : single(single(t))) {
+            // :: error: (dereference.of.nullable)
+            x.get(0).length();
+        }
     }
 }

@@ -8,6 +8,7 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 class EisopIssue2821 {
     static class Super<T extends @Nullable Object> {
@@ -123,6 +124,85 @@ class EisopIssue2821 {
                 case Box(var l) -> l.get(0).length();
             }
             s = null;
+        }
+    }
+
+    interface Bound<A extends @Nullable Object, E> {
+        A get();
+    }
+
+    record FBounded<E extends Bound<@Nullable String, E>>(E value) {}
+
+    // The component type is a captured type variable whose bound mentions it. javac projects the
+    // type of x to Bound<String, ?>, but the type of x keeps the annotations of the component type.
+    void fBounded(FBounded<?> r) {
+        if (r instanceof FBounded(var x)) {
+            @Nullable String s = x.get();
+            // :: error: (dereference.of.nullable)
+            x.get().length();
+        }
+    }
+
+    @Nullable String fBoundedSwitch(FBounded<?> r) {
+        return switch (r) {
+            case FBounded(var x) -> x.get();
+        };
+    }
+
+    record ListBox<T extends @Nullable Object>(List<T> l) {}
+
+    void lowerBounded(ListBox<? super String> b, ListBox<? super @Nullable String> n) {
+        if (b instanceof ListBox(var x)) {
+            x.add("s");
+            // :: error: (argument.type.incompatible)
+            x.add(null);
+        }
+        if (n instanceof ListBox(var x)) {
+            x.add(null);
+            // :: error: (dereference.of.nullable)
+            x.get(0).toString();
+        }
+    }
+
+    static <T extends @Nullable Object> T call(Supplier<T> s) {
+        return s.get();
+    }
+
+    // The lambda is analyzed again when its result type changes, and the types of the pattern
+    // variables are computed again.
+    String inLambda() {
+        return call(
+                () -> {
+                    String s = "a";
+                    if (box(single(s)) instanceof Box(var l)) {
+                        return l.get(0);
+                    }
+                    return switch (box(single(s))) {
+                        case Box(var l) -> l.get(0);
+                    };
+                });
+    }
+
+    void inLambdaNullable(@Nullable String n) {
+        call(
+                () -> {
+                    if (box(single(n)) instanceof Box(var l)) {
+                        // :: error: (dereference.of.nullable)
+                        return l.get(0).length();
+                    }
+                    return 0;
+                });
+    }
+
+    void conditionalOperand(boolean b, @Nullable String s, @Nullable String t) {
+        if (s != null && t != null) {
+            if ((b ? box(single(s)) : box(single(t))) instanceof Box(var l)) {
+                l.get(0).length();
+            }
+        }
+        if ((b ? box(single(s)) : box(single(t))) instanceof Box(var l)) {
+            // :: error: (dereference.of.nullable)
+            l.get(0).length();
         }
     }
 }
