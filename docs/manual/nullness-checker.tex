@@ -486,6 +486,16 @@ are satisfied:
 If either of these two conditions is violated, then \<mymap.get(mykey)> has
 the possibility of returning \<null>.
 
+If the key type of \<mymap> is non-\<null>, as in
+\code{HashMap<String, Integer>}, then \<null> is not a key of \<mymap>.
+A \<null> can nonetheless have a \<@KeyFor("mymap")> type, as the result of
+\<Deque.poll()> on a \code{Deque<@KeyFor("mymap") String>} or a field that
+is not initialized, and \<HashMap.get> returns \<null> for it.  So for such
+a map, the second condition also requires that \<mykey> is non-\<null>, by
+its type or because the Nullness Checker has established it, as after
+\<if (mykey != null)>.  After \<mymap.containsKey(mykey)> returns \<true>,
+\<mykey> is non-\<null>.
+
 The command-line argument \<-AassumeKeyFor> makes the Nullness Checker not
 run the Map Key Checker.  The Nullness Checker will unsoundly assume that
 the argument to \<Map.get> is a key for the receiver map.  That is, the

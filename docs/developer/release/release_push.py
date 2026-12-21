@@ -31,6 +31,7 @@ from release_utils import (
     changelog_section_span,
     check_release_dir,
     check_release_version,
+    ci_passed,
     continue_or_exit,
     current_release_version,
     delete_if_exists,
@@ -201,25 +202,9 @@ def tests_passed_in_ci() -> bool:
         print(f"The release commit changes files outside docs/: {not_docs}")
         return False
     parent = execute_output(["git", "rev-parse", "HEAD~1"], CHECKER_FRAMEWORK).strip()
-    conclusions = execute_output(
-        [
-            "gh",
-            "run",
-            "list",
-            "--repo",
-            GITHUB_REPO,
-            "--workflow",
-            "ci.yml",
-            "--commit",
-            parent,
-            "--json",
-            "conclusion",
-            "--jq",
-            ".[].conclusion",
-        ]
-    ).split()
-    if "success" not in conclusions:
-        print(f"CI did not pass on {parent}: {conclusions or 'no CI run'}")
+    passed, states = ci_passed(parent)
+    if not passed:
+        print(f"CI did not pass on {parent}: {states or 'no CI run'}")
         return False
     print(f"CI passed on {parent}, and the release commit changes only files in docs/.")
     return True
