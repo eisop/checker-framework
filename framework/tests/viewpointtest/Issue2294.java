@@ -98,6 +98,24 @@ public class Issue2294<V> {
             // :: error: (assignment.type.incompatible)
             @B Set<V> t = a.get();
         }
+
+        // Inherited does not override get(), so its return type is the type argument substituted
+        // into the declaration of get() in QualifiedArgument.
+        class Inherited extends QualifiedArgument<@A Set<V>> {}
+
+        void useInherited(Inherited a) {
+            @A Set<V> s = a.get();
+            // :: error: (assignment.type.incompatible)
+            @B Set<V> t = a.get();
+        }
+
+        // A qualifier on a concrete type argument of the enclosing type survives the substitution
+        // into the nested Set, whose type argument is invariant.
+        void useConcrete(QualifiedArgument<@B String>.InnerA a) {
+            @A Set<@B String> s = a.get();
+            // :: error: (assignment.type.incompatible)
+            @A Set<@A String> t = a.get();
+        }
     }
 
     // A receiver-dependent qualifier in the overridden method is adapted to the overrider's
