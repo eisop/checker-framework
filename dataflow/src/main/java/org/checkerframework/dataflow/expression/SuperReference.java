@@ -5,18 +5,47 @@ import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.Objects;
+
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 /** A use of {@code super}. */
 public class SuperReference extends JavaExpression {
 
+    /** The class in which {@code super} is used; {@code super} denotes the {@code this} of it. */
+    private final TypeElement thisClass;
+
     /**
      * Creates a new {@link SuperReference}.
      *
-     * @param type the type of the {@code super} reference
+     * @param type the type of the {@code super} reference, the superclass of {@code thisClass}
+     * @param thisClass the class in which {@code super} is used
      */
-    public SuperReference(TypeMirror type) {
+    public SuperReference(TypeMirror type, TypeElement thisClass) {
         super(type);
+        this.thisClass = thisClass;
+    }
+
+    /**
+     * Returns true if one of {@code a} and {@code b} is a {@code super} and the other the {@code
+     * this} of the class in which that {@code super} is used, so that both denote the same object.
+     *
+     * @param a an expression
+     * @param b an expression
+     * @return true if {@code a} and {@code b} are a {@code super} and a {@code this} that denote
+     *     the same object
+     */
+    static boolean isSuperAndThisOfSameClass(JavaExpression a, JavaExpression b) {
+        if (a instanceof ThisReference && b instanceof SuperReference) {
+            JavaExpression tmp = a;
+            a = b;
+            b = tmp;
+        }
+        return a instanceof SuperReference
+                && b instanceof ThisReference
+                && Objects.equals(
+                        ((SuperReference) a).thisClass, TypesUtils.getTypeElement(b.getType()));
     }
 
     @SuppressWarnings({
@@ -66,12 +95,14 @@ public class SuperReference extends JavaExpression {
         if (this == obj) {
             return true;
         }
-        return obj instanceof SuperReference;
+        return obj instanceof SuperReference && thisClass.equals(((SuperReference) obj).thisClass);
     }
 
+    // The hash code of the `this` of the same class, which FieldAccess and MethodCall treat as
+    // equal to this.
     @Override
     public int hashCode() {
-        return 0;
+        return thisClass.hashCode();
     }
 
     @Override

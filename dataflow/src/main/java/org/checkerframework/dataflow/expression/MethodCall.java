@@ -186,12 +186,9 @@ public class MethodCall extends JavaExpression {
             return false;
         }
         MethodCall other = (MethodCall) obj;
-        boolean isComparingSuperWithThis =
-                (receiver instanceof SuperReference && other.receiver instanceof ThisReference)
-                        || (receiver instanceof ThisReference
-                                && other.receiver instanceof SuperReference);
         return method.equals(other.method)
-                && (receiver.equals(other.receiver) || isComparingSuperWithThis)
+                && (receiver.equals(other.receiver)
+                        || SuperReference.isSuperAndThisOfSameClass(receiver, other.receiver))
                 && arguments.equals(other.arguments);
     }
 
