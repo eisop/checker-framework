@@ -505,6 +505,7 @@ public abstract class GenericAnnotatedTypeFactory<
         this.flowResult = null;
         this.finalLocalValuesByDeclarer.clear();
         this.flowAnalysisSkippedMethods.clear();
+        this.varTypes.clear();
         this.regularExitStores = new IdentityHashMap<>();
         this.exceptionalExitStores = new IdentityHashMap<>();
         this.returnStatementStores = new IdentityHashMap<>();
@@ -2716,24 +2717,81 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns the type of {@code tree} without flow refinement. This is used for the initializer of
-     * a variable declared using {@code var}, whose type is computed from it: the type of the
-     * variable must not depend on the state of the dataflow analysis at the time it is first
-     * computed, nor on whether types are cached. The refinements of the initializer's primary
-     * annotations reach the variable through the store, as for any other local variable. This
-     * method is an implementation detail and visible inside the package only.
-     *
-     * @param tree an expression tree
-     * @return the type of {@code tree} without flow refinement
+     * The types of the variables declared using {@code var} with an initializer in the current
+     * compilation unit, as computed by {@link #getVarType}. This is part of the semantics of the
+     * type system, not a cache: it is used whether or not types are cached.
      */
-    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithoutRefinement(Tree tree) {
-        boolean oldUseFlow = useFlow;
-        useFlow = false;
-        try {
-            return getAnnotatedType(tree);
-        } finally {
-            useFlow = oldUseFlow;
+    private final IdentityHashMap<VariableTree, AnnotatedTypeMirror> varTypes =
+            new IdentityHashMap<>();
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The first time the dataflow analysis computes the node of the initializer of a variable
+     * declared using {@code var}, this records the type of the initializer as the type of the
+     * variable; see {@link #getVarType}. The refined values of the subexpressions of the
+     * initializer are available only while the analysis computes that node.
+     */
+    @Override
+    public AnnotatedTypeMirror getAnnotatedType(Tree tree) {
+        AnnotatedTypeMirror type = super.getAnnotatedType(tree);
+        if (useFlow == everUseFlow && TreeUtils.isExpressionTree(tree) && !isInferring()) {
+            ExpressionTree expr = TreeUtils.withoutParens((ExpressionTree) tree);
+            if (isAnalyzingNodeOf(expr)) {
+                VariableTree varTree = getVarDeclarationOfInitializer(expr);
+                if (varTree != null && !varTypes.containsKey(varTree)) {
+                    varTypes.put(varTree, type.deepCopy());
+                }
+            }
         }
+        return type;
+    }
+
+    /**
+     * Returns the declaration of the variable declared using {@code var} whose initializer is
+     * {@code tree}, possibly in parentheses; otherwise null.
+     *
+     * @param tree an expression tree without enclosing parentheses
+     * @return the declaration using {@code var} whose initializer is {@code tree}, or null
+     */
+    private @Nullable VariableTree getVarDeclarationOfInitializer(ExpressionTree tree) {
+        TreePath path = getPath(tree);
+        if (path == null || path.getParentPath() == null) {
+            return null;
+        }
+        Pair<Tree, Tree> enclosing = TreePathUtil.enclosingNonParen(path);
+        if (!(enclosing.first instanceof VariableTree)) {
+            return null;
+        }
+        VariableTree varTree = (VariableTree) enclosing.first;
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isInitializer = varTree.getInitializer() == enclosing.second;
+        return isInitializer && TreeUtils.isVariableTreeDeclaredUsingVar(varTree) ? varTree : null;
+    }
+
+    /**
+     * Returns the type of the initializer of {@code varTree}, a variable declared using {@code
+     * var}, from which the type of the variable is computed. It is the type that the dataflow
+     * analysis computed the first time it visited the initializer, or, if the type of the variable
+     * is requested before that, the type of the initializer with flow refinement at that time. The
+     * same type is returned for every later request in the compilation unit, whether or not types
+     * are cached, so that a variable has one type, as if it were written in the declaration. {@code
+     * BaseTypeVisitor#visitVariable} checks that the initializer is compatible with it, as for a
+     * declaration with an explicit type: the refined type of the initializer can be different when
+     * the analysis has finished, for example after a later pass over a loop.
+     *
+     * @param varTree a variable declared using {@code var} with an initializer
+     * @return the type of the initializer of {@code varTree}, as first computed
+     */
+    /*package-private*/ AnnotatedTypeMirror getVarType(VariableTree varTree) {
+        AnnotatedTypeMirror type = varTypes.get(varTree);
+        if (type == null) {
+            ExpressionTree initializer = varTree.getInitializer();
+            assert initializer != null : "@AssumeAssertion(nullness): var with an initializer";
+            type = getAnnotatedTypeWithReceiverRefinement(initializer).deepCopy();
+            varTypes.put(varTree, type);
+        }
+        return type.deepCopy();
     }
 
     /**

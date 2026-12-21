@@ -3166,7 +3166,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @return true if type argument inference may be running
      */
-    private boolean isInferring() {
+    /*package-private*/ boolean isInferring() {
         return !(typeArgumentInference instanceof DefaultTypeArgumentInference)
                 || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring();
     }

@@ -38,6 +38,7 @@ import org.checkerframework.dataflow.cfg.node.FieldAccessNode;
 import org.checkerframework.dataflow.cfg.node.InstanceOfNode;
 import org.checkerframework.dataflow.cfg.node.LambdaResultExpressionNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
+import org.checkerframework.dataflow.cfg.node.MarkerNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.NarrowingConversionNode;
 import org.checkerframework.dataflow.cfg.node.Node;
@@ -736,6 +737,17 @@ public abstract class CFAbstractTransfer<
         }
 
         return createTransferResult(value, in);
+    }
+
+    /**
+     * A marker node has no value: its tree, such as a resource declaration, is evaluated by other
+     * nodes, and computing the type of the tree here would use the subexpressions before they are
+     * analyzed. This returns the input information unchanged, or in the case of conditional input
+     * information, merged.
+     */
+    @Override
+    public TransferResult<V, S> visitMarker(MarkerNode n, TransferInput<V, S> in) {
+        return createTransferResult(null, in);
     }
 
     /**

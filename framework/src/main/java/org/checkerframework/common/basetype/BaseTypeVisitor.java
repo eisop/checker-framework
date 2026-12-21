@@ -2086,12 +2086,14 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             commonAssignmentCheck(
                     tree, tree.getInitializer(), "enum.declaration.type.incompatible");
         } else if (tree.getInitializer() != null) {
-            if (!TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
-                // If there is no assignment in this variable declaration or it is declared using
-                // `var`, skip it.
-                // For a `var` declaration, TypeFromMemberVisitor#visitVariable already uses the
-                // type of the initializer for the variable type, so it would be redundant to check
-                // for compatibility here.
+            if (TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
+                // The type of a variable declared using `var` is the type of the initializer as
+                // first computed (see GenericAnnotatedTypeFactory#getVarType), which can differ
+                // from the type of the initializer when the analysis has finished. The programmer
+                // did not write that type, so it is not validated.
+                commonAssignmentCheck(
+                        variableType, tree.getInitializer(), "assignment.type.incompatible");
+            } else {
                 commonAssignmentCheck(tree, tree.getInitializer(), "assignment.type.incompatible");
             }
         } else {
