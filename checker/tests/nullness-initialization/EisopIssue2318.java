@@ -2,6 +2,7 @@
 // type of the loop expression.
 // @below-java10-jdk-skip-test
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.qual.DefaultQualifier;
@@ -255,5 +256,19 @@ class EisopIssue2318 {
             }
             x.get(0).length();
         }
+    }
+
+    // The rules of an assignment other than subtyping apply to a `var` variable as to a variable
+    // with an explicit type.
+    @DefaultQualifier(value = MonotonicNonNull.class, locations = TypeUseLocation.LOCAL_VARIABLE)
+    static void monotonic(List<@MonotonicNonNull String> l, @MonotonicNonNull String m) {
+        // :: error: (monotonic.type.incompatible)
+        for (var x : l) {}
+        // :: error: (monotonic.type.incompatible)
+        for (String x : l) {}
+        // :: error: (monotonic.type.incompatible)
+        var y = m;
+        // :: error: (monotonic.type.incompatible)
+        String z = m;
     }
 }

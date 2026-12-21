@@ -70,12 +70,12 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
                 computeVarType =
                         () ->
                                 varTypeFromSourceType(
-                                        AnnotatedTypes.getRecordComponentType(f, variableTree));
+                                        AnnotatedTypes.getRecordComponentType(f, variableTree), f);
             } else if (elt.getKind() == ElementKind.LOCAL_VARIABLE) {
                 // A local variable declared using `var` without an initializer is the variable of
                 // an enhanced for loop.
                 computeVarType =
-                        () -> varTypeFromSourceType(enhancedForElementType(variableTree, f));
+                        () -> varTypeFromSourceType(enhancedForElementType(variableTree, f), f);
             }
         }
         if (computeVarType != null) {
@@ -437,31 +437,57 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      * Returns the type of a variable declared using {@code var} without an initializer, or of a
      * pattern variable without a type tree, computed from {@code type}, the type from which javac
      * computes it: the element type of the expression of an enhanced for loop, or the type of a
-     * record component. A wildcard or a captured type variable is replaced by its upper bound, as
-     * javac does for the type of the variable, so that an assignment to the variable is checked
-     * against that bound. Captured type variables in the type arguments of the bound are kept, as
-     * in the type of a {@code var} variable with an initializer, rather than replaced by javac's
-     * further projection, which would lose their annotations and those of the other type arguments.
+     * record component. A wildcard or a captured type variable, also as the component type of an
+     * array type, is replaced by its upper bound, as javac does for the type of the variable, so
+     * that an assignment to the variable is checked against that bound. Captured type variables in
+     * the type arguments of the bound are kept, as in the type of a {@code var} variable with an
+     * initializer, rather than replaced by javac's further projection, which would lose their
+     * annotations and those of the other type arguments.
      *
      * @param type the type from which javac computes the type of the variable, or null; not
      *     modified
+     * @param f the type factory
      * @return a new type, or null if {@code type} is null; then the type of the variable is javac's
      *     type
      */
     /*package-private*/ static @Nullable AnnotatedTypeMirror varTypeFromSourceType(
-            @Nullable AnnotatedTypeMirror type) {
-        if (type == null) {
-            return null;
+            @Nullable AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
+        return type == null ? null : upperBoundOfCaptures(type, f).deepCopy();
+    }
+
+    /**
+     * Returns {@code type} with a wildcard or a captured type variable, at the top level or as the
+     * component type of an array type, replaced by its upper bound.
+     *
+     * @param type a type; not modified
+     * @param f the type factory
+     * @return {@code type}, or a type that can share components with it
+     */
+    private static AnnotatedTypeMirror upperBoundOfCaptures(
+            AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
+        if (type.getKind() == TypeKind.WILDCARD) {
+            return upperBoundOfCaptures(((AnnotatedWildcardType) type).getExtendsBound(), f);
         }
-        while (true) {
-            if (type.getKind() == TypeKind.WILDCARD) {
-                type = ((AnnotatedWildcardType) type).getExtendsBound();
-            } else if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
-                type = ((AnnotatedTypeVariable) type).getUpperBound();
-            } else {
-                return type.deepCopy();
+        if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+            return upperBoundOfCaptures(((AnnotatedTypeVariable) type).getUpperBound(), f);
+        }
+        if (type.getKind() == TypeKind.ARRAY) {
+            AnnotatedTypeMirror component = ((AnnotatedArrayType) type).getComponentType();
+            AnnotatedTypeMirror bound = upperBoundOfCaptures(component, f);
+            @SuppressWarnings("interning:not.interned") // Whether the component was replaced.
+            boolean isComponent = bound == component;
+            if (isComponent) {
+                return type;
             }
+            AnnotatedArrayType result =
+                    (AnnotatedArrayType)
+                            AnnotatedTypeMirror.createType(
+                                    f.types.getArrayType(bound.getUnderlyingType()), f, false);
+            result.addAnnotations(type.getAnnotations());
+            result.setComponentType(bound);
+            return result;
         }
+        return type;
     }
 
     /**

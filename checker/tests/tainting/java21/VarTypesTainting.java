@@ -34,4 +34,40 @@ class VarTypesTainting {
             sink(xs.get(0));
         }
     }
+
+    record Arrays<T extends CharSequence>(T[] a) {}
+
+    abstract static class ArrayIterable<T extends CharSequence> implements Iterable<T[]> {}
+
+    // The type of a is CharSequence[], as for javac, rather than an array of a captured type.
+    void capturedArray(Arrays<?> r, ArrayIterable<?> i) {
+        if (r instanceof Arrays(var a)) {
+            a = new String[0];
+        }
+        for (var a : i) {
+            a = new String[0];
+        }
+    }
+
+    record Matrix<T extends CharSequence>(T[][] a) {}
+
+    void capturedMatrix(Matrix<?> m) {
+        if (m instanceof Matrix(var a)) {
+            a = new String[0][];
+            a[0] = new String[0];
+        }
+    }
+
+    record UntaintedArrays<T extends @Untainted CharSequence>(T[] a) {}
+
+    void sinkCharSequence(@Untainted CharSequence s) {}
+
+    // The component type of a is the bound of the capture, with its qualifier.
+    void capturedArrayQualifier(UntaintedArrays<?> u, CharSequence[] tainted) {
+        if (u instanceof UntaintedArrays(var a)) {
+            sinkCharSequence(a[0]);
+            // :: error: (assignment.type.incompatible)
+            a = tainted;
+        }
+    }
 }

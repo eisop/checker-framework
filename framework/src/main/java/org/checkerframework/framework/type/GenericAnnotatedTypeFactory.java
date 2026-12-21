@@ -2810,7 +2810,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 recordVarType(
                         loopVariable,
                         TypeFromMemberVisitor.varTypeFromSourceType(
-                                getIterableElementType(expr, type)));
+                                getIterableElementType(expr, type), this));
             }
         } else if (parent instanceof InstanceOfTree) {
             InstanceOfTree instanceOf = (InstanceOfTree) parent;
@@ -2866,7 +2866,8 @@ public abstract class GenericAnnotatedTypeFactory<
                                     AnnotatedTypes.getRecordComponentType(
                                             GenericAnnotatedTypeFactory.this,
                                             variableTree,
-                                            operandType)));
+                                            operandType),
+                                    GenericAnnotatedTypeFactory.this));
                 }
                 return super.visitVariable(variableTree, p);
             }
@@ -2933,28 +2934,23 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if {@code sourceType} need not be checked against {@code varType}, the type of
-     * {@code varTree}, a variable whose type is computed by {@link #getVarType} from {@code
-     * sourceType}: the type of its initializer, the element type of the expression of an enhanced
-     * {@code for} loop, or the type of the record component that a pattern variable is bound to.
-     * That is the case if the type computed from {@code sourceType} has the same annotations as the
-     * type that was recorded for the variable, including those of type arguments and enclosing
-     * types, and its primary annotations are a subtype of those of {@code varType}, which are
-     * defaulted and not recorded. The underlying types are not compared, as a captured type
-     * variable is a new one each time {@code sourceType} is computed.
-     *
-     * <p>The check would be redundant, and it could fail for a qualifier that is not a subtype of
-     * itself.
+     * Returns true if the type recorded for {@code varTree}, a variable whose type is computed by
+     * {@link #getVarType}, has the annotations of the type computed from {@code sourceType}: the
+     * type of its initializer, the element type of the expression of an enhanced {@code for} loop,
+     * or the type of the record component that a pattern variable is bound to. The annotations of
+     * the type arguments, enclosing types, and other components of the types are compared, as well
+     * as the primary annotations. Then only the primary annotations of {@code sourceType} need to
+     * be checked against the type of the variable, whose primary annotations are defaulted rather
+     * than recorded. The underlying types are not compared, as a captured type variable is a new
+     * one each time {@code sourceType} is computed.
      *
      * @param varTree a variable
-     * @param varType the type of {@code varTree}; not modified
      * @param sourceType the type from which the type of {@code varTree} is computed, as computed
      *     when the analysis has finished; not modified
-     * @return true if the type of {@code varTree} is computed by {@link #getVarType} and {@code
-     *     sourceType} need not be checked against it
+     * @return true if the type of {@code varTree} is computed by {@link #getVarType} and the type
+     *     recorded for it has the annotations of the type computed from {@code sourceType}
      */
-    public boolean isVarTypeOf(
-            VariableTree varTree, AnnotatedTypeMirror varType, AnnotatedTypeMirror sourceType) {
+    public boolean isVarTypeOf(VariableTree varTree, AnnotatedTypeMirror sourceType) {
         AnnotatedTypeMirror recordedType = varTypes.get(varTree);
         if (recordedType == null) {
             return false;
@@ -2962,10 +2958,8 @@ public abstract class GenericAnnotatedTypeFactory<
         AnnotatedTypeMirror type =
                 varTree.getInitializer() != null
                         ? sourceType
-                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType);
-        return type != null
-                && sameAnnotationsComparer.visit(recordedType, type, null)
-                && getTypeHierarchy().isSubtypeShallowEffective(type, varType);
+                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
+        return type != null && sameAnnotationsComparer.visit(recordedType, type, null);
     }
 
     /** Compares the annotations of two types, including those of enclosing types. */
