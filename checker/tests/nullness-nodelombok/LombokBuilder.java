@@ -1,6 +1,6 @@
 // The Nullness Checker checks code that Lombok has changed in the same invocation of javac,
 // without running delombok first.
-// On JDK 8, a checker after Lombok checks only the classes that Lombok does not claim.
+// On JDK 8, a checker after Lombok does not check the classes of the first round.
 // @below-java9-jdk-skip-test
 
 @lombok.Builder

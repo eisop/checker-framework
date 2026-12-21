@@ -752,9 +752,9 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
-On JDK 9 and later, a checker checks every class when an annotation processor that runs before it,
-such as Lombok, claims all annotations of the first round of annotation processing and a later round
-follows, as with Lombok. Previously the checker reported nothing for the classes of the first round.
+On JDK 9 and later, a checker checks every class when an annotation processor that runs before it
+claims all annotations of the first round of annotation processing and a later round follows, as
+Lombok does. Previously the checker reported nothing for the classes of the first round.
 
 The type of a local variable or resource variable declared using `var` is the type of its
 initializer, with dataflow refinements, as the dataflow analysis computes it the first time it
