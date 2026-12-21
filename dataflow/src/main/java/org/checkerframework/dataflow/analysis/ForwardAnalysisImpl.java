@@ -84,6 +84,13 @@ public class ForwardAnalysisImpl<
      */
     protected IdentityHashMap<ReturnNode, TransferResult<V, S>> storesAtReturnStatements;
 
+    /**
+     * For the control flow graph being analyzed, a map from each node to the blocks of the nodes in
+     * other blocks that it is a transitive operand of; see {@link
+     * #computeConsumerBlocksInOtherBlocks}. Null until it is first needed.
+     */
+    private @Nullable IdentityHashMap<Node, Set<Block>> consumerBlocksInOtherBlocks = null;
+
     // `@code`, not `@link`, because dataflow module doesn't depend on framework module.
     /**
      * Construct an object that can perform a org.checkerframework.dataflow forward analysis over a
@@ -380,7 +387,95 @@ public class ForwardAnalysisImpl<
             blockCount = new IdentityHashMap<>();
         }
         storesAtReturnStatements = new IdentityHashMap<>();
+        consumerBlocksInOtherBlocks = null;
         super.initFields(cfg);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>If the value of {@code node} changed, this also adds to the worklist the blocks of the
+     * nodes in other blocks that {@code node} is a transitive operand of, if they already have an
+     * input. The transfer function of such a node can read the value of {@code node}, but the input
+     * of its block can be unchanged although the value of {@code node} changed: for example, when a
+     * method invocation between them removes a refinement of a field that {@code node} reads, in
+     * every pass over a loop. The successor of the block of {@code node} is added to the worklist
+     * in any case; see {@link #propagateStoresTo}.
+     */
+    @Override
+    protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
+        V oldValue = nodeValues.get(node);
+        boolean changed = super.updateNodeValues(node, transferResult);
+        V newValue = transferResult.getResultValue();
+        // A node without an old value has not been visited, so no transfer function has read it.
+        if (oldValue != null && newValue != null && !oldValue.equals(newValue) && cfg != null) {
+            if (consumerBlocksInOtherBlocks == null) {
+                consumerBlocksInOtherBlocks = computeConsumerBlocksInOtherBlocks(cfg);
+            }
+            Set<Block> blocks = consumerBlocksInOtherBlocks.get(node);
+            if (blocks != null) {
+                for (Block block : blocks) {
+                    if (getInputBefore(block) != null) {
+                        addToWorklist(block);
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Returns a map from each node of {@code cfg} to the blocks of the nodes in other blocks that
+     * it is a transitive operand of.
+     *
+     * <p>If a node has a transitive operand in another block, then on the chain of operands from
+     * the node to it, the last node in the node's block has a direct operand in another block, and
+     * the transitive operands of that node include the operand. So only the transitive operands of
+     * nodes with a direct operand in another block are visited.
+     *
+     * @param cfg a control flow graph
+     * @return a map from each node to the blocks of the nodes in other blocks that it is a
+     *     transitive operand of
+     */
+    private static IdentityHashMap<Node, Set<Block>> computeConsumerBlocksInOtherBlocks(
+            ControlFlowGraph cfg) {
+        IdentityHashMap<Node, Set<Block>> result = new IdentityHashMap<>();
+        for (Block block : cfg.getAllBlocks()) {
+            for (Node n : block.getNodes()) {
+                if (!hasOperandInOtherBlock(n, block)) {
+                    continue;
+                }
+                for (Node operand : n.getTransitiveOperands()) {
+                    @SuppressWarnings("interning:not.interned") // Looking for the exact block.
+                    boolean isOtherBlock = operand.getBlock() != block;
+                    if (isOtherBlock && operand.getBlock() != null) {
+                        result.computeIfAbsent(
+                                        operand,
+                                        k -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                                .add(block);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns true if a direct operand of {@code node} is in another block than {@code block}.
+     *
+     * @param node a node
+     * @param block the block of {@code node}
+     * @return true if a direct operand of {@code node} is in another block
+     */
+    private static boolean hasOperandInOtherBlock(Node node, Block block) {
+        for (Node operand : node.getOperands()) {
+            @SuppressWarnings("interning:not.interned") // Looking for the exact block.
+            boolean isOtherBlock = operand.getBlock() != block;
+            if (isOtherBlock && operand.getBlock() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

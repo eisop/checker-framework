@@ -743,6 +743,11 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The dataflow analysis now visits a node again when the value of one of its operands in another basic
+block changes, even if the input of the node's block does not change. Errors were missed in loops:
+for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
+the field `f` in every pass, was not an error in a loop in which `f` becomes null.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
