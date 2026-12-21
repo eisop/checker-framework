@@ -111,7 +111,8 @@ public class EisopIssue2835Receivers {
             if (m() != null) {
                 m().toString();
                 this.m().toString();
-                // A subclass can override m(), so super.m() may call another implementation.
+                // super.m() calls the implementation of the superclass without dynamic dispatch;
+                // m() dispatches to an override in a subclass of this class, if there is one.
                 // :: error: (dereference.of.nullable)
                 super.m().toString();
                 needM();
