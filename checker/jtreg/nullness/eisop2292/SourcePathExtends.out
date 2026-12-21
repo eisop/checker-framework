@@ -1,0 +1,3 @@
+SourcePathExtends.java:22:16: compiler.err.proc.messager: (return.type.incompatible)
+SourcePathExtends.java:26:23: compiler.err.proc.messager: (dereference.of.nullable)
+2 errors

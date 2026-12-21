@@ -739,16 +739,26 @@ public class Resolution {
             ProperType lowerBound = context.inferenceTypeFactory.lub(lowerBounds);
 
             QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
-            Set<? extends AnnotationMirror> lowerBoundAnnos;
-            Set<AbstractQualifier> qualifierLowerBounds =
-                    ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
-            if (!qualifierLowerBounds.isEmpty()) {
-                lowerBoundAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
-                if (lowerBound != null) {
-                    lowerBound = boundQualifiers(qh, lowerBound, lowerBoundAnnos, BoundKind.LOWER);
+            // The fresh type variable of a capture variable without a proper lower bound, as for
+            // a `? extends` wildcard, has the lower bound of the captured type variable, whatever
+            // the lower bounds of the type parameters that it is inferred for; the type argument
+            // check compares it with those.
+            Set<? extends AnnotationMirror> lowerBoundAnnos =
+                    lowerBound == null && ai.isCaptureVariable()
+                            ? ((CaptureVariable) ai).getCapturedLowerBoundAnnotations()
+                            : null;
+            if (lowerBoundAnnos == null) {
+                Set<AbstractQualifier> qualifierLowerBounds =
+                        ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
+                if (!qualifierLowerBounds.isEmpty()) {
+                    lowerBoundAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
+                    if (lowerBound != null) {
+                        lowerBound =
+                                boundQualifiers(qh, lowerBound, lowerBoundAnnos, BoundKind.LOWER);
+                    }
+                } else {
+                    lowerBoundAnnos = Collections.emptySet();
                 }
-            } else {
-                lowerBoundAnnos = Collections.emptySet();
             }
 
             Set<AbstractType> upperBounds = upperBoundsWithWildcard(ai, as);
