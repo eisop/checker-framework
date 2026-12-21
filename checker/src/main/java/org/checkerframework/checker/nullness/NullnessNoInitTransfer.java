@@ -41,6 +41,7 @@ import java.util.Queue;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.Elements;
 
 /**
@@ -186,6 +187,25 @@ public class NullnessNoInitTransfer
                 analysis.createSingleAnnotationValue(NONNULL, oldResultValue.getUnderlyingType());
         CFValue newResultValue = refinedResultValue.mostSpecific(oldResultValue, null);
         result.setResultValue(newResultValue);
+    }
+
+    /**
+     * Refine the given result, whose type is a type variable, to that type variable without a
+     * primary annotation: its nullness is then that of the type variable's instantiation. Does
+     * nothing if the result is already @NonNull or its type is not a type variable.
+     *
+     * @param result the result to refine
+     */
+    private void refineToTypeVariable(TransferResult<CFValue, NullnessNoInitStore> result) {
+        CFValue oldResultValue = result.getResultValue();
+        if (oldResultValue == null
+                || oldResultValue.getUnderlyingType().getKind() != TypeKind.TYPEVAR
+                || AnnotationUtils.containsSame(oldResultValue.getAnnotations(), NONNULL)) {
+            return;
+        }
+        result.setResultValue(
+                analysis.createAbstractValue(
+                        AnnotationMirrorSet.emptySet(), oldResultValue.getUnderlyingType()));
     }
 
     @Override
@@ -406,10 +426,12 @@ public class NullnessNoInitTransfer
             }
         }
 
-        // Refine result to @NonNull if n is an invocation of Map.get, the argument is a key for
-        // the map, and the map's value type is not @Nullable. null is not a key of a map whose key
-        // type is non-null, so for such a map the argument must also be non-null: a null may have
-        // a @KeyFor type without being a key, as a field that is not initialized.
+        // Refine the result if n is an invocation of Map.get and the argument is a key for the
+        // map: to the value type itself if it is a type variable or wildcard, without a primary
+        // annotation, that may be instantiated with a @Nullable type, and otherwise to @NonNull if
+        // the map's value type is not @Nullable. null is not a key of a map whose key type is
+        // non-null, so for such a map the argument must also be non-null: a null may have a
+        // @KeyFor type without being a key, as a field that is not initialized.
         if (nullnessTypeFactory.isMapGet(n)) {
             AnnotatedTypeMirror receiverType = nullnessTypeFactory.getReceiverType(tree);
             boolean isKeyFor;
@@ -423,9 +445,16 @@ public class NullnessNoInitTransfer
             } else {
                 isKeyFor = assumeKeyFor;
             }
-            if (isKeyFor && !isValueTypeNullable(receiverType)) {
-                makeNonNull(result, n);
-                refineToNonNull(result);
+            if (isKeyFor) {
+                AnnotatedTypeMirror valueType = getMapValueType(receiverType);
+                AnnotationMirror effective = valueType.getEffectiveAnnotationInHierarchy(NONNULL);
+                if (valueType.getAnnotationInHierarchy(NONNULL) == null
+                        && (effective == null || !AnnotationUtils.areSame(effective, NONNULL))) {
+                    refineToTypeVariable(result);
+                } else if (!valueType.hasAnnotation(NULLABLE)) {
+                    makeNonNull(result, n);
+                    refineToNonNull(result);
+                }
             }
         }
 
@@ -510,12 +539,12 @@ public class NullnessNoInitTransfer
     }
 
     /**
-     * Returns true if mapType's value type (the V type argument to Map) is @Nullable.
+     * Returns the value type (the V type argument to Map) of {@code mapOrSubtype}.
      *
      * @param mapOrSubtype the Map type, or a subtype
-     * @return true if mapType's value type is @Nullable
+     * @return the value type of {@code mapOrSubtype}
      */
-    private boolean isValueTypeNullable(AnnotatedTypeMirror mapOrSubtype) {
+    private AnnotatedTypeMirror getMapValueType(AnnotatedTypeMirror mapOrSubtype) {
         AnnotatedDeclaredType mapType =
                 AnnotatedTypes.asSuper(nullnessTypeFactory, mapOrSubtype, MAP_TYPE);
         int numTypeArguments = mapType.getTypeArguments().size();
@@ -523,8 +552,7 @@ public class NullnessNoInitTransfer
             throw new TypeSystemError(
                     "Wrong number %d of type arguments: %s", numTypeArguments, mapType);
         }
-        AnnotatedTypeMirror valueType = mapType.getTypeArguments().get(1);
-        return valueType.hasAnnotation(NULLABLE);
+        return mapType.getTypeArguments().get(1);
     }
 
     /**

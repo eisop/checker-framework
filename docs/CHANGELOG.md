@@ -743,6 +743,11 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The Nullness Checker no longer treats `m.get(k)` as non-null for a key `k` of `m` if the value type
+of `m` is a type variable or wildcard that may be `@Nullable`, such as `V` in `Map<K, V>` or `?` in
+`Map<K, ?>`. The result now has the value type itself: `V v = m.get(k);` is still accepted, but
+`m.get(k).toString()` gets `dereference.of.nullable`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -948,6 +953,7 @@ eisop#2974
 eisop#2981
 eisop#2984
 eisop#2988
+eisop#3012
 eisop#3017
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
