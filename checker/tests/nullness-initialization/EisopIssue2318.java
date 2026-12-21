@@ -149,14 +149,16 @@ class EisopIssue2318 {
         }
     }
 
-    // The loop variable gets the default qualifier for local variables, which is checked against
-    // the element type.
+    // A variable declared using `var` gets the default qualifier for local variables, which is
+    // checked against the element type or the initializer.
     @DefaultQualifier(value = NonNull.class, locations = TypeUseLocation.LOCAL_VARIABLE)
-    static void nonNullLocals(List<@Nullable String> l, @Nullable String[] a) {
+    static void nonNullLocals(List<@Nullable String> l, @Nullable String[] a, @Nullable String s) {
         // :: error: (enhancedfor.type.incompatible)
         for (var x : l) {}
         // :: error: (enhancedfor.type.incompatible)
         for (var x : a) {}
+        // :: error: (assignment.type.incompatible)
+        var y = s;
     }
 
     interface Bound<A extends @Nullable Object, E> {
@@ -238,6 +240,19 @@ class EisopIssue2318 {
         }
         for (var x : b ? single(single(s)) : single(single(t))) {
             // :: error: (dereference.of.nullable)
+            x.get(0).length();
+        }
+    }
+
+    // The type of x is the upper bound of the captured element type, List<String>, against which an
+    // assignment is checked.
+    static void reassignCapture(
+            List<? extends List<String>> l, List<@Nullable String> o, boolean b) {
+        for (var x : l) {
+            if (b) {
+                // :: error: (assignment.type.incompatible)
+                x = o;
+            }
             x.get(0).length();
         }
     }

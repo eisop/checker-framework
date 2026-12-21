@@ -2933,32 +2933,50 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if {@code varTree}, a variable declared using {@code var} with an initializer,
-     * has the type of its initializer: the annotations of the two types are the same, including
-     * those of type arguments and enclosing types. Then the initializer need not be checked against
-     * the type of the variable. The underlying types are not compared, as a captured type variable
-     * is a new one each time the type of the initializer is computed.
+     * Returns true if {@code sourceType} need not be checked against {@code varType}, the type of
+     * {@code varTree}, a variable whose type is computed by {@link #getVarType} from {@code
+     * sourceType}: the type of its initializer, the element type of the expression of an enhanced
+     * {@code for} loop, or the type of the record component that a pattern variable is bound to.
+     * That is the case if the type computed from {@code sourceType} has the same annotations as the
+     * type that was recorded for the variable, including those of type arguments and enclosing
+     * types, and its primary annotations are a subtype of those of {@code varType}, which are
+     * defaulted and not recorded. The underlying types are not compared, as a captured type
+     * variable is a new one each time {@code sourceType} is computed.
      *
-     * @param varTree a variable declared using {@code var} with an initializer
-     * @return true if the type of {@code varTree} has the same annotations as the type of its
-     *     initializer
+     * <p>The check would be redundant, and it could fail for a qualifier that is not a subtype of
+     * itself.
+     *
+     * @param varTree a variable
+     * @param varType the type of {@code varTree}; not modified
+     * @param sourceType the type from which the type of {@code varTree} is computed, as computed
+     *     when the analysis has finished; not modified
+     * @return true if the type of {@code varTree} is computed by {@link #getVarType} and {@code
+     *     sourceType} need not be checked against it
      */
-    public boolean isVarTypeOfInitializer(VariableTree varTree) {
-        AnnotatedTypeMirror varType = varTypes.get(varTree);
-        ExpressionTree initializer = varTree.getInitializer();
-        return varType != null
-                && initializer != null
-                && sameAnnotationsComparer.visit(varType, getAnnotatedType(initializer), null);
+    public boolean isVarTypeOf(
+            VariableTree varTree, AnnotatedTypeMirror varType, AnnotatedTypeMirror sourceType) {
+        AnnotatedTypeMirror recordedType = varTypes.get(varTree);
+        if (recordedType == null) {
+            return false;
+        }
+        AnnotatedTypeMirror type =
+                varTree.getInitializer() != null
+                        ? sourceType
+                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType);
+        return type != null
+                && sameAnnotationsComparer.visit(recordedType, type, null)
+                && getTypeHierarchy().isSubtypeShallowEffective(type, varType);
     }
 
     /** Compares the annotations of two types, including those of enclosing types. */
     private final SameAnnotationsComparer sameAnnotationsComparer = new SameAnnotationsComparer();
 
     /**
-     * Compares the annotations of two types of the same expression, the initializer of a variable
-     * declared using {@code var}: the type of the variable and the type of the initializer at the
-     * end of the analysis. If their annotations are the same, the type of the initializer is a
-     * subtype of the type of the variable, and the check is redundant.
+     * Compares the annotations of two types computed from the same expression, the source of the
+     * type of a variable declared using {@code var} (see {@link #isVarTypeOf}): the type of the
+     * variable and the type computed when the analysis has finished. If their annotations are the
+     * same, the type of the initializer is a subtype of the type of the variable, and the check is
+     * redundant.
      *
      * <p>The annotations of enclosing types are compared, as they determine the types of members.
      * The underlying types are not compared, as a captured type variable is a new one each time the

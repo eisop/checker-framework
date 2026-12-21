@@ -18,6 +18,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -436,9 +437,11 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      * Returns the type of a variable declared using {@code var} without an initializer, or of a
      * pattern variable without a type tree, computed from {@code type}, the type from which javac
      * computes it: the element type of the expression of an enhanced for loop, or the type of a
-     * record component. Like the type of a {@code var} variable with an initializer, it is that
-     * type, which can contain captured type variables, rather than javac's upward projection of it.
-     * Only a wildcard, which is not the type of a variable, is replaced by its upper bound.
+     * record component. A wildcard or a captured type variable is replaced by its upper bound, as
+     * javac does for the type of the variable, so that an assignment to the variable is checked
+     * against that bound. Captured type variables in the type arguments of the bound are kept, as
+     * in the type of a {@code var} variable with an initializer, rather than replaced by javac's
+     * further projection, which would lose their annotations and those of the other type arguments.
      *
      * @param type the type from which javac computes the type of the variable, or null; not
      *     modified
@@ -450,10 +453,15 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         if (type == null) {
             return null;
         }
-        while (type.getKind() == TypeKind.WILDCARD) {
-            type = ((AnnotatedWildcardType) type).getExtendsBound();
+        while (true) {
+            if (type.getKind() == TypeKind.WILDCARD) {
+                type = ((AnnotatedWildcardType) type).getExtendsBound();
+            } else if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+                type = ((AnnotatedTypeVariable) type).getUpperBound();
+            } else {
+                return type.deepCopy();
+            }
         }
-        return type.deepCopy();
     }
 
     /**

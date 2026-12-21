@@ -205,4 +205,16 @@ class EisopIssue2821 {
             l.get(0).length();
         }
     }
+
+    // The type of t is the upper bound of the captured component type, List<String>, against which
+    // an assignment is checked.
+    void reassignCapture(Box<? extends List<String>> r, List<@Nullable String> o, boolean b) {
+        if (r instanceof Box(var t)) {
+            if (b) {
+                // :: error: (assignment.type.incompatible)
+                t = o;
+            }
+            t.get(0).length();
+        }
+    }
 }
