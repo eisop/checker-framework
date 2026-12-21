@@ -2,12 +2,8 @@ package org.checkerframework.checker.test.junit;
 
 import com.google.common.collect.ImmutableList;
 
+import org.checkerframework.checker.signature.qual.BinaryName;
 import org.checkerframework.framework.test.CheckerFrameworkPerDirectoryTest;
-import org.checkerframework.framework.test.TestConfiguration;
-import org.checkerframework.framework.test.TestConfigurationBuilder;
-import org.checkerframework.framework.test.TestUtilities;
-import org.checkerframework.framework.test.TypecheckExecutor;
-import org.checkerframework.framework.test.TypecheckResult;
 import org.junit.runners.Parameterized.Parameters;
 
 import java.io.File;
@@ -16,23 +12,32 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * This test suite exists to demonstrate and keep a record of the unsoundness that occurs when
- * Lombok and the Checker Framework are run in the same invocation of javac.
+ * Runs Lombok and the Called Methods Checker in the same invocation of javac, without delombok, and
+ * checks that the Called Methods Checker reports the expected errors in code that Lombok changes.
+ * Lombok claims all annotations of the first round, so javac first calls the checker in the second
+ * round.
  */
 public class CalledMethodsNoDelombokTest extends CheckerFrameworkPerDirectoryTest {
 
-    private static final ImmutableList<String> ANNOTATION_PROCS =
+    /** The annotation processors to run: Lombok, then the checker. */
+    private static final ImmutableList<@BinaryName String> ANNOTATION_PROCS =
             ImmutableList.of(
                     "lombok.launch.AnnotationProcessorHider$AnnotationProcessor",
                     "lombok.launch.AnnotationProcessorHider$ClaimingProcessor",
                     org.checkerframework.checker.calledmethods.CalledMethodsChecker.class
                             .getName());
 
+    /**
+     * Create a CalledMethodsNoDelombokTest.
+     *
+     * @param testFiles the files containing test code, which will be type-checked
+     */
     public CalledMethodsNoDelombokTest(List<File> testFiles) {
         super(
                 testFiles,
-                org.checkerframework.checker.calledmethods.CalledMethodsChecker.class,
-                "lombok",
+                ANNOTATION_PROCS,
+                "calledmethods-nodelombok",
+                Collections.emptyList(),
                 "-nowarn");
     }
 
@@ -53,27 +58,5 @@ public class CalledMethodsNoDelombokTest extends CheckerFrameworkPerDirectoryTes
         List<String> options = new ArrayList<>(previousOptions);
         options.remove("-AajavaChecks");
         return options;
-    }
-
-    /**
-     * copy-pasted code from {@link CheckerFrameworkPerDirectoryTest#run()}, except that we change
-     * the annotation processors to {@link #ANNOTATION_PROCS}
-     */
-    @Override
-    public void run() {
-        boolean shouldEmitDebugInfo = TestUtilities.getShouldEmitDebugInfo();
-        List<String> customizedOptions =
-                customizeOptions(Collections.unmodifiableList(checkerOptions));
-        TestConfiguration config =
-                TestConfigurationBuilder.buildDefaultConfiguration(
-                        testDir,
-                        testFiles,
-                        classpathExtra,
-                        ANNOTATION_PROCS,
-                        customizedOptions,
-                        shouldEmitDebugInfo);
-        TypecheckResult testResult = new TypecheckExecutor().runTest(config);
-        TypecheckResult adjustedTestResult = adjustTypecheckResult(testResult);
-        TestUtilities.assertTestDidNotFail(adjustedTestResult);
     }
 }
