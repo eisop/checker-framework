@@ -928,10 +928,19 @@ public abstract class CFAbstractTransfer<
         return new ConditionalTransferResult<>(finishedValue, thenStore, elseStore);
     }
 
+    /**
+     * The value of a switch expression is the more specific of the value of the variable to which
+     * each result expression is assigned and the type of the switch expression, which is computed
+     * with the values of the result expressions, its operands.
+     */
     @Override
     public TransferResult<V, S> visitSwitchExpressionNode(
-            SwitchExpressionNode n, TransferInput<V, S> vsTransferInput) {
-        return visitLocalVariable(n.getSwitchExpressionVar(), vsTransferInput);
+            SwitchExpressionNode n, TransferInput<V, S> in) {
+        S store = in.getRegularStore();
+        V valueFromVar = store.getValue(n.getSwitchExpressionVar());
+        V valueFromFactory = getValueFromFactory(n.getTree(), n);
+        V value = moreSpecificValue(valueFromFactory, valueFromVar);
+        return new RegularTransferResult<>(finishValue(value, store), store);
     }
 
     /** Reverse the role of the 'thenStore' and 'elseStore'. */

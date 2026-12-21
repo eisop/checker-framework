@@ -7,8 +7,10 @@ import org.checkerframework.dataflow.qual.SideEffectFree;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.SystemUtil;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 import javax.lang.model.type.TypeMirror;
@@ -25,6 +27,9 @@ public class SwitchExpressionNode extends Node {
      */
     private final LocalVariableNode switchExpressionVar;
 
+    /** The operands: the nodes of the result expressions, and {@link #switchExpressionVar}. */
+    private final List<Node> operands;
+
     /**
      * Creates a new SwitchExpressionNode.
      *
@@ -33,9 +38,13 @@ public class SwitchExpressionNode extends Node {
      * @param switchExpressionVar a variable created by dataflow to which each result expression of
      *     the switch expression is assigned. Its value should be used for the value of the switch
      *     expression
+     * @param resultNodes the nodes of the result expressions of the switch expression
      */
     public SwitchExpressionNode(
-            TypeMirror type, Tree switchExpressionTree, LocalVariableNode switchExpressionVar) {
+            TypeMirror type,
+            Tree switchExpressionTree,
+            LocalVariableNode switchExpressionVar,
+            List<Node> resultNodes) {
         super(type);
 
         // TODO: use JCP to add version-specific behavior
@@ -49,6 +58,9 @@ public class SwitchExpressionNode extends Node {
 
         this.switchExpressionTree = switchExpressionTree;
         this.switchExpressionVar = switchExpressionVar;
+        this.operands = new ArrayList<>(resultNodes.size() + 1);
+        this.operands.addAll(resultNodes);
+        this.operands.add(switchExpressionVar);
     }
 
     @Override
@@ -74,7 +86,7 @@ public class SwitchExpressionNode extends Node {
     @Override
     @SideEffectFree
     public Collection<Node> getOperands() {
-        return Collections.singleton(switchExpressionVar);
+        return Collections.unmodifiableList(operands);
     }
 
     @Override
