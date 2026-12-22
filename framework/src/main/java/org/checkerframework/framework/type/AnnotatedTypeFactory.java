@@ -23,6 +23,7 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.UnaryTree;
@@ -3198,13 +3199,15 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * arguments of an invocation whose argument is {@code lambda} are inferred. The types of the
      * parameters of an implicitly typed lambda are inferred from the enclosing expression, so they
      * are those of the pass in which they were computed, which can be an earlier pass over a loop.
-     * Without a loop around {@code lambda} in the enclosing method or initializer, every type is
-     * computed in the only pass, so this does nothing.
+     * Likewise, a {@code finally} block is analyzed once for each way of leaving the {@code try}
+     * statement, with different stores. Without a loop or {@code finally} block around {@code
+     * lambda} in the enclosing method or initializer, every type is computed once, so this does
+     * nothing.
      *
      * @param lambda a lambda expression whose body is about to be analyzed
      */
     /*package-private*/ void removeCachedTypesInLambda(LambdaExpressionTree lambda) {
-        if (!shouldCache || !isInLoop(lambda)) {
+        if (!shouldCache || !isInLoopOrFinally(lambda)) {
             return;
         }
         if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
@@ -3228,29 +3231,33 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns true if {@code lambda} is in a loop of the method or initializer that contains it,
-     * possibly in another lambda.
+     * Returns true if {@code lambda} is in a loop or a {@code finally} block of the method or
+     * initializer that contains it, possibly in another lambda.
      *
      * @param lambda a lambda expression
-     * @return true if {@code lambda} is in a loop of the code that contains it
+     * @return true if {@code lambda} is in a loop or a {@code finally} block of the code that
+     *     contains it
      */
-    private boolean isInLoop(LambdaExpressionTree lambda) {
+    private boolean isInLoopOrFinally(LambdaExpressionTree lambda) {
         TreePath path = getPath(lambda);
         if (path == null) {
             // Be conservative.
             return true;
         }
+        Tree child = lambda;
         for (TreePath p = path.getParentPath(); p != null; p = p.getParentPath()) {
             Tree leaf = p.getLeaf();
             if (leaf instanceof WhileLoopTree
                     || leaf instanceof DoWhileLoopTree
                     || leaf instanceof ForLoopTree
-                    || leaf instanceof EnhancedForLoopTree) {
+                    || leaf instanceof EnhancedForLoopTree
+                    || (leaf instanceof TryTree && ((TryTree) leaf).getFinallyBlock() == child)) {
                 return true;
             }
             if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
                 return false;
             }
+            child = leaf;
         }
         return false;
     }

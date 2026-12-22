@@ -63,6 +63,47 @@ public class LambdaParameterInLoop {
         }
     }
 
+    void capturedLocal(boolean b) {
+        String s = "a";
+        while (b) {
+            String t = s;
+            // :: error: (dereference.of.nullable)
+            Runnable r = () -> t.length();
+            s = null;
+        }
+    }
+
+    void anonymousClassCapturedLocal(boolean b) {
+        String s = "a";
+        while (b) {
+            String t = s;
+            Runnable r =
+                    new Runnable() {
+                        public void run() {
+                            // :: error: (dereference.of.nullable)
+                            t.length();
+                        }
+                    };
+            s = null;
+        }
+    }
+
+    static void mayThrow() {}
+
+    // The finally block is analyzed once for each way of leaving the try statement.
+    void inFinally() {
+        String s = "a";
+        try {
+            mayThrow();
+            s = null;
+            mayThrow();
+            s = "b";
+        } finally {
+            // :: error: (dereference.of.nullable)
+            Stream<String> y = single(s).stream().map(e -> e.toString());
+        }
+    }
+
     void refined(@Nullable String s) {
         if (s != null) {
             Stream<String> y = single(s).stream().map(e -> e.toString());
