@@ -1147,7 +1147,8 @@ public class AnnotatedTypes {
      *
      * In any other case, as for a wildcard {@code ? extends CharSequence} and a type parameter with
      * the bound {@code CharSequence & Serializable}, for which javac infers {@code ? extends
-     * CharSequence & Serializable}, the result is null.
+     * CharSequence & Serializable}, the result is null, and the caller keeps {@code javacArg} with
+     * its defaulted qualifiers.
      *
      * @param atypeFactory the type factory
      * @param javacArg the type argument that javac inferred
@@ -1196,8 +1197,11 @@ public class AnnotatedTypes {
             }
             return first.deepCopy();
         }
+        if (javacArg.getKind() != TypeKind.WILDCARD) {
+            return null;
+        }
         AnnotatedTypeMirror javacBound = wildcardUpperBound(javacArg);
-        if (javacArg.getKind() != TypeKind.WILDCARD || javacBound == null) {
+        if (javacBound == null) {
             return null;
         }
         List<AnnotatedTypeMirror> bounds = new ArrayList<>(constraints.size());
@@ -1254,28 +1258,25 @@ public class AnnotatedTypes {
     }
 
     /**
-     * Returns true if {@code type1} and {@code type2}, which have the same Java type, are equal
-     * except perhaps for their primary qualifiers: they are declared types with equal enclosing
-     * types and equal type arguments, or array types with equal component types.
+     * Returns true if {@code type1} and {@code type2}, which have the same Java type and are both
+     * declared types or both array types, are equal except perhaps for their primary qualifiers:
+     * they have equal enclosing types and equal type arguments, or equal component types.
      *
-     * @param type1 a type
+     * @param type1 a declared or array type
      * @param type2 a type with the same Java type as {@code type1}
      * @return true if the types are equal except perhaps for their primary qualifiers
      */
     private static boolean haveEqualComponents(
             AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
-        if (type1.getKind() == TypeKind.DECLARED && type2.getKind() == TypeKind.DECLARED) {
+        if (type1.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType declared1 = (AnnotatedDeclaredType) type1;
             AnnotatedDeclaredType declared2 = (AnnotatedDeclaredType) type2;
             return Objects.equals(declared1.getEnclosingType(), declared2.getEnclosingType())
                     && declared1.getTypeArguments().equals(declared2.getTypeArguments());
         }
-        if (type1.getKind() == TypeKind.ARRAY && type2.getKind() == TypeKind.ARRAY) {
-            return ((AnnotatedArrayType) type1)
-                    .getComponentType()
-                    .equals(((AnnotatedArrayType) type2).getComponentType());
-        }
-        return false;
+        return ((AnnotatedArrayType) type1)
+                .getComponentType()
+                .equals(((AnnotatedArrayType) type2).getComponentType());
     }
 
     /**
