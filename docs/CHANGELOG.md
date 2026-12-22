@@ -681,12 +681,14 @@ A flow refinement of a pure method call on `Outer.this` no longer applies to the
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,
 `Outer.this.f` is neither `this.f` nor `super.f`.  A refinement of `super.m()` for a pure method
-`m` applies to `this.m()`, and vice versa, only if both calls select the same implementation: if `m`
-is final or private, or the class is final.  An assignment through one of two such calls, as
-`this.holder().q = ...` for a final method `holder`, invalidates what is known about the other.  A
-contract of a method called through `super`, as `@EnsuresNonNullIf(result = true, expression =
-"m()")` of `super.hasM()`, is about `this` and its calls dispatch dynamically: it refines
-`this.m()`, not `super.m()`.
+`m` applies to `this.m()`, and vice versa, only if both calls invoke the same implementation: if `m`
+is final or private, or if the class is final and neither it nor its interfaces declare a method
+named `m`.  An assignment through one of two such calls, as `this.holder().q = ...` for a final
+method `holder`, invalidates what is known about the other.  A contract of a method called through
+`super`, as `@EnsuresNonNullIf(result = true, expression = "m()")` of `super.hasM()`, is about
+`this` and its calls dispatch dynamically: it refines `this.m()`, not `super.m()`.  If the class
+declares a method named `m`, which `this.m()` could select instead, such a contract and a dependent
+type annotation such as `@KeyFor("m()")` of a method called through `super` are not applied.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -792,9 +794,11 @@ gives it.  A `FieldAccess` through the `this` of one class does not equal one th
 of another class.  A `FieldAccess` through `super` equals one through the `this` of the class in
 which `super` is used, and no other; the `SuperReference` constructor takes that class.  A
 `MethodCall` through `super` equals one through that `this` only if no subclass can override the
-method, and `syntacticEquals` agrees with `equals` for these receivers.  Viewpoint adaptation to a
-receiver `super` gives a method call on `this` in the adapted expression the `this` of the class in
-which `super` is used as its receiver.
+method or the class is final and declares no method of that name, and `syntacticEquals` agrees with
+`equals` for these receivers.  Viewpoint adaptation to a receiver `super` keeps `super` for a field
+access and for a call of a final or private method; another method call gets the `this` of the class
+in which `super` is used as its receiver, or becomes an `Unknown` if that class or one of its
+interfaces declares a method of the same name.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

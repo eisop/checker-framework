@@ -1,8 +1,8 @@
 // `super.m()` calls the implementation of the superclass without dynamic dispatch; `this.m()`
 // dispatches to an override in a subclass, if there is one. So a refinement of one applies to the
-// other only if both select the same implementation: if `m` is final or private, or the class is
-// final. A contract of a method called through `super` is about `this`, and calls in the contract
-// dispatch dynamically.
+// other only if both select the same implementation: if `m` is final or private, or if the class is
+// final and does not declare a method named `m`. A contract of a method called through `super` is
+// about `this`, and calls in the contract dispatch dynamically.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
@@ -38,10 +38,10 @@ public class SuperAndThisCalls {
         void needM() {}
 
         @EnsuresNonNull("m()")
-        // The Nullness Checker cannot verify this postcondition, which is not under test.
-        @SuppressWarnings("contracts.postcondition")
         void setM() {
-            f = new Object();
+            if (m() == null) {
+                throw new IllegalStateException();
+            }
         }
     }
 
@@ -110,6 +110,108 @@ public class SuperAndThisCalls {
             if (this.n() != null) {
                 // :: error: (dereference.of.nullable)
                 super.n().toString();
+            }
+        }
+    }
+
+    // A contract of Base refers to a dynamically dispatched m(), which in a final class that
+    // overrides m() is not super.m(). Calling `new FinalOverride().conditional()` dereferences
+    // null.
+    static final class FinalOverride extends Base {
+        @Override
+        @Pure
+        @Nullable Object m() {
+            return "non-null";
+        }
+
+        void conditional() {
+            if (super.hasM()) {
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
+            }
+            if (hasM()) {
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
+            }
+        }
+
+        void unconditional() {
+            super.setM();
+            // :: error: (dereference.of.nullable)
+            super.m().toString();
+        }
+
+        void unconditionalThis() {
+            setM();
+            // :: error: (dereference.of.nullable)
+            super.m().toString();
+        }
+
+        void precondition() {
+            if (super.m() != null) {
+                // :: error: (contracts.precondition.not.satisfied)
+                super.needM();
+                // :: error: (contracts.precondition.not.satisfied)
+                needM();
+            }
+        }
+    }
+
+    // A final class that inherits m() calls the same implementation through this and super.
+    static final class FinalInherit extends Base {
+        void conditional() {
+            if (super.hasM()) {
+                super.m().toString();
+                m().toString();
+            }
+            if (hasM()) {
+                super.m().toString();
+                m().toString();
+            }
+        }
+
+        void unconditional() {
+            super.setM();
+            super.m().toString();
+            setM();
+            super.m().toString();
+        }
+
+        void precondition() {
+            if (super.m() != null) {
+                super.needM();
+                needM();
+            }
+        }
+    }
+
+    static class Mid extends Base {
+        @Override
+        @Pure
+        @Nullable Object m() {
+            return f;
+        }
+    }
+
+    // In a final class below a class that overrides m(), the contract of Base refines the
+    // dynamically dispatched m(). super.m() selects Mid.m(), a different method than the Base.m()
+    // of the contract, so the contract does not refine it, which is sound but imprecise.
+    static final class FinalBelowMid extends Mid {
+        void conditional() {
+            if (super.hasM()) {
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
+                m().toString();
+            }
+            if (super.m() != null) {
+                m().toString();
+            }
+        }
+
+        void precondition() {
+            if (super.m() != null) {
+                // :: error: (contracts.precondition.not.satisfied)
+                super.needM();
             }
         }
     }

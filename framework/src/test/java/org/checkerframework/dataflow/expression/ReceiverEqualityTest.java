@@ -39,6 +39,9 @@ public class ReceiverEqualityTest {
     /** {@code java.lang.Boolean}, a final class that does not override {@code Object.clone()}. */
     private TypeElement booleanClass;
 
+    /** {@code java.lang.String}, a final class that overrides {@code Object.hashCode()}. */
+    private TypeElement stringClass;
+
     /** The field {@code java.util.AbstractList.modCount}, inherited by both lists. */
     private VariableElement modCount;
 
@@ -67,6 +70,7 @@ public class ReceiverEqualityTest {
         arrayList = elements.getTypeElement("java.util.ArrayList");
         linkedList = elements.getTypeElement("java.util.LinkedList");
         booleanClass = elements.getTypeElement("java.lang.Boolean");
+        stringClass = elements.getTypeElement("java.lang.String");
         TypeElement object = elements.getTypeElement("java.lang.Object");
         modCount =
                 ElementUtils.findFieldInType(
@@ -198,13 +202,19 @@ public class ReceiverEqualityTest {
         MethodCall otherSuperGetClass = call(superOf(linkedList), getClassMethod);
         MethodCall thisCloneFinalClass = call(thisOf(booleanClass), cloneMethod);
         MethodCall superCloneFinalClass = call(superOf(booleanClass), cloneMethod);
+        // As a viewpoint-adapted call, this.hashCode() keeps Object.hashCode(), which String
+        // overrides.
+        MethodCall thisHashOverridingFinalClass = call(thisOf(stringClass), hashCodeMethod);
+        MethodCall superHashOverridingFinalClass = call(superOf(stringClass), hashCodeMethod);
         // An overridable method in a class that is not final.
         Assert.assertNotEquals(thisHash, superHash);
         // A final method.
         Assert.assertEquals(thisGetClass, superGetClass);
         Assert.assertNotEquals(thisGetClass, otherSuperGetClass);
-        // A final class.
+        // A final class that does not override the method.
         Assert.assertEquals(thisCloneFinalClass, superCloneFinalClass);
+        // A final class that overrides the method.
+        Assert.assertNotEquals(thisHashOverridingFinalClass, superHashOverridingFinalClass);
         assertEquivalence(
                 Arrays.asList(
                         thisHash,
@@ -214,6 +224,8 @@ public class ReceiverEqualityTest {
                         otherSuperGetClass,
                         call(thisOf(linkedList), getClassMethod),
                         thisCloneFinalClass,
-                        superCloneFinalClass));
+                        superCloneFinalClass,
+                        thisHashOverridingFinalClass,
+                        superHashOverridingFinalClass));
     }
 }

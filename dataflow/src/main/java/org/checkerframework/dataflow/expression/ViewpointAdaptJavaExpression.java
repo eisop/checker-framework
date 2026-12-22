@@ -2,10 +2,10 @@ package org.checkerframework.dataflow.expression;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.ElementUtils;
-import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.List;
 
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
 /**
@@ -13,11 +13,13 @@ import javax.lang.model.element.TypeElement;
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
  *
  * <p>If the expression that replaces {@link ThisReference}s is a {@link SuperReference}, as for a
- * call {@code super.m()}, the receiver of a method call in the adapted expression is instead
- * replaced by the {@code this} of the class in which {@code super} is used: that object is the
- * same, and the call dispatches dynamically. A field access keeps {@code super}, which names the
- * field also where a field of the subclass hides it. For the enclosing instances described next, a
- * {@link SuperReference} is treated as that {@code this}.
+ * call {@code super.m()}, a field access and a call of a final or private method keep {@code
+ * super}: {@code super} names a field also where a field of the subclass hides it, and selects
+ * methods as in the declaration. A call of another method dispatches dynamically, so its receiver
+ * is the {@code this} of the class in which {@code super} is used; if that class or one of its
+ * interfaces declares a method of the same name, which {@code this} could select instead, the call
+ * is replaced by an {@link Unknown}. For the enclosing instances described next, a {@link
+ * SuperReference} is treated as that {@code this}.
  *
  * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
  * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
@@ -158,7 +160,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             return super.visitThisReference(thisExpr, unused);
         }
         if (thisOfReceiver != null) {
-            TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
+            TypeElement exprClass = thisExpr.getThisClass();
             TypeElement receiverClass = thisOfReceiver.getThisClass();
             if (exprClass != null
                     && receiverClass != null
@@ -184,17 +186,22 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     @Override
     protected JavaExpression visitMethodCall(MethodCall methodCallExpr, Void unused) {
         JavaExpression receiver = convert(methodCallExpr.getReceiver());
+        ExecutableElement method = methodCallExpr.getElement();
         if (methodCallExpr.getReceiver() instanceof ThisReference
-                && receiver instanceof SuperReference) {
-            // The receiver of the call is the replacement `super`, so the call dispatches on the
-            // object that `super` denotes.
-            receiver = ((SuperReference) receiver).toThisReference();
+                && receiver instanceof SuperReference
+                && !MethodCall.cannotBeOverridden(method)) {
+            // The call dispatches dynamically on the object that the replacement `super` denotes,
+            // which `super.m()` does not express.  `this.m()` does, unless the class declares a
+            // method of the same name: then `this.m()`, as a string in a dependent type
+            // annotation, could select that method instead.
+            SuperReference superReceiver = (SuperReference) receiver;
+            if (MethodCall.declaresMethodNamedLike(superReceiver.getThisClass(), method)) {
+                return new Unknown(methodCallExpr.getType());
+            }
+            receiver = superReceiver.toThisReference();
         }
         return new MethodCall(
-                methodCallExpr.getType(),
-                methodCallExpr.getElement(),
-                receiver,
-                convert(methodCallExpr.getArguments()));
+                methodCallExpr.getType(), method, receiver, convert(methodCallExpr.getArguments()));
     }
 
     /**
