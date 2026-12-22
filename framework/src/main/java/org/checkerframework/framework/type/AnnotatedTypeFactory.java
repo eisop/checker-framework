@@ -687,10 +687,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
      * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
-     * function of the element for checkers where {@link #shouldCacheElementType} holds. Null when
-     * {@code !shouldCache}. Stores frozen types, which {@link #getFrozenAnnotatedType(Element)}
-     * returns; {@link #getAnnotatedType(Element)} returns deep copies, since callers mutate the
-     * result.
+     * function of the element for checkers where {@link #shouldCacheElementType} holds. The type of
+     * a variable declared using {@code var} is the type of its initializer as the dataflow analysis
+     * first computes it; it is removed by {@link #removeFromElementCaches} when the analysis
+     * computes it again. Null when {@code !shouldCache}. Stores frozen types, which {@link
+     * #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)} returns deep
+     * copies, since callers mutate the result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -3166,9 +3168,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @return true if type argument inference may be running
      */
-    private boolean isInferring() {
+    /*package-private*/ boolean isInferring() {
         return !(typeArgumentInference instanceof DefaultTypeArgumentInference)
                 || ((DefaultTypeArgumentInference) typeArgumentInference).isInferring();
+    }
+
+    /**
+     * Removes the cached types of {@code elt}, if types are cached.
+     *
+     * @param elt an element
+     */
+    /*package-private*/ void removeFromElementCaches(Element elt) {
+        if (elementCache != null) {
+            elementCache.remove(elt);
+        }
+        if (elementTypeCache != null) {
+            elementTypeCache.remove(elt);
+        }
     }
 
     /**
