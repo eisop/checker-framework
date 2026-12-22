@@ -262,4 +262,32 @@ class EisopIssue3003 {
             v.get().length();
         }
     }
+
+    record NBox<T extends IA<? extends @Nullable String>>(T v) {}
+
+    // The matched type of the inner pattern is the capture of ? extends U, whose bound is
+    // U & IA<? extends @Nullable String>; the bound of U makes v non-null.
+    static <U extends IB<? extends @NonNull String>> void typeVariableInIntersection(
+            NBox<? extends U> b) {
+        if (b instanceof NBox(Duo(var v))) {
+            v.length();
+        }
+    }
+
+    static <U extends IB<? extends @Nullable String>> void nullableTypeVariableInIntersection(
+            NBox<? extends U> b) {
+        if (b instanceof NBox(Duo(var v))) {
+            // :: error: (dereference.of.nullable)
+            v.length();
+        }
+    }
+
+    record ListBound<T extends List<String>>(T v) implements Q<T> {}
+
+    // No ListBound is a Q<List<@Nullable String>>, so v.get(0) is non-null.
+    static void outsideBoundNested(Q<List<@Nullable String>> q) {
+        if (q instanceof ListBound(var v)) {
+            v.get(0).length();
+        }
+    }
 }
