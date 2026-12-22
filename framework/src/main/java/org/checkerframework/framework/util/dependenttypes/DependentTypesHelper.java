@@ -403,8 +403,7 @@ public class DependentTypesHelper {
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
         // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
-        // for a
-        // method invocation.  (A constructor invocation has no receiver `super`.)
+        // for a method invocation.  (A constructor invocation has no receiver `super`.)
         replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
     }
 
@@ -1599,9 +1598,10 @@ public class DependentTypesHelper {
 
     /**
      * Reports an error at {@code tree} for each dependent type annotation in the type of the field
-     * access {@code tree} with an expression that cannot be expressed at {@code tree}. Each of its
-     * annotations, except the primary annotation if the field is only read, can be a requirement
-     * that no type is known to satisfy.
+     * access {@code tree}, whose receiver is {@code super}, with an expression that cannot be
+     * expressed at {@code tree}. The caller checks that {@link #hasDependentAnnotations()}. Each of
+     * its annotations, except the primary annotation if the field is only read, can be a
+     * requirement that no type is known to satisfy.
      *
      * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
      * the field and those that replace a type variable in it, so this method reports nothing only
@@ -1617,9 +1617,6 @@ public class DependentTypesHelper {
             Supplier<? extends AnnotatedTypeMirror> typeSupplier,
             MemberSelectTree tree,
             boolean isAssigned) {
-        if (!hasDependentAnnotations()) {
-            return;
-        }
         AnnotatedTypeMirror declaredType =
                 atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
         if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {

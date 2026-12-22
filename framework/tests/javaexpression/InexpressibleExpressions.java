@@ -120,6 +120,17 @@ public class InexpressibleExpressions {
         }
     }
 
+    // `a` of the declarations could select `a(String)` of `Overloads`, a superclass below `Base`.
+    static class IntermediateOverloads extends Overloads {
+        void test(Object x, Object y) {
+            // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
+            super.sink(y, super.source(x));
+            // :: error: (expression.unparsable.type.invalid)
+            super.f = super.g;
+        }
+    }
+
     static class GenericBase<T> {
         T t;
 
@@ -147,6 +158,17 @@ public class InexpressibleExpressions {
             super.t = super.f;
             // :: error: (expression.unparsable.type.invalid)
             super.list.add(super.f);
+            Object o = super.t;
+            @FlowExp("this.a(\"x\")")
+            Object p = this.t;
+        }
+    }
+
+    static class GenericNoOverloads extends GenericBase<@FlowExp("this.a(\"x\")") Object> {
+        void test() {
+            super.t = super.f;
+            super.list.add(super.f);
+            Object o = super.t;
         }
     }
 }

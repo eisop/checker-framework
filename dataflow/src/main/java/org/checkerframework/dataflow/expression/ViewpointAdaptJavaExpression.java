@@ -5,6 +5,7 @@ import org.checkerframework.javacutil.ElementUtils;
 
 import java.util.List;
 
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
@@ -192,17 +193,41 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
                 && receiver instanceof SuperReference
                 && !MethodCall.cannotBeOverridden(method)) {
             // The call dispatches dynamically on the object that the replacement `super` denotes,
-            // which `super.m()` does not express.  `this.m()` does, unless the class declares a
-            // method of the same name: then `this.m()`, as a string in a dependent type
-            // annotation, could select that method instead.
+            // which `super.m()` does not express.  `this.m()` does, unless the class or a
+            // superclass below the declaring class of `m` declares a method of the same name:
+            // then `this.m()`, as a string in a dependent type annotation, could select that
+            // method instead.
             SuperReference superReceiver = (SuperReference) receiver;
-            if (MethodCall.declaresMethodNamedLike(superReceiver.getThisClass(), method)) {
+            if (inheritsMethodNamedLike(superReceiver.getThisClass(), method)) {
                 return new Unknown(methodCallExpr.getType());
             }
             receiver = superReceiver.toThisReference();
         }
         return new MethodCall(
                 methodCallExpr.getType(), method, receiver, convert(methodCallExpr.getArguments()));
+    }
+
+    /**
+     * Returns true if {@code clazz}, a superclass of it below the class that declares {@code
+     * method}, or an interface of one of them declares a method, other than {@code method}, with
+     * the name of {@code method}. A call {@code this.m(...)}, as a string in {@code clazz}, could
+     * select such a method instead of {@code method}.
+     *
+     * @param clazz a class
+     * @param method a method that {@code clazz} inherits
+     * @return true if {@code clazz} or a class between it and the declaring class of {@code method}
+     *     declares another method named like {@code method}
+     */
+    private static boolean inheritsMethodNamedLike(TypeElement clazz, ExecutableElement method) {
+        Element declaringClass = method.getEnclosingElement();
+        for (TypeElement c = clazz;
+                c != null && !c.equals(declaringClass);
+                c = ElementUtils.getSuperClass(c)) {
+            if (MethodCall.declaresMethodNamedLike(c, method)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

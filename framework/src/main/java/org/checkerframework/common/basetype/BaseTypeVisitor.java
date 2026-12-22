@@ -7087,10 +7087,12 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
     @Override
     public Void visitMemberSelect(MemberSelectTree tree, Void p) {
+        // Only viewpoint adaptation to the receiver `super` creates an expression that cannot be
+        // expressed, so only a field access with that receiver is checked.
+        ExpressionTree receiverTree = tree.getExpression();
         if (atypeFactory.getDependentTypesHelper().hasDependentAnnotations()
-                && !TreeUtils.isClassLiteral(tree)
-                && !InternalUtils.isThisName(tree.getIdentifier())
-                && !InternalUtils.isSuperName(tree.getIdentifier())
+                && receiverTree instanceof IdentifierTree
+                && InternalUtils.isSuperName(((IdentifierTree) receiverTree).getName())
                 && TreeUtils.isFieldAccess(tree)) {
             boolean isAssigned = isAssignedTo(tree);
             atypeFactory
