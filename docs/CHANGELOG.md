@@ -692,7 +692,8 @@ called through `super` is not applied, and a dependent type annotation such as `
 `@IndexFor("m()")` cannot be expressed at the call: the result guarantees nothing, and every other
 annotation with such an expression, of a parameter, a type argument, or an array component, is
 reported as `expression.unparsable.type.invalid` at the call.  The same holds for a field accessed
-through `super`, except for the primary annotation of a field that is only read.
+through `super`, including an annotation that replaces a type variable in its type, except for the
+primary annotation of a field that is only read.  This applies to an unqualified `super`; a qualified `Sub.super` is not handled.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -806,10 +807,10 @@ interfaces declares a method of the same name.  Such an `Unknown` prints as `?`;
 `Unknown.hasOriginalExpression` returns false for it.  `DependentTypesHelper` turns a
 viewpoint-adapted expression that contains such an `Unknown` into an error instead of writing it
 into the annotation, and replaces a primary annotation of the result of a method or constructor
-invocation that contains that error by the top qualifier.  New method
-`DependentTypesHelper.checkTypeForInexpressibleExpressions`, which `BaseTypeVisitor` calls for
-each method invocation, constructor invocation, and field access, reports every other annotation
-that contains that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+invocation that contains that error by the top qualifier.  New methods
+`DependentTypesHelper.checkMethodInvocationForInexpressibleExpressions` and
+`checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
+invocation and field access, report every other annotation that contains that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

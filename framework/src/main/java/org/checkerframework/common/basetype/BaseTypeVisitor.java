@@ -2585,7 +2585,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         List<AnnotatedTypeMirror> typeargs = mType.typeArgs;
         atypeFactory
                 .getDependentTypesHelper()
-                .checkTypeForInexpressibleExpressions(() -> invokedMethod, tree, true);
+                .checkMethodInvocationForInexpressibleExpressions(invokedMethod, tree);
 
         List<AnnotatedTypeParameterBounds> paramBounds =
                 CollectionsPlume.mapList(
@@ -3130,9 +3130,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ParameterizedExecutableType fromUse = atypeFactory.constructorFromUse(tree);
         AnnotatedExecutableType constructorType = fromUse.executableType;
         List<AnnotatedTypeMirror> typeargs = fromUse.typeArgs;
-        atypeFactory
-                .getDependentTypesHelper()
-                .checkTypeForInexpressibleExpressions(() -> constructorType, tree, true);
 
         // Type check inner class enclosing expr type
         checkEnclosingExpr(tree, constructorType);
@@ -7098,7 +7095,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             boolean isAssigned = isAssignedTo(tree);
             atypeFactory
                     .getDependentTypesHelper()
-                    .checkTypeForInexpressibleExpressions(
+                    .checkFieldAccessForInexpressibleExpressions(
                             () ->
                                     isAssigned
                                             ? atypeFactory.getAnnotatedTypeLhs(tree)

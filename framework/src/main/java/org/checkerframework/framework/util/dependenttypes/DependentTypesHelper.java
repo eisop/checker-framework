@@ -129,6 +129,11 @@ public class DependentTypesHelper {
     private final ExpressionErrorCollector expressionErrorCollector =
             new ExpressionErrorCollector();
 
+    /** Returns true if a type contains a type variable. */
+    private final SimpleAnnotatedTypeScanner<Boolean, Void> typeVariableFinder =
+            new SimpleAnnotatedTypeScanner<>(
+                    (type, p) -> type.getKind() == TypeKind.TYPEVAR, Boolean::logicalOr, false);
+
     /**
      * The error of an expression that, after viewpoint adaptation, contains an {@link Unknown} that
      * was not created from an expression: the expression cannot be expressed where the annotated
@@ -138,8 +143,8 @@ public class DependentTypesHelper {
     private static final String CANNOT_BE_EXPRESSED = "cannot be expressed here";
 
     /**
-     * True if this has created an error {@link #CANNOT_BE_EXPRESSED}. Until then, {@link
-     * #checkTypeForInexpressibleExpressions} has nothing to report.
+     * True if this has created an error {@link #CANNOT_BE_EXPRESSED}. Until then, there is nothing
+     * to report.
      */
     private boolean createdInexpressibleError = false;
 
@@ -397,7 +402,9 @@ public class DependentTypesHelper {
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
-        // result, can be a requirement; checkTypeForInexpressibleExpressions reports it.
+        // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
+        // for a
+        // method invocation.  (A constructor invocation has no receiver `super`.)
         replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
     }
 
@@ -1564,44 +1571,80 @@ public class DependentTypesHelper {
     }
 
     /**
-     * Reports an error at {@code tree} for each dependent type annotation in a type with an
-     * expression that cannot be expressed at {@code tree}. The type is the type of the method or
-     * constructor that {@code tree} invokes, after {@link #atMethodInvocation} or {@link
-     * #atConstructorInvocation}, or of the field that {@code tree} accesses, after {@link
-     * #atFieldAccess}. Each of its annotations, except the primary annotation of the result of an
-     * invocation or of a field that is read, can be a requirement that no type is known to satisfy.
+     * Reports an error at {@code tree} for each dependent type annotation in {@code methodType}
+     * with an expression that cannot be expressed at {@code tree}. {@code methodType} is the type
+     * of the method that {@code tree} invokes, after {@link #atMethodInvocation}. Each of its
+     * annotations, except the primary annotation of the return type, which is top, can be a
+     * requirement that no type is known to satisfy.
      *
-     * <p>Only the annotations written on the declaration of the invoked method or accessed field
-     * are viewpoint-adapted at {@code tree}, so this method reports nothing if that declaration has
+     * <p>Only the annotations written on the declaration of the invoked method are
+     * viewpoint-adapted at {@code tree}, so this method reports nothing if that declaration has
      * none. An annotation that comes from type variable substitution is reported where it was
-     * viewpoint-adapted.
+     * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
      *
-     * @param typeSupplier supplies the type of the invoked method or constructor, or of the
-     *     accessed field; it is called only if there can be something to report
-     * @param tree a method invocation, constructor invocation, or field access
-     * @param checkPrimary false if the primary annotations of the type are not requirements: {@code
-     *     tree} is a field access that is only read
+     * @param methodType the type of the invoked method
+     * @param tree a method invocation
      */
-    public void checkTypeForInexpressibleExpressions(
-            Supplier<? extends AnnotatedTypeMirror> typeSupplier,
-            ExpressionTree tree,
-            boolean checkPrimary) {
-        if (!hasDependentAnnotations()) {
+    public void checkMethodInvocationForInexpressibleExpressions(
+            AnnotatedExecutableType methodType, MethodInvocationTree tree) {
+        if (!createdInexpressibleError) {
             return;
         }
         Element element = TreeUtils.elementFromUse(tree);
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
         }
-        // Computing the type of a field access can create the first such error.
+        reportInexpressibleExpressions(methodType, tree);
+    }
+
+    /**
+     * Reports an error at {@code tree} for each dependent type annotation in the type of the field
+     * access {@code tree} with an expression that cannot be expressed at {@code tree}. Each of its
+     * annotations, except the primary annotation if the field is only read, can be a requirement
+     * that no type is known to satisfy.
+     *
+     * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
+     * the field and those that replace a type variable in it, so this method reports nothing only
+     * if the declared type of the field has neither.
+     *
+     * @param typeSupplier supplies the type of {@code tree}; it is called only if there can be
+     *     something to report
+     * @param tree a field access
+     * @param isAssigned true if {@code tree} is assigned to, so that its primary annotations are
+     *     requirements
+     */
+    public void checkFieldAccessForInexpressibleExpressions(
+            Supplier<? extends AnnotatedTypeMirror> typeSupplier,
+            MemberSelectTree tree,
+            boolean isAssigned) {
+        if (!hasDependentAnnotations()) {
+            return;
+        }
+        AnnotatedTypeMirror declaredType =
+                atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
+        if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {
+            return;
+        }
+        // Computing the type of the field access can create the first such error.
         AnnotatedTypeMirror type = typeSupplier.get();
         if (!createdInexpressibleError) {
             return;
         }
-        if (!checkPrimary) {
+        if (!isAssigned) {
             type = type.deepCopy();
             type.clearAnnotations();
         }
+        reportInexpressibleExpressions(type, tree);
+    }
+
+    /**
+     * Reports an error at {@code tree} for each dependent type annotation in {@code type} with an
+     * expression that cannot be expressed here.
+     *
+     * @param type a type
+     * @param tree the tree at which to report
+     */
+    private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
         List<DependentTypesError> inexpressible = new ArrayList<>();
         for (DependentTypesError error : expressionErrorCollector.visit(type)) {
             if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {

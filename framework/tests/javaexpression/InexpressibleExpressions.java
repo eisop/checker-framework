@@ -16,6 +16,9 @@ public class InexpressibleExpressions {
         @FlowExp("a(\"x\")")
         Object g;
 
+        @FlowExp("a(\"x\")")
+        int n;
+
         List<@FlowExp("a(\"x\")") Object> list;
 
         @FlowExp("a(\"x\")")
@@ -85,9 +88,18 @@ public class InexpressibleExpressions {
             super.array[0] = o;
         }
 
-        void fields() {
+        void fields(Object o) {
             // :: error: (expression.unparsable.type.invalid)
             super.f = super.g;
+            // :: error: (compound.assignment.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
+            super.n += 1;
+            // :: error: (unary.increment.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
+            super.n++;
+            // :: error: (assignment.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
+            (super.f) = o;
             // :: error: (expression.unparsable.type.invalid)
             // :: error: (expression.unparsable.type.invalid)
             super.list = super.list;
@@ -104,6 +116,36 @@ public class InexpressibleExpressions {
             // :: error: (argument.type.incompatible)
             super.listSink(y, super.listSource(x));
             super.f = super.g;
+            super.list.add(super.f);
+        }
+    }
+
+    static class GenericBase<T> {
+        T t;
+
+        List<T> list;
+
+        @FlowExp("this.a(\"x\")")
+        Object f;
+
+        @Pure
+        Object a(Object o) {
+            return o;
+        }
+    }
+
+    // The type argument replaces `T` in the types of the fields, which are viewpoint-adapted at an
+    // access through `super`.
+    static class GenericOverloads extends GenericBase<@FlowExp("this.a(\"x\")") Object> {
+        @Pure
+        Object a(String s) {
+            return s;
+        }
+
+        void test() {
+            // :: error: (expression.unparsable.type.invalid)
+            super.t = super.f;
+            // :: error: (expression.unparsable.type.invalid)
             super.list.add(super.f);
         }
     }

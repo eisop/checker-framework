@@ -58,9 +58,10 @@ public class Unknown extends JavaExpression {
     }
 
     /**
-     * Returns true if this was created from an expression, whose string representation {@link
-     * #toString} returns. Otherwise, this stands for an expression that cannot be written, and
-     * {@link #toString} returns "?".
+     * Returns true if this was created from an expression, such as a tree or a node, whose string
+     * representation {@link #toString} returns. Otherwise, this was created by {@link
+     * #Unknown(TypeMirror)} and stands for an expression that cannot be written; its {@link
+     * #toString} returns "?" unless a subclass overrides it.
      *
      * @return true if this was created from an expression
      */
