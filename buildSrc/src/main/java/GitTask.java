@@ -1,15 +1,20 @@
 import org.eclipse.jgit.api.CloneCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.lib.EmptyProgressMonitor;
 import org.gradle.api.DefaultTask;
 import org.gradle.process.ExecOperations;
 
 import java.io.File;
+import java.util.concurrent.TimeUnit;
 
 import javax.inject.Inject;
 
 /** An abstract class that is used by other task to do git commands. */
 public abstract class GitTask extends DefaultTask {
+
+    /** The longest time that one attempt to clone a repository may take, in minutes. */
+    private static final long CLONE_TIMEOUT_MINUTES = 10;
 
     /** Used to run exec commands. */
     protected final ExecOperations execOperations;
@@ -52,7 +57,9 @@ public abstract class GitTask extends DefaultTask {
     }
 
     /**
-     * Clones the git repository at {@code url}, to {@code directory}, with depth 1.
+     * Clones the git repository at {@code url}, to {@code directory}, with depth 1. A clone that
+     * receives no data for 3 minutes, or that takes longer than {@link #CLONE_TIMEOUT_MINUTES},
+     * fails.
      *
      * @param url git repository to clone
      * @param branch if non-null, which branch to use
@@ -65,7 +72,8 @@ public abstract class GitTask extends DefaultTask {
                         .setURI(url)
                         .setDirectory(directory)
                         .setTimeout(180)
-                        .setDepth(1);
+                        .setDepth(1)
+                        .setProgressMonitor(new DeadlineProgressMonitor(CLONE_TIMEOUT_MINUTES));
         if (branch != null) {
             cloneCommand.setBranch(branch);
         }
@@ -84,11 +92,17 @@ public abstract class GitTask extends DefaultTask {
 
     /**
      * Updates the git clone at {@code directory}. If the update fails, then a warning is printed,
-     * but no exception is thrown.
+     * but no exception is thrown. On a continuous integration server, where the clone was made in
+     * the same job, it is not updated: a pull of a shallow clone can take many minutes.
      *
      * @param directory where the clone to update is
      */
     public void update(File directory) {
+        String ci = System.getenv("CI");
+        if (ci != null && !ci.isEmpty()) {
+            getLogger().info("Not updating {} on a continuous integration server", directory);
+            return;
+        }
         try (Git git = Git.open(directory)) {
             git.pull().call();
         } catch (Exception e) {
@@ -112,6 +126,26 @@ public abstract class GitTask extends DefaultTask {
                                 directory,
                                 execResult.getExitValue());
             }
+        }
+    }
+
+    /** A progress monitor that cancels the operation once a deadline has passed. */
+    private static class DeadlineProgressMonitor extends EmptyProgressMonitor {
+        /** The value of {@link System#nanoTime} after which the operation is cancelled. */
+        private final long deadline;
+
+        /**
+         * Creates a progress monitor that cancels the operation after {@code minutes}.
+         *
+         * @param minutes how long the operation may take, in minutes
+         */
+        DeadlineProgressMonitor(long minutes) {
+            this.deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(minutes);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return System.nanoTime() - deadline > 0;
         }
     }
 }
