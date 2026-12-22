@@ -204,4 +204,33 @@ class EisopIssue3003 {
             case None() -> 0;
         };
     }
+
+    interface IA<T extends @Nullable Object> {}
+
+    interface IB<T extends @Nullable Object> {}
+
+    record Duo<T extends @Nullable Object>(T v) implements IA<T>, IB<T> {}
+
+    // T is within the bounds from both bounds of the intersection, whatever their order.
+    static <U extends IA<? extends @Nullable String> & IB<? extends @NonNull String>>
+            void intersectionNonNullSecond(U u) {
+        if (u instanceof Duo(var v)) {
+            v.length();
+        }
+    }
+
+    static <U extends IB<? extends @NonNull String> & IA<? extends @Nullable String>>
+            void intersectionNonNullFirst(U u) {
+        if (u instanceof Duo(var v)) {
+            v.length();
+        }
+    }
+
+    static <U extends IA<? extends @Nullable String> & IB<? extends @Nullable String>>
+            void intersectionNullable(U u) {
+        if (u instanceof Duo(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.length();
+        }
+    }
 }

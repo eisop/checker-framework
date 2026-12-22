@@ -999,9 +999,9 @@ public class AnnotatedTypes {
     /**
      * Returns the type of a generic record that a record pattern without type arguments
      * deconstructs, if {@code matchedType}, the type of the value that the pattern is matched
-     * against, is a parameterized supertype of the record, or a type variable, wildcard or
-     * intersection type whose upper bound or one of whose bounds is one; otherwise, or if it does
-     * not change {@code javacType}, returns null.
+     * against, is a parameterized supertype of the record, a type variable or wildcard whose upper
+     * bound is one, or an intersection type with such bounds; otherwise, or if it does not change
+     * {@code javacType}, returns null.
      *
      * <p>The result has the Java type that javac inferred, {@code javacType}, whose type arguments
      * have defaulted qualifiers. The qualifiers of a type argument are taken from {@code
@@ -1011,6 +1011,13 @@ public class AnnotatedTypes {
      * S<@Nullable String>}, the record type is {@code L<@Nullable String>}. See {@link
      * #qualifiedTypeArgument} for the details. Any other type argument keeps its defaulted
      * qualifiers.
+     *
+     * <p>For an intersection type, every bound that is a parameterized supertype of the record
+     * contributes type arguments, which are combined as for a type parameter that the record passes
+     * more than once: for {@code A<? extends @Nullable String> & B<? extends @NonNull String>} and
+     * {@code record Duo<T>(T v) implements A<T>, B<T>}, the type argument is {@code ?
+     * extends @NonNull String}, independently of the order of the bounds. Other bounds, as {@code
+     * Object} or a non-generic interface, are ignored.
      *
      * @param atypeFactory the type factory
      * @param recordElt a generic record
@@ -1024,54 +1031,48 @@ public class AnnotatedTypes {
             TypeElement recordElt,
             AnnotatedTypeMirror matchedType,
             AnnotatedTypeMirror javacType) {
-        // A value of a type variable or wildcard type is a value of its upper bound, and a value of
-        // an intersection type is a value of each of its bounds.
-        while (true) {
-            if (matchedType.getKind() == TypeKind.TYPEVAR) {
-                matchedType = ((AnnotatedTypeVariable) matchedType).getUpperBound();
-            } else if (matchedType.getKind() == TypeKind.WILDCARD) {
-                matchedType = ((AnnotatedWildcardType) matchedType).getExtendsBound();
-            } else if (matchedType.getKind() == TypeKind.INTERSECTION) {
-                AnnotatedTypeMirror recordSuper = null;
-                for (AnnotatedTypeMirror bound :
-                        ((AnnotatedIntersectionType) matchedType).getBounds()) {
-                    // Use the most specific bound that is a supertype of the record.
-                    if (TypesUtils.isErasedSubtype(
-                                    recordElt.asType(),
-                                    bound.getUnderlyingType(),
-                                    atypeFactory.types)
-                            && (recordSuper == null
-                                    || TypesUtils.isErasedSubtype(
-                                            bound.getUnderlyingType(),
-                                            recordSuper.getUnderlyingType(),
-                                            atypeFactory.types))) {
-                        recordSuper = bound;
-                    }
-                }
-                if (recordSuper == null) {
-                    return null;
-                }
-                matchedType = recordSuper;
-            } else {
-                break;
-            }
+        // A value of a type variable or wildcard type is a value of its upper bound.
+        while (matchedType.getKind() == TypeKind.TYPEVAR
+                || matchedType.getKind() == TypeKind.WILDCARD) {
+            matchedType =
+                    matchedType.getKind() == TypeKind.TYPEVAR
+                            ? ((AnnotatedTypeVariable) matchedType).getUpperBound()
+                            : ((AnnotatedWildcardType) matchedType).getExtendsBound();
         }
-        if (matchedType.getKind() != TypeKind.DECLARED
-                || javacType.getKind() != TypeKind.DECLARED
-                || ((AnnotatedDeclaredType) matchedType).isUnderlyingTypeRaw()
-                || !TypesUtils.isErasedSubtype(
-                        recordElt.asType(), matchedType.getUnderlyingType(), atypeFactory.types)) {
+        if (javacType.getKind() != TypeKind.DECLARED) {
             return null;
         }
-        AnnotatedDeclaredType matched = (AnnotatedDeclaredType) matchedType;
+        // A value of an intersection type is a value of each of its bounds. Each bound that is a
+        // parameterized supertype of the record constrains its type arguments.
+        List<AnnotatedTypeMirror> candidates =
+                matchedType.getKind() == TypeKind.INTERSECTION
+                        ? ((AnnotatedIntersectionType) matchedType).getBounds()
+                        : Collections.singletonList(matchedType);
         AnnotatedDeclaredType recordDecl = atypeFactory.getAnnotatedType(recordElt);
-        List<AnnotatedTypeMirror> superArgs =
-                asSuper(atypeFactory, recordDecl, matched).getTypeArguments();
-        List<AnnotatedTypeMirror> matchedArgs = matched.getTypeArguments();
+        List<AnnotatedTypeMirror> superArgs = new ArrayList<>();
+        List<AnnotatedTypeMirror> matchedArgs = new ArrayList<>();
+        for (AnnotatedTypeMirror candidate : candidates) {
+            if (candidate.getKind() != TypeKind.DECLARED
+                    || ((AnnotatedDeclaredType) candidate).isUnderlyingTypeRaw()
+                    || !TypesUtils.isErasedSubtype(
+                            recordElt.asType(),
+                            candidate.getUnderlyingType(),
+                            atypeFactory.types)) {
+                continue;
+            }
+            AnnotatedDeclaredType matched = (AnnotatedDeclaredType) candidate;
+            List<AnnotatedTypeMirror> args =
+                    asSuper(atypeFactory, recordDecl, matched).getTypeArguments();
+            if (args.size() != matched.getTypeArguments().size()) {
+                return null;
+            }
+            superArgs.addAll(args);
+            matchedArgs.addAll(matched.getTypeArguments());
+        }
         AnnotatedDeclaredType result = (AnnotatedDeclaredType) javacType.deepCopy();
         List<AnnotatedTypeMirror> resultArgs = new ArrayList<>(result.getTypeArguments());
         List<AnnotatedTypeMirror> declArgs = recordDecl.getTypeArguments();
-        if (superArgs.size() != matchedArgs.size() || resultArgs.size() != declArgs.size()) {
+        if (resultArgs.size() != declArgs.size()) {
             return null;
         }
         boolean changed = false;
