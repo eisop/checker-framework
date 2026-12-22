@@ -788,6 +788,10 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+The checkers no longer crash when they compare the capture of a `? super` wildcard with a type
+variable that has no lower bound, as for an argument of a generic method whose type argument is
+inferred from both a `? super` wildcard and `null`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -1024,6 +1028,7 @@ eisop#2974
 eisop#2981
 eisop#2984
 eisop#2988
+eisop#3002
 eisop#3017
 eisop#3023
 
