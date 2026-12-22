@@ -31,7 +31,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
-import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -163,7 +162,7 @@ public class DependentTypesHelper {
      */
     public DependentTypesHelper(AnnotatedTypeFactory atypeFactory) {
         this.atypeFactory = atypeFactory;
-        this.errorAnnoReplacer = new ErrorAnnoReplacer(atypeFactory.getQualifierHierarchy());
+        this.errorAnnoReplacer = new ErrorAnnoReplacer();
         this.annoToElements = new HashMap<>();
         for (Class<? extends Annotation> expressionAnno :
                 atypeFactory.getSupportedTypeQualifiers()) {
@@ -378,6 +377,11 @@ public class DependentTypesHelper {
         }
         convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
+        // The result of the invocation guarantees nothing about an expression that cannot be
+        // expressed here.  Only the primary annotation of the result type is replaced: a type
+        // argument, like a parameter type, can be a requirement, which keeps the error that no
+        // type satisfies.
+        replaceErrorAnnotationsWithTop(methodType.getReturnType());
     }
 
     /**
@@ -971,6 +975,11 @@ public class DependentTypesHelper {
                 } else {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
+                        if (result.containsUnknown()) {
+                            // The string of an Unknown does not denote the expression, and the
+                            // strings of two different ones can be equal.
+                            result = createError(expression, "cannot be expressed here");
+                        }
                     } catch (JavaExpressionParseException e) {
                         result = createError(expression, e);
                     }
@@ -1413,28 +1422,33 @@ public class DependentTypesHelper {
      */
     protected class ErrorAnnoReplacer extends SimpleAnnotatedTypeScanner<Void, Void> {
 
-        /**
-         * Create an ErrorAnnoReplacer.
-         *
-         * @param qh the qualifier hierarchy
-         */
-        private ErrorAnnoReplacer(QualifierHierarchy qh) {
+        /** Create an ErrorAnnoReplacer. */
+        private ErrorAnnoReplacer() {
             super((AnnotatedTypeMirror type, Void aVoid) -> {
-                AnnotationMirrorSet replacementAnnos = null;
-                for (AnnotationMirror am : type.getAnnotations()) {
-                    if (isExpressionAnno(am) && hasErrorElement(am)) {
-                        if (replacementAnnos == null) {
-                            replacementAnnos = new AnnotationMirrorSet();
-                        }
-                        replacementAnnos.add(qh.getTopAnnotation(am));
-                    }
-                }
-
-                if (replacementAnnos != null) {
-                    type.replaceAnnotations(replacementAnnos);
-                }
+                replaceErrorAnnotationsWithTop(type);
                 return null;
             });
+        }
+    }
+
+    /**
+     * Replaces each primary dependent type annotation of {@code type} that contains an error with
+     * the top qualifier of its hierarchy.
+     *
+     * @param type the type whose primary annotations to replace; is side-effected by this method
+     */
+    private void replaceErrorAnnotationsWithTop(AnnotatedTypeMirror type) {
+        AnnotationMirrorSet replacementAnnos = null;
+        for (AnnotationMirror am : type.getAnnotations()) {
+            if (isExpressionAnno(am) && hasErrorElement(am)) {
+                if (replacementAnnos == null) {
+                    replacementAnnos = new AnnotationMirrorSet();
+                }
+                replacementAnnos.add(atypeFactory.getQualifierHierarchy().getTopAnnotation(am));
+            }
+        }
+        if (replacementAnnos != null) {
+            type.replaceAnnotations(replacementAnnos);
         }
     }
 

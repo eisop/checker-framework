@@ -18,8 +18,9 @@ import javax.lang.model.element.TypeElement;
  * methods as in the declaration. A call of another method dispatches dynamically, so its receiver
  * is the {@code this} of the class in which {@code super} is used; if that class or one of its
  * interfaces declares a method of the same name, which {@code this} could select instead, the call
- * is replaced by an {@link Unknown}. For the enclosing instances described next, a {@link
- * SuperReference} is treated as that {@code this}.
+ * is replaced by an {@link Unknown}, which equals no other expression; in a dependent type
+ * annotation, an expression that contains it is an error. For the enclosing instances described
+ * next, a {@link SuperReference} is treated as that {@code this}.
  *
  * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
  * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class

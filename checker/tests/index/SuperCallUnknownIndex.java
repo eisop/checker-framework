@@ -1,0 +1,75 @@
+// An index annotation of a method called through `super` that refers to a method that the subclass
+// overloads cannot be expressed at the call. It must not become an expression that equals another
+// such expression. Calling `new SuperCallUnknownIndex.Sub().test()` throws an
+// ArrayIndexOutOfBoundsException.
+
+import org.checkerframework.checker.index.qual.IndexFor;
+import org.checkerframework.dataflow.qual.Pure;
+
+public class SuperCallUnknownIndex {
+    static class Base {
+        private final int[] as = {0};
+        private final int[] bs = {};
+
+        @Pure
+        int[] a(Object o) {
+            return as;
+        }
+
+        @Pure
+        int[] b(Object o) {
+            return bs;
+        }
+
+        @IndexFor("a(\"x\")")
+        int idx() {
+            int i = 0;
+            if (i < a("x").length) {
+                return i;
+            }
+            throw new IllegalStateException();
+        }
+
+        void consume(@IndexFor("b(\"x\")") int i) {
+            b("x")[i] = 1;
+        }
+
+        void consumeA(@IndexFor("a(\"x\")") int i) {
+            a("x")[i] = 1;
+        }
+    }
+
+    static class Sub extends Base {
+        @Pure
+        int[] a(String s) {
+            return super.a((Object) s);
+        }
+
+        @Pure
+        int[] b(String s) {
+            return super.b((Object) s);
+        }
+
+        void test() {
+            // :: error: (argument.type.incompatible)
+            super.consume(super.idx());
+            // The requirement cannot be expressed here, so not even the matching index satisfies
+            // it.
+            // :: error: (argument.type.incompatible)
+            super.consumeA(super.idx());
+        }
+    }
+
+    // Without an overload, `a("x")` of the declaration is `this.a("x")` at the call.
+    static class NoOverload extends Base {
+        void test() {
+            super.consumeA(super.idx());
+            // :: error: (argument.type.incompatible)
+            super.consume(super.idx());
+        }
+    }
+
+    public static void main(String[] args) {
+        new Sub().test();
+    }
+}

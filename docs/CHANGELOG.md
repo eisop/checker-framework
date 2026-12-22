@@ -687,8 +687,10 @@ named `m`.  An assignment through one of two such calls, as `this.holder().q = .
 method `holder`, invalidates what is known about the other.  A contract of a method called through
 `super`, as `@EnsuresNonNullIf(result = true, expression = "m()")` of `super.hasM()`, is about
 `this` and its calls dispatch dynamically: it refines `this.m()`, not `super.m()`.  If the class
-declares a method named `m`, which `this.m()` could select instead, such a contract and a dependent
-type annotation such as `@KeyFor("m()")` of a method called through `super` are not applied.
+declares a method named `m`, which `this.m()` could select instead, such a contract of a method
+called through `super` is not applied, and a dependent type annotation such as `@KeyFor("m()")` or
+`@IndexFor("m()")` cannot be expressed at the call: the result guarantees nothing, and a parameter
+with such an annotation accepts no argument.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -798,7 +800,10 @@ method or the class is final and declares no method of that name, and `syntactic
 `equals` for these receivers.  Viewpoint adaptation to a receiver `super` keeps `super` for a field
 access and for a call of a final or private method; another method call gets the `this` of the class
 in which `super` is used as its receiver, or becomes an `Unknown` if that class or one of its
-interfaces declares a method of the same name.
+interfaces declares a method of the same name.  `DependentTypesHelper` turns a viewpoint-adapted
+expression that contains an `Unknown` into an error instead of writing the `Unknown` into the
+annotation, and replaces a primary annotation of the result of a method or constructor invocation
+that contains an error by the top qualifier.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
