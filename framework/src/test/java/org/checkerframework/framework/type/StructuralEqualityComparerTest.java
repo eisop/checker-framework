@@ -4,6 +4,9 @@ import com.sun.source.util.JavacTask;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.testchecker.h1h2checker.H1H2Checker;
+import org.checkerframework.framework.testchecker.h1h2checker.quals.H1S1;
+import org.checkerframework.framework.testchecker.h1h2checker.quals.H1S2;
+import org.checkerframework.framework.testchecker.h1h2checker.quals.H1Top;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.javacutil.AnnotationBuilder;
@@ -14,6 +17,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.io.StringWriter;
+import java.lang.annotation.Annotation;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
@@ -152,28 +156,24 @@ public class StructuralEqualityComparerTest {
     }
 
     /**
-     * Returns the annotation with the given simple name from the H1H2 checker.
+     * Returns the annotation of the given class.
      *
-     * @param simpleName the simple name of a qualifier of the H1H2 checker
+     * @param annotationClass a qualifier of the H1H2 checker
      * @return the annotation
      */
-    private static AnnotationMirror qualifier(String simpleName) {
-        JavacTask t = task;
-        Assert.assertNotNull(t);
-        return AnnotationBuilder.fromName(
-                t.getElements(),
-                "org.checkerframework.framework.testchecker.h1h2checker.quals." + simpleName);
+    private static AnnotationMirror qualifier(Class<? extends Annotation> annotationClass) {
+        return AnnotationBuilder.fromClass(factory().getElementUtils(), annotationClass);
     }
 
     /**
      * Returns a null type with the given qualifier of the H1 hierarchy.
      *
-     * @param simpleName the simple name of a qualifier of the H1 hierarchy
+     * @param annotationClass a qualifier of the H1 hierarchy
      * @return a new null type with that qualifier
      */
-    private static AnnotatedNullType nullType(String simpleName) {
+    private static AnnotatedNullType nullType(Class<? extends Annotation> annotationClass) {
         AnnotationMirrorSet annos = new AnnotationMirrorSet();
-        annos.add(qualifier(simpleName));
+        annos.add(qualifier(annotationClass));
         return factory().getAnnotatedNullType(annos);
     }
 
@@ -186,7 +186,7 @@ public class StructuralEqualityComparerTest {
      */
     private static boolean areEqual(AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
         return new StructuralEqualityComparer(new StructuralEqualityVisitHistory())
-                .areEqualInHierarchy(type1, type2, qualifier("H1Top"));
+                .areEqualInHierarchy(type1, type2, qualifier(H1Top.class));
     }
 
     /** A {@code ? super} wildcard differs from a wildcard without a lower bound. */
@@ -222,8 +222,8 @@ public class StructuralEqualityComparerTest {
     /** Two null types are equal if their qualifiers are. */
     @Test
     public void nullTypesCompareQualifiers() {
-        Assert.assertTrue(areEqual(nullType("H1S1"), nullType("H1S1")));
-        Assert.assertFalse(areEqual(nullType("H1S1"), nullType("H1S2")));
+        Assert.assertTrue(areEqual(nullType(H1S1.class), nullType(H1S1.class)));
+        Assert.assertFalse(areEqual(nullType(H1S1.class), nullType(H1S2.class)));
     }
 
     /** A combination of kinds that is not handled, other than with the null type, is a bug. */
