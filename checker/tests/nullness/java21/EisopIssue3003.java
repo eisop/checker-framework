@@ -85,4 +85,19 @@ class EisopIssue3003 {
             a.length();
         }
     }
+
+    sealed interface Q<T extends @Nullable Object> permits N {}
+
+    record N<T extends Number>(T v) implements Q<T> {}
+
+    // The bound of the capture of `?` is not within the bound of T, so the capture does not
+    // determine the type argument of N.
+    static int wideWildcard(Q<?> q) {
+        return q instanceof N(var v) ? v.intValue() : 0;
+    }
+
+    static int nullableNarrowWildcard(Q<? extends @Nullable Integer> q) {
+        // :: error: (dereference.of.nullable)
+        return q instanceof N(var v) ? v.intValue() : 0;
+    }
 }

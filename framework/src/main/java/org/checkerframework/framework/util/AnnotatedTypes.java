@@ -1002,9 +1002,11 @@ public class AnnotatedTypes {
      * that way. A type argument is inferred if the record passes a type parameter unchanged as a
      * type argument of the supertype, as {@code T} in {@code record L<T>(T v) implements S<T>}; for
      * a value of type {@code S<@Nullable String>}, the record type is then {@code L<@Nullable
-     * String>}. A matched type with wildcard type arguments is captured first. A type argument that
-     * the supertype does not determine, as {@code B} in {@code record P<A, B>(A a, B b) implements
-     * S<A>}, is the one that javac inferred, as in {@code javacType}.
+     * String>}. A matched type with wildcard type arguments is captured first; a capture whose
+     * bound is not within the bound of the type parameter of the record does not determine the type
+     * argument. A type argument that the supertype does not determine, as {@code B} in {@code
+     * record P<A, B>(A a, B b) implements S<A>}, is the one that javac inferred, as in {@code
+     * javacType}, with defaulted annotations.
      *
      * @param atypeFactory the type factory
      * @param recordElt a generic record
@@ -1052,9 +1054,28 @@ public class AnnotatedTypes {
                 continue;
             }
             TypeVariable typeVar = (TypeVariable) superArg.getUnderlyingType();
-            if (typeParams.contains(typeVar.asElement())) {
-                mapping.put((TypeVariable) typeVar.asElement().asType(), matchedArgs.get(i));
+            int paramIndex = typeParams.indexOf(typeVar.asElement());
+            if (paramIndex < 0) {
+                continue;
             }
+            AnnotatedTypeMirror matchedArg = matchedArgs.get(i);
+            if (matchedArg.getKind() == TypeKind.TYPEVAR
+                    && TypesUtils.isCapturedTypeVariable(matchedArg.getUnderlyingType())) {
+                // The bound of a capture of a wildcard comes from the supertype.  If it is not
+                // within the bound of the type parameter of the record, as for `S<?>` and
+                // `record N<T extends Number>(T v) implements S<T>`, the capture does not
+                // describe the type argument of the record.
+                AnnotatedTypeMirror paramBound =
+                        ((AnnotatedTypeVariable) recordDecl.getTypeArguments().get(paramIndex))
+                                .getUpperBound();
+                AnnotatedTypeMirror captureBound =
+                        ((AnnotatedTypeVariable) matchedArg).getUpperBound();
+                if (!TypesUtils.isErasedSubtype(
+                        captureBound.getUnderlyingType(), paramBound.getUnderlyingType(), types)) {
+                    continue;
+                }
+            }
+            mapping.put((TypeVariable) typeVar.asElement().asType(), matchedArg);
         }
         if (mapping.isEmpty()) {
             return null;
