@@ -771,6 +771,11 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+Under `-AuseConservativeDefaultsForUncheckedCode`, the Nullness Checker now reports writing `null`
+to a field of a class that is not annotated for it: a write to such a field requires `@NonNull`,
+while a read still yields `@Nullable`. Previously the field was `@Nullable` in both positions, which
+accepted any write.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -874,8 +879,18 @@ those annotations.
 `UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
 given range for such a type.
 
+New `@ReadWriteDynamicQualifier` meta-annotation marks a qualifier that means top where the
+annotated expression is read and bottom where it is written. It has no `@SubtypeOf`; it sits
+directly below the top of the hierarchy of its `value()`.
+`QualifierHierarchy.getDynamicAnnotations()` returns these (empty by default), and `QualifierKind`
+has a new abstract method `isDynamicAnnotation()`. A hierarchy with one gets it as the conservative
+unchecked-code default for fields, in place of top, and `GenericAnnotatedTypeFactory` resolves it to
+the bottom qualifier on assignment left-hand sides and to the top qualifier everywhere else. The
+Nullness Checker's is `@ReadWriteDynamicNull`, which is `@Target({})`, so it cannot be written.
+
 ### Closed issues
 
+eisop#1358
 eisop#2292
 eisop#2310
 eisop#2318

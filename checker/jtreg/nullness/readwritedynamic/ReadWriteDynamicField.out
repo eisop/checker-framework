@@ -1,0 +1,48 @@
+ReadWriteDynamicField.java:33:34: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:38:19: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:42:19: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:53:20: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:59:16: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference u.f
+ReadWriteDynamicField.java:59:25: compiler.err.proc.messager: [method.invocation.invalid] call to toString() not allowed on the given receiver.
+found   : @UnknownInitialization Object
+required: @Initialized Object
+ReadWriteDynamicField.java:91:28: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for Use.genericId
+unsatisfiable constraint: @org.checkerframework.checker.nullness.qual.Nullable <: @org.checkerframework.checker.nullness.qual.NonNull
+ReadWriteDynamicField.java:98:23: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:98:25: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:108:53: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:114:19: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference u.next
+ReadWriteDynamicField.java:114:24: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:118:14: compiler.err.proc.messager: [unboxing.of.nullable] unboxing a possibly-null reference u.i
+ReadWriteDynamicField.java:126:33: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable Object
+required: @NonNull Object
+ReadWriteDynamicField.java:128:17: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:129:19: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:130:22: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+ReadWriteDynamicField.java:131:23: compiler.err.proc.messager: [assignment.type.incompatible] incompatible types in assignment.
+found   : @Nullable NullType
+required: @NonNull Object
+18 errors

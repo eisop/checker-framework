@@ -57,6 +57,9 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
     /** The set of top annotation mirrors. */
     protected final AnnotationMirrorSet tops;
 
+    /** The set of dynamic annotation mirrors. */
+    protected final AnnotationMirrorSet dynamicAnnotations;
+
     /** A mapping from bottom QualifierKinds to their corresponding AnnotationMirror. */
     protected final Map<QualifierKind, AnnotationMirror> bottomsMap;
 
@@ -101,6 +104,8 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
 
         this.topsMap = Collections.unmodifiableMap(createTopsMap());
         this.tops = AnnotationMirrorSet.unmodifiableSet(topsMap.values());
+
+        this.dynamicAnnotations = createDynamicAnnotations();
 
         this.bottomsMap = Collections.unmodifiableMap(createBottomsMap());
         this.bottoms = AnnotationMirrorSet.unmodifiableSet(bottomsMap.values());
@@ -217,6 +222,23 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
     }
 
     /**
+     * Creates and returns the unmodifiable set of dynamic {@link AnnotationMirror}s.
+     *
+     * @return the unmodifiable set of dynamic {@link AnnotationMirror}s
+     */
+    @RequiresNonNull({"this.qualifierKindHierarchy", "this.elements"})
+    protected AnnotationMirrorSet createDynamicAnnotations(
+            @UnderInitialization ElementQualifierHierarchy this) {
+        AnnotationMirrorSet dynamic = new AnnotationMirrorSet();
+        for (QualifierKind kind : qualifierKindHierarchy.allQualifierKinds()) {
+            if (kind.isDynamicAnnotation()) {
+                dynamic.add(AnnotationBuilder.fromClass(elements, kind.getAnnotationClass()));
+            }
+        }
+        return AnnotationMirrorSet.unmodifiableSet(dynamic);
+    }
+
+    /**
      * Creates a mapping from QualifierKind to AnnotationMirror, where the QualifierKind is bottom
      * and the AnnotationMirror is bottom in their respective hierarchies.
      *
@@ -273,6 +295,11 @@ public abstract class ElementQualifierHierarchy extends QualifierHierarchy {
     @Override
     public AnnotationMirrorSet getTopAnnotations() {
         return tops;
+    }
+
+    @Override
+    public AnnotationMirrorSet getDynamicAnnotations() {
+        return dynamicAnnotations;
     }
 
     @Override
