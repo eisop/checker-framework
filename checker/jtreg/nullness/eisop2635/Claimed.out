@@ -1,0 +1,7 @@
+- compiler.note.proc.messager: packageProcess pkg
+- compiler.note.proc.messager: typeProcess FirstRoundClaimed
+- compiler.note.proc.messager: typeProcess Second
+- compiler.note.proc.messager: typeProcess Plain
+- compiler.note.proc.messager: typeProcess Generated
+- compiler.warn.proc.use.implicit
+1 warning
