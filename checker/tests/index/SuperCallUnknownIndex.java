@@ -4,6 +4,8 @@
 // ArrayIndexOutOfBoundsException.
 
 import org.checkerframework.checker.index.qual.IndexFor;
+import org.checkerframework.checker.index.qual.LessThan;
+import org.checkerframework.checker.index.qual.SameLen;
 import org.checkerframework.dataflow.qual.Pure;
 
 public class SuperCallUnknownIndex {
@@ -37,6 +39,26 @@ public class SuperCallUnknownIndex {
         void consumeA(@IndexFor("a(\"x\")") int i) {
             a("x")[i] = 1;
         }
+
+        int @SameLen("a(\"x\")") [] sameLenA() {
+            return a("x");
+        }
+
+        void consumeSameLen(int @SameLen("b(\"x\")") [] arr) {}
+
+        void consumeSameLenA(int @SameLen("a(\"x\")") [] arr) {}
+
+        // The unknown call is a subexpression of the dependent expression.
+        @LessThan("a(\"x\").length")
+        int lessThanLengthA() {
+            int i = 0;
+            if (i < a("x").length) {
+                return i;
+            }
+            throw new IllegalStateException();
+        }
+
+        void consumeLessThan(@LessThan("b(\"x\").length") int i) {}
     }
 
     static class Sub extends Base {
@@ -57,6 +79,12 @@ public class SuperCallUnknownIndex {
             // it.
             // :: error: (argument.type.incompatible)
             super.consumeA(super.idx());
+            // :: error: (argument.type.incompatible)
+            super.consumeSameLen(super.sameLenA());
+            // :: error: (argument.type.incompatible)
+            super.consumeSameLenA(super.sameLenA());
+            // :: error: (argument.type.incompatible)
+            super.consumeLessThan(super.lessThanLengthA());
         }
     }
 
@@ -66,6 +94,11 @@ public class SuperCallUnknownIndex {
             super.consumeA(super.idx());
             // :: error: (argument.type.incompatible)
             super.consume(super.idx());
+            super.consumeSameLenA(super.sameLenA());
+            // :: error: (argument.type.incompatible)
+            super.consumeSameLen(super.sameLenA());
+            // :: error: (argument.type.incompatible)
+            super.consumeLessThan(super.lessThanLengthA());
         }
     }
 

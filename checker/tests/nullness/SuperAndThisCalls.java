@@ -126,10 +126,18 @@ public class SuperAndThisCalls {
 
         void conditional() {
             if (super.hasM()) {
+                // m() is safe, but FinalOverride declares a method named m, so the contract of
+                // super.hasM() cannot be expressed here and refines nothing.
+                // :: error: (dereference.of.nullable)
+                m().toString();
                 // :: error: (dereference.of.nullable)
                 super.m().toString();
             }
             if (hasM()) {
+                // m() is safe, but the contract refines a call of Base.m() and m() calls
+                // FinalOverride.m().
+                // :: error: (dereference.of.nullable)
+                m().toString();
                 // :: error: (dereference.of.nullable)
                 super.m().toString();
             }
