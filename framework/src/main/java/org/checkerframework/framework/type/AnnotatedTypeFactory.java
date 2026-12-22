@@ -627,7 +627,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * source code of the current compilation unit, so it is cleared by {@link
      * #setRoot(CompilationUnitTree)}.
      */
-    private IdentityHashMap<Element, Boolean> flowDependentParameters = new IdentityHashMap<>();
+    private final IdentityHashMap<Element, Boolean> flowDependentParameters =
+            new IdentityHashMap<>();
 
     /**
      * Mapping from an expression tree to its annotated type; before defaults are applied, just what
@@ -1393,7 +1394,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Test for the caches rather than shouldCache: declarationFromElement uses
         // elementToTreeCache whenever it exists.
-        flowDependentParameters = new IdentityHashMap<>();
+        flowDependentParameters.clear();
         if (elementToTreeCache != null) {
             // Clear the caches with trees because once the compilation unit changes,
             // the trees may be modified and lose type arguments.
@@ -3222,8 +3223,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * types more than once: in each pass over a loop, and in each copy of a {@code finally} block,
      * one for each way of leaving the {@code try} statement. Its types are therefore not cached as
      * declared types, and an identifier that refers to it is {@linkplain #isFlowDependent
-     * flow-dependent}. Elsewhere, the enclosing expression is typed in one pass, so the type of a
-     * lambda parameter is as stable as that of any other declaration.
+     * flow-dependent}.
+     *
+     * <p>Outside loops and {@code finally} blocks, the enclosing expression is typed once in each
+     * analysis of the method. When the result type of a lambda changes, the method is analyzed
+     * again, and {@link GenericAnnotatedTypeFactory} removes the cached types of the parameters of
+     * its lambdas, so they are computed again from the new results.
      *
      * @param elt an element
      * @return true if {@code elt} is a parameter whose declared type can depend on the dataflow
@@ -3257,8 +3262,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         TreePath path = getPath(decl);
         if (path == null || path.getParentPath() == null) {
-            // Be conservative.
-            return true;
+            // The declaration is not in the current compilation unit, so it is not analyzed.
+            return false;
         }
         Tree lambda = path.getParentPath().getLeaf();
         if (!(lambda instanceof LambdaExpressionTree)

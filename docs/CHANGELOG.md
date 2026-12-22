@@ -802,7 +802,8 @@ Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda in a loo
 block could keep types inferred in another pass of the dataflow analysis. Errors in the body of the
 lambda, and in expressions that use its result, were missed, such as `e.toString()` in
 `single(s).stream().map(e -> e.toString())` in a loop in which `s` becomes null, or `t.length()`
-after `t = apply(single(s), e -> e)`.
+after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
+analyzed again because the result type of a lambda changed.
 
 ### Implementation details
 

@@ -2048,6 +2048,15 @@ public abstract class GenericAnnotatedTypeFactory<
                     removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
                 }
                 computed.clear();
+                // The type of a parameter of an implicitly typed lambda is inferred from the
+                // enclosing expression, whose type can depend on the result types of lambdas.
+                for (LambdaExpressionTree lambda : lambdaToCFG.keySet()) {
+                    if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
+                        for (VariableTree param : lambda.getParameters()) {
+                            removeFromElementCaches(TreeUtils.elementFromDeclaration(param));
+                        }
+                    }
+                }
                 firstIteration = false;
             }
         }
