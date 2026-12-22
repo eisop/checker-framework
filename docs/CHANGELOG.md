@@ -678,7 +678,24 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 to no type parameter of the class.
 
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
-`this`, and vice versa: the two `this` references denote different objects.
+`this`, and vice versa: the two `this` references denote different objects.  The same now holds
+for a field access, and for an access through `super`: in an inner class that extends `Outer`,
+`Outer.this.f` is neither `this.f` nor `super.f`.  A refinement of `super.m()` for a pure method
+`m` applies to `this.m()`, and vice versa, only if both calls invoke the same implementation: if `m`
+is final or private, or if the class is final and neither it nor its interfaces declare a method
+named `m`.  An assignment through one of two such calls, as `this.holder().q = ...` for a final
+method `holder`, invalidates what is known about the other.  A contract of a method called through
+`super`, as `@EnsuresNonNullIf(result = true, expression = "m()")` of `super.hasM()`, is about
+`this` and its calls dispatch dynamically: it refines `this.m()`, not `super.m()`.  If the class,
+or a superclass below the class that declares `m`, declares another method named `m`, which
+`this.m()` could select instead, such a contract of a method called through `super` is not applied,
+and a dependent type annotation such as `@KeyFor("m()")` or `@IndexFor("m()")` cannot be expressed
+at the call: the result guarantees nothing, and every other annotation with such an expression, of
+a parameter, a type argument, or an array component, is reported as
+`expression.unparsable.type.invalid` at the call.  The same holds for a field accessed through
+`super`, including an annotation that replaces a type variable in its type, except for the primary
+annotation of a field that is only read.  This applies to an unqualified `super`; a qualified
+`Sub.super` is not handled.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -784,7 +801,23 @@ innermost class that encloses the tree to the new overloads
 `atMethodInvocation(MethodInvocationTree, TypeMirror)`, or
 `atConstructorInvocation(NewClassTree, TypeMirror)`.  They give an unqualified access to an
 inherited member, or to a member of an enclosing class, the `this` that the control flow graph
-gives it.
+gives it.  A `FieldAccess` through the `this` of one class does not equal one through the `this`
+of another class.  A `FieldAccess` through `super` equals one through the `this` of the class in
+which `super` is used, and no other; the `SuperReference` constructor takes that class.  A
+`MethodCall` through `super` equals one through that `this` only if no subclass can override the
+method or the class is final and declares no method of that name, and `syntacticEquals` agrees with
+`equals` for these receivers.  Viewpoint adaptation to a receiver `super` keeps `super` for a field
+access and for a call of a final or private method; another method call gets the `this` of the class
+in which `super` is used as its receiver, or becomes an `Unknown` if that class or one of its
+interfaces declares a method of the same name.  Such an `Unknown` prints as `?`; new method
+`Unknown.hasOriginalExpression` returns false for it.  `DependentTypesHelper` turns a
+viewpoint-adapted expression that contains such an `Unknown` into an error instead of writing it
+into the annotation, and replaces a primary annotation of the result of a method or constructor
+invocation that contains that error by the top qualifier.  New methods
+`DependentTypesHelper.checkMethodInvocationForInexpressibleExpressions` and
+`checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
+invocation and for each field access through `super`, report every other annotation that contains
+that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
