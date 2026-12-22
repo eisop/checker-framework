@@ -5,10 +5,14 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.List;
+
 class EisopIssue3003 {
-    sealed interface S<T extends @Nullable Object> permits L, P {}
+    sealed interface S<T extends @Nullable Object> permits L, P, R {}
 
     record L<T extends @Nullable Object>(T v) implements S<T> {}
+
+    record R<T extends @Nullable Object>(List<T> v) implements S<T> {}
 
     record P<A extends @Nullable Object, B extends @Nullable Object>(A a, B b) implements S<A> {}
 
@@ -16,6 +20,14 @@ class EisopIssue3003 {
         switch (s) {
             // :: error: (dereference.of.nullable)
             case L(var v) -> v.length();
+            default -> {}
+        }
+    }
+
+    static void nullableList(S<@Nullable String> s) {
+        switch (s) {
+            // :: error: (dereference.of.nullable)
+            case R(var v) -> v.get(0).length();
             default -> {}
         }
     }
@@ -57,13 +69,20 @@ class EisopIssue3003 {
         }
     }
 
-    // S does not determine the type argument for B, so the type of the pattern is that of the
-    // record declaration, and the type argument @Nullable String of S is not used for A.
+    // S determines the type argument for A but not the one for B, which is the one that javac
+    // infers.
     static void undetermined(S<@Nullable String> s) {
         if (s instanceof P(var a, var b)) {
+            // :: error: (dereference.of.nullable)
             a.length();
             // :: error: (dereference.of.nullable)
             b.toString();
+        }
+    }
+
+    static void undeterminedNonNull(S<String> s) {
+        if (s instanceof P(var a, var b)) {
+            a.length();
         }
     }
 }

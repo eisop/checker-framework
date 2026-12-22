@@ -991,7 +991,8 @@ public class AnnotatedTypes {
                 recordTypeFromSupertype(
                         atypeFactory,
                         (TypeElement) ((DeclaredType) recordTM).asElement(),
-                        matchedType);
+                        matchedType,
+                        writtenType);
         return inferredType == null ? writtenType : inferredType;
     }
 
@@ -1001,18 +1002,23 @@ public class AnnotatedTypes {
      * that way. A type argument is inferred if the record passes a type parameter unchanged as a
      * type argument of the supertype, as {@code T} in {@code record L<T>(T v) implements S<T>}; for
      * a value of type {@code S<@Nullable String>}, the record type is then {@code L<@Nullable
-     * String>}. A matched type with wildcard type arguments is captured first.
+     * String>}. A matched type with wildcard type arguments is captured first. A type argument that
+     * the supertype does not determine, as {@code B} in {@code record P<A, B>(A a, B b) implements
+     * S<A>}, is the one that javac inferred, as in {@code javacType}.
      *
      * @param atypeFactory the type factory
      * @param recordElt a generic record
      * @param matchedType the type of the value that a record pattern for {@code recordElt} is
      *     matched against
-     * @return the type of the record with inferred type arguments, or null
+     * @param javacType the type of the record with the type arguments that javac inferred
+     * @return the type of the record with inferred type arguments, or null if the supertype
+     *     determines none of them
      */
     private static @Nullable AnnotatedTypeMirror recordTypeFromSupertype(
             AnnotatedTypeFactory atypeFactory,
             TypeElement recordElt,
-            AnnotatedTypeMirror matchedType) {
+            AnnotatedTypeMirror matchedType,
+            AnnotatedTypeMirror javacType) {
         if (matchedType.getKind() != TypeKind.DECLARED) {
             return null;
         }
@@ -1050,8 +1056,21 @@ public class AnnotatedTypes {
                 mapping.put((TypeVariable) typeVar.asElement().asType(), matchedArgs.get(i));
             }
         }
-        if (mapping.size() != typeParams.size()) {
+        if (mapping.isEmpty()) {
             return null;
+        }
+        if (mapping.size() != typeParams.size()) {
+            if (javacType.getKind() != TypeKind.DECLARED) {
+                return null;
+            }
+            List<AnnotatedTypeMirror> javacArgs =
+                    ((AnnotatedDeclaredType) javacType).getTypeArguments();
+            if (javacArgs.size() != typeParams.size()) {
+                return null;
+            }
+            for (int i = 0; i < typeParams.size(); i++) {
+                mapping.putIfAbsent((TypeVariable) typeParams.get(i).asType(), javacArgs.get(i));
+            }
         }
         AnnotatedTypeMirror result =
                 atypeFactory.getTypeVarSubstitutor().substitute(mapping, recordDecl.asUse());
