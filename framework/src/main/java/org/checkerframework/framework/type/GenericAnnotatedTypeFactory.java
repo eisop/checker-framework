@@ -1913,7 +1913,6 @@ public abstract class GenericAnnotatedTypeFactory<
 
                 while (!lambdaQueue.isEmpty()) {
                     Pair<LambdaExpressionTree, @Nullable Store> lambdaPair = lambdaQueue.remove();
-                    removeCachedTypesInLambda(lambdaPair.first);
                     MethodTree mt =
                             (MethodTree)
                                     TreePathUtil.enclosingOfKind(
@@ -2000,7 +1999,6 @@ public abstract class GenericAnnotatedTypeFactory<
                 Pair<LambdaExpressionTree, @Nullable Store> lambdaPair =
                         lambdaQueueInMethod.remove();
                 LambdaExpressionTree lambda = lambdaPair.first;
-                removeCachedTypesInLambda(lambda);
                 ControlFlowGraph cfgLambda =
                         analyze(
                                 classQueueInMethod,

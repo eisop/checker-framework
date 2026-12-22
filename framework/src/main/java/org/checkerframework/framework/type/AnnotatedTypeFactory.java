@@ -623,6 +623,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     private IdentityHashMap<Tree, AnnotatedTypeMirror> classAndMethodTreeCache;
 
     /**
+     * Memoizes {@link #isFlowDependentParameter(Element)} for parameters. It depends only on the
+     * source code of the current compilation unit, so it is cleared by {@link
+     * #setRoot(CompilationUnitTree)}.
+     */
+    private IdentityHashMap<Element, Boolean> flowDependentParameters = new IdentityHashMap<>();
+
+    /**
      * Mapping from an expression tree to its annotated type; before defaults are applied, just what
      * the programmer wrote. The type of a flow-dependent expression (see {@link
      * #isFlowDependent(ExpressionTree)}) is only cached and used as {@link
@@ -663,7 +670,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from a member tree to its annotated type; before defaults are applied, just what the
-     * programmer wrote.
+     * programmer wrote. The declaration of a parameter for which {@link #isFlowDependentParameter}
+     * holds is not cached.
      *
      * <p>This field is intentionally not final; it should only be re-assigned by {@link
      * #setRoot(CompilationUnitTree)}.
@@ -681,7 +689,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from an Element to its annotated type; before defaults are applied, just what the
-     * programmer wrote.
+     * programmer wrote. A parameter for which {@link #isFlowDependentParameter} holds is not
+     * cached.
      */
     private final Map<Element, AnnotatedTypeMirror> elementCache;
 
@@ -691,13 +700,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * AnnotatedTypeMirror)} (type annotators, qualifier-parameter defaults, and qualifier
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
-     * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
-     * function of the element for checkers where {@link #shouldCacheElementType} holds. The type of
-     * a variable declared using {@code var} is the type of its initializer as the dataflow analysis
-     * first computes it; it is removed by {@link #removeFromElementCaches} when the analysis
-     * computes it again. Null when {@code !shouldCache}. Stores frozen types, which {@link
-     * #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)} returns deep
-     * copies, since callers mutate the result.
+     * defaulting walk. The declaration type of an element is flow-insensitive, except for a
+     * parameter for which {@link #isFlowDependentParameter} holds, whose type is not cached, so
+     * this is a pure function of the element for checkers where {@link #shouldCacheElementType}
+     * holds. The type of a variable declared using {@code var} is the type of its initializer as
+     * the dataflow analysis first computes it; it is removed by {@link #removeFromElementCaches}
+     * when the analysis computes it again. Null when {@code !shouldCache}. Stores frozen types,
+     * which {@link #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)}
+     * returns deep copies, since callers mutate the result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -1383,6 +1393,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Test for the caches rather than shouldCache: declarationFromElement uses
         // elementToTreeCache whenever it exists.
+        flowDependentParameters = new IdentityHashMap<>();
         if (elementToTreeCache != null) {
             // Clear the caches with trees because once the compilation unit changes,
             // the trees may be modified and lose type arguments.
@@ -2351,9 +2362,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (elt == null) {
             throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
         }
-        // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
-        // holds it is a pure function of the element; a hit skips the whole fromElement +
-        // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
+        // The declaration type is flow-insensitive, except for a parameter for which
+        // isFlowDependentParameter holds, which is not cached, so for checkers where
+        // shouldCacheElementType() holds it is a pure function of the element; a hit skips the
+        // whole fromElement + addComputedTypeAnnotations pipeline (JFR shows it is dominated by
+        // the defaulting walk).
         boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
@@ -2375,7 +2388,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // processed yet, and `elementTypeCache` is never cleared between compilation units (see
         // setRoot). Reading the cache then is safe: it holds only types computed outside parsing.
         // `fromElement`'s `elementCache` applies the same guard; see `isParsingAnnotationFile`.
-        if (useCache && !isParsingAnnotationFile()) {
+        if (useCache && !isParsingAnnotationFile() && !isFlowDependentParameter(elt)) {
             // The type becomes shared once it is cached.
             type.freeze();
             elementTypeCache.put(elt, type);
@@ -2879,7 +2892,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         // Caching is disabled if annotation files are being parsed, because calls to this
         // method before the annotation files are fully read can return incorrect results.
-        if (shouldCache && !isParsingAnnotationFile()) {
+        if (shouldCache && !isParsingAnnotationFile() && !isFlowDependentParameter(elt)) {
             elementCache.put(elt, frozenDeepCopy(type));
         }
         return type;
@@ -3020,7 +3033,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             }
         }
 
-        if (shouldCache) {
+        if (shouldCache
+                && !(tree instanceof VariableTree
+                        && isFlowDependentParameter(
+                                TreeUtils.elementFromDeclaration((VariableTree) tree)))) {
             fromMemberTreeCache.put(tree, frozenDeepCopy(result));
         }
 
@@ -3133,22 +3149,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * annotated types of its subexpressions or from type argument inference, which both depend on
      * the dataflow store and on whether type argument inference is running.
      *
-     * <p>Identifiers, including {@code this} and {@code super}, and {@code C.this} are not
-     * flow-dependent: their types are cached on the first query and reused in every later phase. A
-     * factory's {@link #getSelfType} may still read the dataflow store, as the Initialization
-     * Checker's does to choose the type frame of {@code this}. The type it then caches is the one
-     * computed from the store before the tree's node when the transfer function of that node first
-     * queried it during the analysis of its CFG. A later query, with the cache or with {@code
-     * -AatfDoNotCache}, reads the store before that node as well, whether it comes from the
-     * finished analysis or from a re-run of the node's block ({@code
-     * AbstractAnalysis#getStoreBefore(Tree, Map)}).
+     * <p>An identifier that refers to a parameter whose declared type depends on the store (see
+     * {@link #isFlowDependentParameter}) is flow-dependent. Other identifiers, including {@code
+     * this} and {@code super}, and {@code C.this} are not flow-dependent: their types are cached on
+     * the first query and reused in every later phase. A factory's {@link #getSelfType} may still
+     * read the dataflow store, as the Initialization Checker's does to choose the type frame of
+     * {@code this}. The type it then caches is the one computed from the store before the tree's
+     * node when the transfer function of that node first queried it during the analysis of its CFG.
+     * A later query, with the cache or with {@code -AatfDoNotCache}, reads the store before that
+     * node as well, whether it comes from the finished analysis or from a re-run of the node's
+     * block ({@code AbstractAnalysis#getStoreBefore(Tree, Map)}).
      *
      * @param tree an expression tree without enclosing parentheses
      * @return true if the type of {@code tree} that {@link #fromExpression} computes can depend on
      *     the dataflow store
      */
-    private static boolean isFlowDependent(ExpressionTree tree) {
+    private boolean isFlowDependent(ExpressionTree tree) {
         switch (tree.getKind()) {
+            case IDENTIFIER:
+                // The declared type of some lambda parameters depends on the store.
+                Element param = TreeUtils.elementFromUse((IdentifierTree) tree);
+                return param != null && isFlowDependentParameter(param);
             case METHOD_INVOCATION:
             case NEW_CLASS:
             case CONDITIONAL_EXPRESSION:
@@ -3193,59 +3214,59 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Removes the cached types of the parameters of {@code lambda}, if it is implicitly typed, and
-     * of the expressions in its body. This is called before the body is analyzed. These types can
-     * have been computed during the analysis of the enclosing method or lambda, as when the type
-     * arguments of an invocation whose argument is {@code lambda} are inferred. The types of the
-     * parameters of an implicitly typed lambda are inferred from the enclosing expression, so they
-     * are those of the pass in which they were computed, which can be an earlier pass over a loop.
-     * Likewise, a {@code finally} block is analyzed once for each way of leaving the {@code try}
-     * statement, with different stores. Without a loop or {@code finally} block around {@code
-     * lambda} in the enclosing method or initializer, every type is computed once, so this does
-     * nothing.
+     * Returns true if {@code elt} is a parameter whose declared type can depend on the dataflow
+     * store: a parameter of an implicitly typed lambda that is in a loop or a {@code finally} block
+     * of the method or initializer that contains it, possibly in another lambda. The type of such a
+     * parameter is inferred from the invocation or assignment that encloses the lambda, whose type
+     * can depend on the refined types of its subexpressions. The dataflow analysis computes those
+     * types more than once: in each pass over a loop, and in each copy of a {@code finally} block,
+     * one for each way of leaving the {@code try} statement. Its types are therefore not cached as
+     * declared types, and an identifier that refers to it is {@linkplain #isFlowDependent
+     * flow-dependent}. Elsewhere, the enclosing expression is typed in one pass, so the type of a
+     * lambda parameter is as stable as that of any other declaration.
      *
-     * @param lambda a lambda expression whose body is about to be analyzed
+     * @param elt an element
+     * @return true if {@code elt} is a parameter whose declared type can depend on the dataflow
+     *     store
      */
-    /*package-private*/ void removeCachedTypesInLambda(LambdaExpressionTree lambda) {
-        if (!shouldCache || !isInLoopOrFinally(lambda)) {
-            return;
+    private boolean isFlowDependentParameter(Element elt) {
+        if (elt.getKind() != ElementKind.PARAMETER) {
+            return false;
         }
-        if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
-            for (VariableTree param : lambda.getParameters()) {
-                fromMemberTreeCache.remove(param);
-                removeFromElementCaches(TreeUtils.elementFromDeclaration(param));
-            }
+        Boolean result = flowDependentParameters.get(elt);
+        if (result == null) {
+            result = computeIsFlowDependentParameter(elt);
+            flowDependentParameters.put(elt, result);
         }
-        IdentityHashMap<Tree, AnnotatedTypeMirror> cache = fromExpressionTreeCache;
-        if (!cache.isEmpty()) {
-            new com.sun.source.util.TreeScanner<Void, Void>() {
-                @Override
-                public Void scan(@Nullable Tree tree, Void p) {
-                    if (tree != null) {
-                        cache.remove(tree);
-                    }
-                    return super.scan(tree, p);
-                }
-            }.scan(lambda.getBody(), null);
-        }
+        return result;
     }
 
     /**
-     * Returns true if {@code lambda} is in a loop or a {@code finally} block of the method or
-     * initializer that contains it, possibly in another lambda.
+     * Computes {@link #isFlowDependentParameter} for a parameter.
      *
-     * @param lambda a lambda expression
-     * @return true if {@code lambda} is in a loop or a {@code finally} block of the code that
-     *     contains it
+     * @param param a parameter
+     * @return true if {@code param} is a parameter whose declared type can depend on the dataflow
+     *     store
      */
-    private boolean isInLoopOrFinally(LambdaExpressionTree lambda) {
-        TreePath path = getPath(lambda);
-        if (path == null) {
+    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+    private boolean computeIsFlowDependentParameter(Element param) {
+        Tree decl = declarationFromElement(param);
+        if (decl == null) {
+            // A parameter that is not declared in source code is not a lambda parameter.
+            return false;
+        }
+        TreePath path = getPath(decl);
+        if (path == null || path.getParentPath() == null) {
             // Be conservative.
             return true;
         }
+        Tree lambda = path.getParentPath().getLeaf();
+        if (!(lambda instanceof LambdaExpressionTree)
+                || !TreeUtils.isImplicitlyTypedLambda(lambda)) {
+            return false;
+        }
         Tree child = lambda;
-        for (TreePath p = path.getParentPath(); p != null; p = p.getParentPath()) {
+        for (TreePath p = path.getParentPath().getParentPath(); p != null; p = p.getParentPath()) {
             Tree leaf = p.getLeaf();
             if (leaf instanceof WhileLoopTree
                     || leaf instanceof DoWhileLoopTree
