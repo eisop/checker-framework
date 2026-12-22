@@ -3,8 +3,10 @@
 // Test case for EISOP issue #3003:
 // https://github.com/eisop/checker-framework/issues/3003
 
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.io.Serializable;
 import java.util.List;
 
 class EisopIssue3003 {
@@ -86,18 +88,68 @@ class EisopIssue3003 {
         }
     }
 
-    sealed interface Q<T extends @Nullable Object> permits N {}
+    interface Q<T extends @Nullable Object> {}
 
-    record N<T extends Number>(T v) implements Q<T> {}
+    record N<T extends @NonNull Number>(T v) implements Q<T> {}
 
-    // The bound of the capture of `?` is not within the bound of T, so the capture does not
-    // determine the type argument of N.
+    record NullableN<T extends @Nullable Number>(T v) implements Q<T> {}
+
+    // javac infers N<? extends Number>, which the wildcard of Q does not describe.
     static int wideWildcard(Q<?> q) {
         return q instanceof N(var v) ? v.intValue() : 0;
     }
 
-    static int nullableNarrowWildcard(Q<? extends @Nullable Integer> q) {
-        // :: error: (dereference.of.nullable)
+    // The type argument of N is within the non-null bound of its type parameter.
+    static int nonNullBound(Q<? extends @Nullable Integer> q) {
         return q instanceof N(var v) ? v.intValue() : 0;
+    }
+
+    static int nullableBound(Q<? extends @Nullable Integer> q) {
+        // :: error: (dereference.of.nullable)
+        return q instanceof NullableN(var v) ? v.intValue() : 0;
+    }
+
+    @SuppressWarnings("rawtypes")
+    static int raw(Q q) {
+        return q instanceof N(var v) ? v.intValue() : 0;
+    }
+
+    record Both<T extends CharSequence & Serializable>(T v) implements Q<T> {}
+
+    static Serializable intersectionBound(Q<? extends CharSequence> q) {
+        if (q instanceof Both(var v)) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    record G<T extends Comparable<String>>(T v) implements Q<T> {}
+
+    static int parameterizedBound(Q<? extends Comparable<?>> q) {
+        return q instanceof G(var v) ? v.compareTo("x") : 0;
+    }
+
+    interface Two<A extends @Nullable Object, B extends @Nullable Object> {}
+
+    record Twice<T extends @Nullable Object>(T v) implements Two<T, T> {}
+
+    // T is within both bounds, whatever their order.
+    static void repeatedNonNullFirst(Two<? extends @NonNull Object, ? extends @Nullable Object> t) {
+        if (t instanceof Twice(var v)) {
+            v.toString();
+        }
+    }
+
+    static void repeatedNonNullSecond(Two<? extends @Nullable Object, ? extends @NonNull Object> t) {
+        if (t instanceof Twice(var v)) {
+            v.toString();
+        }
+    }
+
+    static void repeatedNullable(Two<? extends @Nullable Object, ? extends @Nullable Object> t) {
+        if (t instanceof Twice(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.toString();
+        }
     }
 }

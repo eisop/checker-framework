@@ -997,106 +997,218 @@ public class AnnotatedTypes {
     }
 
     /**
-     * Returns the type of a generic record whose type arguments are inferred from {@code
-     * matchedType}, a parameterized supertype of the record, or null if they cannot be inferred
-     * that way. A type argument is inferred if the record passes a type parameter unchanged as a
-     * type argument of the supertype, as {@code T} in {@code record L<T>(T v) implements S<T>}; for
-     * a value of type {@code S<@Nullable String>}, the record type is then {@code L<@Nullable
-     * String>}. A matched type with wildcard type arguments is captured first; a capture whose
-     * bound is not within the bound of the type parameter of the record does not determine the type
-     * argument. A type argument that the supertype does not determine, as {@code B} in {@code
-     * record P<A, B>(A a, B b) implements S<A>}, is the one that javac inferred, as in {@code
-     * javacType}, with defaulted annotations.
+     * Returns the type of a generic record that a record pattern without type arguments
+     * deconstructs, if {@code matchedType}, the type of the value that the pattern is matched
+     * against, is a parameterized supertype of the record; otherwise, or if it does not change
+     * {@code javacType}, returns null.
+     *
+     * <p>The result has the Java type that javac inferred, {@code javacType}, whose type arguments
+     * have defaulted qualifiers. The qualifiers of a type argument are taken from {@code
+     * matchedType} if the record passes the type parameter unchanged as type arguments of the
+     * supertype, as {@code T} in {@code record L<T>(T v) implements S<T>}, and those type arguments
+     * of {@code matchedType} have the Java type that javac inferred: for a value of type {@code
+     * S<@Nullable String>}, the record type is {@code L<@Nullable String>}. See {@link
+     * #qualifiedTypeArgument} for the details. Any other type argument keeps its defaulted
+     * qualifiers.
      *
      * @param atypeFactory the type factory
      * @param recordElt a generic record
      * @param matchedType the type of the value that a record pattern for {@code recordElt} is
      *     matched against
      * @param javacType the type of the record with the type arguments that javac inferred
-     * @return the type of the record with inferred type arguments, or null if {@code matchedType}
-     *     is not a parameterized supertype of the record or determines none of its type arguments
+     * @return the type of the record with the qualifiers of {@code matchedType}, or null
      */
     private static @Nullable AnnotatedTypeMirror recordTypeFromSupertype(
             AnnotatedTypeFactory atypeFactory,
             TypeElement recordElt,
             AnnotatedTypeMirror matchedType,
             AnnotatedTypeMirror javacType) {
-        if (matchedType.getKind() != TypeKind.DECLARED) {
+        if (matchedType.getKind() != TypeKind.DECLARED
+                || javacType.getKind() != TypeKind.DECLARED
+                || ((AnnotatedDeclaredType) matchedType).isUnderlyingTypeRaw()
+                || !TypesUtils.isErasedSubtype(
+                        recordElt.asType(), matchedType.getUnderlyingType(), atypeFactory.types)) {
             return null;
         }
-        Types types = atypeFactory.types;
-        if (!TypesUtils.isErasedSubtype(
-                recordElt.asType(), matchedType.getUnderlyingType(), types)) {
-            return null;
-        }
-        AnnotatedDeclaredType captured =
-                (AnnotatedDeclaredType) atypeFactory.applyCaptureConversion(matchedType);
+        AnnotatedDeclaredType matched = (AnnotatedDeclaredType) matchedType;
         AnnotatedDeclaredType recordDecl = atypeFactory.getAnnotatedType(recordElt);
-        AnnotatedDeclaredType recordAsSuper =
-                asSuper(
-                        atypeFactory,
-                        recordDecl,
-                        (AnnotatedDeclaredType)
-                                AnnotatedTypeMirror.createType(
-                                        types.erasure(captured.getUnderlyingType()),
-                                        atypeFactory,
-                                        false));
-        List<AnnotatedTypeMirror> superArgs = recordAsSuper.getTypeArguments();
-        List<AnnotatedTypeMirror> matchedArgs = captured.getTypeArguments();
-        if (superArgs.size() != matchedArgs.size()) {
+        List<AnnotatedTypeMirror> superArgs =
+                asSuper(atypeFactory, recordDecl, matched).getTypeArguments();
+        List<AnnotatedTypeMirror> matchedArgs = matched.getTypeArguments();
+        AnnotatedDeclaredType result = (AnnotatedDeclaredType) javacType.deepCopy();
+        List<AnnotatedTypeMirror> resultArgs = new ArrayList<>(result.getTypeArguments());
+        List<AnnotatedTypeMirror> declArgs = recordDecl.getTypeArguments();
+        if (superArgs.size() != matchedArgs.size() || resultArgs.size() != declArgs.size()) {
             return null;
         }
-        List<? extends TypeParameterElement> typeParams = recordElt.getTypeParameters();
-        Map<TypeVariable, AnnotatedTypeMirror> mapping = new HashMap<>();
-        for (int i = 0; i < superArgs.size(); i++) {
-            AnnotatedTypeMirror superArg = superArgs.get(i);
-            if (superArg.getKind() != TypeKind.TYPEVAR || !superArg.getAnnotations().isEmpty()) {
-                continue;
-            }
-            TypeVariable typeVar = (TypeVariable) superArg.getUnderlyingType();
-            int paramIndex = typeParams.indexOf(typeVar.asElement());
-            if (paramIndex < 0) {
-                continue;
-            }
-            AnnotatedTypeMirror matchedArg = matchedArgs.get(i);
-            if (matchedArg.getKind() == TypeKind.TYPEVAR
-                    && TypesUtils.isCapturedTypeVariable(matchedArg.getUnderlyingType())) {
-                // The bound of a capture of a wildcard comes from the supertype.  If it is not
-                // within the bound of the type parameter of the record, as for `S<?>` and
-                // `record N<T extends Number>(T v) implements S<T>`, the capture does not
-                // describe the type argument of the record.
-                AnnotatedTypeMirror paramBound =
-                        ((AnnotatedTypeVariable) recordDecl.getTypeArguments().get(paramIndex))
-                                .getUpperBound();
-                AnnotatedTypeMirror captureBound =
-                        ((AnnotatedTypeVariable) matchedArg).getUpperBound();
-                if (!TypesUtils.isErasedSubtype(
-                        captureBound.getUnderlyingType(), paramBound.getUnderlyingType(), types)) {
-                    continue;
+        boolean changed = false;
+        for (int p = 0; p < declArgs.size(); p++) {
+            TypeMirror typeParam = declArgs.get(p).getUnderlyingType();
+            List<AnnotatedTypeMirror> constraints = new ArrayList<>();
+            for (int i = 0; i < superArgs.size(); i++) {
+                AnnotatedTypeMirror superArg = superArgs.get(i);
+                if (superArg.getKind() == TypeKind.TYPEVAR
+                        && superArg.getAnnotations().isEmpty()
+                        && atypeFactory.types.isSameType(superArg.getUnderlyingType(), typeParam)) {
+                    constraints.add(matchedArgs.get(i));
                 }
             }
-            mapping.put((TypeVariable) typeParams.get(paramIndex).asType(), matchedArg);
+            if (constraints.isEmpty()) {
+                continue;
+            }
+            AnnotatedTypeMirror arg =
+                    qualifiedTypeArgument(atypeFactory, resultArgs.get(p), constraints);
+            if (arg != null) {
+                resultArgs.set(p, arg);
+                changed = true;
+            }
         }
-        if (mapping.isEmpty()) {
+        if (!changed) {
             return null;
         }
-        if (mapping.size() != typeParams.size()) {
-            if (javacType.getKind() != TypeKind.DECLARED) {
+        result.setTypeArguments(resultArgs);
+        result.replaceAnnotations(matched.getAnnotations());
+        return result;
+    }
+
+    /**
+     * Returns the type argument {@code javacArg}, which javac inferred for a type parameter of a
+     * record and which has defaulted qualifiers, with the qualifiers of {@code constraints}, the
+     * type arguments of the matched supertype for which the record passes that type parameter; or
+     * null if they cannot be combined.
+     *
+     * <ul>
+     *   <li>If no constraint stands for a wildcard, they must all be equal and have the Java type
+     *       of {@code javacArg}; the result is that constraint.
+     *   <li>If every constraint is a wildcard without a lower bound or the capture of one, {@code
+     *       javacArg} is such a wildcard, and their upper bounds have the same Java type and differ
+     *       at most in their primary qualifiers (see {@link #haveEqualComponents}), the result is
+     *       {@code javacArg} with that upper bound and the greatest lower bound of those primary
+     *       qualifiers: the type argument of the record is within all of them, independently of the
+     *       order of the constraints. Capture conversion of the result applies the bound of the
+     *       type parameter.
+     * </ul>
+     *
+     * In any other case, as for a wildcard {@code ? extends CharSequence} and a type parameter with
+     * the bound {@code CharSequence & Serializable}, for which javac infers {@code ? extends
+     * CharSequence & Serializable}, the result is null.
+     *
+     * @param atypeFactory the type factory
+     * @param javacArg the type argument that javac inferred
+     * @param constraints the type arguments of the matched type that correspond to the type
+     *     parameter; not empty
+     * @return {@code javacArg} with qualifiers from {@code constraints}, or null
+     */
+    private static @Nullable AnnotatedTypeMirror qualifiedTypeArgument(
+            AnnotatedTypeFactory atypeFactory,
+            AnnotatedTypeMirror javacArg,
+            List<AnnotatedTypeMirror> constraints) {
+        Types types = atypeFactory.types;
+        AnnotatedTypeMirror first = constraints.get(0);
+        if (wildcardUpperBound(first) == null) {
+            for (AnnotatedTypeMirror constraint : constraints) {
+                if (!constraint.equals(first)) {
+                    return null;
+                }
+            }
+            return types.isSameType(first.getUnderlyingType(), javacArg.getUnderlyingType())
+                    ? first.deepCopy()
+                    : null;
+        }
+        AnnotatedTypeMirror javacBound = wildcardUpperBound(javacArg);
+        if (javacArg.getKind() != TypeKind.WILDCARD || javacBound == null) {
+            return null;
+        }
+        List<AnnotatedTypeMirror> bounds = new ArrayList<>(constraints.size());
+        for (AnnotatedTypeMirror constraint : constraints) {
+            AnnotatedTypeMirror bound = wildcardUpperBound(constraint);
+            if (bound == null
+                    || !types.isSameType(
+                            bound.getUnderlyingType(), javacBound.getUnderlyingType())) {
                 return null;
             }
-            List<AnnotatedTypeMirror> javacArgs =
-                    ((AnnotatedDeclaredType) javacType).getTypeArguments();
-            if (javacArgs.size() != typeParams.size()) {
+            bounds.add(bound);
+        }
+        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+        TypeMirror boundType = javacBound.getUnderlyingType();
+        AnnotationMirrorSet annos = new AnnotationMirrorSet();
+        for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+            AnnotationMirror anno = null;
+            for (AnnotatedTypeMirror bound : bounds) {
+                AnnotationMirror boundAnno = bound.getEffectiveAnnotationInHierarchy(top);
+                if (boundAnno == null) {
+                    return null;
+                }
+                anno =
+                        anno == null
+                                ? boundAnno
+                                : qualHierarchy.greatestLowerBoundShallow(
+                                        anno, boundType, boundAnno, boundType);
+            }
+            if (anno == null) {
                 return null;
             }
-            for (int i = 0; i < typeParams.size(); i++) {
-                mapping.putIfAbsent((TypeVariable) typeParams.get(i).asType(), javacArgs.get(i));
+            annos.add(anno);
+        }
+        AnnotatedTypeMirror resultBound = bounds.get(0).deepCopy();
+        resultBound.replaceAnnotations(annos);
+        for (int i = 1; i < bounds.size(); i++) {
+            if (!haveEqualComponents(resultBound, bounds.get(i))) {
+                return null;
             }
         }
-        AnnotatedTypeMirror result =
-                atypeFactory.getTypeVarSubstitutor().substitute(mapping, recordDecl.asUse());
-        result.replaceAnnotations(captured.getAnnotations());
+        AnnotatedWildcardType result = (AnnotatedWildcardType) javacArg.deepCopy();
+        result.setExtendsBound(resultBound);
         return result;
+    }
+
+    /**
+     * Returns true if {@code type1} and {@code type2}, which have the same Java type, are equal
+     * except perhaps for their primary qualifiers: they are declared types with equal type
+     * arguments or array types with equal component types.
+     *
+     * @param type1 a type
+     * @param type2 a type with the same Java type as {@code type1}
+     * @return true if the types are equal except perhaps for their primary qualifiers
+     */
+    private static boolean haveEqualComponents(
+            AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
+        if (type1.getKind() == TypeKind.DECLARED && type2.getKind() == TypeKind.DECLARED) {
+            return ((AnnotatedDeclaredType) type1)
+                    .getTypeArguments()
+                    .equals(((AnnotatedDeclaredType) type2).getTypeArguments());
+        }
+        if (type1.getKind() == TypeKind.ARRAY && type2.getKind() == TypeKind.ARRAY) {
+            return ((AnnotatedArrayType) type1)
+                    .getComponentType()
+                    .equals(((AnnotatedArrayType) type2).getComponentType());
+        }
+        return false;
+    }
+
+    /**
+     * Returns the upper bound of {@code type} if it is a wildcard without a lower bound or the
+     * capture of one, and null otherwise.
+     *
+     * @param type a type
+     * @return the upper bound of {@code type} if it is a wildcard without a lower bound or the
+     *     capture of one, and null otherwise
+     */
+    private static @Nullable AnnotatedTypeMirror wildcardUpperBound(AnnotatedTypeMirror type) {
+        if (type.getKind() == TypeKind.WILDCARD) {
+            AnnotatedWildcardType wildcard = (AnnotatedWildcardType) type;
+            return wildcard.getSuperBound().getKind() == TypeKind.NULL
+                    ? wildcard.getExtendsBound()
+                    : null;
+        }
+        if (type.getKind() == TypeKind.TYPEVAR
+                && TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+            AnnotatedTypeVariable capture = (AnnotatedTypeVariable) type;
+            return capture.getLowerBound().getKind() == TypeKind.NULL
+                    ? capture.getUpperBound()
+                    : null;
+        }
+        return null;
     }
 
     /**
