@@ -98,6 +98,11 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         if (type1 == null || type2 == null) {
             return false;
         }
+        // The null type is the lower bound of a type variable or wildcard without one, and differs
+        // from any other type, such as the lower bound of a captured `? super` wildcard.
+        if ((type1.getKind() == TypeKind.NULL) != (type2.getKind() == TypeKind.NULL)) {
+            return false;
+        }
         return AtmCombo.accept(type1, type2, null, this);
     }
 
@@ -400,14 +405,6 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
                     && typeVarsBeingCompared.get(i + 1).equals(typeParam2)) {
                 return true;
             }
-        }
-
-        // A type variable without a lower bound, whose lower bound is the null type, differs from
-        // one with a lower bound, such as a captured type variable from a `? super` wildcard.
-        if ((type1.getLowerBound().getKind() == TypeKind.NULL)
-                != (type2.getLowerBound().getKind() == TypeKind.NULL)) {
-            visitHistory.put(type1, type2, currentTop, false);
-            return false;
         }
 
         typeVarsBeingCompared.add(typeParam1);
