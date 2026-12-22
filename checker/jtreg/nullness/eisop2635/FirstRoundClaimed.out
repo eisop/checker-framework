@@ -1,0 +1,5 @@
+FirstRoundClaimed.java:20:10: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference x
+FirstRoundClaimed.java:27:10: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference x
+Plain.java:4:10: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference x
+Generated.java:4:10: compiler.err.proc.messager: [dereference.of.nullable] dereference of possibly-null reference x
+4 errors

@@ -2675,6 +2675,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          */
         private @Nullable VariableTree switchExprVarTree;
 
+        /** The nodes of the result expressions of the switch expression. */
+        private final List<Node> resultNodes = new ArrayList<>();
+
         /**
          * Construct a SwitchBuilder.
          *
@@ -2780,7 +2783,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 extendWithNode(switchExprVarUseNode);
                 SwitchExpressionNode switchExpressionNode =
                         new SwitchExpressionNode(
-                                TreeUtils.typeOf(switchTree), switchTree, switchExprVarUseNode);
+                                TreeUtils.typeOf(switchTree),
+                                switchTree,
+                                switchExprVarUseNode,
+                                resultNodes);
                 extendWithNode(switchExpressionNode);
                 return switchExpressionNode;
             } else {
@@ -2995,6 +3001,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // (JLS 15.28.1), for example unboxed in `int x = switch (k) { default -> boxed; }`.
             Node resultExprNode =
                     assignConvert(scan(resultExpression, null), TreeUtils.typeOf(switchTree));
+            resultNodes.add(resultExprNode);
 
             AssignmentTree assign =
                     treeBuilder.buildAssignment(switchExprVarUseTree, resultExpression);
