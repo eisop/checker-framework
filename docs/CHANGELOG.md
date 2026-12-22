@@ -771,6 +771,11 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
+a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
+`Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
+generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -981,6 +986,7 @@ eisop#2916
 eisop#2918
 eisop#2921
 eisop#2922
+eisop#2923
 eisop#2939
 eisop#2940
 eisop#2941

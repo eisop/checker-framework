@@ -504,7 +504,9 @@ public class ValueVisitor extends BaseTypeVisitor<ValueAnnotatedTypeFactory> {
 
         AnnotationMirror anno = type.getAnnotationInHierarchy(atypeFactory.UNKNOWNVAL);
         if (anno == null) {
-            return false;
+            // A type variable or wildcard without a primary qualifier: its bounds are validated
+            // where they are written.
+            return true;
         }
 
         // A value of a type-variable or wildcard type, as X for <X extends Integer>, is converted
