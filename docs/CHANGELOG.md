@@ -788,11 +788,15 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+The checkers no longer crash when they compare the capture of a `? super` wildcard with a type
+variable that has no lower bound, as for an argument of a generic method whose type argument is
+inferred from both a `? super` wildcard and `null`.
+
 A generic record pattern without type arguments, as `L(var v)`, that is matched against a value
 whose type is a parameterized supertype of the record, as `S<@Nullable String>` for
 `record L<T>(T v) implements S<T>`, gets its type arguments from that supertype, as javac infers
-them. Previously the checkers used the declaration of the record and could miss errors for the
-pattern variables.
+them. Previously the checkers used the type arguments that javac infers, with defaulted
+annotations, and could miss errors for the pattern variables.
 
 ### Implementation details
 
@@ -1030,6 +1034,7 @@ eisop#2974
 eisop#2981
 eisop#2984
 eisop#2988
+eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
