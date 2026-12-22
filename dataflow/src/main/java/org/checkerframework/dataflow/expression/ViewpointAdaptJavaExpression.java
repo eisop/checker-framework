@@ -146,7 +146,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             if (!(thisReference instanceof ThisReference)) {
                 // The enclosing instance of a receiver that is not a `this` reference, such as a
                 // local variable, cannot be named.
-                return new Unknown(thisExpr.getType(), thisExpr.toString());
+                return new Unknown(thisExpr.getType());
             }
             // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
             // a class that encloses the declaration, as `Outer.this`.  For a receiver that is a

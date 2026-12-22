@@ -775,7 +775,8 @@ A contract that names the `this` of an enclosing class, such as
 `@EnsuresNonNull("Outer.this.f")`, is no longer applied to the receiver of a call whose receiver is
 not `this`, such as `i.m()` for a local variable `i`: the contract is about the enclosing instance
 of `i`, which cannot be named. Such a postcondition is ignored and such a precondition is reported
-as not satisfied.
+as not satisfied. The same holds for a dependent type annotation such as `@KeyFor("Outer.this.map")`
+of the return type.
 
 ### Implementation details
 
