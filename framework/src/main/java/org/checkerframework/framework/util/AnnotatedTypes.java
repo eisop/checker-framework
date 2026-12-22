@@ -810,7 +810,7 @@ public class AnnotatedTypes {
         if (!TypesUtils.isErasedSubtype(componentTM, patternTM, types)) {
             return null;
         }
-        return recordComponentType(atypeFactory, bindingPatternPath, accessor);
+        return recordComponentType(atypeFactory, bindingPatternPath, accessor, null);
     }
 
     /**
@@ -830,6 +830,25 @@ public class AnnotatedTypes {
      */
     public static @Nullable AnnotatedTypeMirror getRecordComponentType(
             AnnotatedTypeFactory atypeFactory, VariableTree bindingVariable) {
+        return getRecordComponentType(atypeFactory, bindingVariable, null);
+    }
+
+    /**
+     * Like {@link #getRecordComponentType(AnnotatedTypeFactory, VariableTree)}, but uses {@code
+     * operandType} as the type of the operand of the {@code instanceof}, or the selector of the
+     * {@code switch}, against which the outermost pattern is matched, instead of computing it.
+     *
+     * @param atypeFactory the type factory
+     * @param bindingVariable the declaration of a variable
+     * @param operandType the type of the operand of the {@code instanceof} or the selector of the
+     *     {@code switch} that contains {@code bindingVariable}, or null to compute it
+     * @return the type of the record component that {@code bindingVariable} is bound to, if the
+     *     pattern that declares it is nested in a record pattern; otherwise null
+     */
+    public static @Nullable AnnotatedTypeMirror getRecordComponentType(
+            AnnotatedTypeFactory atypeFactory,
+            VariableTree bindingVariable,
+            @Nullable AnnotatedTypeMirror operandType) {
         TreePath bindingPatternPath = bindingPatternPath(atypeFactory, bindingVariable);
         if (bindingPatternPath == null) {
             return null;
@@ -838,7 +857,7 @@ public class AnnotatedTypes {
         if (accessor == null) {
             return null;
         }
-        return recordComponentType(atypeFactory, bindingPatternPath, accessor);
+        return recordComponentType(atypeFactory, bindingPatternPath, accessor, operandType);
     }
 
     /**
@@ -916,14 +935,17 @@ public class AnnotatedTypes {
      * @param atypeFactory the type factory
      * @param nestedPatternPath the path to a pattern that is nested in a record pattern
      * @param accessor the accessor of the record component that the pattern is matched against
+     * @param operandType the type of the operand or selector that the outermost pattern is matched
+     *     against, or null to compute it
      * @return the type of the record component
      */
     private static AnnotatedTypeMirror recordComponentType(
             AnnotatedTypeFactory atypeFactory,
             TreePath nestedPatternPath,
-            ExecutableElement accessor) {
+            ExecutableElement accessor,
+            @Nullable AnnotatedTypeMirror operandType) {
         AnnotatedTypeMirror recordType =
-                recordPatternType(atypeFactory, nestedPatternPath.getParentPath());
+                recordPatternType(atypeFactory, nestedPatternPath.getParentPath(), operandType);
         return asMemberOf(atypeFactory.types, atypeFactory, recordType, accessor).getReturnType();
     }
 
@@ -936,10 +958,14 @@ public class AnnotatedTypes {
      *
      * @param atypeFactory the type factory
      * @param recordPatternPath the path to a record pattern
+     * @param operandType the type of the operand or selector that the outermost pattern is matched
+     *     against, or null to compute it
      * @return the type of the record that the record pattern deconstructs
      */
     private static AnnotatedTypeMirror recordPatternType(
-            AnnotatedTypeFactory atypeFactory, TreePath recordPatternPath) {
+            AnnotatedTypeFactory atypeFactory,
+            TreePath recordPatternPath,
+            @Nullable AnnotatedTypeMirror operandType) {
         Tree recordPattern = recordPatternPath.getLeaf();
         Tree deconstructor = DeconstructionPatternUtils.getDeconstructor(recordPattern);
         AnnotatedTypeMirror writtenType = atypeFactory.getAnnotatedTypeFromTypeTree(deconstructor);
@@ -951,7 +977,7 @@ public class AnnotatedTypes {
                         .isEmpty()) {
             return writtenType;
         }
-        AnnotatedTypeMirror matchedType = matchedType(atypeFactory, recordPatternPath);
+        AnnotatedTypeMirror matchedType = matchedType(atypeFactory, recordPatternPath, operandType);
         if (matchedType == null) {
             return writtenType;
         }
@@ -1040,29 +1066,38 @@ public class AnnotatedTypes {
      *
      * @param atypeFactory the type factory
      * @param patternPath the path to a pattern
+     * @param operandType the type of the operand or selector that the outermost pattern is matched
+     *     against, or null to compute it
      * @return the type of the value that the pattern is matched against, or null
      */
     private static @Nullable AnnotatedTypeMirror matchedType(
-            AnnotatedTypeFactory atypeFactory, TreePath patternPath) {
+            AnnotatedTypeFactory atypeFactory,
+            TreePath patternPath,
+            @Nullable AnnotatedTypeMirror operandType) {
         TreePath parentPath = patternPath.getParentPath();
         if (parentPath == null) {
             return null;
         }
         Tree parent = parentPath.getLeaf();
         if (parent instanceof InstanceOfTree) {
-            return atypeFactory.getAnnotatedType(((InstanceOfTree) parent).getExpression());
+            return operandType != null
+                    ? operandType
+                    : atypeFactory.getAnnotatedType(((InstanceOfTree) parent).getExpression());
         }
         if (TreeUtils.isDeconstructionPatternTree(parent)) {
             ExecutableElement accessor = recordComponentAccessor(patternPath);
             return accessor == null
                     ? null
-                    : recordComponentType(atypeFactory, patternPath, accessor);
+                    : recordComponentType(atypeFactory, patternPath, accessor, operandType);
         }
         if (PatternCaseLabelUtils.isPatternCaseLabelTree(parent)) {
             TreePath casePath = parentPath.getParentPath();
             TreePath switchPath = casePath == null ? null : casePath.getParentPath();
             if (switchPath == null) {
                 return null;
+            }
+            if (operandType != null) {
+                return operandType;
             }
             Tree switchTree = switchPath.getLeaf();
             if (switchTree instanceof SwitchTree) {
