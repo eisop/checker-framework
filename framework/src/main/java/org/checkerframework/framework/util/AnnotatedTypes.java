@@ -57,6 +57,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -1233,8 +1234,8 @@ public class AnnotatedTypes {
 
     /**
      * Returns true if {@code type1} and {@code type2}, which have the same Java type, are equal
-     * except perhaps for their primary qualifiers: they are declared types with equal type
-     * arguments or array types with equal component types.
+     * except perhaps for their primary qualifiers: they are declared types with equal enclosing
+     * types and equal type arguments, or array types with equal component types.
      *
      * @param type1 a type
      * @param type2 a type with the same Java type as {@code type1}
@@ -1243,9 +1244,10 @@ public class AnnotatedTypes {
     private static boolean haveEqualComponents(
             AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
         if (type1.getKind() == TypeKind.DECLARED && type2.getKind() == TypeKind.DECLARED) {
-            return ((AnnotatedDeclaredType) type1)
-                    .getTypeArguments()
-                    .equals(((AnnotatedDeclaredType) type2).getTypeArguments());
+            AnnotatedDeclaredType declared1 = (AnnotatedDeclaredType) type1;
+            AnnotatedDeclaredType declared2 = (AnnotatedDeclaredType) type2;
+            return Objects.equals(declared1.getEnclosingType(), declared2.getEnclosingType())
+                    && declared1.getTypeArguments().equals(declared2.getTypeArguments());
         }
         if (type1.getKind() == TypeKind.ARRAY && type2.getKind() == TypeKind.ARRAY) {
             return ((AnnotatedArrayType) type1)

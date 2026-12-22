@@ -233,4 +233,33 @@ class EisopIssue3003 {
             v.length();
         }
     }
+
+    static class Outer<T extends @Nullable Object> {
+        class Inner {
+            T get() {
+                throw new AssertionError();
+            }
+        }
+    }
+
+    // The bounds differ in the qualifiers of their enclosing types, so javac's type is kept.
+    static <
+                    U extends
+                            IA<? extends Outer<? extends @Nullable String>.Inner>
+                                    & IB<? extends Outer<? extends @NonNull String>.Inner>>
+            void enclosingNonNullSecond(U u) {
+        if (u instanceof Duo(var v)) {
+            v.get().length();
+        }
+    }
+
+    static <
+                    U extends
+                            IB<? extends Outer<? extends @NonNull String>.Inner>
+                                    & IA<? extends Outer<? extends @Nullable String>.Inner>>
+            void enclosingNonNullFirst(U u) {
+        if (u instanceof Duo(var v)) {
+            v.get().length();
+        }
+    }
 }
