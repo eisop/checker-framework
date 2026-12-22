@@ -16,7 +16,10 @@ class EisopIssue3002 {
     }
 
     void t() {
-        // The list may be a List<@NonNull Object>, to which null must not be added.
+        // This is a regression test for a crash. The call must be rejected, because the list may
+        // be a List<@NonNull Object>, to which null must not be added. The error is reported for
+        // `sup()` rather than for `null` because the checker infers a different type argument
+        // than javac, which is #3004; with a non-null argument, that gives a false positive.
         // :: error: (argument.type.incompatible)
         lsetOr(sup(), null);
     }

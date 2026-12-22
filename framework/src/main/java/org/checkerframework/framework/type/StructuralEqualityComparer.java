@@ -60,9 +60,22 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         this.visitHistory = typeargVisitHistory;
     }
 
+    /**
+     * Returns false if exactly one of the types is the null type, and throws an exception for any
+     * other combination of kinds that is not specifically handled.
+     *
+     * @param type1 the first type
+     * @param type2 the second type
+     * @param p unused
+     * @return false if exactly one of the types is the null type
+     */
     @Override
     public Boolean defaultAction(AnnotatedTypeMirror type1, AnnotatedTypeMirror type2, Void p) {
-
+        // The null type is the lower bound of a type variable or wildcard without one, and differs
+        // from any other type.
+        if ((type1.getKind() == TypeKind.NULL) != (type2.getKind() == TypeKind.NULL)) {
+            return false;
+        }
         return super.defaultAction(type1, type2, p);
     }
 
@@ -83,7 +96,9 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
     /**
      * Returns true if type1 and type2 are structurally equivalent. The two types must be of the
      * same kind, except that a declared type may be compared with the primitive type it boxes and
-     * with a captured type variable; any other combination of kinds is a bug.
+     * with a captured type variable, and that the null type, which is the lower bound of a type
+     * variable or wildcard without one, differs from a type of any other kind. Two null types are
+     * equal if their qualifiers are. Any other combination of kinds is a bug.
      *
      * @param type1 the first AnnotatedTypeMirror to compare
      * @param type2 the second AnnotatedTypeMirror to compare
@@ -96,11 +111,6 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         }
         assert currentTop != null;
         if (type1 == null || type2 == null) {
-            return false;
-        }
-        // The null type is the lower bound of a type variable or wildcard without one, and differs
-        // from any other type, such as the lower bound of a captured `? super` wildcard.
-        if ((type1.getKind() == TypeKind.NULL) != (type2.getKind() == TypeKind.NULL)) {
             return false;
         }
         return AtmCombo.accept(type1, type2, null, this);
@@ -379,7 +389,7 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
      * </ul>
      *
      * A lower bound that is the null type, which means no lower bound, differs from any other lower
-     * bound.
+     * bound (see {@code areEqual}).
      *
      * <p>Note: Primary annotations will be taken into account when the bounds are retrieved
      *
@@ -430,8 +440,8 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
      *   <li>Their bounds are equal
      * </ul>
      *
-     * A lower bound that is the null type, which means no lower bound, differs from any other lower
-     * bound.
+     * <p>A lower bound that is the null type, which means no lower bound, differs from any other
+     * lower bound (see {@code areEqual}).
      *
      * <p>Note: Primary annotations will be taken into account when the bounds are retrieved
      */
