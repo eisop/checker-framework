@@ -1013,8 +1013,8 @@ public class AnnotatedTypes {
      * @param matchedType the type of the value that a record pattern for {@code recordElt} is
      *     matched against
      * @param javacType the type of the record with the type arguments that javac inferred
-     * @return the type of the record with inferred type arguments, or null if the supertype
-     *     determines none of them
+     * @return the type of the record with inferred type arguments, or null if {@code matchedType}
+     *     is not a parameterized supertype of the record or determines none of its type arguments
      */
     private static @Nullable AnnotatedTypeMirror recordTypeFromSupertype(
             AnnotatedTypeFactory atypeFactory,
@@ -1075,7 +1075,7 @@ public class AnnotatedTypes {
                     continue;
                 }
             }
-            mapping.put((TypeVariable) typeVar.asElement().asType(), matchedArg);
+            mapping.put((TypeVariable) typeParams.get(paramIndex).asType(), matchedArg);
         }
         if (mapping.isEmpty()) {
             return null;
