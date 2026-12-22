@@ -999,8 +999,9 @@ public class AnnotatedTypes {
     /**
      * Returns the type of a generic record that a record pattern without type arguments
      * deconstructs, if {@code matchedType}, the type of the value that the pattern is matched
-     * against, is a parameterized supertype of the record; otherwise, or if it does not change
-     * {@code javacType}, returns null.
+     * against, is a parameterized supertype of the record, or a type variable, wildcard or
+     * intersection type whose upper bound or one of whose bounds is one; otherwise, or if it does
+     * not change {@code javacType}, returns null.
      *
      * <p>The result has the Java type that javac inferred, {@code javacType}, whose type arguments
      * have defaulted qualifiers. The qualifiers of a type argument are taken from {@code
@@ -1023,6 +1024,38 @@ public class AnnotatedTypes {
             TypeElement recordElt,
             AnnotatedTypeMirror matchedType,
             AnnotatedTypeMirror javacType) {
+        // A value of a type variable or wildcard type is a value of its upper bound, and a value of
+        // an intersection type is a value of each of its bounds.
+        while (true) {
+            if (matchedType.getKind() == TypeKind.TYPEVAR) {
+                matchedType = ((AnnotatedTypeVariable) matchedType).getUpperBound();
+            } else if (matchedType.getKind() == TypeKind.WILDCARD) {
+                matchedType = ((AnnotatedWildcardType) matchedType).getExtendsBound();
+            } else if (matchedType.getKind() == TypeKind.INTERSECTION) {
+                AnnotatedTypeMirror recordSuper = null;
+                for (AnnotatedTypeMirror bound :
+                        ((AnnotatedIntersectionType) matchedType).getBounds()) {
+                    // Use the most specific bound that is a supertype of the record.
+                    if (TypesUtils.isErasedSubtype(
+                                    recordElt.asType(),
+                                    bound.getUnderlyingType(),
+                                    atypeFactory.types)
+                            && (recordSuper == null
+                                    || TypesUtils.isErasedSubtype(
+                                            bound.getUnderlyingType(),
+                                            recordSuper.getUnderlyingType(),
+                                            atypeFactory.types))) {
+                        recordSuper = bound;
+                    }
+                }
+                if (recordSuper == null) {
+                    return null;
+                }
+                matchedType = recordSuper;
+            } else {
+                break;
+            }
+        }
         if (matchedType.getKind() != TypeKind.DECLARED
                 || javacType.getKind() != TypeKind.DECLARED
                 || ((AnnotatedDeclaredType) matchedType).isUnderlyingTypeRaw()

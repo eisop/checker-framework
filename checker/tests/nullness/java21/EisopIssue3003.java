@@ -48,6 +48,34 @@ class EisopIssue3003 {
         }
     }
 
+    // The inner pattern is matched against the capture of a wildcard.
+    static void nullableNestedWildcard(L<? extends S<@Nullable String>> l) {
+        if (l instanceof L(L(var v))) {
+            // :: error: (dereference.of.nullable)
+            v.length();
+        }
+    }
+
+    static <U extends S<@Nullable String>> void nullableTypeVariable(U s) {
+        if (s instanceof L(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.length();
+        }
+    }
+
+    static <U extends Object & S<@Nullable String>> void nullableIntersection(U s) {
+        if (s instanceof L(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.length();
+        }
+    }
+
+    static <U extends S<String>> void nonNullTypeVariable(U s) {
+        if (s instanceof L(var v)) {
+            v.length();
+        }
+    }
+
     static void nullableWildcard(S<? extends @Nullable String> s) {
         if (s instanceof L(var v)) {
             // :: error: (dereference.of.nullable)
