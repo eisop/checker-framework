@@ -689,8 +689,10 @@ method `holder`, invalidates what is known about the other.  A contract of a met
 `this` and its calls dispatch dynamically: it refines `this.m()`, not `super.m()`.  If the class
 declares a method named `m`, which `this.m()` could select instead, such a contract of a method
 called through `super` is not applied, and a dependent type annotation such as `@KeyFor("m()")` or
-`@IndexFor("m()")` cannot be expressed at the call: the result guarantees nothing, and a parameter
-with such an annotation accepts no argument.
+`@IndexFor("m()")` cannot be expressed at the call: the result guarantees nothing, and every other
+annotation with such an expression, of a parameter, a type argument, or an array component, is
+reported as `expression.unparsable.type.invalid` at the call.  The same holds for a field accessed
+through `super`, except for the primary annotation of a field that is only read.
 
 The checkers no longer crash with a `StackOverflowError` when they compare wildcard type arguments
 such as `Box<? extends Pair<? extends B, ? extends I>>`, where `Pair` is declared as
@@ -800,10 +802,14 @@ method or the class is final and declares no method of that name, and `syntactic
 `equals` for these receivers.  Viewpoint adaptation to a receiver `super` keeps `super` for a field
 access and for a call of a final or private method; another method call gets the `this` of the class
 in which `super` is used as its receiver, or becomes an `Unknown` if that class or one of its
-interfaces declares a method of the same name.  `DependentTypesHelper` turns a viewpoint-adapted
-expression that contains an `Unknown` into an error instead of writing the `Unknown` into the
-annotation, and replaces a primary annotation of the result of a method or constructor invocation
-that contains an error by the top qualifier.
+interfaces declares a method of the same name.  Such an `Unknown` prints as `?`; new method
+`Unknown.hasOriginalExpression` returns false for it.  `DependentTypesHelper` turns a
+viewpoint-adapted expression that contains such an `Unknown` into an error instead of writing it
+into the annotation, and replaces a primary annotation of the result of a method or constructor
+invocation that contains that error by the top qualifier.  New method
+`DependentTypesHelper.checkTypeForInexpressibleExpressions`, which `BaseTypeVisitor` calls for
+each method invocation, constructor invocation, and field access, reports every other annotation
+that contains that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

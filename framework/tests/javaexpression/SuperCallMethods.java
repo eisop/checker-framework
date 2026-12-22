@@ -2,7 +2,8 @@
 // declaration. A call of a final method keeps `super`, which selects that method; a call of another
 // method dispatches dynamically, so it is written with `this` unless the class declares a method
 // of the same name, which `this` could select instead. Then the annotation cannot be expressed at
-// the call: the result guarantees nothing, and a parameter accepts no argument.
+// the call: the result guarantees nothing, and a requirement of a parameter or of a type argument
+// is reported.
 
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.framework.testchecker.javaexpression.qual.FlowExp;
@@ -123,17 +124,20 @@ public class SuperCallMethods {
 
         void test() {
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.sink(super.source());
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.sinkA(super.source());
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.nestedSink(super.nestedSource());
         }
 
-        // A type argument of the result is not replaced by the top qualifier: the list requires
-        // its elements to have the type that cannot be expressed here.
+        // A type argument of the result is a requirement of the list, which is reported.
         void addToList(@FlowExp("a(\"x\")") Object o) {
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.list().add(o);
         }
     }

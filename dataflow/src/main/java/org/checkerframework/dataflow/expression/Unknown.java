@@ -57,6 +57,17 @@ public class Unknown extends JavaExpression {
         this(node.getType(), node.toString());
     }
 
+    /**
+     * Returns true if this was created from an expression, whose string representation {@link
+     * #toString} returns. Otherwise, this stands for an expression that cannot be written, and
+     * {@link #toString} returns "?".
+     *
+     * @return true if this was created from an expression
+     */
+    public boolean hasOriginalExpression() {
+        return !originalExpression.equals("?");
+    }
+
     @Override
     public boolean equals(@Nullable Object obj) {
         return obj == this;

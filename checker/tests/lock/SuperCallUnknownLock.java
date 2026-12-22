@@ -43,8 +43,10 @@ public class SuperCallUnknownLock {
 
         void test() {
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.sink(super.source());
             // :: error: (argument.type.incompatible)
+            // :: error: (expression.unparsable.type.invalid)
             super.sinkA(super.source());
         }
     }
