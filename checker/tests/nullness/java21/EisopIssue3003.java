@@ -152,4 +152,28 @@ class EisopIssue3003 {
             v.toString();
         }
     }
+
+    // The bound of the wildcard is a type variable that may be nullable.
+    static <U extends @Nullable Object> void typeVariableBound(Q<? extends U> q) {
+        if (q instanceof Wrap(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.toString();
+        }
+    }
+
+    record Wrap<T extends @Nullable Object>(T v) implements Q<T> {}
+
+    sealed interface Opt<T extends @Nullable Object> permits Some, None {}
+
+    record Some<T extends Object>(T v) implements Opt<T> {}
+
+    record None<T extends @Nullable Object>() implements Opt<T> {}
+
+    // No Some is an Opt<@Nullable String>, so v is non-null.
+    static int outsideBound(Opt<@Nullable String> o) {
+        return switch (o) {
+            case Some(var v) -> v.length();
+            case None() -> 0;
+        };
+    }
 }

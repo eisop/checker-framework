@@ -1057,7 +1057,11 @@ public class AnnotatedTypes {
                 continue;
             }
             AnnotatedTypeMirror arg =
-                    qualifiedTypeArgument(atypeFactory, resultArgs.get(p), constraints);
+                    qualifiedTypeArgument(
+                            atypeFactory,
+                            resultArgs.get(p),
+                            constraints,
+                            ((AnnotatedTypeVariable) declArgs.get(p)).getUpperBound());
             if (arg != null) {
                 resultArgs.set(p, arg);
                 changed = true;
@@ -1067,7 +1071,6 @@ public class AnnotatedTypes {
             return null;
         }
         result.setTypeArguments(resultArgs);
-        result.replaceAnnotations(matched.getAnnotations());
         return result;
     }
 
@@ -1078,15 +1081,20 @@ public class AnnotatedTypes {
      * null if they cannot be combined.
      *
      * <ul>
-     *   <li>If no constraint stands for a wildcard, they must all be equal and have the Java type
-     *       of {@code javacArg}; the result is that constraint.
-     *   <li>If every constraint is a wildcard without a lower bound or the capture of one, {@code
-     *       javacArg} is such a wildcard, and their upper bounds have the same Java type and differ
-     *       at most in their primary qualifiers (see {@link #haveEqualComponents}), the result is
-     *       {@code javacArg} with that upper bound and the greatest lower bound of those primary
-     *       qualifiers: the type argument of the record is within all of them, independently of the
-     *       order of the constraints. Capture conversion of the result applies the bound of the
-     *       type parameter.
+     *   <li>If no constraint stands for a wildcard, they must all be equal, have the Java type of
+     *       {@code javacArg}, and have primary qualifiers within those of {@code paramBound}; the
+     *       result is that constraint. A constraint outside the bound, as {@code @Nullable String}
+     *       for {@code record Some<T extends Object>(T v) implements Opt<T>}, can only be matched
+     *       by a value that is not a {@code Some}, so javac's type is kept.
+     *   <li>If every constraint is a wildcard without a lower bound or the capture of one, and
+     *       {@code javacArg} is such a wildcard, and their upper bounds have the Java type of the
+     *       upper bound of {@code javacArg}, the result is {@code javacArg} with the upper bound of
+     *       the constraints. If that bound is a declared or array type, the upper bounds may differ
+     *       in their primary qualifiers (see {@link #haveEqualComponents}), and the result has
+     *       their greatest lower bound: the type argument of the record is within all of them,
+     *       independently of the order of the constraints. Otherwise, as for a type variable {@code
+     *       U} in {@code ? extends U}, the upper bounds must be equal. Capture conversion of the
+     *       result applies the bound of the type parameter.
      * </ul>
      *
      * In any other case, as for a wildcard {@code ? extends CharSequence} and a type parameter with
@@ -1097,13 +1105,16 @@ public class AnnotatedTypes {
      * @param javacArg the type argument that javac inferred
      * @param constraints the type arguments of the matched type that correspond to the type
      *     parameter; not empty
+     * @param paramBound the upper bound of the type parameter of the record
      * @return {@code javacArg} with qualifiers from {@code constraints}, or null
      */
     private static @Nullable AnnotatedTypeMirror qualifiedTypeArgument(
             AnnotatedTypeFactory atypeFactory,
             AnnotatedTypeMirror javacArg,
-            List<AnnotatedTypeMirror> constraints) {
+            List<AnnotatedTypeMirror> constraints,
+            AnnotatedTypeMirror paramBound) {
         Types types = atypeFactory.types;
+        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
         AnnotatedTypeMirror first = constraints.get(0);
         if (wildcardUpperBound(first) == null) {
             for (AnnotatedTypeMirror constraint : constraints) {
@@ -1111,9 +1122,23 @@ public class AnnotatedTypes {
                     return null;
                 }
             }
-            return types.isSameType(first.getUnderlyingType(), javacArg.getUnderlyingType())
-                    ? first.deepCopy()
-                    : null;
+            if (!types.isSameType(first.getUnderlyingType(), javacArg.getUnderlyingType())) {
+                return null;
+            }
+            for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+                AnnotationMirror anno = first.getEffectiveAnnotationInHierarchy(top);
+                AnnotationMirror boundAnno = paramBound.getEffectiveAnnotationInHierarchy(top);
+                if (anno == null
+                        || boundAnno == null
+                        || !qualHierarchy.isSubtypeShallow(
+                                anno,
+                                first.getUnderlyingType(),
+                                boundAnno,
+                                paramBound.getUnderlyingType())) {
+                    return null;
+                }
+            }
+            return first.deepCopy();
         }
         AnnotatedTypeMirror javacBound = wildcardUpperBound(javacArg);
         if (javacArg.getKind() != TypeKind.WILDCARD || javacBound == null) {
@@ -1129,7 +1154,17 @@ public class AnnotatedTypes {
             }
             bounds.add(bound);
         }
-        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+        AnnotatedWildcardType result = (AnnotatedWildcardType) javacArg.deepCopy();
+        TypeKind boundKind = bounds.get(0).getKind();
+        if (boundKind != TypeKind.DECLARED && boundKind != TypeKind.ARRAY) {
+            for (AnnotatedTypeMirror bound : bounds) {
+                if (!bound.equals(bounds.get(0))) {
+                    return null;
+                }
+            }
+            result.setExtendsBound(bounds.get(0).deepCopy());
+            return result;
+        }
         TypeMirror boundType = javacBound.getUnderlyingType();
         AnnotationMirrorSet annos = new AnnotationMirrorSet();
         for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
@@ -1146,6 +1181,7 @@ public class AnnotatedTypes {
                                         anno, boundType, boundAnno, boundType);
             }
             if (anno == null) {
+                // Not reached: bounds is not empty.
                 return null;
             }
             annos.add(anno);
@@ -1157,7 +1193,6 @@ public class AnnotatedTypes {
                 return null;
             }
         }
-        AnnotatedWildcardType result = (AnnotatedWildcardType) javacArg.deepCopy();
         result.setExtendsBound(resultBound);
         return result;
     }

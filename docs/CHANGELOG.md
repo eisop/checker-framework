@@ -794,8 +794,8 @@ inferred from both a `? super` wildcard and `null`.
 
 A generic record pattern without type arguments, as `L(var v)`, that is matched against a value
 whose type is a parameterized supertype of the record, as `S<@Nullable String>` for
-`record L<T>(T v) implements S<T>`, gets its type arguments from that supertype, as javac infers
-them. Previously the checkers used the type arguments that javac infers, with defaulted
+`record L<T>(T v) implements S<T>`, gets the qualifiers of its type arguments from that supertype.
+Previously the checkers used the type arguments that javac infers, with defaulted
 annotations, and could miss errors for the pattern variables.
 
 ### Implementation details
