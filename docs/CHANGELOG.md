@@ -689,6 +689,15 @@ An invalid type argument in the class instance creation of an anonymous class, a
 `new G<@Tainted String>() {}`, and conflicting annotations on it, as in
 `new @Tainted @Untainted I() {}`, are reported once rather than twice.
 
+A variable declared using `var` without an initializer has the type arguments of the type that it is
+computed from, like a `var` variable with an initializer: the element type of the expression of an
+enhanced for loop, as in `for (var x : list)`, or the type of the record component that a pattern
+variable is bound to, as in `o instanceof Box(var x)`. Previously the type arguments were defaulted,
+which caused false positives and false negatives. As for a `var` variable with an initializer, the
+type arguments include the dataflow refinements of the expression, as the dataflow analysis computes
+them the first time it analyzes the expression. Where a later pass over a loop weakens the type of
+the expression, the error is reported at the loop or at the pattern variable.
+
 The checkers no longer lose the type arguments in the supertypes of a class that javac reads from
 the source path when `-implicit:none` is given, such as a superclass and the classes nested in it.
 For a class `Sub<E> extends Base<E>`, where `Base<E> implements Iterable<E>` is read from the source
@@ -743,6 +752,25 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+When an annotation processor that runs before a checker, such as Lombok, claims all annotations of
+the first round of annotation processing, javac first runs the checker in a later round. On JDK 9
+and later, the checker now also checks the classes and packages declared in the source files given
+to javac, which are the root elements of the first round; previously it reported nothing for them.
+This applies to a subclass of `AbstractTypeProcessor` that supports `"*"`, as every checker does; a
+processor that supports only some annotations still processes only the root elements of the rounds
+in which javac calls it.
+
+The type of a local variable or resource variable declared using `var` is the type of its
+initializer, with dataflow refinements, as the dataflow analysis computes it the first time it
+analyzes the initializer; later requests for the type of the variable get the same type. The type
+depended on when it was first requested and on whether types were cached, so diagnostics differed
+between the default mode and `-AatfDoNotCache`, and with caching, `null` could be passed where an
+alias of a box of non-null elements, returned by a method with a `@PolyNull` signature, was
+expected. The initializer is now checked against the type of the variable, as for a declaration with
+an explicit type: where a later pass over a loop weakens the type of the initializer, the error is
+reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
+the refinements of the result expressions.
+
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
 variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
 the key type of the receiver of `keySet` is now taken from the key type of the receiver viewed as a
@@ -762,6 +790,15 @@ inherited member, or to a member of an enclosing class, the `this` that the cont
 gives it.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
+
+`CFAbstractTransfer.visitMarker` gives a `MarkerNode` no value. For the marker at the start of a
+resource declaration in a `try`-with-resources statement, it computed the type of the resource
+variable before the initializer was analyzed.
+
+The operands of a `SwitchExpressionNode` are the nodes of the result expressions and the synthetic
+variable to which they are assigned, and its constructor takes the nodes of the result expressions.
+The value of a switch expression is the more specific of the value of that variable and its type,
+which the type factory computes with the values of the result expressions.
 
 A new overload of `ViewpointAdaptJavaExpression.viewpointAdapt` takes the class whose member's
 declaration the adapted expression belongs to, so that the `this` of a class that encloses it is
@@ -847,9 +884,12 @@ given range for such a type.
 ### Closed issues
 
 eisop#2292
+eisop#2310
+eisop#2318
 eisop#2390
 eisop#2392
 eisop#2393
+eisop#2394
 eisop#2395
 eisop#2396
 eisop#2397
@@ -858,6 +898,7 @@ eisop#2420
 eisop#2446
 eisop#2524
 eisop#2555
+eisop#2635
 eisop#2691
 eisop#2692
 eisop#2693
@@ -908,6 +949,7 @@ eisop#2816
 eisop#2817
 eisop#2818
 eisop#2820
+eisop#2821
 eisop#2822
 eisop#2823
 eisop#2826
@@ -917,6 +959,7 @@ eisop#2830
 eisop#2833
 eisop#2835
 eisop#2837
+eisop#2844
 eisop#2849
 eisop#2852
 eisop#2853
@@ -957,6 +1000,7 @@ eisop#2984
 eisop#2988
 eisop#3015
 eisop#3017
+eisop#3023
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
@@ -1740,15 +1784,15 @@ eisop#2081, eisop#2083, eisop#2084, eisop#2086, eisop#2089, eisop#2091, eisop#20
 eisop#2100, eisop#2104, eisop#2105, eisop#2106, eisop#2107, eisop#2114, eisop#2115, eisop#2135,
 eisop#2140, eisop#2146, eisop#2155, eisop#2156, eisop#2158, eisop#2159, eisop#2160, eisop#2163,
 eisop#2164, eisop#2179, eisop#2187, eisop#2224, eisop#2258, eisop#2259, eisop#2260, eisop#2261,
-eisop#2266, eisop#2267, eisop#2271, eisop#2287, eisop#2288, eisop#2290, eisop#2323, eisop#2324,
-eisop#2326, eisop#2329, eisop#2330, eisop#2332, eisop#2334, eisop#2335, eisop#2336, eisop#2337,
-eisop#2343, eisop#2344, eisop#2348, eisop#2349, eisop#2354, eisop#2355, eisop#2356, eisop#2357,
-eisop#2358, eisop#2366, eisop#2372, eisop#2389, eisop#2391, eisop#2404, eisop#2411, eisop#2418,
-eisop#2461, eisop#2478, eisop#2479, eisop#2485, eisop#2490, eisop#2491, eisop#2499, eisop#2574,
-eisop#2582, eisop#2590, eisop#2591, eisop#2592, eisop#2593, eisop#2594, eisop#2601, eisop#2602,
-eisop#2603, eisop#2612, eisop#2623, eisop#2625, eisop#2633, eisop#2640, eisop#2641, eisop#2642,
-eisop#2651, eisop#2655, eisop#2662, typetools#399, typetools#602, typetools#2816, typetools#3203,
-typetools#6291, typetools#8055.
+eisop#2266, eisop#2267, eisop#2271, eisop#2287, eisop#2288, eisop#2290, eisop#2294, eisop#2323,
+eisop#2324, eisop#2326, eisop#2329, eisop#2330, eisop#2332, eisop#2334, eisop#2335, eisop#2336,
+eisop#2337, eisop#2343, eisop#2344, eisop#2348, eisop#2349, eisop#2354, eisop#2355, eisop#2356,
+eisop#2357, eisop#2358, eisop#2366, eisop#2372, eisop#2389, eisop#2391, eisop#2404, eisop#2411,
+eisop#2418, eisop#2461, eisop#2478, eisop#2479, eisop#2485, eisop#2490, eisop#2491, eisop#2499,
+eisop#2574, eisop#2582, eisop#2590, eisop#2591, eisop#2592, eisop#2593, eisop#2594, eisop#2601,
+eisop#2602, eisop#2603, eisop#2612, eisop#2623, eisop#2625, eisop#2633, eisop#2640, eisop#2641,
+eisop#2642, eisop#2651, eisop#2655, eisop#2662, typetools#399, typetools#602, typetools#2816,
+typetools#3203, typetools#6291, typetools#8055.
 
 ## Version 3.55.1 (2026-04-03)
 
