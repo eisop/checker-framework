@@ -112,10 +112,8 @@ public class FieldAccess extends JavaExpression {
             return true;
         }
 
-        return (fa.getReceiver() instanceof SuperReference
-                        || fa.getReceiver() instanceof ThisReference)
-                && (this.getReceiver() instanceof SuperReference
-                        || this.getReceiver() instanceof ThisReference);
+        // `super.f` is `this.f` in the same class.
+        return SuperReference.isSuperAndThisOfSameClass(fa.getReceiver(), getReceiver());
     }
 
     /** Cache the hashCode. Recomputed if zero. */
@@ -140,7 +138,9 @@ public class FieldAccess extends JavaExpression {
             return false;
         }
         FieldAccess other = (FieldAccess) je;
-        return this.receiver.syntacticEquals(other.receiver) && this.field.equals(other.field);
+        return (this.receiver.syntacticEquals(other.receiver)
+                        || SuperReference.isSuperAndThisOfSameClass(this.receiver, other.receiver))
+                && this.field.equals(other.field);
     }
 
     @Override
