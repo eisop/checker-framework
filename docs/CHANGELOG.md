@@ -817,7 +817,8 @@ the field `f` in every pass, was not an error in a loop in which `f` becomes nul
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
 variable bounded by a map, such as `<M extends HashMap<T, Integer>>`.  The `@KeyFor` annotation of
 the key type of `m` is now added to the element type of the result also if one of them is not the
-first type argument.  Previously, for `class StrMap<V> extends HashMap<String, V>`, the keys of a
+first type argument, unless a class passes its type parameter to its supertype with another
+`@KeyFor` annotation, as in `class C<K, V> extends HashMap<@KeyFor("C.map") K, V>`.  Previously, for `class StrMap<V> extends HashMap<String, V>`, the keys of a
 `StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()` was
 accepted for such a key.
 

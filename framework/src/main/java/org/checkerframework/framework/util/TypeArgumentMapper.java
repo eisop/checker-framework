@@ -60,6 +60,11 @@ import javax.lang.model.util.Types;
  * <pre>{@code
  * Map() // there are no type argument relationships between the two types
  * }</pre>
+ *
+ * The mapping is structural: it ignores annotations. A type parameter in the subtype can map to one
+ * in the supertype although an {@code extends} or {@code implements} clause annotates it, as in
+ * {@code class NullableList<T> extends ArrayList<@Nullable T>}. The qualifier of the type argument
+ * of the subtype is then not that of the type argument of the supertype.
  */
 public class TypeArgumentMapper {
 

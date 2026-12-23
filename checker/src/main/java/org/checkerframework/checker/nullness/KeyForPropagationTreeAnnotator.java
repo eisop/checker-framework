@@ -15,8 +15,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
-import org.checkerframework.framework.util.TypeArgumentMapper;
-import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -164,9 +162,11 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
      * Map}, where {@code class StrMap<V, K> extends HashMap<K, V>}, this is {@code @B String}. For
      * a type variable, a wildcard, or an intersection type, this uses its upper bounds.
      *
-     * <p>This does not use {@code AnnotatedTypes.asSuper}, which also returns a type argument that
-     * is written in the {@code extends} clause of a class. An expression in its {@code @KeyFor}
-     * annotation, such as {@code this.f}, is not viewpoint-adapted to the use of the class.
+     * <p>The result is null if a class passes another type, or passes its type parameter with a
+     * {@code @KeyFor} qualifier; see {@link KeyForPropagator#forwardedTypeParameters}. The type
+     * argument that such a class writes in its {@code extends} clause is not used instead: an
+     * expression in its {@code @KeyFor} annotation, such as {@code this.f}, is not
+     * viewpoint-adapted to the use of the class.
      *
      * @param type a type
      * @param superElement a generic class or interface
@@ -197,14 +197,10 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
                 }
                 TypeElement typeElement =
                         (TypeElement) declaredType.getUnderlyingType().asElement();
-                for (Pair<Integer, Integer> indices :
-                        TypeArgumentMapper.mapTypeArgumentIndices(
-                                typeElement, superElement, atypeFactory.types)) {
-                    if (indices.second == 0) {
-                        return typeArgs.get(indices.first);
-                    }
-                }
-                return null;
+                int[] forwarded =
+                        keyForPropagator.forwardedTypeParameters(
+                                typeElement, superElement, atypeFactory);
+                return forwarded[0] == -1 ? null : typeArgs.get(forwarded[0]);
             default:
                 return null;
         }

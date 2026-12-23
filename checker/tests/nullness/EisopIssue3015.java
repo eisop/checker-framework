@@ -4,11 +4,15 @@
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.checker.nullness.qual.KeyForBottom;
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.checker.nullness.qual.UnknownKeyFor;
 
 import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -129,5 +133,129 @@ public class EisopIssue3015<T> {
         for (Object k : m.keySet()) {
             k.toString();
         }
+    }
+}
+
+// A class can pass its type parameter to its supertype with another `@KeyFor` annotation. Then the
+// annotation of the type argument says nothing about the keys of the map or the elements of the
+// set.
+class EisopIssue3015Qualifiers {
+    static final Map<String, Integer> real = new HashMap<>();
+    static final Map<String, Integer> fake = new HashMap<>();
+
+    // The keys are keys of `real`, whatever the type argument is.
+    static class RealMap<V, @KeyForBottom K>
+            extends HashMap<@KeyFor("EisopIssue3015Qualifiers.real") K, V> {}
+
+    static class RealSubMap<@KeyForBottom K, V> extends RealMap<V, K> {}
+
+    interface RealInterface<V, @KeyForBottom K>
+            extends Map<@KeyFor("EisopIssue3015Qualifiers.real") K, V> {}
+
+    abstract static class RealImpl<V, @KeyForBottom K> implements RealInterface<V, K> {}
+
+    void overridden(RealMap<Integer, @KeyFor("EisopIssue3015Qualifiers.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void overriddenInSuperclass(
+            RealSubMap<@KeyFor("EisopIssue3015Qualifiers.fake") String, Integer> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void overriddenInInterface(
+            RealImpl<Integer, @KeyFor("EisopIssue3015Qualifiers.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    // The same hierarchy as RealSubMap, without a `@KeyFor` annotation.
+    static class PlainMap<V, @KeyForBottom K> extends HashMap<K, V> {}
+
+    static class PlainSubMap<@KeyForBottom K, V> extends PlainMap<V, K> {}
+
+    void forwarded(PlainSubMap<@KeyFor("EisopIssue3015Qualifiers.fake") String, Integer> m) {
+        for (String k : m.keySet()) {
+            fake.get(k).toString();
+        }
+    }
+
+    // An annotation in another hierarchy does not matter.
+    static class NonNullMap<V, @KeyForBottom K> extends HashMap<@NonNull K, V> {}
+
+    void otherHierarchy(NonNullMap<Integer, @KeyFor("EisopIssue3015Qualifiers.fake") String> m) {
+        for (String k : m.keySet()) {
+            fake.get(k).toString();
+        }
+    }
+
+    // The elements are keys of `real`, but the tag need not be one.
+    static class RealSet<@KeyForBottom E>
+            extends HashSet<@KeyFor("EisopIssue3015Qualifiers.real") E> {
+        E tag;
+
+        RealSet(E tag) {
+            this.tag = tag;
+        }
+    }
+
+    abstract static class RealSetMap<@KeyForBottom K, V> extends HashMap<K, V> {
+        @Override
+        // :: error: (override.return.invalid)
+        public abstract RealSet<@UnknownKeyFor K> keySet();
+    }
+
+    void overriddenResult(RealSetMap<@KeyFor("EisopIssue3015Qualifiers.fake") String, Integer> m) {
+        // :: error: (dereference.of.nullable)
+        fake.get(m.keySet().tag).toString();
+    }
+
+    static class RealList<@KeyForBottom E>
+            extends ArrayList<@KeyFor("EisopIssue3015Qualifiers.real") E> {
+        RealList() {}
+
+        RealList(E notElement) {}
+    }
+
+    static class RealSubList<@KeyForBottom E> extends RealList<E> {}
+
+    static class Twice<@KeyForBottom A> extends LinkedHashMap<A, A> {}
+
+    void declarations() {
+        // The type argument of RealList is not inferred from the variable.
+        List<@KeyFor("EisopIssue3015Qualifiers.real") String> l1 =
+                new RealList<String>("not a key");
+        List<@KeyFor("EisopIssue3015Qualifiers.real") String> l2 = new RealSubList<String>();
+        // :: error: (assignment.type.incompatible)
+        List<@KeyFor("EisopIssue3015Qualifiers.fake") String> l3 = new RealSubList<String>();
+
+        Map<
+                        @KeyFor("EisopIssue3015Qualifiers.real") String,
+                        @KeyFor("EisopIssue3015Qualifiers.real") String>
+                t1 = new Twice<String>();
+        Map<
+                        @KeyFor("EisopIssue3015Qualifiers.real") String,
+                        @KeyFor("EisopIssue3015Qualifiers.fake") String>
+                t2 =
+                        // :: error: (assignment.type.incompatible)
+                        new Twice<String>();
+    }
+
+    // Throws a NullPointerException in `overridden`.
+    public static void main(String[] args) {
+        RealMap<Integer, @KeyFor("EisopIssue3015Qualifiers.fake") String> m = new RealMap<>();
+        real.put("k", 1);
+        for (String k : real.keySet()) {
+            m.put(k, 1);
+        }
+        new EisopIssue3015Qualifiers().overridden(m);
     }
 }
