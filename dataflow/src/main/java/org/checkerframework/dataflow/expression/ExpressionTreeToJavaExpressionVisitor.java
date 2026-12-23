@@ -337,7 +337,8 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                             JavaExpressionParseException.construct(
                                     "super", enclosingType + " has no superclass"));
                 }
-                return new SuperReference(superclass);
+                return new SuperReference(
+                        superclass, (TypeElement) ((DeclaredType) enclosingType).asElement());
             }
         }
 
