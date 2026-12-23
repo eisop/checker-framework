@@ -788,6 +788,27 @@ an explicit type: where a later pass over a loop weakens the type of the initial
 reported at the declaration. The type of a `var` variable initialized by a `switch` expression keeps
 the refinements of the result expressions.
 
+The checkers no longer crash when they compare the capture of a `? super` wildcard with a type
+variable that has no lower bound, as for an argument of a generic method whose type argument is
+inferred from both a `? super` wildcard and `null`.
+
+A generic record pattern without type arguments, as `L(var v)`, that is matched against a value
+whose type is a parameterized supertype of the record, as `S<@Nullable String>` for
+`record L<T>(T v) implements S<T>`, gets the qualifiers of its type arguments from that supertype.
+Previously the checkers used the type arguments that javac infers, with defaulted
+annotations, and could miss errors for the pattern variables.
+
+Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda in a loop or a `finally`
+block could keep types inferred in another pass of the dataflow analysis. Errors in the body of the
+lambda, and in expressions that use its result, were missed, such as `e.toString()` in
+`single(s).stream().map(e -> e.toString())` in a loop in which `s` becomes null, or `t.length()`
+after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
+analyzed again because the result type of a lambda changed.
+
+The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
+as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
+the chain.
+
 A contract that names the `this` of an enclosing class, such as
 `@EnsuresNonNull("Outer.this.f")`, is no longer applied to the receiver of a call whose receiver is
 not `this`, such as `i.m()` for a local variable `i`: the contract is about the enclosing instance
@@ -1031,6 +1052,8 @@ eisop#2974
 eisop#2981
 eisop#2984
 eisop#2988
+eisop#3002
+eisop#3003
 eisop#3017
 eisop#3023
 
