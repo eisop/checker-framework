@@ -1,0 +1,92 @@
+// @below-java21-jdk-skip-test
+
+// Test case for EISOP issue #3053:
+// https://github.com/eisop/checker-framework/issues/3053
+
+import org.checkerframework.checker.nullness.qual.NonNull;
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+class EisopIssue3053 {
+    interface S<T extends @Nullable Object> {}
+
+    record L<T extends @Nullable Object>(T v) implements S<T> {}
+
+    record Box<T extends @Nullable Object>(L<T> l) {}
+
+    static <U extends @Nullable Object> U explicitArgs(S<? extends U> s) {
+        if (s instanceof L<? extends U>(var v)) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U explicitType(S<? extends U> s) {
+        if (s instanceof L<? extends U>(U v)) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U inferredArgs(S<? extends U> s) {
+        if (s instanceof L(var v)) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U typePattern(S<? extends U> s) {
+        if (s instanceof L<? extends U> l) {
+            return l.v();
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U inSwitch(S<? extends U> s) {
+        return switch (s) {
+            case L(var v) -> v;
+            default -> throw new AssertionError();
+        };
+    }
+
+    static <U extends @Nullable Object> U nested(Box<? extends U> b) {
+        if (b instanceof Box<? extends U>(L<? extends U>(var v))) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> void dereference(S<? extends U> s) {
+        if (s instanceof L<? extends U>(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.toString();
+        }
+        switch (s) {
+            // :: error: (dereference.of.nullable)
+            case L(var v) -> v.toString();
+            default -> {}
+        }
+    }
+
+    static <U extends @Nullable Object> void nonNullBound(S<? extends @NonNull U> s) {
+        switch (s) {
+            case L(var v) -> v.toString();
+            default -> {}
+        }
+    }
+
+    static void nullableString(S<? extends @Nullable String> s) {
+        switch (s) {
+            // :: error: (dereference.of.nullable)
+            case L(var v) -> v.length();
+            default -> {}
+        }
+    }
+
+    static <U extends @Nullable Object> @NonNull U toNonNull(S<? extends U> s) {
+        if (s instanceof L(var v)) {
+            // :: error: (return.type.incompatible)
+            return v;
+        }
+        throw new AssertionError();
+    }
+}
