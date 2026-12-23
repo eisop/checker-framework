@@ -365,7 +365,7 @@ public abstract class JavaExpression {
         } else if (receiverNode instanceof ThisNode) {
             result = new ThisReference(receiverNode.getType());
         } else if (receiverNode instanceof SuperNode) {
-            result = new SuperReference(receiverNode.getType());
+            result = superReference(((SuperNode) receiverNode).getTree());
         } else if (receiverNode instanceof LocalVariableNode) {
             LocalVariableNode lv = (LocalVariableNode) receiverNode;
             result = new LocalVariable(lv);
@@ -552,7 +552,7 @@ public abstract class JavaExpression {
                     result = new ThisReference(typeOfId);
                     break;
                 } else if (InternalUtils.isSuperName(identifierName)) {
-                    result = new SuperReference(typeOfId);
+                    result = superReference(identifierTree);
                     break;
                 }
                 assert TreeUtils.isUseOfElement(identifierTree)
@@ -770,6 +770,20 @@ public abstract class JavaExpression {
             }
             return getImplicitReceiver(ele, enclosingType);
         }
+    }
+
+    /**
+     * Returns the {@code super} of the given identifier.
+     *
+     * @param superTree an identifier {@code super} that is not the method of a constructor
+     *     invocation
+     * @return the {@code super} of {@code superTree}
+     */
+    private static SuperReference superReference(IdentifierTree superTree) {
+        // javac gives `super` a field symbol whose owner is the class in which it is used.
+        Element superField = TreeUtils.elementFromUse(superTree);
+        return new SuperReference(
+                TreeUtils.typeOf(superTree), (TypeElement) superField.getEnclosingElement());
     }
 
     /**
