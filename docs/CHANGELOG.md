@@ -841,10 +841,11 @@ interface that the anonymous class extends or implements, not by the enclosing c
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
 
-The supertypes of a class that javac has already generated, such as a class declared earlier in the
-same file, now get the defaults of that class, as the supertypes of a class from its tree do.
-Before, the diagnostics for a class with `@DefaultQualifier` depended on the order of the classes in
-the compilation.
+The type arguments in the `extends` and `implements` clauses of a class now always get the defaults
+of that class, such as those of a `@DefaultQualifier` annotation on it.  Previously, the defaults
+were ignored for a class from a class file, for a class in another source file, and for a class that
+javac had already generated, so the diagnostics depended on the order of the classes in the
+compilation.
 
 ### Implementation details
 

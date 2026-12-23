@@ -2630,20 +2630,30 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
-     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
-     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
-     * is known only for a tree in the compilation unit being checked, this also works for the
-     * header of a class in another compilation unit. The result is not cached.
+     * Returns the annotated type of the type tree {@code tree} in the header of {@code clazz}, as
+     * {@link #getAnnotatedTypeFromTypeTree(Tree)} does. The simple names in it are looked up in the
+     * body of the class that encloses {@code clazz}, and it gets the defaults of {@code clazz}.
+     * Unlike the path of {@code tree}, which is known only for a tree in the compilation unit being
+     * checked, this also works for the header of a class in another compilation unit. The result is
+     * not cached.
      *
-     * @param tree a type tree in the header of a class
-     * @param scope the class that encloses that class, or null for a top-level class
+     * @param tree a type tree in the header of {@code clazz}
+     * @param clazz a class
      * @return the annotated type of {@code tree}
      */
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
-            Tree tree, @Nullable TypeElement scope) {
-        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
-        addComputedTypeAnnotations(tree, type);
+            Tree tree, TypeElement clazz) {
+        AnnotatedTypeMirror type =
+                TypeFromTree.fromTypeTree(
+                        this, tree, ElementUtils.strictEnclosingTypeElement(clazz));
+        // root is null while an ajava file is parsed.
+        if (root != null && getPath(tree) == null) {
+            // tree is in another compilation unit, so clazz, which the defaults come from, cannot
+            // be found from it.
+            addComputedTypeAnnotations(clazz, type);
+        } else {
+            addComputedTypeAnnotations(tree, type);
+        }
         return type;
     }
 

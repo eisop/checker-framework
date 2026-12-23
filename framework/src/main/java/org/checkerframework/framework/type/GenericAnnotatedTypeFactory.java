@@ -3475,7 +3475,8 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Cache used exclusively during stub parsing to memoize the primary defaults of parameter-less
-     * declared types (like {@code java.lang.Object}).
+     * declared types (like {@code java.lang.Object}). It does not contain the supertypes of a
+     * class, which get their defaults in the scope of the class.
      *
      * <p>Standard factory caches are disabled during parsing to prevent caching partially loaded
      * stub annotations. This targeted cache bridges the performance gap by preventing heavy
@@ -3505,7 +3506,12 @@ public abstract class GenericAnnotatedTypeFactory<
 
         if (isParsingAnnotationFile() && elt != null && type.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType adt = (AnnotatedDeclaredType) type;
-            if (adt.getTypeArguments().isEmpty()) {
+            // For the supertypes of a class, elt is that class, whose own type can have other
+            // defaults.
+            boolean isSupertype =
+                    ElementUtils.isTypeElement(elt)
+                            && !elt.equals(adt.getUnderlyingType().asElement());
+            if (!isSupertype && adt.getTypeArguments().isEmpty()) {
                 AnnotationMirrorSet cached = parsePhasePrimaryDefaultsCache.get(elt);
                 if (cached != null) {
                     type.addMissingAnnotations(cached);

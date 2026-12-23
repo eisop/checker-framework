@@ -586,18 +586,14 @@ final class SupertypeFinder {
         private List<AnnotatedDeclaredType> supertypesFromTree(
                 AnnotatedDeclaredType type, ClassTree classTree) {
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            // The simple names in the header of a class are looked up in the class that encloses
-            // it.
-            TypeElement headerScope =
-                    ElementUtils.strictEnclosingTypeElement(
-                            TreeUtils.elementFromDeclaration(classTree));
+            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (classTree.getExtendsClause() != null) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
                                 atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        classTree.getExtendsClause(), headerScope);
+                                        classTree.getExtendsClause(), elem);
                 supertypes.add(adt);
-            } else if (!ElementUtils.isObject(TreeUtils.elementFromDeclaration(classTree))) {
+            } else if (!ElementUtils.isObject(elem)) {
                 if (classTree.getKind().name().contentEquals("RECORD")) {
                     supertypes.add(AnnotatedTypeMirror.createTypeOfRecord(atypeFactory));
                 } else {
@@ -608,8 +604,7 @@ final class SupertypeFinder {
             for (Tree implemented : classTree.getImplementsClause()) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
-                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        implemented, headerScope);
+                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(implemented, elem);
                 supertypes.add(adt);
             }
 
@@ -625,7 +620,6 @@ final class SupertypeFinder {
                 }
             }
 
-            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (elem.getKind() == ElementKind.ENUM) {
                 // Unlike the extends/implements supertypes above (which come from
                 // getAnnotatedTypeFromTypeTree already defaulted), the enum super type is built
