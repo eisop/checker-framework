@@ -4,6 +4,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.ElementUtils;
 
 import java.util.List;
+import java.util.Objects;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -211,7 +212,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             // does not express unless the replacement is the `this` or `super` of the same class.
             SuperReference superExpr = (SuperReference) methodCallExpr.getReceiver();
             if (thisOfReceiver == null
-                    || !superExpr.getThisClass().equals(thisOfReceiver.getThisClass())) {
+                    || !Objects.equals(superExpr.getThisClass(), thisOfReceiver.getThisClass())) {
                 return new Unknown(methodCallExpr.getType());
             }
             return new MethodCall(
