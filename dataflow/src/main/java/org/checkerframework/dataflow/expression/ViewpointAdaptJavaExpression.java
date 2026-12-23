@@ -23,6 +23,12 @@ import javax.lang.model.element.TypeElement;
  * annotation, an expression that contains it is an error. For the enclosing instances described
  * next, a {@link SuperReference} is treated as that {@code this}.
  *
+ * <p>A {@link SuperReference} in the adapted expression, the {@code super} of the class whose
+ * member's declaration the expression belongs to, is replaced as the {@code this} of that class is.
+ * A call through it of a method that can be overridden calls the method of the superclass, so it is
+ * kept if the replacement is the {@code this} or {@code super} of that class, and replaced by an
+ * {@link Unknown} otherwise.
+ *
  * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
  * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
  * whose declaration the expression belongs to is known, the {@code this} of a class that encloses
@@ -186,9 +192,35 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     }
 
     @Override
+    protected JavaExpression visitSuperReference(SuperReference superExpr, Void unused) {
+        if (thisReference == null) {
+            return super.visitSuperReference(superExpr, unused);
+        }
+        // In the declaration, `super` denotes the same object as `this`.  A field access through
+        // it keeps the field of the superclass, which the field element of the access determines.
+        return visitThisReference(superExpr.toThisReference(), unused);
+    }
+
+    @Override
     protected JavaExpression visitMethodCall(MethodCall methodCallExpr, Void unused) {
-        JavaExpression receiver = convert(methodCallExpr.getReceiver());
         ExecutableElement method = methodCallExpr.getElement();
+        if (thisReference != null
+                && methodCallExpr.getReceiver() instanceof SuperReference
+                && !MethodCall.cannotBeOverridden(method)) {
+            // `super.m()` calls the method of the superclass, which a call on the replacement
+            // does not express unless the replacement is the `this` or `super` of the same class.
+            SuperReference superExpr = (SuperReference) methodCallExpr.getReceiver();
+            if (thisOfReceiver == null
+                    || !superExpr.getThisClass().equals(thisOfReceiver.getThisClass())) {
+                return new Unknown(methodCallExpr.getType());
+            }
+            return new MethodCall(
+                    methodCallExpr.getType(),
+                    method,
+                    superExpr,
+                    convert(methodCallExpr.getArguments()));
+        }
+        JavaExpression receiver = convert(methodCallExpr.getReceiver());
         if (methodCallExpr.getReceiver() instanceof ThisReference
                 && receiver instanceof SuperReference
                 && !MethodCall.cannotBeOverridden(method)) {

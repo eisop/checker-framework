@@ -809,6 +809,10 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+A contract that names `super`, such as `@EnsuresNonNull("super.f")`, is now viewpoint-adapted at a
+call on another receiver, as one that names `this` is: after `other.m()`, the postcondition refines
+`other.f`, not the `f` of the caller.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -1049,6 +1053,7 @@ eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
+eisop#3042
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
