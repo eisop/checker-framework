@@ -860,6 +860,10 @@ ignored, and such a precondition is reported as not satisfied. The same holds fo
 annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
 enclosing instance is `o`.
 
+A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
+applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
+Inner()`. The new object cannot be named there.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`

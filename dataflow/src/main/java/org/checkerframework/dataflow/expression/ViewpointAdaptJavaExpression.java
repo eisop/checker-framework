@@ -14,25 +14,38 @@ import javax.lang.model.element.TypeElement;
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
  *
- * <p>If the expression that replaces {@link ThisReference}s is a {@link SuperReference}, as for a
- * call {@code super.m()}, a field access and a call of a final or private method keep {@code
- * super}: {@code super} names a field also where a field of the subclass hides it, and selects
- * methods as in the declaration. A call of another method dispatches dynamically, so its receiver
- * is the {@code this} of the class in which {@code super} is used; if that class or one of its
- * interfaces declares a method of the same name, which {@code this} could select instead, the call
- * is replaced by an {@link Unknown}, which equals no other expression; in a dependent type
- * annotation, an expression that contains it is an error. For the enclosing instances described
- * next, a {@link SuperReference} is treated as that {@code this}.
+ * <p>A {@link ThisReference} in an expression denotes either the receiver or an enclosing instance
+ * of it, such as {@code Outer.this}. If the class whose declaration the expression belongs to is
+ * known, the {@code this} of a class that encloses it is an enclosing instance. So is the {@code
+ * this} of a class that is not a superclass of the class of the receiver.
  *
- * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
- * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
- * whose declaration the expression belongs to is known, the {@code this} of a class that encloses
- * it; otherwise, the {@code this} of a class that is not a superclass of the class of the
- * replacement. Such a {@link ThisReference} is replaced by the {@code this} of the corresponding
- * class that encloses the class of the replacement, or kept if that is the same class. If the
- * replacement is another expression, such as a local variable {@code i}, the enclosing instance of
- * the replacement cannot be named, and such a {@link ThisReference} is replaced by an {@link
- * Unknown}.
+ * <p>A {@link ThisReference} that denotes the receiver is replaced by the expression for the
+ * receiver. The replacement of an enclosing instance depends on that expression:
+ *
+ * <ul>
+ *   <li>{@link ThisReference}: the {@code this} of the corresponding class that encloses the class
+ *       of the receiver. This assumes the lexically enclosing instance.
+ *   <li>{@link SuperReference}: the same, for the {@code this} of the class in which {@code super}
+ *       is used.
+ *   <li>Any other expression, such as a local variable {@code i}: an {@link Unknown}, because the
+ *       enclosing instance of {@code i} cannot be named.
+ * </ul>
+ *
+ * <p>An {@link Unknown} equals no other expression. In a dependent type annotation, an expression
+ * that contains it is an error.
+ *
+ * <p>In a constructor invocation, such as {@code o.new Inner()} or {@code new Inner()}, the given
+ * expression is not the new object, but its enclosing instance. The {@code this} of the constructed
+ * class denotes the new object, which cannot be named at the invocation, so it is replaced by an
+ * {@link Unknown}. Any other {@link ThisReference} is adapted as in the declaration of a member of
+ * the class that encloses the constructed class.
+ *
+ * <p>If the receiver is a {@link SuperReference}, as for a call {@code super.m()}, a field access
+ * and a call of a final or private method keep {@code super}: {@code super} names a field also
+ * where a field of the subclass hides it, and selects methods as in the declaration. A call of
+ * another method dispatches dynamically, so its receiver is the {@code this} of the class in which
+ * {@code super} is used. If that class or one of its interfaces declares a method of the same name,
+ * which {@code this} could select instead, the call is replaced by an {@link Unknown}.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -106,7 +119,31 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             @Nullable JavaExpression thisReference,
             @Nullable List<JavaExpression> args,
             @Nullable TypeElement declaringClass) {
-        return new ViewpointAdaptJavaExpression(thisReference, args, declaringClass)
+        return new ViewpointAdaptJavaExpression(thisReference, args, declaringClass, null)
+                .convert(javaExpr);
+    }
+
+    /**
+     * Viewpoint-adapts {@code javaExpr}, an expression in the declaration of a constructor, to an
+     * invocation of that constructor, as described in {@link ViewpointAdaptJavaExpression}.
+     *
+     * @param javaExpr the expression to viewpoint-adapt
+     * @param enclosingInstance the enclosing instance of the new object, or null if it has none
+     * @param args the expressions that replace {@link FormalParameter}s
+     * @param constructedClass the class that declares the constructor, or null if it is not known
+     * @return the viewpoint-adapted expression
+     */
+    /*package-private*/ static JavaExpression viewpointAdaptAtConstructorInvocation(
+            JavaExpression javaExpr,
+            @Nullable JavaExpression enclosingInstance,
+            List<JavaExpression> args,
+            @Nullable TypeElement constructedClass) {
+        TypeElement declaringClass =
+                constructedClass == null
+                        ? null
+                        : ElementUtils.strictEnclosingTypeElement(constructedClass);
+        return new ViewpointAdaptJavaExpression(
+                        enclosingInstance, args, declaringClass, constructedClass)
                 .convert(javaExpr);
     }
 
@@ -131,6 +168,12 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
      */
     private final @Nullable TypeElement declaringClass;
 
+    /**
+     * For a constructor invocation, the class that is constructed, whose {@code this} is the new
+     * object; otherwise null.
+     */
+    private final @Nullable TypeElement constructedClass;
+
     // Instance methods
 
     /**
@@ -143,11 +186,14 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
      *     null} means don't replace
      * @param declaringClass the class whose member's declaration the adapted expression belongs to,
      *     or null if it is not known
+     * @param constructedClass for a constructor invocation, the class that is constructed;
+     *     otherwise null
      */
     private ViewpointAdaptJavaExpression(
             @Nullable JavaExpression thisReference,
             @Nullable List<JavaExpression> args,
-            @Nullable TypeElement declaringClass) {
+            @Nullable TypeElement declaringClass,
+            @Nullable TypeElement constructedClass) {
         this.args = args;
         this.thisReference = thisReference;
         if (thisReference instanceof ThisReference) {
@@ -158,14 +204,20 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             this.thisOfReceiver = null;
         }
         this.declaringClass = declaringClass;
+        this.constructedClass = constructedClass;
     }
 
     @Override
     protected JavaExpression visitThisReference(ThisReference thisExpr, Void unused) {
+        TypeElement exprClass = thisExpr.getThisClass();
+        if (exprClass != null && constructedClass != null && exprClass.equals(constructedClass)) {
+            // The new object cannot be named.  Compare for equality: the enclosing instance can
+            // also be an instance of the constructed class.
+            return new Unknown(thisExpr.getType());
+        }
         if (thisReference == null) {
             return super.visitThisReference(thisExpr, unused);
         }
-        TypeElement exprClass = thisExpr.getThisClass();
         TypeElement receiverClass =
                 thisOfReceiver != null
                         ? thisOfReceiver.getThisClass()

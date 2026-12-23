@@ -1031,20 +1031,57 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atConstructorInvocation(
             NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
-        JavaExpression receiverJe = getReceiver(newClassTree, enclosingType);
         ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         newClassTree, constructor, newClassTree.getArguments(), enclosingType);
-        // In `o.new Inner()`, receiverJe is `o`, the enclosing instance of the new object.  So in
-        // the declaration of the constructor, `Outer.this` is `o`, as for a method of Outer.
-        TypeElement declaringClass =
-                newClassTree.getEnclosingExpression() == null
-                        ? ElementUtils.enclosingTypeElement(constructor)
-                        : ElementUtils.strictEnclosingTypeElement(
-                                constructor.getEnclosingElement());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(
-                this, receiverJe, argumentsJe, declaringClass);
+        TypeElement constructedClass = ElementUtils.enclosingTypeElement(constructor);
+        if (constructedClass != null && ElementUtils.isAnonymous(constructedClass)) {
+            // The declaration that is adapted is that of the superclass constructor.
+            DeclaredType supertype = ElementUtils.getAnonymousSupertype(constructedClass);
+            if (supertype != null) {
+                constructedClass = (TypeElement) supertype.asElement();
+            }
+        }
+        return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
+                this,
+                enclosingInstance(newClassTree, constructedClass, enclosingType),
+                argumentsJe,
+                constructedClass);
+    }
+
+    /**
+     * Returns the enclosing instance of the object that {@code newClassTree} creates (JLS 15.9.2).
+     *
+     * @param newClassTree constructor invocation
+     * @param constructedClass the class that is constructed, or null if it is not known
+     * @param enclosingType the type of the innermost class that encloses {@code newClassTree}, or
+     *     null if it is not known
+     * @return {@code o} for {@code o.new Inner()}; for {@code new Inner()}, the {@code this} of the
+     *     innermost class that is, or is a subclass of, the class that encloses {@code Inner}; null
+     *     if {@code constructedClass} is not known or is a top-level class
+     */
+    private static @Nullable JavaExpression enclosingInstance(
+            NewClassTree newClassTree,
+            @Nullable TypeElement constructedClass,
+            @Nullable TypeMirror enclosingType) {
+        ExpressionTree enclosingExpression = newClassTree.getEnclosingExpression();
+        if (enclosingExpression != null) {
+            return fromTree(enclosingExpression, enclosingType);
+        }
+        TypeElement outerClass =
+                constructedClass == null
+                        ? null
+                        : ElementUtils.strictEnclosingTypeElement(constructedClass);
+        if (outerClass == null) {
+            return null;
+        }
+        TypeElement thisClass =
+                enclosingType == null
+                        ? null
+                        : innermostEnclosingSubclass(
+                                TypesUtils.getTypeElement(enclosingType), outerClass);
+        return new ThisReference((thisClass == null ? outerClass : thisClass).asType());
     }
 
     /**
