@@ -6,20 +6,32 @@ import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.List;
 
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
 /**
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
  * ThisReference} and {@link FormalParameter} expressions with the given {@link JavaExpression}s.
  *
- * <p>Some {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the
- * class whose declaration the expression belongs to is known, the {@code this} of a class that
- * encloses it; otherwise, the {@code this} of a class that is not a superclass of the class of the
- * replacement. If the replacement is itself a {@link ThisReference}, such a {@link ThisReference}
- * is replaced by the {@code this} of the corresponding class that encloses the class of the
- * replacement, or kept if that is the same class. Otherwise, as for a local variable {@code i}, the
- * enclosing instance of the replacement cannot be named and such a {@link ThisReference} is
- * replaced by an {@link Unknown}.
+ * <p>If the expression that replaces {@link ThisReference}s is a {@link SuperReference}, as for a
+ * call {@code super.m()}, a field access and a call of a final or private method keep {@code
+ * super}: {@code super} names a field also where a field of the subclass hides it, and selects
+ * methods as in the declaration. A call of another method dispatches dynamically, so its receiver
+ * is the {@code this} of the class in which {@code super} is used; if that class or one of its
+ * interfaces declares a method of the same name, which {@code this} could select instead, the call
+ * is replaced by an {@link Unknown}, which equals no other expression; in a dependent type
+ * annotation, an expression that contains it is an error. For the enclosing instances described
+ * next, a {@link SuperReference} is treated as that {@code this}.
+ *
+ * <p>If the expression that replaces {@link ThisReference}s is itself a {@link ThisReference}, some
+ * {@link ThisReference}s denote an enclosing instance, such as {@code Outer.this}: if the class
+ * whose declaration the expression belongs to is known, the {@code this} of a class that encloses
+ * it; otherwise, the {@code this} of a class that is not a superclass of the class of the
+ * replacement. Such a {@link ThisReference} is replaced by the {@code this} of the corresponding
+ * class that encloses the class of the replacement, or kept if that is the same class. If the
+ * replacement is another expression, as a local variable {@code i}, the enclosing instance of the
+ * replacement cannot be named, and such a {@link ThisReference} is replaced by an {@link Unknown}.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -106,6 +118,13 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     private final @Nullable JavaExpression thisReference;
 
     /**
+     * The {@code this} that {@link #thisReference} denotes: itself if it is a {@link
+     * ThisReference}, the {@code this} of the class in which it is used if it is a {@link
+     * SuperReference}, and null otherwise.
+     */
+    private final @Nullable ThisReference thisOfReceiver;
+
+    /**
      * The class whose member's declaration the adapted expression belongs to, or null if it is not
      * known.
      */
@@ -130,6 +149,13 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             @Nullable TypeElement declaringClass) {
         this.args = args;
         this.thisReference = thisReference;
+        if (thisReference instanceof ThisReference) {
+            this.thisOfReceiver = (ThisReference) thisReference;
+        } else if (thisReference instanceof SuperReference) {
+            this.thisOfReceiver = ((SuperReference) thisReference).toThisReference();
+        } else {
+            this.thisOfReceiver = null;
+        }
         this.declaringClass = declaringClass;
     }
 
@@ -138,14 +164,17 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         if (thisReference == null) {
             return super.visitThisReference(thisExpr, unused);
         }
-        TypeElement exprClass = TypesUtils.getTypeElement(thisExpr.getType());
-        TypeElement receiverClass = TypesUtils.getTypeElement(thisReference.getType());
+        TypeElement exprClass = thisExpr.getThisClass();
+        TypeElement receiverClass =
+                thisOfReceiver != null
+                        ? thisOfReceiver.getThisClass()
+                        : TypesUtils.getTypeElement(thisReference.getType());
         if (exprClass != null
                 && receiverClass != null
                 && isOfEnclosingInstance(exprClass, receiverClass)) {
-            if (!(thisReference instanceof ThisReference)) {
-                // The enclosing instance of a receiver that is not a `this` reference, such as a
-                // local variable, cannot be named.
+            if (thisOfReceiver == null) {
+                // The enclosing instance of a receiver that is not a `this` or `super` reference,
+                // such as a local variable, cannot be named.
                 return new Unknown(thisExpr.getType());
             }
             // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
@@ -163,6 +192,51 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             return new ThisReference(enclosingClass.asType());
         }
         return thisReference;
+    }
+
+    @Override
+    protected JavaExpression visitMethodCall(MethodCall methodCallExpr, Void unused) {
+        JavaExpression receiver = convert(methodCallExpr.getReceiver());
+        ExecutableElement method = methodCallExpr.getElement();
+        if (methodCallExpr.getReceiver() instanceof ThisReference
+                && receiver instanceof SuperReference
+                && !MethodCall.cannotBeOverridden(method)) {
+            // The call dispatches dynamically on the object that the replacement `super` denotes,
+            // which `super.m()` does not express.  `this.m()` does, unless the class or a
+            // superclass below the declaring class of `m` declares a method of the same name:
+            // then `this.m()`, as a string in a dependent type annotation, could select that
+            // method instead.
+            SuperReference superReceiver = (SuperReference) receiver;
+            if (inheritsMethodNamedLike(superReceiver.getThisClass(), method)) {
+                return new Unknown(methodCallExpr.getType());
+            }
+            receiver = superReceiver.toThisReference();
+        }
+        return new MethodCall(
+                methodCallExpr.getType(), method, receiver, convert(methodCallExpr.getArguments()));
+    }
+
+    /**
+     * Returns true if {@code clazz}, a superclass of it below the class that declares {@code
+     * method}, or an interface of one of them declares a method, other than {@code method}, with
+     * the name of {@code method}. A call {@code this.m(...)}, as a string in {@code clazz}, could
+     * select such a method instead of {@code method}.
+     *
+     * @param clazz a class
+     * @param method a method that {@code clazz} inherits
+     * @return true if {@code clazz} or a class between it and the declaring class of {@code method}
+     *     declares another method named like {@code method}
+     */
+    private static boolean inheritsMethodNamedLike(TypeElement clazz, ExecutableElement method) {
+        Element declaringClass = method.getEnclosingElement();
+        for (TypeElement c = clazz;
+                c != null && !c.equals(declaringClass);
+                c = ElementUtils.getSuperClass(c)) {
+            if (MethodCall.declaresMethodNamedLike(c, method)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
