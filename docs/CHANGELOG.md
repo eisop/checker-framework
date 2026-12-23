@@ -841,8 +841,9 @@ interface that the anonymous class extends or implements, not by the enclosing c
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
 
-The Resource Leak Checker no longer crashes with `-AatfDoNotCache`: the checkers that it runs now
-share their control flow graphs also when caching is disabled.
+The Resource Leak Checker now gives the same results with `-AatfDoNotCache` as without it.
+Previously, it crashed or gave wrong results, because the checkers that it runs did not share their
+control flow graphs when caching was disabled.
 
 ### Implementation details
 

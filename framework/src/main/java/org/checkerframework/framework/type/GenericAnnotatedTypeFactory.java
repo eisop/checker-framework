@@ -345,6 +345,11 @@ public abstract class GenericAnnotatedTypeFactory<
      * any checker for which getParentChecker() returns non-null). This map is also unused (and
      * therefore null) for a checker with no subcheckers with which it can share CFGs.
      *
+     * <p>This is not a cache, so it is used even if {@link #shouldCache} is false. A checker can
+     * use the results of a subchecker by looking them up by the blocks of its own CFG, as the
+     * Resource Leak Checker does for the Must Call Checker. That works only if both use the same
+     * CFG.
+     *
      * <p>The initial capacity of the map is set by {@link #getCacheSize()}.
      *
      * <p>This field is intentionally not final; it should only be re-assigned by {@link
@@ -531,9 +536,7 @@ public abstract class GenericAnnotatedTypeFactory<
             this.defaultQualifierForUseTypeAnnotator.clearCache();
         }
 
-        // The shared CFGs are not a cache: a checker that uses the results of a subchecker, as the
-        // Resource Leak Checker uses those of the Must Call Checker, looks them up by the blocks of
-        // its own CFG.  So they are shared and cleared also if shouldCache is false.
+        // The shared CFGs are not a cache; see subcheckerSharedCFG.
         if (this.checker.getParentChecker() == null) {
             // This is an ultimate parent checker, so after it runs the shared CFG it is using
             // will no longer be needed, and can be cleared.
