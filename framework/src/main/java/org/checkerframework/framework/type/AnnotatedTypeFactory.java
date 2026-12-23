@@ -631,6 +631,16 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             new IdentityHashMap<>();
 
     /**
+     * The types that {@link #fromMember} computed for the declarations of parameters for which
+     * {@link #isFlowDependentParameter} holds, while {@link
+     * #canCacheFlowDependentParameterType(Element)} held for them. Such a type is valid only as
+     * long as that method holds; a factory that overrides it clears this cache with {@link
+     * #clearFlowDependentParameterTypes()} whenever it stops holding.
+     */
+    private final IdentityHashMap<Tree, AnnotatedTypeMirror> flowDependentParameterTypes =
+            new IdentityHashMap<>();
+
+    /**
      * Mapping from an expression tree to its annotated type; before defaults are applied, just what
      * the programmer wrote. The type of a flow-dependent expression (see {@link
      * #isFlowDependent(ExpressionTree)}) is only cached and used as {@link
@@ -1395,6 +1405,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // Test for the caches rather than shouldCache: declarationFromElement uses
         // elementToTreeCache whenever it exists.
         flowDependentParameters.clear();
+        flowDependentParameterTypes.clear();
         if (elementToTreeCache != null) {
             // Clear the caches with trees because once the compilation unit changes,
             // the trees may be modified and lose type arguments.
@@ -3011,8 +3022,28 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     "AnnotatedTypeFactory.fromMember: not a method or variable declaration: "
                             + tree);
         }
-        if (shouldCache) {
-            AnnotatedTypeMirror cached = fromMemberTreeCache.get(tree);
+        // The declaration type of a parameter for which isFlowDependentParameter holds can depend
+        // on the dataflow store. It is never cached in fromMemberTreeCache, only in
+        // flowDependentParameterTypes while it cannot change.
+        Element flowDependentParameter = null;
+        if (tree instanceof VariableTree) {
+            Element elt = TreeUtils.elementFromDeclaration((VariableTree) tree);
+            if (isFlowDependentParameter(elt)) {
+                flowDependentParameter = elt;
+            }
+        }
+        IdentityHashMap<Tree, AnnotatedTypeMirror> cache;
+        if (!shouldCache) {
+            cache = null;
+        } else if (flowDependentParameter == null) {
+            cache = fromMemberTreeCache;
+        } else if (canCacheFlowDependentParameterType(flowDependentParameter)) {
+            cache = flowDependentParameterTypes;
+        } else {
+            cache = null;
+        }
+        if (cache != null) {
+            AnnotatedTypeMirror cached = cache.get(tree);
             if (cached != null) {
                 return cached.deepCopy();
             }
@@ -3034,11 +3065,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             }
         }
 
-        if (shouldCache
-                && !(tree instanceof VariableTree
-                        && isFlowDependentParameter(
-                                TreeUtils.elementFromDeclaration((VariableTree) tree)))) {
-            fromMemberTreeCache.put(tree, frozenDeepCopy(result));
+        // While type argument inference is running, the type of a lambda parameter can come from
+        // the partial result of the inference of the enclosing invocation, so it is not cached in
+        // flowDependentParameterTypes. Reading it there is fine: a type computed outside inference
+        // is the complete one, as for the cached types of flow-dependent expressions.
+        if (cache != null
+                && (flowDependentParameter == null
+                        || !(isInferring() || isInferringStandalone()))) {
+            cache.put(tree, frozenDeepCopy(result));
         }
 
         return result;
@@ -3212,6 +3246,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (elementTypeCache != null) {
             elementTypeCache.remove(elt);
         }
+    }
+
+    /**
+     * Returns true if the declaration type of {@code param}, a parameter for which {@link
+     * #isFlowDependentParameter} holds, cannot change as long as this method returns true for it,
+     * so that it can be computed once and reused in the meantime. This implementation, which
+     * performs no dataflow analysis, returns true.
+     *
+     * @param param a parameter for which {@link #isFlowDependentParameter} holds
+     * @return true if the declaration type of {@code param} can be cached for now
+     */
+    protected boolean canCacheFlowDependentParameterType(Element param) {
+        return true;
+    }
+
+    /**
+     * Removes the cached declaration types of the parameters for which {@link
+     * #isFlowDependentParameter} holds. See {@link #canCacheFlowDependentParameterType(Element)}.
+     */
+    /*package-private*/ void clearFlowDependentParameterTypes() {
+        flowDependentParameterTypes.clear();
     }
 
     /**

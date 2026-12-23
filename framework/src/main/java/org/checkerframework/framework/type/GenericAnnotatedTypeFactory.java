@@ -1449,6 +1449,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 inferenceResultCache.clear();
             }
             clearNodeValueInferenceResults();
+            clearFlowDependentParameterTypes();
             performFlowAnalysisForClassImpl(classTree);
         } finally {
             flowAnalysisDepth--;
@@ -2291,14 +2292,26 @@ public abstract class GenericAnnotatedTypeFactory<
                                 Collections.emptyMap()));
             }
         } else {
-            performAnalysis(
-                    ast,
-                    fieldValues,
-                    cfg,
-                    isInitializationCode,
-                    updateInitializationStore,
-                    isStatic,
-                    capturedStore);
+            boolean isLambda = ast.getKind() == UnderlyingAST.Kind.LAMBDA;
+            if (isLambda) {
+                analyzedLambdaParameters =
+                        parametersOfEnclosingLambdas(((CFGLambda) ast).getLambdaTree());
+            }
+            try {
+                performAnalysis(
+                        ast,
+                        fieldValues,
+                        cfg,
+                        isInitializationCode,
+                        updateInitializationStore,
+                        isStatic,
+                        capturedStore);
+            } finally {
+                if (isLambda) {
+                    analyzedLambdaParameters = Collections.emptySet();
+                    clearFlowDependentParameterTypes();
+                }
+            }
         }
         queueDeclaredClassesAndLambdas(classQueue, lambdaQueue, ast, cfg);
         return cfg;
@@ -3510,6 +3523,60 @@ public abstract class GenericAnnotatedTypeFactory<
         if (cacheParsePhasePrimaryDefaults) {
             parsePhasePrimaryDefaultsCache.put(elt, type.getAnnotations());
         }
+    }
+
+    /**
+     * While the CFG of a lambda is analyzed, the parameters of that lambda and of the lambdas that
+     * enclose it; otherwise empty.
+     */
+    private Set<Element> analyzedLambdaParameters = Collections.emptySet();
+
+    /**
+     * Returns the parameters of {@code lambda} and of the lambdas that enclose it in its method or
+     * initializer.
+     *
+     * @param lambda a lambda expression
+     * @return the parameters of {@code lambda} and of the lambdas that enclose it
+     */
+    private Set<Element> parametersOfEnclosingLambdas(LambdaExpressionTree lambda) {
+        Set<Element> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (TreePath p = getPath(lambda); p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof LambdaExpressionTree) {
+                for (VariableTree param : ((LambdaExpressionTree) leaf).getParameters()) {
+                    result.add(TreeUtils.elementFromDeclaration(param));
+                }
+            } else if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The declaration type of such a parameter is inferred from the invocation that encloses its
+     * lambda, with the stores of the enclosing method and the results of the other lambdas in it.
+     * It can change while the enclosing method is analyzed, but not:
+     *
+     * <ul>
+     *   <li>When no dataflow analysis is running: the analyses of the classes that have been
+     *       analyzed are complete, and the analysis of a class clears the cached types when it
+     *       starts.
+     *   <li>While the lambda, or a lambda nested in it, is analyzed: the analysis of the enclosing
+     *       method is complete, the results of the other lambdas do not change, and the types of
+     *       the parameters of an implicitly typed lambda are determined before its body is
+     *       considered (JLS 18.5.2.2). The cached types are cleared when the analysis of the lambda
+     *       ends; the enclosing method can be analyzed again with other results of its lambdas.
+     * </ul>
+     *
+     * In both cases, the type must be computed with the same value of {@link #useFlow}.
+     */
+    @Override
+    protected boolean canCacheFlowDependentParameterType(Element param) {
+        return useFlow == everUseFlow
+                && (flowAnalysisDepth == 0 || analyzedLambdaParameters.contains(param));
     }
 
     /**
