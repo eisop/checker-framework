@@ -91,9 +91,26 @@ public class EisopIssue3015<T> {
         }
     }
 
-    // `@KeyFor` is propagated between types that are more than one step apart in the hierarchy.
+    // `@KeyFor` is propagated to a new object also if the types are more than one step apart.
     void distantSupertypes() {
         Collection<@KeyFor("this.other") String> c = new ArrayList<String>();
+    }
+
+    static class MutableSet<@KeyForBottom E> extends HashSet<E> {}
+
+    abstract static class MutableSetMap<@KeyForBottom K, V> extends HashMap<K, V> {
+        @Override
+        public abstract MutableSet<@KeyFor("this") K> keySet();
+    }
+
+    // The type of a variable is adapted to `keySet` only for a direct supertype.  Otherwise,
+    // `c.add("not a key")` would be allowed in more cases.
+    void variables(MutableSetMap<String, Integer> m) {
+        Set<String> s = other.keySet();
+        Collection<String> c1 = other.keySet();
+        // :: error: (assignment.type.incompatible)
+        Collection<String> c2 = m.keySet();
+        // :: error: (assignment.type.incompatible)
         Iterable<String> i = other.keySet();
     }
 

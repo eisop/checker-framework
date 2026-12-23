@@ -162,8 +162,9 @@ public class KeyForPropagator {
      * qualifier is: for {@code class RealMap<V, K> extends HashMap<@KeyFor("real") K, V>}, the keys
      * of a {@code RealMap<Integer, @KeyFor("other") String>} are keys of {@code real}, and need not
      * be keys of {@code other}. This method returns -1 for the key type in this case, and also if
-     * the annotation is written in the {@code extends} or {@code implements} clause of any class or
-     * interface between the two.
+     * the annotation is written in another {@code extends} or {@code implements} clause on the path
+     * between the two that {@link AnnotatedTypes#asSuper} follows. If there are several paths, this
+     * method assumes that they agree.
      *
      * @param subtype a class or interface
      * @param supertype a class or interface

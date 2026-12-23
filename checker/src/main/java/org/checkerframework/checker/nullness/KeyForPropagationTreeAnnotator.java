@@ -21,9 +21,12 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.List;
 
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Types;
 
 /**
  * For the following initializations we wish to propagate the annotations from the left-hand side to
@@ -99,7 +102,14 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
 
     /**
      * Transfers annotations on type arguments from the initializer to the variableTree, if the
-     * initializer is a call to java.util.Map.keySet.
+     * initializer is a call to java.util.Map.keySet and the class of the variable is that of the
+     * initializer or a direct supertype of it.
+     *
+     * <p>This makes the initializer compatible with the declaration, but the uses of the variable
+     * keep the type as written. So, if the set is mutable, a value that is not a key can be added
+     * to it through the variable. The restriction to direct supertypes limits this unsoundness: it
+     * covers {@code Set} and {@code Collection} for the {@code Set} that {@code Map.keySet}
+     * returns.
      */
     @Override
     public Void visitVariable(VariableTree variableTree, AnnotatedTypeMirror type) {
@@ -110,14 +120,15 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
             ExpressionTree initializer = variableTree.getInitializer();
 
             if (isCallToKeyset(initializer)) {
-                AnnotatedDeclaredType variableType = (AnnotatedDeclaredType) type;
                 AnnotatedTypeMirror initializerType = atypeFactory.getAnnotatedType(initializer);
 
                 // An override of keySet can return a type variable.
-                if (initializerType.getKind() == TypeKind.DECLARED) {
+                if (initializerType.getKind() == TypeKind.DECLARED
+                        && isSameOrDirectSupertype(
+                                initializerType.getUnderlyingType(), type.getUnderlyingType())) {
                     keyForPropagator.propagate(
                             (AnnotatedDeclaredType) initializerType,
-                            variableType,
+                            (AnnotatedDeclaredType) type,
                             PropagationDirection.TO_SUPERTYPE,
                             atypeFactory);
                 }
@@ -125,6 +136,29 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
         }
 
         return null;
+    }
+
+    /**
+     * Returns true if the class of {@code supertype} is that of {@code subtype} or a direct
+     * supertype of it.
+     *
+     * @param subtype a declared type
+     * @param supertype a declared type
+     * @return true if the class of {@code supertype} is that of {@code subtype} or a direct
+     *     supertype of it
+     */
+    private boolean isSameOrDirectSupertype(TypeMirror subtype, TypeMirror supertype) {
+        Types types = atypeFactory.types;
+        Element superElement = types.asElement(supertype);
+        if (types.asElement(subtype).equals(superElement)) {
+            return true;
+        }
+        for (TypeMirror direct : types.directSupertypes(subtype)) {
+            if (superElement.equals(types.asElement(direct))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Transfers annotations to type if the left-hand side is a variable declaration. */

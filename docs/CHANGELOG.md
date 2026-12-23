@@ -822,9 +822,9 @@ first type argument, unless a class passes its type parameter to its supertype w
 `StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()` was
 accepted for such a key.
 
-The Nullness Checker propagates `@KeyFor` in a variable declaration also if the types of the
-variable and the initializer are more than one step apart in the class hierarchy, as in
-`Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
+The Nullness Checker propagates `@KeyFor` from the type of a variable to the type arguments of a
+class instance creation in its initializer also if the two types are more than one step apart in the
+class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
 
 ### Implementation details
 
