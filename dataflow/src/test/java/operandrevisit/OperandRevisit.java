@@ -18,11 +18,12 @@ import org.checkerframework.dataflow.cfg.visualize.CFGVisualizer;
 import org.checkerframework.dataflow.constantpropagation.Constant;
 import org.checkerframework.dataflow.expression.JavaExpression;
 
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.List;
 
 /**
@@ -55,7 +56,7 @@ public class OperandRevisit {
     public static void main(String[] args) {
         ForwardAnalysisImpl<Constant, FlagStore, FlagTransfer> analysis =
                 new ForwardAnalysisImpl<>(new FlagTransfer());
-        try (Writer out = new FileWriter("Out.txt", StandardCharsets.UTF_8)) {
+        try (Writer out = Files.newBufferedWriter(Paths.get("Out.txt"), StandardCharsets.UTF_8)) {
             for (String method : new String[] {"test1", "test2"}) {
                 ControlFlowGraph cfg =
                         CFGVisualizeLauncher.generateMethodCFG("Test.java", method, "Test", null);
