@@ -809,10 +809,19 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+The dataflow analysis now visits a node again when the value of one of its operands in another basic
+block changes, even if the input of the node's block does not change. Errors were missed in loops:
+for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
+the field `f` in every pass, was not an error in a loop in which `f` becomes null.
+
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
 
 ### Implementation details
+
+`AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
+when the value of a node changes.  `ForwardAnalysisImpl` uses it to analyze again the nodes in
+other blocks that have the node as a transitive operand.
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
 compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
@@ -1052,6 +1061,7 @@ eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
+eisop#3024
 eisop#3026
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
