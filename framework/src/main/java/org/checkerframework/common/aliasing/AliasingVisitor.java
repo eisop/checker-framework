@@ -168,16 +168,30 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         boolean result = super.commonAssignmentCheck(varTree, valueExp, errorKey, extraArgs);
+        if (reportIfAssignmentLeaks(valueExp)) {
+            result = false;
+        }
+        return result;
+    }
+
+    /**
+     * Reports {@code unique.leaked} if assigning {@code valueExp} to a variable leaks a {@code
+     * Unique} reference.
+     *
+     * @param valueExp the expression that is assigned
+     * @return true if an error was reported
+     */
+    private boolean reportIfAssignmentLeaks(ExpressionTree valueExp) {
         if (isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp)) {
             // If an assignment occurs inside a constructor with result type @Unique, it will
             // invalidate the @Unique property by using the "this" reference.
             checker.reportError(valueExp, "unique.leaked");
-            result = false;
+            return true;
         } else if (canBeLeaked(valueExp)) {
             checker.reportError(valueExp, "unique.leaked");
-            result = false;
+            return true;
         }
-        return result;
+        return false;
     }
 
     @Override
@@ -249,6 +263,13 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
                     checker.reportError(tree, "unique.location.forbidden");
                 }
             }
+        }
+        // BaseTypeVisitor#visitVariable checks the initializer of a variable declared using `var`
+        // with the overload of commonAssignmentCheck that takes the type of the variable, which
+        // does not report a leak.
+        ExpressionTree initializer = tree.getInitializer();
+        if (initializer != null && TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
+            reportIfAssignmentLeaks(initializer);
         }
         return super.visitVariable(tree, p);
     }

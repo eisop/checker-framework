@@ -809,6 +809,9 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
+declared using `var`, as it does for a variable with an explicit type.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -1049,6 +1052,7 @@ eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
+eisop#3040
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
