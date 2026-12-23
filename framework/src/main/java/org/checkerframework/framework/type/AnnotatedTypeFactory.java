@@ -3308,7 +3308,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return true if {@code param} is a parameter whose declared type can depend on the dataflow
      *     store
      */
-    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
     private boolean computeIsFlowDependentParameter(Element param) {
         Tree decl = declarationFromElement(param);
         if (decl == null) {
@@ -3328,11 +3327,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         Tree child = lambda;
         for (TreePath p = path.getParentPath().getParentPath(); p != null; p = p.getParentPath()) {
             Tree leaf = p.getLeaf();
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean isFinallyBlock =
+                    leaf instanceof TryTree && ((TryTree) leaf).getFinallyBlock() == child;
             if (leaf instanceof WhileLoopTree
                     || leaf instanceof DoWhileLoopTree
                     || leaf instanceof ForLoopTree
                     || leaf instanceof EnhancedForLoopTree
-                    || (leaf instanceof TryTree && ((TryTree) leaf).getFinallyBlock() == child)) {
+                    || isFinallyBlock) {
                 return true;
             }
             if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {

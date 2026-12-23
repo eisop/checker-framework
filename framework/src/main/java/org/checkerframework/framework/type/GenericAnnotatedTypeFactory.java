@@ -3534,18 +3534,26 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Returns the parameters of {@code lambda} and of the lambdas that enclose it in its method or
-     * initializer.
+     * initializer, if they are implicitly typed. The others are not flow-dependent.
      *
      * @param lambda a lambda expression
-     * @return the parameters of {@code lambda} and of the lambdas that enclose it
+     * @return the parameters of {@code lambda} and of the lambdas that enclose it that are
+     *     implicitly typed
      */
     private Set<Element> parametersOfEnclosingLambdas(LambdaExpressionTree lambda) {
-        Set<Element> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Element> result = Collections.emptySet();
         for (TreePath p = getPath(lambda); p != null; p = p.getParentPath()) {
             Tree leaf = p.getLeaf();
             if (leaf instanceof LambdaExpressionTree) {
-                for (VariableTree param : ((LambdaExpressionTree) leaf).getParameters()) {
-                    result.add(TreeUtils.elementFromDeclaration(param));
+                LambdaExpressionTree enclosing = (LambdaExpressionTree) leaf;
+                if (!enclosing.getParameters().isEmpty()
+                        && TreeUtils.isImplicitlyTypedLambda(enclosing)) {
+                    if (result.isEmpty()) {
+                        result = Collections.newSetFromMap(new IdentityHashMap<>());
+                    }
+                    for (VariableTree param : enclosing.getParameters()) {
+                        result.add(TreeUtils.elementFromDeclaration(param));
+                    }
                 }
             } else if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
                 break;
@@ -3608,6 +3616,17 @@ public abstract class GenericAnnotatedTypeFactory<
         ActiveInvocation(MethodInvocationTree tree, boolean useFlow) {
             this.tree = tree;
             this.useFlow = useFlow;
+        }
+
+        /**
+         * Returns true if this is the computation for {@code tree}.
+         *
+         * @param tree a method invocation
+         * @return true if {@code tree} is {@link #tree}
+         */
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isFor(MethodInvocationTree tree) {
+            return this.tree == tree;
         }
     }
 
@@ -3676,19 +3695,18 @@ public abstract class GenericAnnotatedTypeFactory<
      * computation of the type of the invocation ends.
      */
     @Override
-    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
     public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
         // For an invocation for which canNeedTypeOfItself is false, no ActiveInvocation is
         // pushed, so the innermost one, if any, is for another tree.
         ActiveInvocation current = activeInvocations.peek();
-        if (current == null || current.tree != tree || current.hasReceiver) {
+        if (current == null || !current.isFor(tree) || current.hasReceiver) {
             return super.getMethodReceiverType(tree);
         }
         Iterator<ActiveInvocation> outer = activeInvocations.iterator();
         outer.next(); // Skip current.
         while (outer.hasNext()) {
             ActiveInvocation active = outer.next();
-            if (active.tree == tree && active.hasReceiver && active.useFlow == useFlow) {
+            if (active.isFor(tree) && active.hasReceiver && active.useFlow == useFlow) {
                 current.receiver = active.receiver;
                 current.hasReceiver = true;
                 return active.receiver == null ? null : active.receiver.deepCopy();

@@ -1,8 +1,7 @@
 // The types of the parameters of implicitly typed lambdas, and the receivers of the invocations
-// that
-// enclose them, are computed once and reused while they cannot change. Each method checks that a
-// reused type is the one for the current pass of the dataflow analysis. This test runs with and
-// without -AatfDoNotCache.
+// that enclose them, are computed once and reused while they cannot change. Each method checks
+// that a reused type is the one for the current pass of the dataflow analysis. This test runs with
+// and without -AatfDoNotCache.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
