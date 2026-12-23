@@ -63,7 +63,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         ExpressionTree initializer = variableTree.getInitializer();
         if (initializer != null) {
             if (isVar) {
-                computeVarType = () -> f.getAnnotatedType(initializer);
+                computeVarType = () -> varTypeFromSourceType(f.getAnnotatedType(initializer), f);
             }
         } else if (isVar || variableTree.getType() == null) {
             if (ElementUtils.isBindingVariable(elt)) {
@@ -434,15 +434,14 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Returns the type of a variable declared using {@code var} without an initializer, or of a
-     * pattern variable without a type tree, computed from {@code type}, the type from which javac
-     * computes it: the element type of the expression of an enhanced for loop, or the type of a
+     * Returns the type of a variable declared using {@code var}, or of a pattern variable without a
+     * type tree, computed from {@code type}, the type from which javac computes it: the type of the
+     * initializer, the element type of the expression of an enhanced for loop, or the type of a
      * record component. A wildcard or a captured type variable, also as the component type of an
      * array type, is replaced by its upper bound, as javac does for the type of the variable, so
      * that an assignment to the variable is checked against that bound. Captured type variables in
-     * the type arguments of the bound are kept, as in the type of a {@code var} variable with an
-     * initializer, rather than replaced by javac's further projection, which would lose their
-     * annotations and those of the other type arguments.
+     * the type arguments of the bound are kept, rather than replaced by javac's further projection,
+     * which would lose their annotations and those of the other type arguments.
      *
      * @param type the type from which javac computes the type of the variable, or null; not
      *     modified

@@ -2818,7 +2818,7 @@ public abstract class GenericAnnotatedTypeFactory<
             if (varTree.getInitializer() == child
                     && TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
                     && !varTypes.containsKey(varTree)) {
-                recordVarType(varTree, type.deepCopy());
+                recordVarType(varTree, TypeFromMemberVisitor.varTypeFromSourceType(type, this));
             }
         } else if (parent instanceof EnhancedForLoopTree) {
             EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
@@ -2974,10 +2974,7 @@ public abstract class GenericAnnotatedTypeFactory<
         if (recordedType == null) {
             return false;
         }
-        AnnotatedTypeMirror type =
-                varTree.getInitializer() != null
-                        ? sourceType
-                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
+        AnnotatedTypeMirror type = TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
         return type != null && sameAnnotationsComparer.visit(recordedType, type, null);
     }
 

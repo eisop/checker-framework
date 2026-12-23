@@ -809,6 +809,11 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
+l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
+An assignment to the variable is checked against that bound: unsafe assignments such as `x = o` for
+a `List<@Nullable String> o` were missed, and safe ones to an array of a capture were rejected.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -1049,6 +1054,7 @@ eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
+eisop#3038
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
