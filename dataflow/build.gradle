@@ -185,6 +185,7 @@ testDataflowAnalysis("busyExpressionTest", "busyexpr", "busyexpr.BusyExpression"
 testDataflowAnalysis("cfgConstructionTest", "cfgconstruction", "cfgconstruction.CFGConstruction", false)
 testDataflowAnalysis("constantPropagationTest", "constant-propagation", "constantpropagation.ConstantPropagation", true)
 testDataflowAnalysis("issue3447Test", "issue3447", "livevar.LiveVariable", false)
+testDataflowAnalysis("operandRevisitTest", "operand-revisit", "operandrevisit.OperandRevisit", true)
 testDataflowAnalysis("liveVariableTest", "live-variable", "livevar.LiveVariable", true)
 testDataflowAnalysis("reachingDefinitionTest", "reachingdef", "reachingdef.ReachingDefinition", true)
 testDataflowAnalysis("unboxingTest", "unboxing", "reachingdef.ReachingDefinition", true)

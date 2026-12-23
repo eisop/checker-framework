@@ -17,6 +17,10 @@ public class OperandInOtherBlock {
         return Collections.singletonList(t);
     }
 
+    static <T extends @Nullable Object> List<T> two(T t, Object o, T u, Object p) {
+        return Collections.singletonList(t);
+    }
+
     static <T extends @Nullable Object> T id(T t) {
         return t;
     }
@@ -62,6 +66,72 @@ public class OperandInOtherBlock {
             single3(s, id("b"), s = "a").get(0).toString();
             s = t;
             t = null;
+        }
+    }
+
+    // The example from the issue: the store after the arguments is the same in each pass.
+    void exactIssue3024(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            // :: error: (dereference.of.nullable)
+            single2(s, s = "a").get(0).toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    // Both reads of s are in other blocks than the invocation of two.
+    void severalChangedOperands(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            // :: error: (dereference.of.nullable)
+            two(s, id("b"), s, s = "a").get(0).toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    @Nullable String g;
+
+    // The assignment to g is in the block of s, and the invocation of single3 in another one.
+    // compute() removes the refinement of g.
+    void sameBlockIntermediate(boolean b) {
+        String s = "a", t = "a";
+        while (b) {
+            // :: error: (dereference.of.nullable)
+            single3(g = s, compute(), s = "a").get(0).toString();
+            s = t;
+            t = null;
+        }
+    }
+
+    // The operands of the conditional expression are in other blocks than single2.
+    void conditionalOperand(boolean b, boolean c) {
+        f = "a";
+        while (b) {
+            // :: error: (dereference.of.nullable)
+            single2(c ? f : "b", compute()).get(0).toString();
+            f = null;
+        }
+    }
+
+    // Two equal expressions are distinct nodes.
+    void equalExpressions(boolean b) {
+        f = "a";
+        while (b) {
+            // :: error: (dereference.of.nullable)
+            single2(f, compute()).get(0).toString();
+            // :: error: (dereference.of.nullable)
+            single2(f, compute()).get(0).toString();
+            f = null;
+        }
+    }
+
+    // f is non-null in every pass.
+    void refinedInEveryPass(boolean b) {
+        while (b) {
+            f = "a";
+            single2(f, compute()).get(0).toString();
         }
     }
 }
