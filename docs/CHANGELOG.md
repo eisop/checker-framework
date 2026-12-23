@@ -830,9 +830,11 @@ The checkers no longer crash when comparing two union types, such as a type argu
 multi-catch exception parameter.
 
 The Nullness Checker no longer treats `m.get(k)` as non-null for a key `k` of `m` if the value type
-of `m` is a type variable or wildcard that may be `@Nullable`, such as `V` in `Map<K, V>` or `?` in
-`Map<K, ?>`. The result now has the value type itself: `V v = m.get(k);` is still accepted, but
-`m.get(k).toString()` gets `dereference.of.nullable`.
+of `m` may be null, but is not declared `@Nullable`: a type variable or wildcard that may be
+instantiated with a `@Nullable` type, such as `V` in `Map<K, V>` or `?` in `Map<K, ?>`, or a type
+with another qualifier, such as `@PolyNull` or `@MonotonicNonNull`.  The result now has the value
+type itself: `V v = m.get(k);` is still accepted, but `m.get(k).toString()` gets
+`dereference.of.nullable`.
 
 ### Implementation details
 

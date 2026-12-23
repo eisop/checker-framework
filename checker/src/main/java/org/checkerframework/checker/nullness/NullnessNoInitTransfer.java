@@ -190,22 +190,30 @@ public class NullnessNoInitTransfer
     }
 
     /**
-     * Refine the given result, whose type is a type variable, to that type variable without a
-     * primary annotation: its nullness is then that of the type variable's instantiation. Does
-     * nothing if the result is already @NonNull or its type is not a type variable.
+     * Refine the given result of {@code Map.get} to the map's value type. For a type variable or
+     * wildcard without a primary annotation, its nullness is then that of the instantiation. Does
+     * nothing if the result is already @NonNull.
      *
      * @param result the result to refine
+     * @param valueType the map's value type
      */
-    private void refineToTypeVariable(TransferResult<CFValue, NullnessNoInitStore> result) {
+    private void refineToValueType(
+            TransferResult<CFValue, NullnessNoInitStore> result, AnnotatedTypeMirror valueType) {
         CFValue oldResultValue = result.getResultValue();
         if (oldResultValue == null
-                || oldResultValue.getUnderlyingType().getKind() != TypeKind.TYPEVAR
                 || AnnotationUtils.containsSame(oldResultValue.getAnnotations(), NONNULL)) {
             return;
         }
+        AnnotationMirrorSet annos = new AnnotationMirrorSet();
+        AnnotationMirror valueAnno = valueType.getAnnotationInHierarchy(NONNULL);
+        if (valueAnno != null) {
+            annos.add(valueAnno);
+        } else if (oldResultValue.getUnderlyingType().getKind() != TypeKind.TYPEVAR) {
+            // Only a type variable can lack a primary annotation.
+            return;
+        }
         result.setResultValue(
-                analysis.createAbstractValue(
-                        AnnotationMirrorSet.emptySet(), oldResultValue.getUnderlyingType()));
+                analysis.createAbstractValue(annos, oldResultValue.getUnderlyingType()));
     }
 
     @Override
@@ -427,11 +435,10 @@ public class NullnessNoInitTransfer
         }
 
         // Refine the result if n is an invocation of Map.get and the argument is a key for the
-        // map: to the value type itself if it is a type variable or wildcard, without a primary
-        // annotation, that may be instantiated with a @Nullable type, and otherwise to @NonNull if
-        // the map's value type is not @Nullable. null is not a key of a map whose key type is
-        // non-null, so for such a map the argument must also be non-null: a null may have a
-        // @KeyFor type without being a key, as a field that is not initialized.
+        // map: to the map's value type, which is @NonNull if its upper bound is. null is not a key
+        // of a map whose key type is non-null, so for such a map the argument must also be
+        // non-null: a null may have a @KeyFor type without being a key, as a field that is not
+        // initialized.
         if (nullnessTypeFactory.isMapGet(n)) {
             AnnotatedTypeMirror receiverType = nullnessTypeFactory.getReceiverType(tree);
             boolean isKeyFor;
@@ -448,12 +455,11 @@ public class NullnessNoInitTransfer
             if (isKeyFor) {
                 AnnotatedTypeMirror valueType = getMapValueType(receiverType);
                 AnnotationMirror effective = valueType.getEffectiveAnnotationInHierarchy(NONNULL);
-                if (valueType.getAnnotationInHierarchy(NONNULL) == null
-                        && (effective == null || !AnnotationUtils.areSame(effective, NONNULL))) {
-                    refineToTypeVariable(result);
-                } else if (!valueType.hasAnnotation(NULLABLE)) {
+                if (effective != null && AnnotationUtils.areSame(effective, NONNULL)) {
                     makeNonNull(result, n);
                     refineToNonNull(result);
+                } else {
+                    refineToValueType(result, valueType);
                 }
             }
         }
