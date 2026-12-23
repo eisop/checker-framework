@@ -841,11 +841,14 @@ interface that the anonymous class extends or implements, not by the enclosing c
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
 
-The type arguments in the `extends` and `implements` clauses of a class now always get the defaults
-of that class, such as those of a `@DefaultQualifier` annotation on it.  Previously, the defaults
-were ignored for a class from a class file, for a class in another source file, and for a class that
-javac had already generated, so the diagnostics depended on the order of the classes in the
-compilation.
+The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
+class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.
+Previously, the defaults were ignored for a class from a class file, for a class in another source
+file, for a class that javac had already generated, and for a qualified name such as
+`Outer<String>.Inner`, so the diagnostics depended on the order of the classes in the compilation.
+
+A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
+from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
 
 ### Implementation details
 

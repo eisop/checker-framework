@@ -2646,14 +2646,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotatedTypeMirror type =
                 TypeFromTree.fromTypeTree(
                         this, tree, ElementUtils.strictEnclosingTypeElement(clazz));
-        // root is null while an ajava file is parsed.
-        if (root != null && getPath(tree) == null) {
-            // tree is in another compilation unit, so clazz, which the defaults come from, cannot
-            // be found from it.
-            addComputedTypeAnnotations(clazz, type);
-        } else {
-            addComputedTypeAnnotations(tree, type);
-        }
+        // Do not use the overload for trees, which takes the defaults from the scope of the tree.
+        // That is known only in the compilation unit being checked, and it is not clazz for a
+        // qualified name such as Outer<String>.Inner.
+        addComputedTypeAnnotations(clazz, type);
         return type;
     }
 

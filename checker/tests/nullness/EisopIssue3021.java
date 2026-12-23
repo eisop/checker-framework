@@ -50,6 +50,15 @@ class EisopIssue3021First {
         return b;
     }
 
+    EisopIssue3021Outer<String>.Inner g(EisopIssue3021Qualified b) {
+        // :: error: (return.type.incompatible)
+        return b;
+    }
+
+    EisopIssue3021Outer<@Nullable String>.Inner h(EisopIssue3021Qualified b) {
+        return b;
+    }
+
     EisopIssue3021It<String> nonNull(EisopIssue3021NonNull b) {
         return b;
     }
@@ -86,6 +95,19 @@ class EisopIssue3021Class extends EisopIssue3021Super<String> {}
 // An annotation that is written on the type argument takes precedence.
 @DefaultQualifier(Nullable.class)
 abstract class EisopIssue3021NonNull implements EisopIssue3021It<@NonNull String> {}
+
+class EisopIssue3021Outer<T> {
+    class Inner {}
+}
+
+// The defaults of this class apply although the superclass is written as a qualified name.
+@DefaultQualifier(Nullable.class)
+class EisopIssue3021Qualified extends EisopIssue3021Outer<String>.Inner {
+    EisopIssue3021Qualified(@NonNull EisopIssue3021Outer<@NonNull String> outer) {
+        // :: error: (enclosingexpr.type.incompatible)
+        outer.super();
+    }
+}
 
 public class EisopIssue3021 {
     int f(EisopIssue3021Base b) {
@@ -152,6 +174,15 @@ public class EisopIssue3021 {
     }
 
     EisopIssue3021It<String> nonNull(EisopIssue3021NonNull b) {
+        return b;
+    }
+
+    EisopIssue3021Outer<String>.Inner g(EisopIssue3021Qualified b) {
+        // :: error: (return.type.incompatible)
+        return b;
+    }
+
+    EisopIssue3021Outer<@Nullable String>.Inner h(EisopIssue3021Qualified b) {
         return b;
     }
 }

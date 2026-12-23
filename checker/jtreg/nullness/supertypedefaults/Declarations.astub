@@ -1,0 +1,7 @@
+import org.checkerframework.checker.nullness.qual.Nullable;
+
+public class Declarations {
+    public abstract static class NoDefault implements It<String> {
+        @Nullable Object fromStub();
+    }
+}
