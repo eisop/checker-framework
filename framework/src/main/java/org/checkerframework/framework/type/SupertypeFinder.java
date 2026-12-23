@@ -621,11 +621,8 @@ final class SupertypeFinder {
             }
 
             if (elem.getKind() == ElementKind.ENUM) {
-                // Unlike the extends/implements supertypes above (which come from
-                // getAnnotatedTypeFromHeaderTypeTree already defaulted), the enum super type is
-                // built
-                // via toAnnotatedType(..., false) and is undefaulted. The element path defaults
-                // every supertype in a trailing loop; the tree path has none, so default it here.
+                // createEnumSuperType does not apply defaults, unlike
+                // getAnnotatedTypeFromHeaderTypeTree for the supertypes above.
                 AnnotatedDeclaredType enumSuperType = createEnumSuperType(type, elem);
                 atypeFactory.addComputedTypeAnnotations(elem, enumSuperType);
                 supertypes.add(enumSuperType);

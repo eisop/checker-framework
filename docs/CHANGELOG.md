@@ -846,6 +846,9 @@ class, such as those of a `@DefaultQualifier` annotation on it, wherever the cla
 Previously, the defaults were ignored for a class from a class file, for a class in another source
 file, for a class that javac had already generated, and for a qualified name such as
 `Outer<String>.Inner`, so the diagnostics depended on the order of the classes in the compilation.
+The type arguments are now also checked against the bounds of the type parameters with these
+defaults.  For an anonymous class with an explicit enclosing instance, as in `outer.new Inner() {}`,
+the enclosing type is that of `outer` and gets no defaults.
 
 A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
 from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
