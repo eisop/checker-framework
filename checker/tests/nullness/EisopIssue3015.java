@@ -16,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class EisopIssue3015<T> {
 
@@ -274,5 +276,147 @@ class EisopIssue3015Qualifiers {
             m.put(k, 1);
         }
         new EisopIssue3015Qualifiers().overridden(m);
+    }
+}
+
+// A class can inherit Map or Set along several paths that give the type argument different
+// `@KeyFor`
+// annotations. The `@KeyFor` annotation of the type argument is used only if all paths keep it.
+class EisopIssue3015Paths {
+    static final Map<String, Integer> real = new HashMap<>();
+    static final Map<String, Integer> fake = new HashMap<>();
+
+    interface Real<@KeyForBottom K, V> extends Map<@KeyFor("EisopIssue3015Paths.real") K, V> {}
+
+    interface RealSub<V, @KeyForBottom K> extends Real<K, V> {}
+
+    interface Plain<@KeyForBottom K, V> extends Map<K, V> {}
+
+    interface PlainSub<V, @KeyForBottom K> extends Plain<K, V> {}
+
+    interface NonNullKeys<@KeyForBottom K, V> extends Map<@NonNull K, V> {}
+
+    static class Conflict<V, @KeyForBottom K> extends HashMap<K, V> implements Real<K, V> {}
+
+    static class ConflictSub<V, @KeyForBottom K> extends Conflict<V, K> implements Map<K, V> {}
+
+    static class ConflictIntermediate<V, @KeyForBottom K> extends HashMap<K, V>
+            implements RealSub<V, K> {}
+
+    abstract static class RealFirst<V, @KeyForBottom K> implements Real<K, V>, Plain<K, V> {}
+
+    abstract static class RealLast<V, @KeyForBottom K> implements Plain<K, V>, Real<K, V> {}
+
+    static class Agree<V, @KeyForBottom K> extends HashMap<K, V>
+            implements Plain<K, V>, PlainSub<V, K>, Map<K, V> {}
+
+    static class OtherHierarchy<V, @KeyForBottom K> extends HashMap<K, V>
+            implements NonNullKeys<K, V> {}
+
+    void conflict(Conflict<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void conflictSub(ConflictSub<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void conflictIntermediate(
+            ConflictIntermediate<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void realFirst(RealFirst<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void realLast(RealLast<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            fake.get(k).toString();
+        }
+    }
+
+    void agree(Agree<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            fake.get(k).toString();
+        }
+    }
+
+    void otherHierarchy(OtherHierarchy<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        for (String k : m.keySet()) {
+            fake.get(k).toString();
+        }
+    }
+
+    // These classes inherit Map along several paths.
+    void jdk(
+            LinkedHashMap<@KeyFor("EisopIssue3015Paths.fake") String, Integer> linked,
+            TreeMap<@KeyFor("EisopIssue3015Paths.fake") String, Integer> tree,
+            ConcurrentHashMap<@KeyFor("EisopIssue3015Paths.fake") String, Integer> concurrent) {
+        for (String k : linked.keySet()) {
+            fake.get(k).toString();
+        }
+        for (String k : tree.keySet()) {
+            fake.get(k).toString();
+        }
+        for (String k : concurrent.keySet()) {
+            fake.get(k).toString();
+        }
+    }
+
+    interface RealElements<@KeyForBottom E> extends Set<@KeyFor("EisopIssue3015Paths.real") E> {}
+
+    // The tag need not be an element.
+    static class ConflictSet<@KeyForBottom E> extends HashSet<E> implements RealElements<E> {
+        E tag;
+
+        ConflictSet(E tag) {
+            this.tag = tag;
+        }
+    }
+
+    abstract static class ConflictSetMap<V, @KeyForBottom K> extends HashMap<K, V> {
+        @Override
+        // :: error: (override.return.invalid)
+        public abstract ConflictSet<@UnknownKeyFor K> keySet();
+    }
+
+    void result(ConflictSetMap<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m) {
+        // :: error: (dereference.of.nullable)
+        fake.get(m.keySet().tag).toString();
+    }
+
+    void newObjects() {
+        Map<@KeyFor("EisopIssue3015Paths.fake") String, Integer> m1 = new Agree<Integer, String>();
+        Map<@KeyFor("EisopIssue3015Paths.fake") String, Integer> m2 =
+                // :: error: (assignment.type.incompatible)
+                new Conflict<Integer, String>();
+        Collection<@KeyFor("EisopIssue3015Paths.fake") String> c =
+                // :: error: (assignment.type.incompatible)
+                new ConflictSet<String>("tag");
+    }
+
+    // Throws a NullPointerException in `conflict`.
+    public static void main(String[] args) {
+        Conflict<Integer, @KeyFor("EisopIssue3015Paths.fake") String> m = new Conflict<>();
+        real.put("k", 1);
+        Real<@KeyFor("EisopIssue3015Paths.fake") String, Integer> alias = m;
+        for (String k : real.keySet()) {
+            alias.put(k, 1);
+        }
+        new EisopIssue3015Paths().conflict(m);
     }
 }
