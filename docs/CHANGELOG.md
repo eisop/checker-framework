@@ -836,6 +836,11 @@ with another qualifier, such as `@PolyNull` or `@MonotonicNonNull`.  The result 
 type itself: `V v = m.get(k);` is still accepted, but `m.get(k).toString()` gets
 `dereference.of.nullable`.
 
+Under `-AonlyUses` and `-AskipUses`, an anonymous class creation is selected by the class or
+interface that the anonymous class extends or implements, not by the enclosing class.  Previously,
+its arguments, its inferred type arguments, and an assignment of it were not checked under
+`-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -1083,6 +1088,7 @@ eisop#3003
 eisop#3012
 eisop#3015
 eisop#3017
+eisop#3019
 eisop#3023
 eisop#3024
 eisop#3026
