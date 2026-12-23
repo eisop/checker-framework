@@ -401,27 +401,38 @@ public class ForwardAnalysisImpl<
      * method invocation between them removes a refinement of a field that {@code node} reads, in
      * every pass over a loop. The successor of the block of {@code node} is added to the worklist
      * in any case; see {@link #propagateStoresTo}.
+     *
+     * <p>Transitive operands are needed, not only direct ones: a checker can compute the value of a
+     * node from the full types of its subexpressions, but a value need not represent all of a type,
+     * such as its type arguments. So the value of a node can depend on a change of a transitive
+     * operand although the values of the nodes between them do not change.
      */
     @Override
     protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
-        V oldValue = nodeValues.get(node);
-        boolean changed = super.updateNodeValues(node, transferResult);
+        // This is AbstractAnalysis#updateNodeValues, which it does not call so that the old value
+        // is looked up and compared only once.
         V newValue = transferResult.getResultValue();
-        // A node without an old value has not been visited, so no transfer function has read it.
-        if (oldValue != null && newValue != null && !oldValue.equals(newValue) && cfg != null) {
-            if (consumerBlocksInOtherBlocks == null) {
-                consumerBlocksInOtherBlocks = computeConsumerBlocksInOtherBlocks(cfg);
-            }
-            Set<Block> blocks = consumerBlocksInOtherBlocks.get(node);
-            if (blocks != null) {
-                for (Block block : blocks) {
-                    if (getInputBefore(block) != null) {
-                        addToWorklist(block);
+        boolean nodeValueChanged = false;
+        if (newValue != null) {
+            V oldValue = nodeValues.put(node, newValue);
+            nodeValueChanged = !newValue.equals(oldValue);
+            // A node without an old value has not been visited, so no transfer function has read
+            // it.
+            if (nodeValueChanged && oldValue != null && cfg != null) {
+                if (consumerBlocksInOtherBlocks == null) {
+                    consumerBlocksInOtherBlocks = computeConsumerBlocksInOtherBlocks(cfg);
+                }
+                Set<Block> blocks = consumerBlocksInOtherBlocks.get(node);
+                if (blocks != null) {
+                    for (Block block : blocks) {
+                        if (getInputBefore(block) != null) {
+                            addToWorklist(block);
+                        }
                     }
                 }
             }
         }
-        return changed;
+        return nodeValueChanged || transferResult.storeChanged();
     }
 
     /**
