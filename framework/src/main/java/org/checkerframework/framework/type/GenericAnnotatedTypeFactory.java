@@ -529,21 +529,24 @@ public abstract class GenericAnnotatedTypeFactory<
             this.flowResultAnalysisCaches.clear();
             this.initializerCache.clear();
             this.defaultQualifierForUseTypeAnnotator.clearCache();
+        }
 
-            if (this.checker.getParentChecker() == null) {
-                // This is an ultimate parent checker, so after it runs the shared CFG it is using
-                // will no longer be needed, and can be cleared.
-                this.shouldClearSubcheckerSharedCFGs = true;
-                if (this.checker.getSubcheckers().isEmpty()) {
-                    // If this checker has no subcheckers, then any maps that are currently
-                    // being maintained should be cleared right away.
-                    clearSharedCFG(this);
-                }
-            } else {
-                GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
-                        this.checker.getUltimateParentChecker().getTypeFactory();
-                clearSharedCFG(ultimateParentATF);
+        // The shared CFGs are not a cache: a checker that uses the results of a subchecker, as the
+        // Resource Leak Checker uses those of the Must Call Checker, looks them up by the blocks of
+        // its own CFG.  So they are shared and cleared also if shouldCache is false.
+        if (this.checker.getParentChecker() == null) {
+            // This is an ultimate parent checker, so after it runs the shared CFG it is using
+            // will no longer be needed, and can be cleared.
+            this.shouldClearSubcheckerSharedCFGs = true;
+            if (this.checker.getSubcheckers().isEmpty()) {
+                // If this checker has no subcheckers, then any maps that are currently
+                // being maintained should be cleared right away.
+                clearSharedCFG(this);
             }
+        } else {
+            GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
+                    this.checker.getUltimateParentChecker().getTypeFactory();
+            clearSharedCFG(ultimateParentATF);
         }
     }
 
@@ -4553,9 +4556,6 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return true if a shared CFG was found to actually add to (duplicate keys also return true)
      */
     public boolean addSharedCFGForTree(Tree tree, ControlFlowGraph cfg) {
-        if (!shouldCache) {
-            return false;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
@@ -4594,9 +4594,6 @@ public abstract class GenericAnnotatedTypeFactory<
      *     not available
      */
     public @Nullable ControlFlowGraph getSharedCFGForTree(Tree tree) {
-        if (!shouldCache) {
-            return null;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
