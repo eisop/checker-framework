@@ -69,9 +69,8 @@ class EisopIssue3021Bounds {
         }
     }
 
-    // The type arguments of the enclosing type are not written in these creations. They are those
-    // of
-    // the enclosing instance, whatever the defaults are.
+    // The enclosing type arguments are not written in these creations.
+    // They come from the enclosing instance, regardless of the defaults.
     Object anonymous(Outer<String> outer) {
         return outer.new NullableInner() {};
     }

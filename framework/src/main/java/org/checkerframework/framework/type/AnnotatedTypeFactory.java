@@ -2791,9 +2791,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (newClassTree != null
                 && fromTypeTree.getKind() == TypeKind.DECLARED
                 && ((AnnotatedDeclaredType) fromTypeTree).getEnclosingType() != null) {
-            // In outer.new Inner() {}, the enclosing type is that of outer. It is not written in
-            // the
-            // clause, so it does not get defaults.
+            // In outer.new Inner() {}, the enclosing type is that of outer.
+            // It is not written in the clause, so it does not get defaults.
             AnnotatedDeclaredType superclass =
                     getAnnotatedType(classElement).directSupertypes().get(0);
             ((AnnotatedDeclaredType) fromTypeTree).setEnclosingType(superclass.getEnclosingType());
