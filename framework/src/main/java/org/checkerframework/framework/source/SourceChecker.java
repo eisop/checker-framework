@@ -48,6 +48,7 @@ import org.checkerframework.javacutil.SystemUtil;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypeSystemError;
+import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.UserError;
 import org.plumelib.util.ArrayMap;
 import org.plumelib.util.ArraySet;
@@ -104,6 +105,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -4394,8 +4396,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     /**
      * Cache for {@link #shouldSkipUses(Element)}. Maps the qualified name of an enclosing class to
-     * whether its uses should be skipped. An anonymous or local class, whose qualified name is
-     * empty, is not cached.
+     * whether its uses should be skipped. An anonymous class, whose qualified name is empty, is not
+     * cached.
      */
     private final IdentityHashMap<javax.lang.model.element.Name, Boolean> shouldSkipUsesCache =
             new IdentityHashMap<>();
@@ -4403,6 +4405,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     /**
      * Tests whether the class owner of the passed element matches the pattern specified in the
      * {@code checker.skipUses} property.
+     *
+     * <p>For the constructor of an anonymous class, this tests the class or interface that the
+     * anonymous class extends or implements: the only use of the constructor is the class instance
+     * creation, which names that class or interface.
      *
      * @param element the element
      * @return true iff the enclosing class of element should be skipped
@@ -4415,6 +4421,15 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (typeElement == null) {
             throw new BugInCF(
                     "enclosingTypeElement(%s [%s]) => null%n", element, element.getClass());
+        }
+        if (ElementUtils.isAnonymousConstructor(element)) {
+            List<? extends TypeMirror> interfaces = typeElement.getInterfaces();
+            TypeMirror supertype =
+                    interfaces.isEmpty() ? typeElement.getSuperclass() : interfaces.get(0);
+            TypeElement supertypeElement = TypesUtils.getTypeElement(supertype);
+            if (supertypeElement != null) {
+                typeElement = supertypeElement;
+            }
         }
         javax.lang.model.element.Name qualifiedName = typeElement.getQualifiedName();
         boolean cacheable = qualifiedName.length() != 0;

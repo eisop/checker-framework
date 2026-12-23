@@ -3106,18 +3106,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     @Override
     public Void visitNewClass(NewClassTree tree, Void p) {
         validateExplicitTypeArguments(tree, tree.getTypeArguments());
-        Element useElement = TreeUtils.elementFromUse(tree);
-        if (tree.getClassBody() != null) {
-            // The constructor of an anonymous class is a member of the anonymous class, whose name
-            // matches no -AonlyUses or -AskipUses pattern. Decide by the class or interface that
-            // the anonymous class extends or implements.
-            TypeElement supertypeElement =
-                    TypesUtils.getTypeElement(TreeUtils.typeOf(tree.getIdentifier()));
-            if (supertypeElement != null) {
-                useElement = supertypeElement;
-            }
-        }
-        if (checker.shouldSkipUses(useElement)) {
+        if (checker.shouldSkipUses(TreeUtils.elementFromUse(tree))) {
             return super.visitNewClass(tree, p);
         }
         // Scan the annotations in the explicit type arguments, which super would scan.
