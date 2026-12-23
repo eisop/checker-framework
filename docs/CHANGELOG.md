@@ -805,6 +805,10 @@ lambda, and in expressions that use its result, were missed, such as `e.toString
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
 
+The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
+as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
+the chain.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that

@@ -123,6 +123,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -3516,13 +3517,98 @@ public abstract class GenericAnnotatedTypeFactory<
         }
     }
 
+    /**
+     * A method invocation whose type {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, with the receiver type it computed.
+     */
+    private static final class ActiveInvocation {
+        /** The method invocation. */
+        final MethodInvocationTree tree;
+
+        /** The value of {@link #useFlow} when the computation started. */
+        final boolean useFlow;
+
+        /** True if {@link #receiver} has been computed. */
+        boolean hasReceiver;
+
+        /**
+         * The receiver type of {@link #tree}, which is not modified; valid if {@link #hasReceiver}.
+         */
+        @Nullable AnnotatedTypeMirror receiver;
+
+        /**
+         * Creates an ActiveInvocation.
+         *
+         * @param tree the method invocation
+         * @param useFlow the value of {@link #useFlow}
+         */
+        ActiveInvocation(MethodInvocationTree tree, boolean useFlow) {
+            this.tree = tree;
+            this.useFlow = useFlow;
+        }
+    }
+
+    /**
+     * The method invocations whose types {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, innermost first. Empty when no such computation is running.
+     */
+    private final ArrayDeque<ActiveInvocation> activeInvocations = new ArrayDeque<>();
+
     @Override
     protected ParameterizedExecutableType methodFromUse(
             MethodInvocationTree tree, boolean inferTypeArg) {
-        ParameterizedExecutableType mType = super.methodFromUse(tree, inferTypeArg);
+        activeInvocations.push(new ActiveInvocation(tree, useFlow));
+        ParameterizedExecutableType mType;
+        try {
+            mType = super.methodFromUse(tree, inferTypeArg);
+        } finally {
+            activeInvocations.pop();
+        }
         AnnotatedExecutableType method = mType.executableType;
         dependentTypesHelper.atMethodInvocation(method, tree);
         return mType;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Inferring the type arguments of an invocation can need the type of the invocation again:
+     * the parameter types of an implicitly typed lambda argument come from the invocation's method
+     * type, with the partial result of the running inference. Computing its receiver again would
+     * type the receiver expression again, and in a chain {@code s.map(e -> e).map(e -> e)...} each
+     * receiver is such an invocation, so the time would double with each link.
+     *
+     * <p>Within the computation of the type of an invocation, its receiver type does not change.
+     * The receiver is not an argument, so it is not part of the inference problem of the invocation
+     * or of an enclosing one. What its type depends on does not change during the computation: the
+     * dataflow store, and the partial result of any enclosing inference, such as the type of a
+     * lambda parameter that is the receiver, because that inference waits for the computation. So
+     * this returns a copy of the receiver type that the enclosing computation for the same
+     * invocation computed, if {@link #useFlow} is the same. The copy has the same captured type
+     * variables, as the receiver expression is evaluated once. Nothing is kept after the
+     * computation of the type of the invocation ends.
+     */
+    @Override
+    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+    public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
+        ActiveInvocation current = activeInvocations.peek();
+        if (current == null || current.tree != tree || current.hasReceiver) {
+            return super.getMethodReceiverType(tree);
+        }
+        Iterator<ActiveInvocation> outer = activeInvocations.iterator();
+        outer.next(); // Skip current.
+        while (outer.hasNext()) {
+            ActiveInvocation active = outer.next();
+            if (active.tree == tree && active.hasReceiver && active.useFlow == useFlow) {
+                current.receiver = active.receiver;
+                current.hasReceiver = true;
+                return active.receiver == null ? null : active.receiver.deepCopy();
+            }
+        }
+        AnnotatedTypeMirror receiver = super.getMethodReceiverType(tree);
+        current.receiver = receiver == null ? null : receiver.deepCopy();
+        current.hasReceiver = true;
+        return receiver;
     }
 
     @Override
