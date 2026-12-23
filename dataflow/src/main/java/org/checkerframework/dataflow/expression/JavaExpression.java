@@ -52,6 +52,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -849,21 +850,35 @@ public abstract class JavaExpression {
     }
 
     /**
-     * Returns the innermost class, among {@code innermostClass} and the classes that enclose it,
-     * that is {@code superclass} or a subclass of it.
+     * Returns the class whose {@code this} is the enclosing instance of an object, for an object
+     * that is created or used without naming its enclosing instance (JLS 8.8.7.1 and 15.9.2).
      *
-     * @param innermostClass the class at which to start, or null
-     * @param superclass a class or interface
-     * @return the innermost class, among {@code innermostClass} and the classes that enclose it,
-     *     that is {@code superclass} or a subclass of it; null if there is none
+     * <p>A local or anonymous class captures the {@code this} of the class that lexically encloses
+     * it, so the result is {@code outerClass}. The same holds for a member of such a class. For any
+     * other member class, the result is the innermost class that is {@code outerClass} or a
+     * subclass of it, because the subclass inherits the member class.
+     *
+     * @param innerClass the inner class of the object, or null if it is not known
+     * @param outerClass a class that encloses {@code innerClass}
+     * @param scope the innermost class that encloses the use, or null if it is not known
+     * @return {@code outerClass}, or a subclass of it that is {@code scope} or encloses it
      */
-    /*package-private*/ static @Nullable TypeElement innermostEnclosingSubclass(
-            @Nullable TypeElement innermostClass, TypeElement superclass) {
-        TypeElement result = innermostClass;
-        while (result != null && !isSubclassOrSame(result, superclass)) {
-            result = ElementUtils.strictEnclosingTypeElement(result);
+    /*package-private*/ static TypeElement classOfEnclosingInstance(
+            @Nullable TypeElement innerClass, TypeElement outerClass, @Nullable TypeElement scope) {
+        for (TypeElement c = innerClass;
+                c != null;
+                c = ElementUtils.strictEnclosingTypeElement(c)) {
+            NestingKind nestingKind = c.getNestingKind();
+            if (nestingKind == NestingKind.LOCAL || nestingKind == NestingKind.ANONYMOUS) {
+                return outerClass;
+            }
         }
-        return result;
+        for (TypeElement c = scope; c != null; c = ElementUtils.strictEnclosingTypeElement(c)) {
+            if (isSubclassOrSame(c, outerClass)) {
+                return c;
+            }
+        }
+        return outerClass;
     }
 
     /**
@@ -1058,8 +1073,9 @@ public abstract class JavaExpression {
      * @param enclosingType the type of the innermost class that encloses {@code newClassTree}, or
      *     null if it is not known
      * @return {@code o} for {@code o.new Inner()}; for {@code new Inner()}, the {@code this} of the
-     *     innermost class that is, or is a subclass of, the class that encloses {@code Inner}; null
-     *     if {@code constructedClass} is not known or is a top-level class
+     *     class that {@link #classOfEnclosingInstance} returns, which differs for member classes
+     *     and local classes; null if {@code constructedClass} is not known or has no enclosing
+     *     instance, as a static class or a local class in a static method
      */
     private static @Nullable JavaExpression enclosingInstance(
             NewClassTree newClassTree,
@@ -1069,19 +1085,18 @@ public abstract class JavaExpression {
         if (enclosingExpression != null) {
             return fromTree(enclosingExpression, enclosingType);
         }
+        if (constructedClass == null) {
+            return null;
+        }
         TypeElement outerClass =
-                constructedClass == null
-                        ? null
-                        : ElementUtils.strictEnclosingTypeElement(constructedClass);
+                TypesUtils.getTypeElement(
+                        ((DeclaredType) constructedClass.asType()).getEnclosingType());
         if (outerClass == null) {
             return null;
         }
-        TypeElement thisClass =
-                enclosingType == null
-                        ? null
-                        : innermostEnclosingSubclass(
-                                TypesUtils.getTypeElement(enclosingType), outerClass);
-        return new ThisReference((thisClass == null ? outerClass : thisClass).asType());
+        TypeElement scope = enclosingType == null ? null : TypesUtils.getTypeElement(enclosingType);
+        return new ThisReference(
+                classOfEnclosingInstance(constructedClass, outerClass, scope).asType());
     }
 
     /**

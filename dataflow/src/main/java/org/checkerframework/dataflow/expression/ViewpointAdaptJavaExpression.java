@@ -24,7 +24,8 @@ import javax.lang.model.element.TypeElement;
  *
  * <ul>
  *   <li>{@link ThisReference}: the {@code this} of the corresponding class that encloses the class
- *       of the receiver. This assumes the lexically enclosing instance.
+ *       of the receiver. For a declaration in a local class, that is the same class; for one in a
+ *       member class, it can be a subclass. This assumes the lexically enclosing instance.
  *   <li>{@link SuperReference}: the same, for the {@code this} of the class in which {@code super}
  *       is used.
  *   <li>Any other expression, such as a local variable {@code i}: an {@link Unknown}, because the
@@ -233,16 +234,16 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             // thisExpr is not the `this` of the class of the receiver, so it is the `this` of a
             // class that encloses the declaration, such as `Outer.this`.  For a receiver that is a
             // `this` reference itself, that is the `this` of a class that encloses the class of the
-            // receiver: the same class, or a subclass of it if the class of the receiver is a
-            // subclass of the class of the declaration.  This assumes the lexically enclosing
-            // instance, not one passed explicitly as in `o.super()`.
+            // receiver.  This assumes the lexically enclosing instance, not one passed explicitly
+            // as in `o.super()`.
             TypeElement enclosingClass =
-                    JavaExpression.innermostEnclosingSubclass(
-                            ElementUtils.strictEnclosingTypeElement(receiverClass), exprClass);
-            if (enclosingClass == null || enclosingClass.equals(exprClass)) {
-                return thisExpr;
-            }
-            return new ThisReference(enclosingClass.asType());
+                    JavaExpression.classOfEnclosingInstance(
+                            declaringClass,
+                            exprClass,
+                            ElementUtils.strictEnclosingTypeElement(receiverClass));
+            return enclosingClass.equals(exprClass)
+                    ? thisExpr
+                    : new ThisReference(enclosingClass.asType());
         }
         return thisReference;
     }

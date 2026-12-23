@@ -864,6 +864,9 @@ A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.
 
+A contract on a method or constructor of a local class that names the `this` of an enclosing class
+is applied to that instance, also in a subclass of the enclosing class.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`

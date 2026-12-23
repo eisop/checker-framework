@@ -140,4 +140,104 @@ public class EisopIssue2968Constructor {
         new Inner("");
         f.toString();
     }
+
+    // A local class captures the lexically enclosing instance, also where it is instantiated or
+    // extended in a subclass of the enclosing class. The same holds for a member of a local class.
+    void localClasses() {
+        class Local {
+            @Nullable Object h;
+
+            @EnsuresNonNull("EisopIssue2968Constructor.this.f")
+            Local() {
+                EisopIssue2968Constructor.this.f = new Object();
+            }
+
+            @EnsuresNonNull("EisopIssue2968Constructor.this.f")
+            void method() {
+                EisopIssue2968Constructor.this.f = new Object();
+            }
+
+            class Member {
+                @EnsuresNonNull("Local.this.h")
+                Member() {
+                    Local.this.h = new Object();
+                }
+            }
+
+            class LocalSub extends Local {
+                void memberWrongInstance() {
+                    new Member();
+                    // :: error: (dereference.of.nullable)
+                    this.h.toString();
+                }
+
+                void memberCorrectInstance() {
+                    new Member();
+                    Local.this.h.toString();
+                }
+            }
+        }
+
+        class Sub extends EisopIssue2968Constructor {
+            void wrongInstance() {
+                new Local();
+                // :: error: (dereference.of.nullable)
+                this.f.toString();
+            }
+
+            void correctInstance() {
+                new Local();
+                EisopIssue2968Constructor.this.f.toString();
+            }
+
+            void anonymousWrongInstance() {
+                new Local() {};
+                // :: error: (dereference.of.nullable)
+                this.f.toString();
+            }
+
+            void anonymousCorrectInstance() {
+                new Local() {};
+                EisopIssue2968Constructor.this.f.toString();
+            }
+
+            // The enclosing instance of the member class Inner is `this`.
+            void anonymousMember() {
+                new Inner("") {};
+                this.f.toString();
+            }
+
+            class SubLocal extends Local {
+                void methodWrongInstance() {
+                    method();
+                    // :: error: (dereference.of.nullable)
+                    Sub.this.f.toString();
+                }
+
+                void methodCorrectInstance() {
+                    method();
+                    EisopIssue2968Constructor.this.f.toString();
+                }
+            }
+        }
+    }
+
+    // A local class in a static method has no enclosing instance.
+    static void localInStaticMethod() {
+        class Local {
+            @Nullable Object h;
+
+            @EnsuresNonNull("this.h")
+            Local() {
+                this.h = new Object();
+            }
+
+            void newObject() {
+                this.h = null;
+                new Local();
+                // :: error: (dereference.of.nullable)
+                this.h.toString();
+            }
+        }
+    }
 }
