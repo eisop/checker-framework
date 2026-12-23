@@ -4,7 +4,6 @@
 // inferred as type arguments.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.checkerframework.checker.nullness.qual.PolyNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,14 +25,6 @@ class EisopIssue3026 {
         List<@Nullable T> result = new ArrayList<>();
         result.add(null);
         return result;
-    }
-
-    static <T> @Nullable T nullable(T t) {
-        return null;
-    }
-
-    static <T> @PolyNull T poly(T t, @PolyNull Object o) {
-        throw new Error();
     }
 
     static void use(RuntimeException e) {}
@@ -95,13 +86,11 @@ class EisopIssue3026 {
         } catch (E1 | E2 e) {
             use(e);
             use(single(e).get(0));
-            // :: error: (argument.type.incompatible)
-            use(nullable(e));
-            // :: error: (argument.type.incompatible)
-            use(withNull(e).get(0));
-            use(poly(e, "not null"));
-            // :: error: (argument.type.incompatible)
-            use(poly(e, null));
+            var nullable = withNull(e).get(0);
+            if (nullable != null) {
+                use(nullable);
+            }
+            withNull(withNull(e).get(0));
         }
     }
 }

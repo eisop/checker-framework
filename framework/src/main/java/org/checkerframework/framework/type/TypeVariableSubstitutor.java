@@ -2,7 +2,6 @@ package org.checkerframework.framework.type;
 
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.TypesUtils;
@@ -154,27 +153,9 @@ public class TypeVariableSubstitutor {
             AnnotatedTypeMirror argument, AnnotatedTypeVariable use, boolean argumentIsInferred) {
         AnnotatedTypeMirror substitute = argument.deepCopy(true);
         if (!use.getAnnotationsField().isEmpty()) {
-            replaceAnnotations(substitute, use.getAnnotationsField());
+            substitute.replaceAnnotations(use.getAnnotationsField());
         }
         return substitute;
-    }
-
-    /**
-     * Replaces the primary annotations of {@code type}, a copy of a type argument, by those of the
-     * type variable use that it is substituted for. For a union type, this also replaces the
-     * annotations of the alternatives: a value of type {@code @Nullable T} can be null whichever
-     * alternative its type is.
-     *
-     * @param type a type; is side-effected by this method
-     * @param annos the primary annotations of a use of a type variable
-     */
-    private static void replaceAnnotations(AnnotatedTypeMirror type, AnnotationMirrorSet annos) {
-        type.replaceAnnotations(annos);
-        if (type.getKind() == TypeKind.UNION) {
-            for (AnnotatedTypeMirror alternative : ((AnnotatedUnionType) type).getAlternatives()) {
-                alternative.replaceAnnotations(annos);
-            }
-        }
     }
 
     /**
@@ -367,7 +348,7 @@ public class TypeVariableSubstitutor {
                 incomplete.put(use, argument);
             } else {
                 use = new CompletingCopier().visit(argument);
-                replaceAnnotations(use, annos);
+                use.replaceAnnotations(annos);
             }
             byAnnos.put(new AnnotationMirrorSet(annos), use);
             return use;

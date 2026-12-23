@@ -827,9 +827,7 @@ class instance creation in its initializer also if the two types are more than o
 class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
 
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
-multi-catch exception parameter.  The result of a generic method with return type `@Nullable T` is
-now nullable if the type argument is a union type; previously, `use(m(e))` was accepted for such a
-method `m`, a multi-catch parameter `e`, and a method `use` with a non-null parameter.
+multi-catch exception parameter.
 
 ### Implementation details
 
