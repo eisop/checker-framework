@@ -4,6 +4,8 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.javacutil.AnnotationProvider;
+import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -11,7 +13,10 @@ import java.util.StringJoiner;
 
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 
 /** A call to a @Deterministic method. */
 public class MethodCall extends JavaExpression {
@@ -149,7 +154,8 @@ public class MethodCall extends JavaExpression {
         }
         MethodCall other = (MethodCall) je;
         return method.equals(other.method)
-                && this.receiver.syntacticEquals(other.receiver)
+                && (this.receiver.syntacticEquals(other.receiver)
+                        || isSuperAndThisWithSameImplementation(other))
                 && JavaExpression.syntacticEqualsList(this.arguments, other.arguments);
     }
 
@@ -186,13 +192,72 @@ public class MethodCall extends JavaExpression {
             return false;
         }
         MethodCall other = (MethodCall) obj;
-        boolean isComparingSuperWithThis =
-                (receiver instanceof SuperReference && other.receiver instanceof ThisReference)
-                        || (receiver instanceof ThisReference
-                                && other.receiver instanceof SuperReference);
         return method.equals(other.method)
-                && (receiver.equals(other.receiver) || isComparingSuperWithThis)
+                && (receiver.equals(other.receiver) || isSuperAndThisWithSameImplementation(other))
                 && arguments.equals(other.arguments);
+    }
+
+    /**
+     * Returns true if the receivers of this and {@code other} are a {@code super} and the {@code
+     * this} of the class in which it is used, and both calls invoke the same implementation of
+     * {@link #method}. {@code super.m()} invokes the implementation of the superclass without
+     * dynamic dispatch, and {@code this.m()} dispatches dynamically. They invoke the same
+     * implementation if {@code m} cannot be overridden, or if the class is final and neither it nor
+     * its interfaces declare a method named {@code m}: then no override of the implementation of
+     * the superclass exists for {@code this.m()} to dispatch to. The method of a viewpoint-adapted
+     * {@code this.m()} is that of the declaration of the contract, even if the class overrides it,
+     * so the method being equal is not enough.
+     *
+     * @param other a call of the same method
+     * @return true if the receivers are {@code super} and {@code this} of the same class and both
+     *     calls invoke the same implementation
+     */
+    private boolean isSuperAndThisWithSameImplementation(MethodCall other) {
+        if (!SuperReference.isSuperAndThisOfSameClass(receiver, other.receiver)) {
+            return false;
+        }
+        if (cannotBeOverridden(method)) {
+            return true;
+        }
+        TypeElement thisClass =
+                ((SuperReference) (receiver instanceof SuperReference ? receiver : other.receiver))
+                        .getThisClass();
+        return ElementUtils.isFinal(thisClass) && !declaresMethodNamedLike(thisClass, method);
+    }
+
+    /**
+     * Returns true if no subclass can override {@code method}, because it is final or private.
+     *
+     * @param method a method
+     * @return true if {@code method} is final or private
+     */
+    static boolean cannotBeOverridden(ExecutableElement method) {
+        return ElementUtils.isFinal(method) || method.getModifiers().contains(Modifier.PRIVATE);
+    }
+
+    /**
+     * Returns true if {@code clazz} or an interface that it implements declares a method, other
+     * than {@code method}, with the name of {@code method}: possibly an override or an overload of
+     * it.
+     *
+     * @param clazz a class
+     * @param method a method
+     * @return true if {@code clazz} or one of its interfaces declares another method named like
+     *     {@code method}
+     */
+    static boolean declaresMethodNamedLike(TypeElement clazz, ExecutableElement method) {
+        for (ExecutableElement m : ElementFilter.methodsIn(clazz.getEnclosedElements())) {
+            if (!m.equals(method) && m.getSimpleName() == method.getSimpleName()) {
+                return true;
+            }
+        }
+        for (TypeMirror iface : clazz.getInterfaces()) {
+            TypeElement ifaceElement = TypesUtils.getTypeElement(iface);
+            if (ifaceElement != null && declaresMethodNamedLike(ifaceElement, method)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Cache the hashCode. Recomputed if zero. */

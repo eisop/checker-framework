@@ -32,6 +32,7 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.PackageTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
@@ -2582,6 +2583,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ParameterizedExecutableType mType = atypeFactory.methodFromUse(tree);
         AnnotatedExecutableType invokedMethod = mType.executableType;
         List<AnnotatedTypeMirror> typeargs = mType.typeArgs;
+        atypeFactory
+                .getDependentTypesHelper()
+                .checkMethodInvocationForInexpressibleExpressions(invokedMethod, tree);
 
         List<AnnotatedTypeParameterBounds> paramBounds =
                 CollectionsPlume.mapList(
@@ -7090,6 +7094,63 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     public Void visitIdentifier(IdentifierTree tree, Void p) {
         checkAccess(tree, p);
         return super.visitIdentifier(tree, p);
+    }
+
+    @Override
+    public Void visitMemberSelect(MemberSelectTree tree, Void p) {
+        // Only viewpoint adaptation to the receiver `super` creates an expression that cannot be
+        // expressed, so only a field access with that receiver is checked.
+        ExpressionTree receiverTree = tree.getExpression();
+        if (atypeFactory.getDependentTypesHelper().hasDependentAnnotations()
+                && receiverTree instanceof IdentifierTree
+                && InternalUtils.isSuperName(((IdentifierTree) receiverTree).getName())
+                && TreeUtils.isFieldAccess(tree)) {
+            boolean isAssigned = isAssignedTo(tree);
+            atypeFactory
+                    .getDependentTypesHelper()
+                    .checkFieldAccessForInexpressibleExpressions(
+                            () ->
+                                    isAssigned
+                                            ? atypeFactory.getAnnotatedTypeLhs(tree)
+                                            : atypeFactory.getAnnotatedType(tree),
+                            tree,
+                            isAssigned);
+        }
+        return super.visitMemberSelect(tree, p);
+    }
+
+    /**
+     * Returns true if the current path, which ends in {@code tree}, assigns to {@code tree}: by an
+     * assignment, a compound assignment, or an increment or decrement.
+     *
+     * @param tree the leaf of the current path
+     * @return true if the current path assigns to {@code tree}
+     */
+    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+    private boolean isAssignedTo(ExpressionTree tree) {
+        TreePath parentPath = getCurrentPath().getParentPath();
+        Tree parent = parentPath.getLeaf();
+        while (parent instanceof ParenthesizedTree) {
+            tree = (ExpressionTree) parent;
+            parentPath = parentPath.getParentPath();
+            parent = parentPath.getLeaf();
+        }
+        if (parent instanceof AssignmentTree) {
+            return ((AssignmentTree) parent).getVariable() == tree;
+        } else if (parent instanceof CompoundAssignmentTree) {
+            return ((CompoundAssignmentTree) parent).getVariable() == tree;
+        } else if (parent instanceof UnaryTree) {
+            switch (parent.getKind()) {
+                case PREFIX_INCREMENT:
+                case PREFIX_DECREMENT:
+                case POSTFIX_INCREMENT:
+                case POSTFIX_DECREMENT:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return false;
     }
 
     /**
