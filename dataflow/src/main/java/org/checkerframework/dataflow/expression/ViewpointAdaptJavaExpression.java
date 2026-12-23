@@ -30,8 +30,9 @@ import javax.lang.model.element.TypeElement;
  * it; otherwise, the {@code this} of a class that is not a superclass of the class of the
  * replacement. Such a {@link ThisReference} is replaced by the {@code this} of the corresponding
  * class that encloses the class of the replacement, or kept if that is the same class. If the
- * replacement is another expression, as a local variable {@code i}, the enclosing instance of the
- * replacement cannot be named, and such a {@link ThisReference} is replaced by an {@link Unknown}.
+ * replacement is another expression, such as a local variable {@code i}, the enclosing instance of
+ * the replacement cannot be named, and such a {@link ThisReference} is replaced by an {@link
+ * Unknown}.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -177,12 +178,12 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
                 // such as a local variable, cannot be named.
                 return new Unknown(thisExpr.getType());
             }
-            // thisExpr is not the `this` of the class of the receiver, so it is the `this` of
-            // a class that encloses the declaration, as `Outer.this`.  For a receiver that is a
-            // `this` reference itself, that is the `this` of a class that encloses the class
-            // of the receiver: the same class, or a subclass of it if the class of the
-            // receiver is a subclass of the class of the declaration.  This assumes the
-            // lexically enclosing instance, not one passed explicitly as in `o.super()`.
+            // thisExpr is not the `this` of the class of the receiver, so it is the `this` of a
+            // class that encloses the declaration, such as `Outer.this`.  For a receiver that is a
+            // `this` reference itself, that is the `this` of a class that encloses the class of the
+            // receiver: the same class, or a subclass of it if the class of the receiver is a
+            // subclass of the class of the declaration.  This assumes the lexically enclosing
+            // instance, not one passed explicitly as in `o.super()`.
             TypeElement enclosingClass =
                     JavaExpression.innermostEnclosingSubclass(
                             ElementUtils.strictEnclosingTypeElement(receiverClass), exprClass);

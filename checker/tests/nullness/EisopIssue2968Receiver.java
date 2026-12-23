@@ -1,7 +1,7 @@
-// A contract that names the `this` of an enclosing class, as `Outer.this.f`, is about the enclosing
-// instance of the receiver of a call. If the receiver is not a `this` reference, as for a local
-// variable `i`, that enclosing instance cannot be named, so the contract must not be applied to
-// the receiver itself.
+// A contract that names the `this` of an enclosing class, such as `Outer.this.f`, is about the
+// enclosing instance of the receiver of a call. If the receiver is not a `this` reference, but for
+// example a local variable `i`, that enclosing instance cannot be named. Then the contract must not
+// be applied to the receiver itself.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
@@ -89,5 +89,27 @@ public class EisopIssue2968Receiver {
         if (i.f != null) {
             i.reqThis();
         }
+    }
+
+    static <T extends Inner> void typeVariable(T i) {
+        i.ensThis();
+        i.f.toString();
+        i.ensOuter();
+        i.reqThis();
+        // :: error: (contracts.precondition.not.satisfied)
+        i.reqOuter();
+    }
+
+    static <T extends Cloneable & HasContract> void intersection(T t) {
+        t.ensGet();
+        t.get().toString();
+    }
+
+    interface HasContract {
+        @Pure
+        @Nullable Object get();
+
+        @EnsuresNonNull("get()")
+        void ensGet();
     }
 }

@@ -1,7 +1,7 @@
-// A dependent type annotation that names the `this` of an enclosing class, as `Outer.this.f`, is
-// about the enclosing instance of the receiver of a call. If the receiver is not a `this`
-// reference, as for a parameter `i`, that enclosing instance cannot be named, and the annotation
-// must not refer to the receiver or to the `this` of the caller.
+// A dependent type annotation that names the `this` of an enclosing class, such as `Outer.this.f`,
+// is about the enclosing instance of the receiver of a call. If the receiver is not a `this`
+// reference, but for example a parameter `i`, that enclosing instance cannot be named, and the
+// annotation must not refer to the receiver or to the `this` of the caller.
 
 import org.checkerframework.framework.testchecker.javaexpression.qual.FlowExp;
 
