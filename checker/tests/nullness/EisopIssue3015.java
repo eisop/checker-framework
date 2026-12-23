@@ -279,9 +279,8 @@ class EisopIssue3015Qualifiers {
     }
 }
 
-// A class can inherit Map or Set along several paths that give the type argument different
-// `@KeyFor`
-// annotations. The `@KeyFor` annotation of the type argument is used only if all paths keep it.
+// A class can inherit Map or Set along several paths that annotate the type argument differently.
+// The `@KeyFor` annotation of the type argument is used only if all paths keep it.
 class EisopIssue3015Paths {
     static final Map<String, Integer> real = new HashMap<>();
     static final Map<String, Integer> fake = new HashMap<>();

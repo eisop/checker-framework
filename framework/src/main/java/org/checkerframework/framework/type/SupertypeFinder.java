@@ -571,12 +571,14 @@ final class SupertypeFinder {
                 }
             }
 
+            // The supertypes are written in the declaration of typeElement, so they get the
+            // defaults of that class, as the supertypes from the class tree do.
             for (int i = 0; i < supertypes.size(); i++) {
                 if (i == 0 && skipFirst) {
                     continue;
                 }
                 AnnotatedDeclaredType adt = supertypes.get(i);
-                atypeFactory.addComputedTypeAnnotations(adt.getUnderlyingType().asElement(), adt);
+                atypeFactory.addComputedTypeAnnotations(typeElement, adt);
             }
             return supertypes;
         }
@@ -584,18 +586,14 @@ final class SupertypeFinder {
         private List<AnnotatedDeclaredType> supertypesFromTree(
                 AnnotatedDeclaredType type, ClassTree classTree) {
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            // The simple names in the header of a class are looked up in the class that encloses
-            // it.
-            TypeElement headerScope =
-                    ElementUtils.strictEnclosingTypeElement(
-                            TreeUtils.elementFromDeclaration(classTree));
+            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (classTree.getExtendsClause() != null) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
                                 atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        classTree.getExtendsClause(), headerScope);
+                                        classTree.getExtendsClause(), elem);
                 supertypes.add(adt);
-            } else if (!ElementUtils.isObject(TreeUtils.elementFromDeclaration(classTree))) {
+            } else if (!ElementUtils.isObject(elem)) {
                 if (classTree.getKind().name().contentEquals("RECORD")) {
                     supertypes.add(AnnotatedTypeMirror.createTypeOfRecord(atypeFactory));
                 } else {
@@ -606,8 +604,7 @@ final class SupertypeFinder {
             for (Tree implemented : classTree.getImplementsClause()) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
-                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        implemented, headerScope);
+                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(implemented, elem);
                 supertypes.add(adt);
             }
 
@@ -623,15 +620,11 @@ final class SupertypeFinder {
                 }
             }
 
-            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (elem.getKind() == ElementKind.ENUM) {
-                // Unlike the extends/implements supertypes above (which come from
-                // getAnnotatedTypeFromTypeTree already defaulted), the enum super type is built
-                // via toAnnotatedType(..., false) and is undefaulted. The element path defaults
-                // every supertype in a trailing loop; the tree path has none, so default it here.
+                // createEnumSuperType does not apply defaults, unlike
+                // getAnnotatedTypeFromHeaderTypeTree for the supertypes above.
                 AnnotatedDeclaredType enumSuperType = createEnumSuperType(type, elem);
-                atypeFactory.addComputedTypeAnnotations(
-                        enumSuperType.getUnderlyingType().asElement(), enumSuperType);
+                atypeFactory.addComputedTypeAnnotations(elem, enumSuperType);
                 supertypes.add(enumSuperType);
             }
             if (type.isUnderlyingTypeRaw()) {
