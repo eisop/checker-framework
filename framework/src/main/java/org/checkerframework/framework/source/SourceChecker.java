@@ -48,7 +48,6 @@ import org.checkerframework.javacutil.SystemUtil;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypeSystemError;
-import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.UserError;
 import org.plumelib.util.ArrayMap;
 import org.plumelib.util.ArraySet;
@@ -105,7 +104,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -4423,12 +4422,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                     "enclosingTypeElement(%s [%s]) => null%n", element, element.getClass());
         }
         if (ElementUtils.isAnonymousConstructor(element)) {
-            List<? extends TypeMirror> interfaces = typeElement.getInterfaces();
-            TypeMirror supertype =
-                    interfaces.isEmpty() ? typeElement.getSuperclass() : interfaces.get(0);
-            TypeElement supertypeElement = TypesUtils.getTypeElement(supertype);
-            if (supertypeElement != null) {
-                typeElement = supertypeElement;
+            DeclaredType supertype = ElementUtils.getAnonymousSupertype(typeElement);
+            if (supertype != null) {
+                typeElement = (TypeElement) supertype.asElement();
             }
         }
         javax.lang.model.element.Name qualifiedName = typeElement.getQualifiedName();
