@@ -7,6 +7,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AbstractAtmComboVisitor;
 import org.checkerframework.framework.util.AnnotatedTypes;
@@ -361,6 +362,59 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         boolean result = areAllEqual(type1.getBounds(), type2.getBounds());
         visitHistory.put(type1, type2, currentTop, result);
         return result;
+    }
+
+    /**
+     * Two union types are equal if:
+     *
+     * <ul>
+     *   <li>Their sets of primary annotations are equal
+     *   <li>Their alternatives of the same class are equal
+     *   <li>The primary annotations of any other alternative are equal to those of the other union
+     *       type
+     * </ul>
+     *
+     * The alternatives are not compared in order, and neither are their classes: in a type
+     * argument, javac treats a union type as the least upper bound of its alternatives, so it
+     * considers {@code List<E1 | E2>} and {@code List<E2 | E1 | E3>} to be the same type if those
+     * bounds are.
+     */
+    @Override
+    public Boolean visitUnion_Union(AnnotatedUnionType type1, AnnotatedUnionType type2, Void p) {
+        boolean result =
+                arePrimaryAnnosEqual(type1, type2)
+                        && areAlternativesEqual(type1, type2)
+                        && areAlternativesEqual(type2, type1);
+        visitHistory.put(type1, type2, currentTop, result);
+        return result;
+    }
+
+    /**
+     * Returns true if each alternative of {@code type1} is equal to the alternative of {@code
+     * type2} of the same class or, if there is none, has the primary annotations of {@code type2}.
+     *
+     * @param type1 a union type
+     * @param type2 a union type
+     * @return true if the alternatives of {@code type1} are equal to those of {@code type2}
+     */
+    private boolean areAlternativesEqual(AnnotatedUnionType type1, AnnotatedUnionType type2) {
+        for (AnnotatedDeclaredType alternative1 : type1.getAlternatives()) {
+            AnnotatedTypeMirror counterpart = type2;
+            for (AnnotatedDeclaredType alternative2 : type2.getAlternatives()) {
+                if (alternative1
+                        .getUnderlyingType()
+                        .asElement()
+                        .equals(alternative2.getUnderlyingType().asElement())) {
+                    counterpart = alternative2;
+                    break;
+                }
+            }
+            // An alternative has no type arguments, as a generic class cannot extend Throwable.
+            if (!arePrimaryAnnosEqual(alternative1, counterpart)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
