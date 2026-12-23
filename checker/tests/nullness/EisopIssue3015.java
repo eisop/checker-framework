@@ -92,4 +92,42 @@ public class EisopIssue3015<T> {
         Collection<@KeyFor("this.other") String> c = new ArrayList<String>();
         Iterable<String> i = other.keySet();
     }
+
+    // The type arguments are swapped, and Map is more than one step away.
+    void distantSwapped() {
+        Map<@KeyFor("this.other") String, Integer> m = new Swapped<Integer, String>();
+    }
+
+    // Only the type of the new list is inferred from the variable, not that of its elements.
+    void notKeys(List<String> strings) {
+        // :: error: (argument.type.incompatible)
+        Collection<@KeyFor("this.other") String> c = new ArrayList<String>(strings);
+    }
+
+    abstract static class VarMap<@KeyForBottom K, @KeyForBottom V, S extends Set<K>>
+            extends HashMap<K, V> {
+        @Override
+        // :: error: (override.return.invalid)
+        public abstract S keySet();
+    }
+
+    <S extends Set<String>> void typeVariableResult(VarMap<String, Integer, S> m) {
+        Set<String> s = m.keySet();
+    }
+
+    class Inner<@KeyForBottom V> extends HashMap<String, V> {}
+
+    void inner(Inner<@KeyFor("this.other") String> m) {
+        for (String k : m.keySet()) {
+            // :: error: (dereference.of.nullable)
+            other.get(k).toString();
+        }
+    }
+
+    @SuppressWarnings("rawtypes")
+    void raw(HashMap m) {
+        for (Object k : m.keySet()) {
+            k.toString();
+        }
+    }
 }

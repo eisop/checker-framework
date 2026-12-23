@@ -115,9 +115,8 @@ public class KeyForPropagationTreeAnnotator extends TreeAnnotator {
                 AnnotatedDeclaredType variableType = (AnnotatedDeclaredType) type;
                 AnnotatedTypeMirror initializerType = atypeFactory.getAnnotatedType(initializer);
 
-                // Propagate just for declared (class) types, not for array types, boxed primitives,
-                // etc.
-                if (variableType.getKind() == TypeKind.DECLARED) {
+                // An override of keySet can return a type variable.
+                if (initializerType.getKind() == TypeKind.DECLARED) {
                     keyForPropagator.propagate(
                             (AnnotatedDeclaredType) initializerType,
                             variableType,
