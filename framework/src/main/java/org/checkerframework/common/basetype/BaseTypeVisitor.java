@@ -2094,6 +2094,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(variableType, tree);
         Element varElt = TreeUtils.elementFromDeclaration(tree);
         atypeFactory.getQualifierDefaults().checkDefaultQualifiers(varElt, tree);
+        AnnotatedTypeMirror unconditionalComponentType;
         if (varElt.getKind() == ElementKind.ENUM_CONSTANT) {
             commonAssignmentCheck(
                     tree, tree.getInitializer(), "enum.declaration.type.incompatible");
@@ -2140,6 +2141,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     valueOfVarType = oldValueOfVarType;
                 }
             }
+        } else if (ElementUtils.isBindingVariable(varElt)
+                && (unconditionalComponentType = getUnconditionalComponentType(tree, varElt))
+                        != null) {
+            // A pattern variable with a type tree in a record pattern, whose type is a supertype of
+            // the type of the record component that it is bound to, is bound without a test, as by
+            // an assignment. Its type arguments, which no test checks, must agree with the
+            // component.
+            commonAssignmentCheck(
+                    variableType, unconditionalComponentType, tree, "assignment.type.incompatible");
         } else if (varElt.getKind() != ElementKind.LOCAL_VARIABLE
                 || !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
             // commonAssignmentCheck validates the type of `tree`,
@@ -2161,6 +2171,29 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         checkSlowTypechecking(tree, startSlowTypeCheckingTree, startMillis);
 
         return result;
+    }
+
+    /**
+     * Returns the type of the record component that {@code tree}, a pattern variable in a record
+     * pattern, is bound to, if the erasure of the Java type of {@code tree} is a supertype of the
+     * erasure of the Java type of the component, so that it matches the component without a test.
+     * Otherwise, returns null.
+     *
+     * @param tree a pattern variable
+     * @param varElt the element of {@code tree}
+     * @return the type of the record component, or null
+     */
+    private @Nullable AnnotatedTypeMirror getUnconditionalComponentType(
+            VariableTree tree, Element varElt) {
+        AnnotatedTypeMirror componentType =
+                AnnotatedTypes.getRecordComponentType(atypeFactory, tree);
+        if (componentType != null
+                && types.isSubtype(
+                        types.erasure(componentType.getUnderlyingType()),
+                        types.erasure(varElt.asType()))) {
+            return componentType;
+        }
+        return null;
     }
 
     /**

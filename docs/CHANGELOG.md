@@ -809,6 +809,12 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+A pattern variable with an explicit type in a record pattern, whose Java type is a supertype of the
+type of the record component, such as `List<String> l` in `Box(List<String> l)` for a component of
+type `List<@Nullable String>`, is checked against the type of the component, as a variable declared
+using `var` is. Such a pattern matches without a test, and a mismatch in its type arguments was
+missed.
+
 ### Implementation details
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
@@ -1049,6 +1055,7 @@ eisop#3002
 eisop#3003
 eisop#3017
 eisop#3023
+eisop#3039
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
