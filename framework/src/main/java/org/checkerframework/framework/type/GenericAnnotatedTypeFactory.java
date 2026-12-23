@@ -1975,7 +1975,6 @@ public abstract class GenericAnnotatedTypeFactory<
 
         // Analyze `method` and all lambdas contained in `method` until the type of the lambda
         // result expressions do not change.
-        boolean firstIteration = true;
         // The types of the variables declared using `var` that are computed from now on, which
         // are those at this index of varTypesInOrder and later, are computed again if the method
         // is analyzed again.
@@ -1995,6 +1994,9 @@ public abstract class GenericAnnotatedTypeFactory<
                             /* updateInitializationStore= */ false,
                             /* isStatic= */ false,
                             capturedStore);
+            // Without the analysis of the method, the result types of its lambdas do not change,
+            // so they need not be computed.
+            boolean analysisSkipped = flowAnalysisSkippedMethods.contains(methodTree);
             boolean anyLambdaResultChanged = false;
             while (!lambdaQueueInMethod.isEmpty()) {
                 Pair<LambdaExpressionTree, @Nullable Store> lambdaPair =
@@ -2012,6 +2014,10 @@ public abstract class GenericAnnotatedTypeFactory<
                                 /* isStatic= */ false,
                                 lambdaPair.second);
                 lambdaToCFG.put(lambda, cfgLambda);
+                if (analysisSkipped || isVoidLambda(lambda)) {
+                    // The result types of a void lambda cannot change the types in the method.
+                    continue;
+                }
 
                 List<AnnotationMirrorSet> returnedExpressionAnnos =
                         CollectionsPlume.mapList(
@@ -2026,11 +2032,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 lambdaToResultTypes.put(lambda, returnedExpressionAnnos);
             }
 
-            if (!anyLambdaResultChanged
-                    || (firstIteration && containsAllVoidLambdas(lambdaToCFG.keySet()))
-                    // Without the analysis of the method, the result types of its lambdas do not
-                    // change.
-                    || flowAnalysisSkippedMethods.contains(methodTree)) {
+            if (!anyLambdaResultChanged) {
                 classQueue.addAll(classQueueInMethod);
                 break; // Done with this method.
             } else {
@@ -2058,7 +2060,6 @@ public abstract class GenericAnnotatedTypeFactory<
                         }
                     }
                 }
-                firstIteration = false;
             }
         }
         postAnalyzeWithBodyPath(methodCFG);
@@ -2066,22 +2067,16 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if every lambda in {@code lambdas} has a void return type; otherwise false.
+     * Returns true if the function type of {@code lambda} has a void return type.
      *
-     * @param lambdas lambdas that are all contained within the same method
-     * @return true if no lambda has a non-void return type
+     * @param lambda a lambda expression
+     * @return true if the function type of {@code lambda} has a void return type
      */
-    private boolean containsAllVoidLambdas(Set<LambdaExpressionTree> lambdas) {
-        for (LambdaExpressionTree lambda : lambdas) {
-            if (TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
-                            .getReturnType()
-                            .getKind()
-                    != TypeKind.VOID) {
-                // The lambda return type is not void.
-                return false;
-            }
-        }
-        return true;
+    private boolean isVoidLambda(LambdaExpressionTree lambda) {
+        return TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
+                        .getReturnType()
+                        .getKind()
+                == TypeKind.VOID;
     }
 
     /** Sorts a list of trees with the variables first. */
