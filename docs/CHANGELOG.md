@@ -809,6 +809,11 @@ The time to type a chain of generic method invocations with implicitly typed lam
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
 
+The dataflow analysis now visits a node again when the value of one of its operands in another basic
+block changes, even if the input of the node's block does not change. Errors were missed in loops:
+for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
+the field `f` in every pass, was not an error in a loop in which `f` becomes null.
+
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
 variable bounded by a map, such as `<M extends HashMap<T, Integer>>`.  The `@KeyFor` annotation of
 the key type of `m` is now added to the element type of the result also if one of them is not the
@@ -821,6 +826,10 @@ variable and the initializer are more than one step apart in the class hierarchy
 `Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
 
 ### Implementation details
+
+`AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
+when the value of a node changes.  `ForwardAnalysisImpl` uses it to analyze again the nodes in
+other blocks that have the node as a transitive operand.
 
 `TypeArgumentMapper` now follows type parameters through more than one supertype, as documented.
 
@@ -1063,6 +1072,7 @@ eisop#3003
 eisop#3015
 eisop#3017
 eisop#3023
+eisop#3024
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
