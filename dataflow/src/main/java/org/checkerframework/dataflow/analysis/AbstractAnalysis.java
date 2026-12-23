@@ -659,7 +659,7 @@ public abstract class AbstractAnalysis<
             V oldValue = nodeValues.put(node, newValue);
             valueChanged = !newValue.equals(oldValue);
             if (valueChanged) {
-                nodeValueChanged(node, oldValue);
+                postNodeValueChange(node, oldValue);
             }
         }
         return valueChanged || transferResult.storeChanged();
@@ -673,7 +673,7 @@ public abstract class AbstractAnalysis<
      * @param node the node whose value changed
      * @param oldValue the previous value of {@code node}, or null if it had none
      */
-    protected void nodeValueChanged(Node node, @Nullable V oldValue) {}
+    protected void postNodeValueChange(Node node, @Nullable V oldValue) {}
 
     /**
      * Add a basic block to {@link #worklist}. If {@code b} is already present, the method does

@@ -816,9 +816,9 @@ the field `f` in every pass, was not an error in a loop in which `f` becomes nul
 
 ### Implementation details
 
-`AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#nodeValueChanged` when
-the value of a node changes.  `ForwardAnalysisImpl` uses it to analyze again the nodes in other
-blocks that have the node as a transitive operand.
+`AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
+when the value of a node changes.  `ForwardAnalysisImpl` uses it to analyze again the nodes in
+other blocks that have the node as a transitive operand.
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
 compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the

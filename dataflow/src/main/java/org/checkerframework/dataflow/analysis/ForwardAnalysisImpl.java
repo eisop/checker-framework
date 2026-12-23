@@ -419,7 +419,7 @@ public class ForwardAnalysisImpl<
      * {@inheritDoc}
      *
      * <p>This also records a read of a node in another block than the current node that has no
-     * value, so that {@link #nodeValueChanged} knows that a transfer function read the node.
+     * value, so that {@link #postNodeValueChange} knows that a transfer function read the node.
      */
     @Override
     public @Nullable V getValue(Node n) {
@@ -452,7 +452,7 @@ public class ForwardAnalysisImpl<
      * operands, so its block analyzes it again after {@code node}.
      */
     @Override
-    protected void nodeValueChanged(Node node, @Nullable V oldValue) {
+    protected void postNodeValueChange(Node node, @Nullable V oldValue) {
         Set<Node> nodesReadWithoutValue = this.nodesReadWithoutValue;
         if (oldValue != null
                 || (nodesReadWithoutValue != null && nodesReadWithoutValue.contains(node))) {
@@ -508,19 +508,13 @@ public class ForwardAnalysisImpl<
         ArrayDeque<Node> toVisit = new ArrayDeque<>();
         if (changedNodes != null) {
             for (Node changed : changedNodes) {
-                List<Node> direct = consumers.get(changed);
-                if (direct != null) {
-                    toVisit.addAll(direct);
-                }
+                addConsumers(consumers, changed, toVisit);
             }
             changedNodes.clear();
         }
         if (deferred != null) {
             for (Node node : deferred) {
-                List<Node> direct = consumers.get(node);
-                if (direct != null) {
-                    toVisit.addAll(direct);
-                }
+                addConsumers(consumers, node, toVisit);
             }
         }
         Set<Node> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -543,10 +537,22 @@ public class ForwardAnalysisImpl<
                         .add(consumer);
                 continue;
             }
-            List<Node> next = consumers.get(consumer);
-            if (next != null) {
-                toVisit.addAll(next);
-            }
+            addConsumers(consumers, consumer, toVisit);
+        }
+    }
+
+    /**
+     * Adds the nodes that have {@code node} as a direct operand to {@code toVisit}.
+     *
+     * @param consumers a map from each node to the nodes that have it as a direct operand
+     * @param node a node
+     * @param toVisit the nodes to visit
+     */
+    private static void addConsumers(
+            IdentityHashMap<Node, List<Node>> consumers, Node node, ArrayDeque<Node> toVisit) {
+        List<Node> direct = consumers.get(node);
+        if (direct != null) {
+            toVisit.addAll(direct);
         }
     }
 
