@@ -853,12 +853,12 @@ the enclosing type is that of `outer` and gets no defaults.
 A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
 from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
 
-A contract that names the `this` of an enclosing class, such as
-`@EnsuresNonNull("Outer.this.f")`, is no longer applied to the receiver of a call whose receiver is
-not `this`, such as `i.m()` for a local variable `i`: the contract is about the enclosing instance
-of `i`, which cannot be named. Such a postcondition is ignored and such a precondition is reported
-as not satisfied. The same holds for a dependent type annotation such as `@KeyFor("Outer.this.map")`
-of the return type.
+A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
+is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
+contract is about the enclosing instance of `i`, which cannot be named. Such a postcondition is
+ignored, and such a precondition is reported as not satisfied. The same holds for a dependent type
+annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
+enclosing instance is `o`.
 
 ### Implementation details
 

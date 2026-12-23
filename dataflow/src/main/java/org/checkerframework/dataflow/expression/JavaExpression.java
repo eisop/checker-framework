@@ -1036,8 +1036,15 @@ public abstract class JavaExpression {
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         newClassTree, constructor, newClassTree.getArguments(), enclosingType);
+        // In `o.new Inner()`, receiverJe is `o`, the enclosing instance of the new object.  So in
+        // the declaration of the constructor, `Outer.this` is `o`, as for a method of Outer.
+        TypeElement declaringClass =
+                newClassTree.getEnclosingExpression() == null
+                        ? ElementUtils.enclosingTypeElement(constructor)
+                        : ElementUtils.strictEnclosingTypeElement(
+                                constructor.getEnclosingElement());
         return ViewpointAdaptJavaExpression.viewpointAdapt(
-                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(constructor));
+                this, receiverJe, argumentsJe, declaringClass);
     }
 
     /**

@@ -169,7 +169,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         TypeElement receiverClass =
                 thisOfReceiver != null
                         ? thisOfReceiver.getThisClass()
-                        : TypesUtils.getTypeElement(thisReference.getType());
+                        : TypesUtils.getTypeElement(TypesUtils.upperBound(thisReference.getType()));
         if (exprClass != null
                 && receiverClass != null
                 && isOfEnclosingInstance(exprClass, receiverClass)) {
