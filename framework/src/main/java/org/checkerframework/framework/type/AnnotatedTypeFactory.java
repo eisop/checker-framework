@@ -4546,7 +4546,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @param methodElt a method
      * @return true if the method's declared type uses a polymorphic qualifier
      */
-    private boolean methodDeclaresPolymorphicQualifier(ExecutableElement methodElt) {
+    /*package-private*/ boolean methodDeclaresPolymorphicQualifier(ExecutableElement methodElt) {
         Boolean cached = methodDeclaresPolyCache.get(methodElt);
         if (cached != null) {
             return cached;

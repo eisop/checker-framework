@@ -135,6 +135,7 @@ import java.util.regex.Pattern;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -3619,16 +3620,40 @@ public abstract class GenericAnnotatedTypeFactory<
     @Override
     protected ParameterizedExecutableType methodFromUse(
             MethodInvocationTree tree, boolean inferTypeArg) {
-        activeInvocations.push(new ActiveInvocation(tree, useFlow));
         ParameterizedExecutableType mType;
-        try {
+        if (canNeedTypeOfItself(tree)) {
+            activeInvocations.push(new ActiveInvocation(tree, useFlow));
+            try {
+                mType = super.methodFromUse(tree, inferTypeArg);
+            } finally {
+                activeInvocations.pop();
+            }
+        } else {
             mType = super.methodFromUse(tree, inferTypeArg);
-        } finally {
-            activeInvocations.pop();
         }
         AnnotatedExecutableType method = mType.executableType;
         dependentTypesHelper.atMethodInvocation(method, tree);
         return mType;
+    }
+
+    /**
+     * Returns true if computing the type of {@code tree} can need the type of {@code tree} again,
+     * so that {@link #getMethodReceiverType} may be asked for its receiver again during the
+     * computation. That computation needs the types of the arguments only to infer type arguments
+     * or to resolve polymorphic qualifiers, and the type of an argument needs the method type of
+     * {@code tree} only for an argument whose type depends on its target, such as a lambda. So this
+     * returns false for an invocation without arguments and for a method that is neither generic
+     * nor declares a polymorphic qualifier; their receivers are computed as usual.
+     *
+     * @param tree a method invocation
+     * @return true if computing the type of {@code tree} can need the type of {@code tree} again
+     */
+    private boolean canNeedTypeOfItself(MethodInvocationTree tree) {
+        if (tree.getArguments().isEmpty()) {
+            return false;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        return !method.getTypeParameters().isEmpty() || methodDeclaresPolymorphicQualifier(method);
     }
 
     /**
@@ -3653,6 +3678,8 @@ public abstract class GenericAnnotatedTypeFactory<
     @Override
     @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
     public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
+        // For an invocation for which canNeedTypeOfItself is false, no ActiveInvocation is
+        // pushed, so the innermost one, if any, is for another tree.
         ActiveInvocation current = activeInvocations.peek();
         if (current == null || current.tree != tree || current.hasReceiver) {
             return super.getMethodReceiverType(tree);
