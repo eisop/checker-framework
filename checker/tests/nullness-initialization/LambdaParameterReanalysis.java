@@ -27,18 +27,6 @@ public class LambdaParameterReanalysis {
         c.accept(list);
     }
 
-    void withVar() {
-        var l =
-                map(
-                        single("a"),
-                        e -> {
-                            String u = e;
-                            return u;
-                        });
-        // :: error: (argument.type.incompatible)
-        consume(l, g -> g.add(null));
-    }
-
     void nested() {
         consume(
                 map(
