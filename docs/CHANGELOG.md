@@ -815,16 +815,19 @@ for example, `single(f, compute()).get(0).toString()`, where `compute()` removes
 the field `f` in every pass, was not an error in a loop in which `f` becomes null.
 
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
-variable bounded by a map, such as `<M extends HashMap<T, Integer>>`.  The `@KeyFor` annotation of
+variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
 the key type of `m` is now added to the element type of the result also if one of them is not the
 first type argument, unless a class passes its type parameter to its supertype with another
-`@KeyFor` annotation, as in `class C<K, V> extends HashMap<@KeyFor("C.map") K, V>`.  Previously, for `class StrMap<V> extends HashMap<String, V>`, the keys of a
-`StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()` was
-accepted for such a key.
+`@KeyFor` annotation, as in `class C<K, V> extends HashMap<@KeyFor("C.map") K, V>`. Previously, for
+`class StrMap<V> extends HashMap<String, V>`, the keys of a `StrMap<@KeyFor("other") String>` were
+treated as keys of `other`, so `other.get(k).toString()` was accepted for such a key.
 
 The Nullness Checker propagates `@KeyFor` from the type of a variable to the type arguments of a
 class instance creation in its initializer also if the two types are more than one step apart in the
 class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
+
+The checkers no longer crash when comparing two union types, such as a type argument inferred from a
+multi-catch exception parameter.
 
 ### Implementation details
 
@@ -1074,6 +1077,7 @@ eisop#3015
 eisop#3017
 eisop#3023
 eisop#3024
+eisop#3026
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
