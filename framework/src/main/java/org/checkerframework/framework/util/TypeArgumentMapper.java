@@ -173,6 +173,7 @@ public class TypeArgumentMapper {
                             correspondingParameter);
                 }
             }
+            current = next;
         }
 
         List<? extends TypeParameterElement> supertypeParams = supertype.getTypeParameters();

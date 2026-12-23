@@ -810,13 +810,19 @@ as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles w
 the chain.
 
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
-variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
-the key type of the receiver of `keySet` is now taken from the key type of the receiver viewed as a
-`Map`, not from its first type argument: for `class StrMap<V> extends HashMap<String, V>`, the keys
-of a `StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()`
-was accepted for such a key.
+variable bounded by a map, such as `<M extends HashMap<T, Integer>>`.  The `@KeyFor` annotation of
+the key type of `m` is now added to the element type of the result also if one of them is not the
+first type argument.  Previously, for `class StrMap<V> extends HashMap<String, V>`, the keys of a
+`StrMap<@KeyFor("other") String>` were treated as keys of `other`, so `other.get(k).toString()` was
+accepted for such a key.
+
+The Nullness Checker propagates `@KeyFor` in a variable declaration also if the types of the
+variable and the initializer are more than one step apart in the class hierarchy, as in
+`Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
 
 ### Implementation details
+
+`TypeArgumentMapper` now follows type parameters through more than one supertype, as documented.
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
 compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
