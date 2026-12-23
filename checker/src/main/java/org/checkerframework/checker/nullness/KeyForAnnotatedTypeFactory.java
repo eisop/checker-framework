@@ -323,10 +323,13 @@ public class KeyForAnnotatedTypeFactory
     }
 
     /**
-     * Converts KeyFor annotations with errors into {@code @UnknownKeyFor} in the type of method
-     * invocations. This changes all qualifiers on the type of a method invocation expression, even
+     * Converts KeyFor annotations with an expression that the Dataflow Framework does not support,
+     * such as a method reference, into {@code @UnknownKeyFor} in the type of method invocations.
+     * This changes all such qualifiers on the type of a method invocation expression, even
      * qualifiers that are not primary annotations. This is unsound for qualifiers on type arguments
-     * or array elements on modifiable objects.
+     * or array elements on modifiable objects. A KeyFor annotation with an expression that cannot
+     * be expressed at the invocation is handled like in other type systems: only a primary
+     * annotation is replaced.
      *
      * <p>For example, if the type of some method called, {@code getList(...)}, is changed from
      * {@code List<@KeyFor("a ? b : c") String>} to {@code List<@UnknownKeyFor String>}, then the
@@ -377,7 +380,7 @@ public class KeyForAnnotatedTypeFactory
                                         methodInvocationTree,
                                         atypeFactory.getChecker());
                         Unknown unknown = result.containedOfClass(Unknown.class);
-                        if (unknown != null) {
+                        if (unknown != null && !containsUnwritableUnknown(result)) {
                             throw JavaExpressionParseException.construct(
                                     result.toString(),
                                     "Expression " + unknown.toString() + " is unparsable.");
@@ -387,6 +390,7 @@ public class KeyForAnnotatedTypeFactory
 
             convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
             copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
+            replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }
     }

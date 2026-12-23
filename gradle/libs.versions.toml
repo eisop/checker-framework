@@ -4,8 +4,9 @@
 
 [versions]
 
-error-prone = "2.53.0"
+error-prone = "2.54.0"
 junit-junit = "4.13.2"
+# JGit 8 requires Java 25; see .github/renovate.json.
 jgit-version = "7.8.1.202611041320-r"
 
 [plugins]
