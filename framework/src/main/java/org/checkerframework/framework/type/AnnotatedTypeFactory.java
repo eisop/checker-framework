@@ -2630,20 +2630,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
-     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
-     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
-     * is known only for a tree in the compilation unit being checked, this also works for the
-     * header of a class in another compilation unit. The result is not cached.
+     * Returns the annotated type of the type tree {@code tree} in the header of {@code clazz}, as
+     * {@link #getAnnotatedTypeFromTypeTree(Tree)} does. The simple names in it are looked up in the
+     * body of the class that encloses {@code clazz}, and it gets the defaults of {@code clazz}.
+     * Unlike the path of {@code tree}, which is known only for a tree in the compilation unit being
+     * checked, this also works for the header of a class in another compilation unit. The result is
+     * not cached.
      *
-     * @param tree a type tree in the header of a class
-     * @param scope the class that encloses that class, or null for a top-level class
+     * @param tree a type tree in the header of {@code clazz}
+     * @param clazz a class
      * @return the annotated type of {@code tree}
      */
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
-            Tree tree, @Nullable TypeElement scope) {
-        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
-        addComputedTypeAnnotations(tree, type);
+            Tree tree, TypeElement clazz) {
+        AnnotatedTypeMirror type =
+                TypeFromTree.fromTypeTree(
+                        this, tree, ElementUtils.strictEnclosingTypeElement(clazz));
+        // Do not use the overload for trees, which takes the defaults from the scope of the tree.
+        // That is known only in the compilation unit being checked, and it is not clazz for a
+        // qualified name such as Outer<String>.Inner.
+        addComputedTypeAnnotations(clazz, type);
         return type;
     }
 
@@ -2766,7 +2772,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * Returns the type of the extends or implements clause.
      *
      * <p>The primary qualifier is either an explicit annotation on {@code clause}, or it is the
-     * qualifier upper bounds for uses of the type of the clause.
+     * qualifier upper bounds for uses of the type of the clause. The type arguments, including
+     * those of enclosing types, get the defaults of the class that declares the clause, as in
+     * {@link #getAnnotatedTypeFromHeaderTypeTree}, which computes the supertypes of that class.
      *
      * @param clause tree that represents an extends or implements clause
      * @return the type of the extends or implements clause
@@ -2775,45 +2783,66 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotatedTypeMirror fromTypeTree = fromTypeTree(clause);
         AnnotationMirrorSet bound = getTypeDeclarationBounds(fromTypeTree.getUnderlyingType());
         fromTypeTree.addMissingAnnotations(bound);
-        addComputedTypeAnnotations(clause, fromTypeTree);
-        addAnonymousClassCreationAnnos(clause, fromTypeTree);
+        Tree parent = parentOfExtendsImplements(clause);
+        NewClassTree newClassTree = parent instanceof NewClassTree ? (NewClassTree) parent : null;
+        ClassTree classTree =
+                newClassTree != null ? newClassTree.getClassBody() : (ClassTree) parent;
+        TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
+        if (newClassTree != null
+                && fromTypeTree.getKind() == TypeKind.DECLARED
+                && ((AnnotatedDeclaredType) fromTypeTree).getEnclosingType() != null) {
+            // In outer.new Inner() {}, the enclosing type is that of outer.
+            // It is not written in the clause, so it does not get defaults.
+            AnnotatedDeclaredType superclass =
+                    getAnnotatedType(classElement).directSupertypes().get(0);
+            ((AnnotatedDeclaredType) fromTypeTree).setEnclosingType(superclass.getEnclosingType());
+        }
+        // Do not use the overload for trees; see getAnnotatedTypeFromHeaderTypeTree.
+        addComputedTypeAnnotations(classElement, fromTypeTree);
+        if (newClassTree != null) {
+            // An anonymous class's supertype is annotated by its creation expression, as in `new
+            // @HERE Class() {}`. Do this after the defaulting, which would otherwise overwrite the
+            // written annotation.
+            for (AnnotationMirror anno : getExplicitNewClassAnnos(newClassTree)) {
+                // The clause can have several annotations in one hierarchy. That is an error, which
+                // is reported for the creation expression. Keep only one of them here.
+                while (fromTypeTree.removeAnnotationInHierarchy(anno)) {}
+                fromTypeTree.addAnnotation(anno);
+            }
+        }
         return fromTypeTree;
     }
 
     /**
-     * If {@code clause} is the extends or implements clause of an anonymous class, adds the
-     * annotations written on the creation expression to {@code type}.
+     * Returns the class instance creation that {@code clause} belongs to if it is the extends or
+     * implements clause of an anonymous class, and the class that declares it otherwise.
      *
-     * <p>An anonymous class's supertype is annotated by its creation expression, as in {@code
-     * new @HERE Class() {}}. javac attaches that annotation to the anonymous class declaration's
-     * modifiers in Java 11 and lower, and to the clause itself in Java 12 and later; {@link
+     * <p>In javac's AST, the clause of an anonymous class is shared with {@code
+     * NewClassTree.clazz}. Depending on traversal or cache order, the parent of the clause in its
+     * path may be the {@code NewClassTree} directly or the anonymous {@code ClassTree}, whose
+     * parent is the {@code NewClassTree}.
+     *
+     * <p>javac attaches an annotation in {@code new @HERE Class() {}} to the modifiers of the
+     * anonymous class in Java 11 and lower, and to the clause itself in Java 12 and later; {@link
      * #getExplicitNewClassAnnos} reconciles the two.
      *
-     * <p>Call this after {@link #addComputedTypeAnnotations}, whose defaulting would otherwise
-     * overwrite the written annotation.
-     *
-     * @param clause an extends or implements clause
-     * @param type the type of {@code clause}, side-effected by this method
+     * @param clause an extends or implements clause in the current compilation unit
+     * @return a {@code NewClassTree} for an anonymous class, or a {@code ClassTree}
      */
-    private void addAnonymousClassCreationAnnos(Tree clause, AnnotatedTypeMirror type) {
+    private Tree parentOfExtendsImplements(Tree clause) {
         TreePath path = getPath(clause);
         TreePath parentPath = path == null ? null : path.getParentPath();
-        Tree parent = parentPath == null ? null : parentPath.getLeaf();
-        // In javac's AST, an anonymous class's extends/implements clause is shared with
-        // NewClassTree.clazz. Depending on traversal or cache order, the clause's parent in the
-        // TreePath may be the NewClassTree directly or the anonymous ClassTree (with the
-        // NewClassTree as its parent).
-        NewClassTree newClassTree = null;
-        if (parent instanceof NewClassTree) {
-            newClassTree = (NewClassTree) parent;
-        } else if (parent instanceof ClassTree
-                && parentPath.getParentPath() != null
-                && parentPath.getParentPath().getLeaf() instanceof NewClassTree) {
-            newClassTree = (NewClassTree) parentPath.getParentPath().getLeaf();
+        if (parentPath == null) {
+            throw new BugInCF("No class for extends or implements clause %s", clause);
         }
-        if (newClassTree != null) {
-            type.replaceAnnotations(getExplicitNewClassAnnos(newClassTree));
+        Tree parent = parentPath.getLeaf();
+        if (parent instanceof ClassTree && parentPath.getParentPath() != null) {
+            Tree grandparent = parentPath.getParentPath().getLeaf();
+            if (grandparent instanceof NewClassTree) {
+                return grandparent;
+            }
         }
+        return parent;
     }
 
     // **********************************************************************
@@ -3439,7 +3468,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * #addComputedTypeAnnotations(Tree, AnnotatedTypeMirror)}.
      *
      * @param elt an element
-     * @param type the type obtained from {@code elt}
+     * @param type the type obtained from {@code elt}, or, if {@code elt} is a class, a supertype
+     *     that is written in its extends or implements clause; then {@code elt} determines the
+     *     defaults, but is not the element of {@code type}
      */
     protected void addComputedTypeAnnotations(Element elt, AnnotatedTypeMirror type) {
         // Pass.
