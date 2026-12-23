@@ -59,10 +59,14 @@ public class ShadowingMethodCalls {
             if (super.getOpt().isPresent()) {
                 String s = super.getOpt().get();
             }
+            // super.getOpt() calls the implementation of the superclass without dynamic dispatch;
+            // this.getOpt() dispatches to an override in a subclass of ClassB, if there is one.
             if (super.getOpt().isPresent()) {
+                // :: error: (method.invocation.invalid)
                 String s = this.getOpt().get();
             }
             if (this.getOpt().isPresent()) {
+                // :: error: (method.invocation.invalid)
                 String s = super.getOpt().get();
             }
             if (this.getOpt().isPresent()) {
