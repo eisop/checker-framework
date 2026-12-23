@@ -1,0 +1,9 @@
+AnonymousOnlyUses.java:25:22: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:26:22: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:48:27: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:63:31: compiler.err.proc.messager: (assignment.type.incompatible)
+AnonymousOnlyUses.java:64:31: compiler.err.proc.messager: (assignment.type.incompatible)
+AnonymousOnlyUses.java:67:31: compiler.err.proc.messager: (assignment.type.incompatible)
+AnonymousOnlyUses.java:72:11: compiler.err.proc.messager: (argument.type.incompatible)
+AnonymousOnlyUses.java:73:11: compiler.err.proc.messager: (argument.type.incompatible)
+8 errors
