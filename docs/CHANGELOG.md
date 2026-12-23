@@ -814,6 +814,18 @@ block changes, even if the input of the node's block does not change. Errors wer
 for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
 the field `f` in every pass, was not an error in a loop in which `f` becomes null.
 
+The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
+variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
+the key type of `m` is now added to the element type of the result also if one of them is not the
+first type argument, unless a class passes its type parameter to its supertype with another
+`@KeyFor` annotation, as in `class C<K, V> extends HashMap<@KeyFor("C.map") K, V>`. Previously, for
+`class StrMap<V> extends HashMap<String, V>`, the keys of a `StrMap<@KeyFor("other") String>` were
+treated as keys of `other`, so `other.get(k).toString()` was accepted for such a key.
+
+The Nullness Checker propagates `@KeyFor` from the type of a variable to the type arguments of a
+class instance creation in its initializer also if the two types are more than one step apart in the
+class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String>()`.
+
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.  The result of a generic method with return type `@Nullable T` is
 now nullable if the type argument is a union type; previously, `use(m(e))` was accepted for such a
@@ -824,6 +836,8 @@ method `m`, a multi-catch parameter `e`, and a method `use` with a non-null para
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
 when the value of a node changes.  `ForwardAnalysisImpl` uses it to analyze again the nodes in
 other blocks that have the node as a transitive operand.
+
+`TypeArgumentMapper` now follows type parameters through more than one supertype, as documented.
 
 A `ThisReference` equals another only if both are the `this` of the same class.  A checker that
 compares a `JavaExpression` for a tree with the expressions in a store must pass the type of the
@@ -1061,6 +1075,7 @@ eisop#2984
 eisop#2988
 eisop#3002
 eisop#3003
+eisop#3015
 eisop#3017
 eisop#3023
 eisop#3024
