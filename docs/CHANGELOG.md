@@ -815,7 +815,9 @@ for example, `single(f, compute()).get(0).toString()`, where `compute()` removes
 the field `f` in every pass, was not an error in a loop in which `f` becomes null.
 
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
-multi-catch exception parameter.
+multi-catch exception parameter.  The result of a generic method with return type `@Nullable T` is
+now nullable if the type argument is a union type; previously, `use(m(e))` was accepted for such a
+method `m`, a multi-catch parameter `e`, and a method `use` with a non-null parameter.
 
 ### Implementation details
 
