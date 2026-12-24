@@ -820,13 +820,18 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             AnnotatedDeclaredType subtype, AnnotatedUnionType supertype, Void p) {
         Types types = checker.getTypeUtils();
         for (AnnotatedDeclaredType supertypeAltern : supertype.getAlternatives()) {
+            // The alternatives are not subclasses of each other, so subtype is a subclass of at
+            // most one of them.
             if (TypesUtils.isErasedSubtype(
-                            subtype.getUnderlyingType(), supertypeAltern.getUnderlyingType(), types)
-                    && isSubtype(subtype, supertypeAltern, currentTop)) {
-                return true;
+                    subtype.getUnderlyingType(), supertypeAltern.getUnderlyingType(), types)) {
+                return isSubtype(subtype, supertypeAltern, currentTop);
             }
         }
-        return false;
+        // javac treats a union type in a type argument as the least upper bound of its
+        // alternatives, so subtype need not be a subclass of an alternative: it can be
+        // RuntimeException for E1 | E2. The primary annotation of a union type is the least upper
+        // bound of those of its alternatives.
+        return isPrimarySubtype(subtype, supertype);
     }
 
     @Override
@@ -1265,6 +1270,15 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     }
 
     @Override
+    public Boolean visitTypevar_Union(
+            AnnotatedTypeVariable subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, inferring T for the arguments `e` and `s` of
+        //   <T> T get(T t, Supplier<? extends T> s)
+        // where e is a multi-catch parameter and s is a Supplier<? extends RuntimeException>.
+        return visitTypevar_Type(subtype, supertype);
+    }
+
+    @Override
     public Boolean visitTypevar_Wildcard(
             AnnotatedTypeVariable subtype, AnnotatedWildcardType supertype, Void p) {
         return visitType_Wildcard(subtype, supertype);
@@ -1318,6 +1332,14 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitWildcard_Typevar(
             AnnotatedWildcardType subtype, AnnotatedTypeVariable supertype, Void p) {
+        return visitWildcard_Type(subtype, supertype);
+    }
+
+    @Override
+    public Boolean visitWildcard_Union(
+            AnnotatedWildcardType subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, the least upper bound of two List<E1 | E2> with different alternatives is
+        // a List<? extends E1 | E2>.
         return visitWildcard_Type(subtype, supertype);
     }
 

@@ -829,6 +829,20 @@ class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
 
+The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
+a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch
+exception parameter `e`.
+
+The checkers no longer crash when comparing a wildcard or a type variable with a union type.  A
+type that is not a subtype of an alternative of the union type is compared with the primary
+annotation of the union type: javac treats a union type in a type argument as the least upper bound
+of its alternatives.
+
+Annotating a union type also annotates its alternatives, which the subtype relation compares.
+Previously, the alternatives kept their qualifiers, so for a multi-catch exception parameter `e` and
+a method `<T> @Nullable T nullable(T t)`, the Nullness Checker accepted passing `nullable(e)` to a
+parameter of type `RuntimeException`.
+
 The Nullness Checker no longer treats `m.get(k)` as non-null for a key `k` of `m` if the value type
 of `m` may be null, but is not declared `@Nullable`: a type variable or wildcard that may be
 instantiated with a `@Nullable` type, such as `V` in `Map<K, V>` or `?` in `Map<K, ?>`, or a type

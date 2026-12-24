@@ -3157,31 +3157,22 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * Represents a union type, the type of a multi-catch parameter (for example, {@code catch
      * (IOException | SQLException e)}).
      *
-     * <p>Unlike {@link AnnotatedIntersectionType}, {@link AnnotatedTypeVariable}, and {@link
-     * AnnotatedWildcardType}, this class does not override {@code addAnnotation}, {@code
-     * removeAnnotation}, or {@code clearAnnotations} to propagate to its components ({@link
-     * #getAlternatives()}), and must not: those three types' bounds are meant to be homogenized
-     * (every bound shares the same qualifier per hierarchy, since the type IS-A each of its bounds
-     * simultaneously), but a union's alternatives are meant to stay heterogeneous -- the example
-     * above can legitimately have a different qualifier on {@code IOException} than on {@code
-     * SQLException}. {@link
-     * org.checkerframework.common.basetype.BaseTypeVisitor#checkExceptionParameter} and {@link
-     * org.checkerframework.common.basetype.BaseTypeVisitor#checkThrownExpression} both validate
-     * this type's own primary annotation and each alternative independently rather than assuming
-     * they agree. Propagating like the other three types would forcibly overwrite (on {@code
-     * addAnnotation}) or erase (on {@code removeAnnotation}/{@code clearAnnotations}) that
-     * per-alternative information instead of preserving it.
+     * <p>The primary annotation of this type is the least upper bound of the qualifiers of its
+     * alternatives ({@link #getAlternatives()}), since every alternative must be assignable to a
+     * catch parameter of this union type. The subtype relation compares the alternatives, so they
+     * follow a change of the primary annotation: {@link #replaceAnnotation}, {@link
+     * #removeAnnotation}, and {@link #clearAnnotations} also apply to every alternative. Otherwise,
+     * for example, the alternatives of the substitute for {@code @Nullable T} would keep the
+     * qualifiers of the type argument.
      *
-     * <p>This type's own primary annotation is instead a <em>derived</em> summary of the
-     * alternatives -- the least upper bound of their qualifiers, not a value that gets pushed down
-     * onto them -- computed by {@code AsSuperVisitor.ensurePrimaryIsCorrectForUnions}, since every
-     * alternative must be assignable to a catch parameter of this union type. A caller that does
-     * need to push one qualifier onto every alternative -- for example, applying the same default
-     * to an entirely unannotated {@code catch} parameter -- does so with {@code
-     * addMissingAnnotation(s)}, which only fills a hierarchy an alternative doesn't already have an
-     * opinion on, rather than {@code addAnnotation}, which would overwrite one it does. See {@code
-     * AsSuperVisitor#copyPrimaryAnnos}'s union case and {@code QualifierDefaults}'s {@code
-     * EXCEPTION_PARAMETER} case.
+     * <p>Unlike {@link AnnotatedIntersectionType}, {@link AnnotatedTypeVariable}, and {@link
+     * AnnotatedWildcardType}, {@link #addAnnotation} does not overwrite the qualifier of a
+     * component: it adds the annotation only to an alternative that has no annotation in the same
+     * hierarchy. The alternatives of a multi-catch parameter can be written with different
+     * qualifiers, which the default for the parameter must not overwrite. {@link
+     * org.checkerframework.common.basetype.BaseTypeVisitor#checkExceptionParameter} and {@link
+     * org.checkerframework.common.basetype.BaseTypeVisitor#checkThrownExpression} validate this
+     * type's own primary annotation and each alternative independently.
      */
     // TODO: Ensure union types are handled everywhere.
     // TODO: Should field "annotations" contain anything?
@@ -3200,6 +3191,68 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         @Override
         public TypeKind getKind() {
             return TypeKind.UNION;
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>Also adds {@code annotation} to every alternative that has no annotation in the same
+         * hierarchy.
+         */
+        @Override
+        public void addAnnotation(AnnotationMirror annotation) {
+            super.addAnnotation(annotation);
+            if (alternatives != null) {
+                for (AnnotatedDeclaredType alternative : alternatives) {
+                    alternative.addMissingAnnotation(annotation);
+                }
+            }
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>Also replaces the annotation of every alternative.
+         */
+        @Override
+        public void replaceAnnotation(AnnotationMirror a) {
+            super.replaceAnnotation(a);
+            if (alternatives != null) {
+                for (AnnotatedDeclaredType alternative : alternatives) {
+                    alternative.replaceAnnotation(a);
+                }
+            }
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>Also removes {@code a} from every alternative.
+         */
+        @Override
+        public boolean removeAnnotation(AnnotationMirror a) {
+            boolean ret = super.removeAnnotation(a);
+            if (alternatives != null) {
+                for (AnnotatedDeclaredType alternative : alternatives) {
+                    ret |= alternative.removeAnnotation(a);
+                }
+            }
+            return ret;
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>Also clears the annotations of every alternative.
+         */
+        @Override
+        public void clearAnnotations() {
+            super.clearAnnotations();
+            if (alternatives != null) {
+                for (AnnotatedDeclaredType alternative : alternatives) {
+                    alternative.clearAnnotations();
+                }
+            }
         }
 
         @Override
@@ -3224,7 +3277,13 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             if (copyAnnotations) {
                 type.addAnnotations(this.getAnnotationsField());
             }
-            type.alternatives = this.alternatives;
+            if (alternatives != null) {
+                // Not shared: changing the annotations of the copy changes its alternatives.
+                type.alternatives =
+                        Collections.unmodifiableList(
+                                CollectionsPlume.mapList(
+                                        AnnotatedDeclaredType::shallowCopy, alternatives));
+            }
             return type;
         }
 
@@ -3254,6 +3313,10 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                                         (AnnotatedDeclaredType)
                                                 createType(alt, atypeFactory, false),
                                 ualts);
+                // As if the alternatives had existed when this type was annotated.
+                for (AnnotatedDeclaredType alternative : res) {
+                    alternative.addAnnotations(getAnnotationsField());
+                }
                 alternatives = Collections.unmodifiableList(res);
                 freezeLazyComponents(alternatives);
             }

@@ -4147,9 +4147,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             assert found != null;
             if (!typeHierarchy.isSubtypeShallowEffective(required, excParamType)) {
                 checker.reportError(excParamTree, "exception.parameter.invalid", found, required);
-            }
-
-            if (excParamType.getKind() == TypeKind.UNION) {
+            } else if (excParamType.getKind() == TypeKind.UNION) {
+                // The alternatives of a union type with an invalid annotation have it, too.
                 AnnotatedUnionType aut = (AnnotatedUnionType) excParamType;
                 for (AnnotatedTypeMirror alternativeType : aut.getAlternatives()) {
                     if (!typeHierarchy.isSubtypeShallowEffective(required, alternativeType)) {
