@@ -344,13 +344,9 @@ final class SupertypeFinder {
                 return null;
             }
             NewClassTree newClass = (NewClassTree) parent;
-            if (newClass.getEnclosingExpression() == null
-                    && !TreeUtils.hasSyntheticArgument(newClass)) {
-                return null;
-            }
-            // Before Java 11, javac passes the enclosing expression as a synthetic argument, which
-            // getReceiverType handles.
-            return atypeFactory.getReceiverType(newClass);
+            return TreeUtils.getEnclosingExpression(newClass) == null
+                    ? null
+                    : atypeFactory.getReceiverType(newClass);
         }
 
         /**

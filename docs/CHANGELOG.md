@@ -853,6 +853,20 @@ the enclosing type is that of `outer` and gets no defaults.
 A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
 from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
 
+A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
+is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
+contract is about the enclosing instance of `i`, which cannot be named. Such a postcondition is
+ignored, and such a precondition is reported as not satisfied. The same holds for a dependent type
+annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
+enclosing instance is `o`.
+
+A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
+applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
+Inner()`. The new object cannot be named there.
+
+A contract on a method or constructor of a local class that names the `this` of an enclosing class
+is applied to that instance, also in a subclass of the enclosing class.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -940,6 +954,9 @@ New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the an
 element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New method `TreeUtils.getEnclosingExpression`, which returns the enclosing expression of a class
+instance creation on all Java versions.
 
 New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
 `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
