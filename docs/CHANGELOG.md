@@ -745,10 +745,11 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
 Type argument inference no longer reports a false `type.arguments.not.inferred` for a generic method
-invocation whose argument is an invocation of a method that returns an annotated use of its type
-variable, as in `id(nullable(s))` for `<T> @Nullable T nullable(T t)` and
-`<S extends @Nullable Object> S id(S s)`.  The type argument of the outer method is inferred with
-the qualifier of that use: `id(nullable(s)).toString()` gets `dereference.of.nullable`.
+invocation whose argument is an invocation of a method that returns a use of its type variable with
+a qualifier above that of its own argument, as in `id(nullable(s))` for
+`<T> @Nullable T nullable(T t)` and `<S extends @Nullable Object> S id(S s)`.  The type argument of
+the outer method is inferred with the qualifier of that use: `id(nullable(s)).toString()` gets
+`dereference.of.nullable`.
 
 The type variable that type argument inference creates for the capture of a `? extends` or unbounded
 wildcard in the result of a generic method has the lower bound of that capture, as in capture

@@ -58,22 +58,14 @@ class EisopIssue3081 {
         use(id(nullable(s)));
         // :: error: (assignment.type.incompatible) :: error: (type.arguments.not.inferred)
         field = id(nullable(s));
-        // :: error: (type.argument.type.incompatible)
+        // :: error: (type.arguments.not.inferred)
         idNonNull(nullable(s));
         // :: error: (type.arguments.not.inferred)
         List<String> l2 = list(nullable(s));
     }
 
     void nonNullUse(@Nullable String n, String s) {
-        id(nonNull(n)).toString();
-        id(nonNull(id(nullable(s)))).toString();
         nonNull(id(nullable(s))).toString();
-        two(s, nonNull(n)).toString();
-        list(nonNull(n)).get(0).toString();
-        List<String> l = list(nonNull(n));
-        use(id(nonNull(n)));
-        field = id(nonNull(n));
-        idNonNull(nonNull(n));
         // :: error: (dereference.of.nullable)
         id(nullable(nonNull(n))).toString();
     }

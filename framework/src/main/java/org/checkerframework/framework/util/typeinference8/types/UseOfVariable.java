@@ -30,16 +30,10 @@ public class UseOfVariable extends AbstractType {
     /** True if this use has a primary annotation. */
     private final boolean hasPrimaryAnno;
 
-    /**
-     * The bottom annotations for each hierarchy that has a primary annotation on this use, or for
-     * every hierarchy if this use has no primary annotation and its annotations are ignored.
-     */
+    /** The bottom annotations for each hierarchy that has a primary annotation on this use. */
     private final Set<AnnotationMirror> bots;
 
-    /**
-     * The top annotations for each hierarchy that has a primary annotation on this use, or for
-     * every hierarchy if this use has no primary annotation and its annotations are ignored.
-     */
+    /** The top annotations for each hierarchy that has a primary annotation on this use. */
     private final Set<AnnotationMirror> tops;
 
     /** The annotated type variable for this use. */
@@ -76,9 +70,6 @@ public class UseOfVariable extends AbstractType {
                 bots.add(qh.getBottomAnnotation(anno));
                 tops.add(qh.getTopAnnotation(anno));
             }
-        } else if (ignoreAnnotations) {
-            bots.addAll(qh.getBottomAnnotations());
-            tops.addAll(qh.getTopAnnotations());
         }
     }
 
@@ -140,14 +131,7 @@ public class UseOfVariable extends AbstractType {
         if (instantiation == null) {
             return this;
         }
-        if (ignoreAnnotations) {
-            // The annotations of the instantiation are those of the variable, not of this use.
-            return instantiation.ignoreAnnotations
-                    ? instantiation
-                    : instantiation.create(
-                            instantiation.getAnnotatedType(), instantiation.getJavaType(), true);
-        }
-        if (!hasPrimaryAnno) {
+        if (!hasPrimaryAnno || ignoreAnnotations) {
             return instantiation;
         }
         // The use's primary annotation applies to the instantiation, as in TypeVariableSubstitutor:
@@ -200,22 +184,18 @@ public class UseOfVariable extends AbstractType {
     }
 
     /**
-     * Adds a bound for this variable. If this use has a primary annotation or its annotations are
-     * ignored, the annotations of the bound say nothing about the variable, so they are ignored.
+     * Adds a bound for this variable, is this use does not have a primary annotation.
      *
      * @param parent the constraint whose reduction created this bound
      * @param kind the kind of bound
      * @param bound the type of the bound
      */
     public void addBound(Constraint parent, BoundKind kind, AbstractType bound) {
-        if (!hasPrimaryAnno && !ignoreAnnotations) {
+        if (!hasPrimaryAnno) {
             variable.getBounds().addBound(parent, kind, bound);
         } else {
             // If the use has a primary annotation, then mark the bound so that the annotations will
-            // be ignored. The same holds if the annotations of the use are ignored: such a use is
-            // a bound of a variable that was added through a use with a primary annotation, as S in
-            // `@Nullable T <: S`, which gives T the upper bound S without its annotations.
-            // Also, set to bottom or top, unless the bound is a type variable. This way
+            // be ignored. Also, set to bottom or top, unless the bound is a type variable. This way
             // if all the bounds of a variable have annotations to be ignored, the instantiation of
             // that variable is as flexable as possible.
             AnnotatedTypeMirror boundCopyATM = bound.getAnnotatedType().deepCopy();
