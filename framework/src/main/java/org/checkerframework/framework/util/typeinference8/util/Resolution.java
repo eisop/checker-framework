@@ -420,7 +420,7 @@ public class Resolution {
         if (useRuntimeEx) {
             ti = context.inferenceTypeFactory.getRuntimeException();
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, ti);
+        ai.getBounds().addBound(null, BoundKind.EQUAL, withEqualQualifiers(ai, ti));
     }
 
     /**
@@ -440,7 +440,27 @@ public class Resolution {
             Set<AnnotationMirror> lubAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
             lubProperType = boundQualifiers(qh, lubProperType, lubAnnos, BoundKind.LOWER);
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, lubProperType);
+        ai.getBounds().addBound(null, BoundKind.EQUAL, withEqualQualifiers(ai, lubProperType));
+    }
+
+    /**
+     * Returns {@code type} with the qualifiers that {@code ai} must have, such as {@code @Nullable}
+     * for a bound {@code ai = @Nullable beta}. The other bounds of {@code ai} do not determine
+     * them: in {@code type}, the qualifiers that come from a bound on such a {@code beta} are
+     * ignored.
+     *
+     * @param ai a variable to resolve
+     * @param type the type to instantiate {@code ai} to
+     * @return {@code type} with the qualifier bounds of {@code ai} for equality
+     */
+    private ProperType withEqualQualifiers(Variable ai, ProperType type) {
+        Set<AbstractQualifier> equalBounds = ai.getBounds().qualifierBounds.get(BoundKind.EQUAL);
+        if (equalBounds.isEmpty()) {
+            return type;
+        }
+        AnnotatedTypeMirror copy = type.getAnnotatedType().deepCopy();
+        copy.replaceAnnotations(AbstractQualifier.lub(equalBounds, context));
+        return (ProperType) type.create(copy, type.getJavaType(), type.ignoreAnnotations);
     }
 
     /**

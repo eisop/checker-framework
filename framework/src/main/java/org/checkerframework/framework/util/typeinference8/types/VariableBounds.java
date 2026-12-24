@@ -433,28 +433,41 @@ public class VariableBounds {
             BoundKind kind, Set<? extends AbstractQualifier> s) {
         // Copy bound to equal variables
         for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
-            if (t.isUseOfVariable()) {
-                VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                otherBounds.qualifierBounds.get(kind).addAll(s);
-            }
+            copyQualifierBound(t, kind, s);
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.UPPER) {
             for (AbstractType t : bounds.get(BoundKind.LOWER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.UPPER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.UPPER, s);
             }
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.LOWER) {
             for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.LOWER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.LOWER, s);
             }
+        }
+    }
+
+    /**
+     * If {@code type} is a use of a variable, adds {@code qualifiers} as a qualifier bound of that
+     * variable, unless {@link UseOfVariable#hasOnlyFixedAnnos}: the primary annotation of the use
+     * replaces the qualifier of the variable, so a bound of such a use says nothing about the
+     * variable.
+     *
+     * @param type a type
+     * @param kind the kind of bound
+     * @param qualifiers the qualifiers
+     */
+    private static void copyQualifierBound(
+            AbstractType type, BoundKind kind, Set<? extends AbstractQualifier> qualifiers) {
+        if (type.isUseOfVariable() && !((UseOfVariable) type).hasOnlyFixedAnnos()) {
+            ((UseOfVariable) type)
+                    .getVariable()
+                    .getBounds()
+                    .qualifierBounds
+                    .get(kind)
+                    .addAll(qualifiers);
         }
     }
 

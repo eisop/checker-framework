@@ -3,6 +3,7 @@
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.checker.nullness.qual.PolyNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,26 @@ class EisopIssue3081 {
         return a;
     }
 
+    static <T extends @Nullable Object> List<@Nullable T> nullableList(T t) {
+        return new ArrayList<>();
+    }
+
+    static <T extends @Nullable Object> List<@NonNull T> nonNullList(T t) {
+        return new ArrayList<>();
+    }
+
+    static <S extends @Nullable Object> S first(List<S> l) {
+        return l.get(0);
+    }
+
+    static <S extends @Nullable Object> S firstOfSubtype(List<? extends S> l) {
+        return l.get(0);
+    }
+
+    static <T extends @Nullable Object> @PolyNull T poly(@PolyNull T t) {
+        return t;
+    }
+
     static void use(Object o) {}
 
     String field = "";
@@ -58,7 +79,7 @@ class EisopIssue3081 {
         use(id(nullable(s)));
         // :: error: (assignment.type.incompatible) :: error: (type.arguments.not.inferred)
         field = id(nullable(s));
-        // :: error: (type.arguments.not.inferred)
+        // :: error: (type.argument.type.incompatible)
         idNonNull(nullable(s));
         // :: error: (type.arguments.not.inferred)
         List<String> l2 = list(nullable(s));
@@ -68,5 +89,43 @@ class EisopIssue3081 {
         nonNull(id(nullable(s))).toString();
         // :: error: (dereference.of.nullable)
         id(nullable(nonNull(n))).toString();
+    }
+
+    // The qualifier of the argument of `nonNull` is irrelevant for its result.
+    void nonNullResult(@Nullable String n) {
+        id(nonNull(n)).toString();
+        id(id(nonNull(n))).toString();
+        id(nonNull(id(n))).toString();
+        list(nonNull(n)).get(0).toString();
+        List<String> l = list(nonNull(n));
+        use(id(nonNull(n)));
+        field = id(nonNull(n));
+    }
+
+    // The variable is equal to the annotated use, not only a supertype of it.
+    void typeArgument(@Nullable String n, String s) {
+        @Nullable String s1 = first(nullableList(s));
+        // :: error: (dereference.of.nullable)
+        first(nullableList(s)).toString();
+        // :: error: (dereference.of.nullable)
+        firstOfSubtype(nullableList(s)).toString();
+        first(nonNullList(n)).toString();
+        firstOfSubtype(nonNullList(n)).toString();
+    }
+
+    <V extends @Nullable Object> void typeVariable(V v, @NonNull V w) {
+        @Nullable V v1 = id(nullable(w));
+        // :: error: (dereference.of.nullable)
+        id(nullable(w)).toString();
+        id(nonNull(v)).toString();
+    }
+
+    void polymorphic(@Nullable String n, String s) {
+        @Nullable String s1 = id(poly(n));
+        id(poly(s)).toString();
+        // :: error: (dereference.of.nullable)
+        id(poly(n)).toString();
+        // :: error: (argument.type.incompatible) :: error: (type.arguments.not.inferred)
+        use(id(poly(n)));
     }
 }
