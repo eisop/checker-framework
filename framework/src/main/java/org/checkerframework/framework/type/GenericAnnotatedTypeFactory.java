@@ -3288,7 +3288,8 @@ public abstract class GenericAnnotatedTypeFactory<
      * AnnotatedTypes#getNullMatchingComponentType}), gives {@code type} the qualifiers of the
      * record component, in every hierarchy in which the declaration of the variable does not write
      * a qualifier. The variable is bound without a test, as by an assignment, so its type is that
-     * of the component rather than the default for a pattern variable. {@code type} may already
+     * of the component rather than the default for a pattern variable. A dependent type qualifier
+     * is not used, because its expression is only valid in the record. {@code type} may already
      * contain default annotations, which this method replaces.
      *
      * <p>If the variable is declared with a type variable as its type and the record component is
@@ -3335,7 +3336,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 continue;
             }
             AnnotationMirror componentAnno = valueType.getEffectiveAnnotationInHierarchy(top);
-            if (componentAnno != null) {
+            if (componentAnno != null && !dependentTypesHelper.isExpressionAnno(componentAnno)) {
                 type.replaceAnnotation(componentAnno);
             }
         }

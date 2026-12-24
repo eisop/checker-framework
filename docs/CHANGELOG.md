@@ -896,8 +896,9 @@ the component in every checker, unless a qualifier is written on the pattern. Pr
 Nullness Checker did this; in the other checkers such a variable had the default qualifier, so the
 Signedness, Lock, Fenum, and Must Call Checkers reported `assignment.type.incompatible` at the
 pattern, for example for `o instanceof Pair<?, ?>(var a, var b)`, and a use of the variable did not
-have the qualifier of the component. An assignment to such a variable is checked against the
-qualifier of the component.
+have the qualifier of the component. An assignment to such a variable, including `n--`, is
+checked against the qualifier of the component; writing the top qualifier on the pattern avoids
+that.
 
 A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as

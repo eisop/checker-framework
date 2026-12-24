@@ -1404,7 +1404,7 @@ public class DependentTypesHelper {
      * @param am an annotation
      * @return true if {@code am} is an expression annotation
      */
-    private boolean isExpressionAnno(AnnotationMirror am) {
+    public boolean isExpressionAnno(AnnotationMirror am) {
         if (!hasDependentAnnotations()) {
             return false;
         }
