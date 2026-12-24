@@ -182,17 +182,9 @@ public final class TypesIntoElements {
             AnnotatedTypeFactory atypeFactory,
             VariableTree var) {
         VarSymbol sym = (VarSymbol) TreeUtils.elementFromDeclaration(var);
-        AnnotatedTypeMirror type;
-        if (atypeFactory instanceof GenericAnnotatedTypeFactory) {
-            // TODO: this is rather ugly: we do not want refinement from the
-            // initializer of the field. We need a general way to get
-            // the "defaulted" type of a variable.
-            type =
-                    ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
-                            .getAnnotatedTypeLhs(var);
-        } else {
-            type = atypeFactory.getAnnotatedType(var);
-        }
+        // The declared type, with defaults.  The type of `var` as the left-hand side of its
+        // initializer is viewpoint-adapted to the enclosing class, which another use must not be.
+        AnnotatedTypeMirror type = atypeFactory.getAnnotatedType(sym);
 
         TypeAnnotationPosition tapos = TypeAnnotationUtils.fieldTAPosition(((JCTree) var).pos);
 

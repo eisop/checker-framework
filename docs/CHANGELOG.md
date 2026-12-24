@@ -813,6 +813,11 @@ analyzed again because the result type of a lambda changed.
 A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
 parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
 
+The type of a field that is stored in a class file is now its declared type. Previously, a checker
+that uses a viewpoint adapter also stored the type adapted to the declaring class, so that a use of
+the field in another class was a false positive `type.invalid.conflicting.annos`. A dependent type
+annotation such as `@KeyFor("map")` was also stored a second time, as `@KeyFor("this.map")`.
+
 The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
@@ -1177,11 +1182,13 @@ eisop#3023
 eisop#3024
 eisop#3025
 eisop#3026
+eisop#3037
 eisop#3038
 eisop#3039
 eisop#3040
 eisop#3042
 eisop#3045
+eisop#3047
 eisop#3053
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
