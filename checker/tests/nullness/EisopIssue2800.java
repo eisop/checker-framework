@@ -95,8 +95,7 @@ class EisopIssue2800 {
         new KeysOfSm<@KeyFor("EisopIssue2800.sm") String>().widen(k);
     }
 
-    // A use of a type variable that is written as @UnknownKeyFor is the type argument at a call,
-    // and
+    // A use of a type variable that is written as @UnknownKeyFor is the type argument at a call, and
     // a downcast to a type variable is unsafe, so neither converts any value to the type argument.
     static class Weaken<T> {
         T weaken(@UnknownKeyFor T t) {
