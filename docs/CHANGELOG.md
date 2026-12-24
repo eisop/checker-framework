@@ -859,7 +859,8 @@ caller.
 
 A dependent type annotation whose expression would name a field that a subclass hides, such as
 `@KeyFor("this.map")` at a call on a receiver whose class declares another field `map`, is now an
-error at the call.  Previously, it was taken for the field of the subclass.
+error at the call, also if the fields are private.  Previously, it was taken for the field of the
+subclass.
 
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
