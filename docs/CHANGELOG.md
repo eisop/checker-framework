@@ -867,6 +867,10 @@ Inner()`. The new object cannot be named there.
 A contract on a method or constructor of a local class that names the `this` of an enclosing class
 is applied to that instance, also in a subclass of the enclosing class.
 
+The Resource Leak Checker now gives the same results with `-AatfDoNotCache` as without it.
+Previously, it crashed or gave wrong results, because the checkers that it runs did not share their
+control flow graphs when caching was disabled.
+
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
 
@@ -1124,6 +1128,7 @@ eisop#3019
 eisop#3021
 eisop#3023
 eisop#3024
+eisop#3025
 eisop#3026
 eisop#3040
 
