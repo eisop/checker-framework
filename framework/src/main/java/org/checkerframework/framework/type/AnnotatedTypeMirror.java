@@ -3168,8 +3168,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * <p>Unlike {@link AnnotatedIntersectionType}, {@link AnnotatedTypeVariable}, and {@link
      * AnnotatedWildcardType}, {@link #addAnnotation} does not overwrite the qualifier of a
      * component: it adds the annotation only to an alternative that has no annotation in the same
-     * hierarchy. The alternatives of a multi-catch parameter can be written with different
-     * qualifiers, which the default for the parameter must not overwrite. {@link
+     * hierarchy, so that a default for the parameter does not overwrite a qualifier that is written
+     * on an alternative. {@link
      * org.checkerframework.common.basetype.BaseTypeVisitor#checkExceptionParameter} and {@link
      * org.checkerframework.common.basetype.BaseTypeVisitor#checkThrownExpression} validate this
      * type's own primary annotation and each alternative independently.
@@ -3282,7 +3282,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 type.alternatives =
                         Collections.unmodifiableList(
                                 CollectionsPlume.mapList(
-                                        AnnotatedDeclaredType::shallowCopy, alternatives));
+                                        alternative -> alternative.shallowCopy(copyAnnotations),
+                                        alternatives));
             }
             return type;
         }
