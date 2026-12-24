@@ -11,6 +11,8 @@ class EisopIssue3053 {
 
     record L<T extends @Nullable Object>(T v) implements S<T> {}
 
+    record LNull<T extends @Nullable Object>(@Nullable T v) {}
+
     record Box<T extends @Nullable Object>(L<T> l) {}
 
     static <U extends @Nullable Object> U explicitArgs(S<? extends U> s) {
@@ -104,6 +106,37 @@ class EisopIssue3053 {
     static <T extends @Nullable Object> T sameVariable(L<T> l) {
         if (l instanceof L<T>(T t)) {
             return t;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U nullableBoundReturn(S<? extends @Nullable U> s) {
+        if (s instanceof L(var v)) {
+            // :: error: (return.type.incompatible)
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object, V extends U> U subTypeVariable(S<? extends V> s) {
+        if (s instanceof L<? extends V>(U v)) {
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object, V extends @Nullable U> U subTypeVariableNullable(L<V> l) {
+        if (l instanceof L<V>(U v)) {
+            // :: error: (return.type.incompatible)
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U explicitNullableComponent(LNull<? extends U> l) {
+        if (l instanceof LNull(var v)) {
+            // :: error: (return.type.incompatible)
+            return v;
         }
         throw new AssertionError();
     }

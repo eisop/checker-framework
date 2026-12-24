@@ -789,45 +789,46 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (componentType == null) {
                 return;
             }
-            AnnotatedTypeMirror explicitType =
-                    fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
-            if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
-                return;
-            }
-            if (isBoundedByUnannotatedUse(componentType, type)) {
-                type.removeAnnotationInHierarchy(NULLABLE);
-                return;
+            if (!TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariable)) {
+                AnnotatedTypeMirror explicitType =
+                        fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
+                if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
+                    return;
+                }
             }
             AnnotationMirror componentAnno =
                     componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-            if (componentAnno != null) {
-                // A variable that holds the value of a @MonotonicNonNull component is not itself
-                // @MonotonicNonNull: it may be null.
-                type.replaceAnnotation(
-                        AnnotationUtils.areSame(componentAnno, MONOTONIC_NONNULL)
-                                ? NULLABLE
-                                : componentAnno);
+            if (componentAnno == null) {
+                return;
             }
+            if (type.getKind() == TypeKind.TYPEVAR
+                    && !AnnotationUtils.areSame(componentAnno, NONNULL)
+                    && isBoundedByUnannotatedUse(
+                            componentType, (TypeVariable) type.getUnderlyingType())) {
+                type.removeAnnotationInHierarchy(NULLABLE);
+                return;
+            }
+            // A variable that holds the value of a @MonotonicNonNull component is not itself
+            // @MonotonicNonNull: it may be null.
+            type.replaceAnnotation(
+                    AnnotationUtils.areSame(componentAnno, MONOTONIC_NONNULL)
+                            ? NULLABLE
+                            : componentAnno);
         }
 
         /**
-         * Returns true if {@code typeVar} is a type variable and {@code componentType} is an
-         * unannotated use of it, or is a type variable, such as a captured type variable, with such
-         * an upper bound. Then a value of {@code componentType} is a value of the type variable,
-         * whereas the effective annotation of {@code componentType} is that of the bound of the
-         * type variable.
+         * Returns true if {@code componentType} is an unannotated use of {@code typeVarTM}, or is a
+         * type variable, such as a captured type variable, with such an upper bound. Then a value
+         * of {@code componentType} is a value of the type variable, whereas the effective
+         * annotation of {@code componentType} is that of the bound of the type variable.
          *
          * @param componentType the type of a record component
-         * @param typeVar the type of a pattern variable
-         * @return true if {@code componentType} is, or is bounded by, an unannotated use of the
-         *     type variable {@code typeVar}
+         * @param typeVarTM the underlying type variable of a pattern variable
+         * @return true if {@code componentType} is, or is bounded by, an unannotated use of {@code
+         *     typeVarTM}
          */
         private boolean isBoundedByUnannotatedUse(
-                AnnotatedTypeMirror componentType, AnnotatedTypeMirror typeVar) {
-            if (typeVar.getKind() != TypeKind.TYPEVAR) {
-                return false;
-            }
-            TypeVariable typeVarTM = (TypeVariable) typeVar.getUnderlyingType();
+                AnnotatedTypeMirror componentType, TypeVariable typeVarTM) {
             AnnotatedTypeMirror bound = componentType;
             while (bound.getKind() == TypeKind.TYPEVAR
                     && !bound.hasAnnotationInHierarchy(NULLABLE)) {
