@@ -827,6 +827,12 @@ block changes, even if the input of the node's block does not change. Errors wer
 for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
 the field `f` in every pass, was not an error in a loop in which `f` becomes null.
 
+The Nullness Checker reports all errors within a cast to a primitive type that unboxes a
+possibly-null value: those within the operand, such as the dereference of a possibly-null `n` in
+`(int) f(n.toString())` for a method `f` that returns a `@Nullable Integer`, and a nullness
+annotation on the primitive type.  Previously, it reported only `unboxing.of.nullable` for such a
+cast.
+
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
 variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
 the key type of `m` is now added to the element type of the result also if one of them is not the
@@ -1069,6 +1075,7 @@ eisop#2398
 eisop#2420
 eisop#2446
 eisop#2524
+eisop#2552
 eisop#2555
 eisop#2635
 eisop#2691
