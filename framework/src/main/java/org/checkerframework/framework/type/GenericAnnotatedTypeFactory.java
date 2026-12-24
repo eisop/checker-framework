@@ -8,8 +8,8 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -3300,12 +3300,12 @@ public abstract class GenericAnnotatedTypeFactory<
      */
     private void addNullMatchingComponentAnnotations(Tree tree, AnnotatedTypeMirror type) {
         Tree bindingVariable = null;
-        if (tree.getKind() == Tree.Kind.VARIABLE) {
+        if (tree instanceof VariableTree) {
             if (ElementUtils.isBindingVariable(
                     TreeUtils.elementFromDeclaration((VariableTree) tree))) {
                 bindingVariable = tree;
             }
-        } else if (tree.getKind() == Tree.Kind.IDENTIFIER) {
+        } else if (tree instanceof IdentifierTree) {
             Element elt = TreeUtils.elementFromUse((IdentifierTree) tree);
             if (elt != null && ElementUtils.isBindingVariable(elt)) {
                 bindingVariable = declarationFromElement(elt);
@@ -3345,14 +3345,14 @@ public abstract class GenericAnnotatedTypeFactory<
      * Returns true if {@code typeVar} is a type variable and {@code componentType} is a use of it
      * without a qualifier in the hierarchy of {@code top}, or is a type variable, such as a
      * captured type variable, with such an upper bound. Then a value of {@code componentType} is a
-     * value of the type variable, whereas the effective annotation of {@code componentType} is
-     * that of the bound of the type variable.
+     * value of the type variable, whereas the effective annotation of {@code componentType} is that
+     * of the bound of the type variable.
      *
      * @param componentType the type of a record component
      * @param typeVar the type of a pattern variable
      * @param top the top qualifier of a hierarchy
-     * @return true if {@code componentType} is, or is bounded by, a use of the type variable
-     *     {@code typeVar} without a qualifier in the hierarchy of {@code top}
+     * @return true if {@code componentType} is, or is bounded by, a use of the type variable {@code
+     *     typeVar} without a qualifier in the hierarchy of {@code top}
      */
     private boolean isBoundedByUnannotatedUse(
             AnnotatedTypeMirror componentType, AnnotatedTypeMirror typeVar, AnnotationMirror top) {
