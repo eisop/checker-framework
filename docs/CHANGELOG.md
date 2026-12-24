@@ -805,12 +805,26 @@ whose type is a parameterized supertype of the record, as `S<@Nullable String>` 
 Previously the checkers used the type arguments that javac infers, with defaulted
 annotations, and could miss errors for the pattern variables.
 
+The variable of a record pattern whose component type is bounded by a type variable `U`, as for a
+value of type `S<? extends U>` or a component of type `V extends U`, now has the type `U` rather
+than `@Nullable U`.  Previously, the Nullness Checker reported a false positive when the variable
+was returned as a `U`.
+
 Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda in a loop or a `finally`
 block could keep types inferred in another pass of the dataflow analysis. Errors in the body of the
 lambda, and in expressions that use its result, were missed, such as `e.toString()` in
 `single(s).stream().map(e -> e.toString())` in a loop in which `s` becomes null, or `t.length()`
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
+
+A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
+parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
+
+The type of a field that is stored in a class file is now its declared type. Previously, a checker
+that uses a viewpoint adapter also stored the type adapted to the declaring class. If the type has
+type arguments or is an array type, a use of the field in another class could then be a false
+positive `type.invalid.conflicting.annos`. In every checker, a dependent type annotation such as
+`@KeyFor("map")` was also stored a second time, as `@KeyFor("this.map")`.
 
 The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
@@ -820,6 +834,12 @@ The dataflow analysis now visits a node again when the value of one of its opera
 block changes, even if the input of the node's block does not change. Errors were missed in loops:
 for example, `single(f, compute()).get(0).toString()`, where `compute()` removes the refinement of
 the field `f` in every pass, was not an error in a loop in which `f` becomes null.
+
+The Nullness Checker reports all errors within a cast to a primitive type that unboxes a
+possibly-null value: those within the operand, such as the dereference of a possibly-null `n` in
+`(int) f(n.toString())` for a method `f` that returns a `@Nullable Integer`, and a nullness
+annotation on the primitive type.  Previously, it reported only `unboxing.of.nullable` for such a
+cast.
 
 The Nullness Checker no longer crashes on `m.keySet()` for a receiver `m` whose type is a type
 variable bounded by a map, such as `<M extends HashMap<T, Integer>>`. The `@KeyFor` annotation of
@@ -859,6 +879,32 @@ the enclosing type is that of `outer` and gets no defaults.
 
 A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
 from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
+
+A contract that names `super`, such as `@EnsuresNonNull("super.f")`, is now viewpoint-adapted as one
+that names `this` is: after `other.m()`, the postcondition refines `other.f`, not the `f` of the
+caller.
+
+A dependent type annotation gives fields and methods only by their names.  An annotation whose
+expression would denote another member at a call can no longer be expressed there: a requirement on
+an argument is an error, and an annotation on the result is ignored.  This happens for a field that
+the class of the receiver hides, such as `@KeyFor("this.map")` for a receiver whose class declares
+another field `map`, also if the fields are private, and for a method call that would select another
+overload, such as `@KeyFor("map(#1)")` for an `Object` parameter and a `String` argument if there is
+a method `map(String)`.  The same holds for `@KeyFor("map(arg())")` if the class of the receiver
+overrides `arg()` with a more specific return type that selects another overload.  Previously, the
+annotation was taken to be about the other member.
+
+In a contract or a dependent type annotation, an expression with a formal parameter can no longer be
+expressed at a call if converting the argument to the type of the parameter can change its value.
+For example, `#1 + 1` for a `long` parameter can overflow for an `int` argument.  If the parameter
+of `m` has type `Object`, then `m(#1)` for a `long` parameter would pass an `Integer` instead of a
+`Long` for an `int` argument, and another reference for a `Long` argument.  Previously, the
+conversion was ignored.
+
+A dependent type annotation can now call a method that a class inherits from two interfaces, neither
+of which overrides the other, and an overloaded method such as `m(#1)` for an `Integer` if there are
+methods `m(Object)` and `m(int)`.  Previously, this was an `expression.unparsable.type.invalid`
+error.
 
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
@@ -1037,6 +1083,7 @@ eisop#2398
 eisop#2420
 eisop#2446
 eisop#2524
+eisop#2552
 eisop#2555
 eisop#2635
 eisop#2691
@@ -1134,6 +1181,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2968
 eisop#2974
 eisop#2981
 eisop#2984
@@ -1149,9 +1197,14 @@ eisop#3023
 eisop#3024
 eisop#3025
 eisop#3026
+eisop#3037
 eisop#3038
 eisop#3039
 eisop#3040
+eisop#3042
+eisop#3045
+eisop#3047
+eisop#3053
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

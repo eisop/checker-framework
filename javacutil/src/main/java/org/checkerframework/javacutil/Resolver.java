@@ -135,6 +135,12 @@ public class Resolver {
     // Note that currently access(...) is defined in InvalidSymbolError, a superclass of AccessError
     private static final Method ACCESSERROR_ACCESS;
 
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError} class. */
+    private static final Class<?> AMBIGUITYERROR;
+
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError#mergeAbstracts} method. */
+    private static final Method AMBIGUITYERROR_MERGE_ABSTRACTS;
+
     /**
      * {@code com.sun.tools.javac.comp.Resolve$MethodResolutionContext} no-arg-style constructor.
      */
@@ -151,6 +157,12 @@ public class Resolver {
 
     /** {@code Resolve#methodResolutionSteps} field. */
     private static final Field RESOLVE_METHOD_RESOLUTION_STEPS;
+
+    /**
+     * The index of the step BASIC, which only allows strict invocation, in {@code
+     * Resolve#methodResolutionSteps}, whose steps are BASIC, BOX, and VARARITY.
+     */
+    private static final int BASIC_STEP_INDEX = 0;
 
     /**
      * The index of the step BOX, which allows strict and loose invocation, in {@code
@@ -313,6 +325,20 @@ public class Resolver {
         } catch (NoSuchMethodException e) {
             throw new BugInCF(
                     "Compiler 'Resolve$AccessError' class doesn't contain required 'access' method",
+                    e);
+        }
+
+        try {
+            AMBIGUITYERROR = Class.forName("com.sun.tools.javac.comp.Resolve$AmbiguityError");
+            AMBIGUITYERROR_MERGE_ABSTRACTS =
+                    AMBIGUITYERROR.getDeclaredMethod("mergeAbstracts", Type.class);
+            AMBIGUITYERROR_MERGE_ABSTRACTS.setAccessible(true);
+        } catch (ClassNotFoundException e) {
+            throw new BugInCF("Compiler 'Resolve$AmbiguityError' class could not be retrieved.", e);
+        } catch (NoSuchMethodException e) {
+            throw new BugInCF(
+                    "Compiler 'Resolve$AmbiguityError' class doesn't contain required"
+                            + " 'mergeAbstracts' method",
                     e);
         }
 
@@ -922,7 +948,8 @@ public class Resolver {
      * <p>The method adheres to all the rules of Java's scoping (while also considering the imports)
      * for name resolution.
      *
-     * <p>(This method takes into account autoboxing.)
+     * <p>As JLS 15.12.2 specifies, a method that is applicable by strict invocation is preferred
+     * over one that is only applicable by loose invocation, that is, with autoboxing.
      *
      * <p>This method is a wrapper around {@code com.sun.tools.javac.comp.Resolve.findMethod}.
      *
@@ -976,41 +1003,48 @@ public class Resolver {
             }
             List<Type> argtypes = argtypesBuf.toList();
             List<Type> typeargtypes = List.nil();
-            boolean allowBoxing = true;
 
             try {
-                // For some reason we have to set our own method context, which is rather ugly.
-                // TODO: find a nicer way to do this.
-                Object methodContext =
-                        buildMethodContext(useVarargs ? VARARITY_STEP_INDEX : BOX_STEP_INDEX);
-                Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
-                RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
-                Element resolveResult =
-                        resolve(
-                                FIND_METHOD,
-                                env,
-                                site,
-                                name,
-                                argtypes,
-                                typeargtypes,
-                                allowBoxing,
-                                useVarargs);
-                RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, oldContext);
-                ExecutableElement methodResult;
-                if (resolveResult.getKind() == ElementKind.METHOD
-                        || resolveResult.getKind() == ElementKind.CONSTRUCTOR) {
-                    methodResult = (ExecutableElement) resolveResult;
-                } else if (resolveResult.getKind() == ElementKind.OTHER
-                        && ACCESSERROR.isInstance(resolveResult)) {
-                    // Return the inaccessible method that was found.
-                    methodResult =
-                            (ExecutableElement)
-                                    invokeNoException(
-                                            resolveResult, ACCESSERROR_ACCESS, null, null);
-                } else {
-                    methodResult = null;
+                ExecutableElement inaccessible = null;
+                int lastStep = useVarargs ? VARARITY_STEP_INDEX : BOX_STEP_INDEX;
+                for (int step = BASIC_STEP_INDEX; step <= lastStep; step++) {
+                    // For some reason we have to set our own method context, which is rather ugly.
+                    // TODO: find a nicer way to do this.
+                    Object methodContext = buildMethodContext(step);
+                    Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
+                    RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
+                    Element resolveResult =
+                            resolve(
+                                    FIND_METHOD,
+                                    env,
+                                    site,
+                                    name,
+                                    argtypes,
+                                    typeargtypes,
+                                    step >= BOX_STEP_INDEX,
+                                    step == VARARITY_STEP_INDEX);
+                    RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, oldContext);
+                    if (AMBIGUITYERROR.isInstance(resolveResult)) {
+                        // Abstract methods with the same signature, such as those of two
+                        // interfaces, are not ambiguous (JLS 15.12.2.5).
+                        resolveResult =
+                                invokeNoException(
+                                        resolveResult, AMBIGUITYERROR_MERGE_ABSTRACTS, site);
+                    }
+                    if (resolveResult.getKind() == ElementKind.METHOD
+                            || resolveResult.getKind() == ElementKind.CONSTRUCTOR) {
+                        return (ExecutableElement) resolveResult;
+                    } else if (AMBIGUITYERROR.isInstance(resolveResult)) {
+                        return null;
+                    } else if (inaccessible == null && ACCESSERROR.isInstance(resolveResult)) {
+                        inaccessible =
+                                (ExecutableElement)
+                                        invokeNoException(
+                                                resolveResult, ACCESSERROR_ACCESS, null, null);
+                    }
                 }
-                return methodResult;
+                // If there is no accessible method, return the inaccessible one that was found.
+                return inaccessible;
             } catch (Throwable t) {
                 Error err =
                         new AssertionError(

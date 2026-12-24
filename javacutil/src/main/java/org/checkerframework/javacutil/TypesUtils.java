@@ -1146,11 +1146,24 @@ public final class TypesUtils {
      */
     public static TypeMirror substituteMethodReturnType(
             Element methodElement, TypeMirror substitutedReceiverType, ProcessingEnvironment env) {
+        return ((Type) memberType(methodElement, substitutedReceiverType, env)).getReturnType();
+    }
+
+    /**
+     * Returns the type of a field or method as a member of the given type. Unlike {@link
+     * javax.lang.model.util.Types#asMemberOf}, this method permits any type, and returns the
+     * declared type of an element that is static or not a member of the given type.
+     *
+     * @param element a field or method
+     * @param receiverType the type of the receiver of the access to {@code element}
+     * @param env the environment
+     * @return the type of {@code element} as a member of {@code receiverType}
+     */
+    public static TypeMirror memberType(
+            Element element, TypeMirror receiverType, ProcessingEnvironment env) {
         com.sun.tools.javac.code.Types types =
                 com.sun.tools.javac.code.Types.instance(InternalUtils.getJavacContext(env));
-        Type substitutedMethodType =
-                types.memberType((Type) substitutedReceiverType, (Symbol) methodElement);
-        return substitutedMethodType.getReturnType();
+        return types.memberType((Type) receiverType, (Symbol) element);
     }
 
     /**
