@@ -16,6 +16,7 @@ import com.sun.tools.javac.tree.JCTree;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionConverter;
@@ -403,8 +404,11 @@ public class DependentTypesHelper {
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
         // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
-        // for a method invocation.  (A constructor invocation has no receiver `super`.)
-        replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        // for a method invocation.  The result of a constructor keeps the annotation, so that an
+        // annotation that is written in the class instance creation is compared with it.
+        if (tree instanceof MethodInvocationTree) {
+            replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        }
     }
 
     /**
@@ -998,7 +1002,7 @@ public class DependentTypesHelper {
                 } else {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
-                        if (containsUnwritableUnknown(result)) {
+                        if (containsUnwritableUnknown(result) || accessesHiddenField(result)) {
                             result = createError(expression, CANNOT_BE_EXPRESSED);
                             createdInexpressibleError = true;
                         }
@@ -1477,6 +1481,40 @@ public class DependentTypesHelper {
                     found[0] = true;
                 }
                 return null;
+            }
+        }.scan(expr, null);
+        return found[0];
+    }
+
+    /**
+     * Returns true if {@code expr} contains an access to a field that a subclass hides, through a
+     * receiver of that subclass. Its string, such as {@code o.f}, denotes the field of the
+     * subclass.
+     *
+     * @param expr a Java expression
+     * @return true if {@code expr} contains an access to a field that the class of the receiver
+     *     hides
+     */
+    private static boolean accessesHiddenField(JavaExpression expr) {
+        if (!expr.containsOfClass(FieldAccess.class)) {
+            return false;
+        }
+        boolean[] found = {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitFieldAccess(FieldAccess fieldAccessExpr, Void unused) {
+                VariableElement field = fieldAccessExpr.getField();
+                TypeMirror receiverType = fieldAccessExpr.getReceiver().getType();
+                TypeElement clazz = TypesUtils.getTypeElement(TypesUtils.upperBound(receiverType));
+                while (clazz != null && !clazz.equals(field.getEnclosingElement())) {
+                    if (ElementUtils.findFieldInType(clazz, field.getSimpleName().toString())
+                            != null) {
+                        found[0] = true;
+                        return null;
+                    }
+                    clazz = ElementUtils.getSuperClass(clazz);
+                }
+                return super.visitFieldAccess(fieldAccessExpr, unused);
             }
         }.scan(expr, null);
         return found[0];

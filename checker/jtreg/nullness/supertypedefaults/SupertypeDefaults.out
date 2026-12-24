@@ -1,0 +1,4 @@
+SupertypeDefaults.java:19:16: compiler.err.proc.messager: (return.type.incompatible)
+SupertypeDefaults.java:31:16: compiler.err.proc.messager: (return.type.incompatible)
+SupertypeDefaults.java:36:46: compiler.err.proc.messager: (assignment.type.incompatible)
+3 errors
