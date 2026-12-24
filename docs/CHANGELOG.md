@@ -798,6 +798,11 @@ whose type is a parameterized supertype of the record, as `S<@Nullable String>` 
 Previously the checkers used the type arguments that javac infers, with defaulted
 annotations, and could miss errors for the pattern variables.
 
+The variable of a record pattern whose component type is bounded by a type variable `U`, as for a
+value of type `S<? extends U>` or a component of type `V extends U`, now has the type `U` rather
+than `@Nullable U`.  Previously, the Nullness Checker reported a false positive when the variable
+was returned as a `U`.
+
 Without `-AatfDoNotCache`, the parameters of an implicitly typed lambda in a loop or a `finally`
 block could keep types inferred in another pass of the dataflow analysis. Errors in the body of the
 lambda, and in expressions that use its result, were missed, such as `e.toString()` in
@@ -1153,6 +1158,7 @@ eisop#2941
 eisop#2942
 eisop#2943
 eisop#2945
+eisop#2968
 eisop#2974
 eisop#2981
 eisop#2984
@@ -1173,6 +1179,7 @@ eisop#3039
 eisop#3040
 eisop#3042
 eisop#3045
+eisop#3053
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
