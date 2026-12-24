@@ -742,9 +742,9 @@ and an explicit `@KeyFor` type argument of a type parameter without `@KeyForBott
 `type.argument.type.incompatible`, and a method can override a generic JDK method, such as
 `<T> T[] toArray(T[] a)`, without `override.typaram.invalid`. A lower bound that is written as
 `@KeyFor` is still checked, and type argument inference still uses the lower bound. So that a
-generic class cannot convert any value to a `@KeyFor` type argument, a use of a type variable that is
-written as `@UnknownKeyFor T` is the type argument itself for a client, and a downcast `(T) o` to a
-type variable whose lower bound is `@UnknownKeyFor` is reported as `cast.unsafe`.
+generic class cannot convert any value to a `@KeyFor` type argument, a use that is written as
+`@UnknownKeyFor T` of a type variable whose lower bound is `@UnknownKeyFor` is the type argument
+itself for a client, and a downcast `(T) o` to such a type variable is reported as `cast.unsafe`.
 
 For a map whose key type is non-null, such as `HashMap<String, Integer>`, the Nullness Checker
 treats the result of `get` as non-null for a `@KeyFor` argument only if the argument is non-null.

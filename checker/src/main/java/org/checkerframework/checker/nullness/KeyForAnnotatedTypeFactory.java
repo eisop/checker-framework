@@ -255,12 +255,17 @@ public class KeyForAnnotatedTypeFactory
     /**
      * {@inheritDoc}
      *
-     * <p>A use of a type variable that is written as {@code @UnknownKeyFor T} is replaced by the
-     * type argument itself, so a value of that type is a value of the type argument. The lower
-     * bound of a type parameter that is {@code @UnknownKeyFor} is not compared with a type argument
-     * (see {@link KeyForVisitor}), so replacing the type argument's qualifier by
-     * {@code @UnknownKeyFor} would let a method convert any value to a {@code @KeyFor} type
-     * argument.
+     * <p>A use that is written as {@code @UnknownKeyFor T} of a type variable whose lower bound is
+     * {@code @UnknownKeyFor} is replaced by the type argument itself, so a value of that type is a
+     * value of the type argument. Such a lower bound makes {@code @UnknownKeyFor T} a subtype of
+     * {@code T} in the declaration, and it is not compared with a type argument (see {@link
+     * KeyForVisitor}), so replacing the type argument's qualifier by {@code @UnknownKeyFor} would
+     * let a method convert any value to a {@code @KeyFor} type argument.
+     *
+     * <p>For a type variable with another lower bound, as {@code <@KeyForBottom T>}, the
+     * declaration cannot convert an {@code @UnknownKeyFor T} to a {@code T}, but it can convert a
+     * value that is not a value of the type argument, such as a {@code @KeyFor("m") T}, to an
+     * {@code @UnknownKeyFor T}. So such a use keeps its qualifier.
      */
     @Override
     protected TypeVariableSubstitutor createTypeVariableSubstitutor() {
@@ -271,12 +276,31 @@ public class KeyForAnnotatedTypeFactory
                     AnnotatedTypeVariable use,
                     boolean argumentIsInferred) {
                 AnnotationMirror useAnno = use.getAnnotationInHierarchy(UNKNOWNKEYFOR);
-                if (useAnno != null && AnnotationUtils.areSame(useAnno, UNKNOWNKEYFOR)) {
+                if (useAnno != null
+                        && AnnotationUtils.areSame(useAnno, UNKNOWNKEYFOR)
+                        && hasUnknownKeyForLowerBound(use)) {
                     return argument.deepCopy(true);
                 }
                 return super.substituteTypeVariable(argument, use, argumentIsInferred);
             }
         };
+    }
+
+    /**
+     * Returns true if the lower bound of the type parameter that {@code use} is a use of is
+     * {@code @UnknownKeyFor}, the default.
+     *
+     * @param use a use of a type variable
+     * @return true if the declared lower bound of the type variable is {@code @UnknownKeyFor}
+     */
+    private boolean hasUnknownKeyForLowerBound(AnnotatedTypeVariable use) {
+        // A primary annotation of the use replaces the qualifier of its bounds, so look at the
+        // declaration.
+        AnnotatedTypeVariable declaration =
+                (AnnotatedTypeVariable) getAnnotatedType(use.getUnderlyingType().asElement());
+        AnnotationMirror lowerBoundAnno =
+                declaration.getLowerBound().getEffectiveAnnotationInHierarchy(UNKNOWNKEYFOR);
+        return lowerBoundAnno != null && AnnotationUtils.areSame(lowerBoundAnno, UNKNOWNKEYFOR);
     }
 
     /**

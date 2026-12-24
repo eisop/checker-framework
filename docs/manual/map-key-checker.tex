@@ -123,7 +123,8 @@ So that a generic class or method cannot convert any other value to a
 specially:
 \begin{itemize}
 \item
-  A use of a type variable that is written as \<@UnknownKeyFor>, as in
+  A use that is written as \<@UnknownKeyFor> of a type variable whose
+  lower bound is \<@UnknownKeyFor>, as in
   \code{T weaken(@UnknownKeyFor T t) \{ return t; \}}, is the type argument
   itself for a client.  For \code{Weaken<@KeyFor("m") String> w}, the call
   \code{w.weaken("x")} is an error.

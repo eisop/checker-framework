@@ -122,6 +122,30 @@ class EisopIssue2800 {
         k = w.weaken("not a key");
     }
 
+    // A use that is written as @UnknownKeyFor of a type variable whose lower bound is
+    // @KeyForBottom keeps its qualifier: a value of that type need not be a value of the type
+    // argument.
+    static class Forget<@KeyForBottom K> {
+        @UnknownKeyFor K forget(@KeyFor("EisopIssue2800.sn") K k) {
+            return k;
+        }
+
+        List<@UnknownKeyFor K> forgetAll(@KeyFor("EisopIssue2800.sn") K k) {
+            List<@UnknownKeyFor K> l = new ArrayList<@UnknownKeyFor K>();
+            l.add(k);
+            return l;
+        }
+    }
+
+    void unknownKeyForUseOfKeyForBottom(@KeyFor("EisopIssue2800.sn") String key) {
+        Forget<@KeyFor("EisopIssue2800.sm") String> f =
+                new Forget<@KeyFor("EisopIssue2800.sm") String>();
+        // :: error: (assignment.type.incompatible)
+        @KeyFor("EisopIssue2800.sm") String k = f.forget(key);
+        // :: error: (assignment.type.incompatible)
+        List<@KeyFor("EisopIssue2800.sm") String> l = f.forgetAll(key);
+    }
+
     // A method can override a generic JDK method, whose type parameter has a @KeyForBottom lower
     // bound, with the default @UnknownKeyFor lower bound.
     static class Strings extends AbstractList<String> {
