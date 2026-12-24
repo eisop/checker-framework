@@ -857,10 +857,13 @@ A contract that names `super`, such as `@EnsuresNonNull("super.f")`, is now view
 that names `this` is: after `other.m()`, the postcondition refines `other.f`, not the `f` of the
 caller.
 
-A dependent type annotation whose expression would name a field that a subclass hides, such as
-`@KeyFor("this.map")` at a call on a receiver whose class declares another field `map`, is now an
-error at the call, also if the fields are private.  Previously, it was taken for the field of the
-subclass.
+A dependent type annotation gives fields and methods only by their names.  An annotation whose
+expression would denote another member at a call can no longer be expressed there: a requirement on
+an argument is an error, and an annotation on the result is ignored.  This happens for a field that
+the class of the receiver hides, such as `@KeyFor("this.map")` for a receiver whose class declares
+another field `map`, also if the fields are private, and for a method call that would select another
+overload, such as `@KeyFor("map(#1)")` for an `Object` parameter and a `String` argument if there is
+a method `map(String)`.  Previously, the annotation was taken to be about the other member.
 
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
@@ -1155,6 +1158,7 @@ eisop#3038
 eisop#3039
 eisop#3040
 eisop#3042
+eisop#3045
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

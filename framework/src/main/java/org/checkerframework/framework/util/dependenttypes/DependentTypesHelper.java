@@ -2,6 +2,7 @@ package org.checkerframework.framework.util.dependenttypes;
 
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -14,6 +15,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.tools.javac.tree.JCTree;
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.expression.FieldAccess;
@@ -23,6 +25,7 @@ import org.checkerframework.dataflow.expression.JavaExpressionConverter;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -44,6 +47,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.Resolver;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -68,8 +72,10 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
@@ -148,6 +154,9 @@ public class DependentTypesHelper {
      * to report.
      */
     private boolean createdInexpressibleError = false;
+
+    /** Finds the method that a call selects. Initialized lazily by {@link #selectsOtherMethod}. */
+    private @MonotonicNonNull Resolver resolver = null;
 
     /**
      * This scans the annotated type and replaces any dependent type annotation that has a parse
@@ -1002,7 +1011,7 @@ public class DependentTypesHelper {
                 } else {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
-                        if (containsUnwritableUnknown(result) || accessesHiddenField(result)) {
+                        if (containsUnwritableUnknown(result) || denotesOtherMember(result)) {
                             result = createError(expression, CANNOT_BE_EXPRESSED);
                             createdInexpressibleError = true;
                         }
@@ -1487,37 +1496,91 @@ public class DependentTypesHelper {
     }
 
     /**
-     * Returns true if {@code expr} contains an access to a field that a subclass hides, through a
-     * receiver of that subclass. Its string, such as {@code o.f}, denotes the field of the
-     * subclass.
+     * Returns true if the string of {@code expr}, in which a member is given only by its name,
+     * denotes another field or method than {@code expr} does. Viewpoint adaptation keeps the member
+     * that the declaration selected, but changes the types of the receiver and the arguments.
      *
      * @param expr a Java expression
-     * @return true if {@code expr} contains an access to a field that the class of the receiver
-     *     hides
+     * @return true if {@code expr} contains a field access or a method call whose string denotes
+     *     another member
      */
-    private static boolean accessesHiddenField(JavaExpression expr) {
-        if (!expr.containsOfClass(FieldAccess.class)) {
-            return false;
-        }
+    private boolean denotesOtherMember(JavaExpression expr) {
         boolean[] found = {false};
         new JavaExpressionScanner<Void>() {
             @Override
             protected Void visitFieldAccess(FieldAccess fieldAccessExpr, Void unused) {
-                VariableElement field = fieldAccessExpr.getField();
-                TypeMirror receiverType = fieldAccessExpr.getReceiver().getType();
-                TypeElement clazz = TypesUtils.getTypeElement(TypesUtils.upperBound(receiverType));
-                while (clazz != null && !clazz.equals(field.getEnclosingElement())) {
-                    if (ElementUtils.findFieldInType(clazz, field.getSimpleName().toString())
-                            != null) {
-                        found[0] = true;
-                        return null;
-                    }
-                    clazz = ElementUtils.getSuperClass(clazz);
-                }
+                found[0] |= isHidden(fieldAccessExpr);
                 return super.visitFieldAccess(fieldAccessExpr, unused);
+            }
+
+            @Override
+            protected Void visitMethodCall(MethodCall methodCallExpr, Void unused) {
+                found[0] |= selectsOtherMethod(methodCallExpr);
+                return super.visitMethodCall(methodCallExpr, unused);
             }
         }.scan(expr, null);
         return found[0];
+    }
+
+    /**
+     * Returns true if a subclass hides the accessed field, and the receiver is of that subclass.
+     *
+     * @param fieldAccessExpr a field access
+     * @return true if the class of the receiver hides the accessed field
+     */
+    private static boolean isHidden(FieldAccess fieldAccessExpr) {
+        VariableElement field = fieldAccessExpr.getField();
+        TypeMirror receiverType = fieldAccessExpr.getReceiver().getType();
+        TypeElement clazz = TypesUtils.getTypeElement(TypesUtils.upperBound(receiverType));
+        while (clazz != null && !clazz.equals(field.getEnclosingElement())) {
+            if (ElementUtils.findFieldInType(clazz, field.getSimpleName().toString()) != null) {
+                return true;
+            }
+            clazz = ElementUtils.getSuperClass(clazz);
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if a call with the name, the receiver, and the arguments of {@code
+     * methodCallExpr} selects another method, such as an overload with a more specific parameter
+     * type. An implementation of the called method in the class of the receiver is not another
+     * method, because the call dispatches to it.
+     *
+     * @param methodCallExpr a method call
+     * @return true if the string of {@code methodCallExpr} denotes a call of another method
+     */
+    private boolean selectsOtherMethod(MethodCall methodCallExpr) {
+        ExecutableElement method = methodCallExpr.getElement();
+        TypeMirror receiverType = TypesUtils.upperBound(methodCallExpr.getReceiver().getType());
+        TypeElement clazz = TypesUtils.getTypeElement(receiverType);
+        CompilationUnitTree root = atypeFactory.getRoot();
+        if (clazz == null || root == null) {
+            return false;
+        }
+        if (resolver == null) {
+            resolver = new Resolver(atypeFactory.getProcessingEnv());
+        }
+        String name = method.getSimpleName().toString();
+        TreePath path = new TreePath(root);
+        List<TypeMirror> argumentTypes =
+                CollectionsPlume.mapList(JavaExpression::getType, methodCallExpr.getArguments());
+        ExecutableElement selected = resolver.findMethod(name, receiverType, path, argumentTypes);
+        if (selected == null) {
+            selected = resolver.findMethod(name, receiverType, path, argumentTypes, true);
+        }
+        if (selected == null || selected.equals(method)) {
+            return false;
+        }
+        if (atypeFactory.getElementUtils().overrides(selected, method, clazz)) {
+            return false;
+        }
+        // Of two abstract methods with the same signature, such as those of two interfaces,
+        // neither overrides the other, but an object has one implementation of both.
+        return !(selected.getModifiers().contains(Modifier.ABSTRACT)
+                && method.getModifiers().contains(Modifier.ABSTRACT)
+                && atypeFactory.types.isSubsignature(
+                        (ExecutableType) selected.asType(), (ExecutableType) method.asType()));
     }
 
     /**
