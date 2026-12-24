@@ -774,10 +774,12 @@ the refinements of the result expressions.
 The GuiEffect Checker checks the effect of the method that a method reference refers to, as it does
 for a lambda expression that calls the method: `Runnable r = q::ui` for a `@UIEffect` method `ui`
 is now reported as `call.invalid.ui`. The receiver of such a method reference is no longer checked
-as a type, as for a method invocation.
+as a type, as for a method invocation. A constructor reference is not checked, as the effect of a
+constructor is not checked at an object creation.
 
-The target type of a lambda expression or method reference that initializes a variable now has the
-annotations written before the type of the variable, as `@UI` in `@UI Runnable r = q::ui`.
+The target type of a lambda expression or method reference that initializes a variable or is
+returned from a method now has the annotations written before the type of the variable or the
+return type of the method, as `@UI` in `@UI Runnable r = q::ui`.
 
 ### Implementation details
 

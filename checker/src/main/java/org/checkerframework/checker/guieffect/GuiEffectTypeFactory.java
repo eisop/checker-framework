@@ -352,12 +352,16 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
      * Returns the effect of the method that a method reference refers to. A polymorphic effect is
      * instantiated by the type of the receiver, as for a method invocation: the receiver expression
      * of a bound or {@code super} method reference, or the first parameter of the function type of
-     * an unbound one. For a static method or a constructor, it stays polymorphic.
+     * an unbound one. For a static method, it stays polymorphic. A constructor reference has the
+     * safe effect, because the effect of a constructor is not checked at an object creation.
      *
      * @param tree a method reference
      * @return the effect of the referenced method
      */
     public Effect getComputedEffectOfMemberReference(MemberReferenceTree tree) {
+        if (tree.getMode() == MemberReferenceTree.ReferenceMode.NEW) {
+            return new Effect(SafeEffect.class);
+        }
         Effect effect = getDeclaredEffect(TreeUtils.elementFromUse(tree));
         if (!effect.isPoly()) {
             return effect;

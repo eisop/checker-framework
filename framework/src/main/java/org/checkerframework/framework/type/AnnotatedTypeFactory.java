@@ -7489,8 +7489,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 AnnotatedTypeMirror varType = getAnnotatedTypeFromTypeTree(varTree.getType());
                 // javac attaches an annotation written before the type, as `@A` in
                 // `@A Runnable r`, to the modifiers of the variable, so the type tree lacks it.
-                // The declared type of the variable has it.
-                varType.replaceAnnotations(getAnnotatedType(varTree).getAnnotations());
+                // The declared type of the variable has it.  The type of the variable tree is
+                // not used: flow-sensitive refinement gives it the type of the initializer.
+                varType.replaceAnnotations(
+                        getAnnotatedType(TreeUtils.elementFromDeclaration(varTree))
+                                .getAnnotations());
                 return varType;
 
             case ASSIGNMENT:
@@ -7508,7 +7511,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
                 if (enclosing instanceof MethodTree) {
                     MethodTree enclosingMethod = (MethodTree) enclosing;
-                    return getAnnotatedType(enclosingMethod.getReturnType());
+                    AnnotatedTypeMirror returnType =
+                            getAnnotatedType(enclosingMethod.getReturnType());
+                    // As for a variable, the return type tree lacks an annotation written before
+                    // the return type; the declared return type of the method has it.
+                    returnType.replaceAnnotations(
+                            getAnnotatedType(enclosingMethod).getReturnType().getAnnotations());
+                    return returnType;
                 } else {
                     LambdaExpressionTree enclosingLambda = (LambdaExpressionTree) enclosing;
                     AnnotatedExecutableType methodExe = getFunctionTypeFromTree(enclosingLambda);
