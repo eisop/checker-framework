@@ -1016,6 +1016,8 @@ invocation that contains that error by the top qualifier.  New methods
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
 
+`JavaExpression.atFieldAccess` takes the accessed field as an additional argument.
+
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
 `CFAbstractTransfer.visitMarker` gives a `MarkerNode` no value. For the marker at the start of a

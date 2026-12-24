@@ -164,7 +164,9 @@ public class Subsequence {
             return s;
         }
 
-        return parseResult.atFieldAccess(fieldAccess.getReceiver()).toString();
+        return parseResult
+                .atFieldAccess(fieldAccess.getReceiver(), fieldAccess.getField())
+                .toString();
     }
 
     /**
