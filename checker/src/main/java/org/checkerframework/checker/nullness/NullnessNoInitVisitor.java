@@ -924,23 +924,25 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
         return super.visitBinary(tree, p);
     }
 
-    /**
-     * Case 7: unboxing case: casting to a primitive. The CFG unboxes the expression with a
-     * synthetic call, which {@link #checkSyntheticMethodInvocation} checks.
-     */
     @Override
     public Void visitTypeCast(TypeCastTree tree, Void p) {
-        if (isPrimitive(tree)
-                && !isPrimitive(tree.getExpression())
-                && !atypeFactory
-                        .getAnnotatedType(tree.getExpression())
-                        .hasEffectiveAnnotation(NONNULL)) {
-            // The unboxing of a nullable expression is reported; don't issue any other errors
-            // about the cast itself.
-            return scan(tree.getExpression(), p);
-        }
         checkJSpecifyLocation(tree, null, tree.getType(), "jspecify.unrecognized.location.cast");
         return super.visitTypeCast(tree, p);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Case 7: unboxing case: casting to a primitive. The CFG unboxes the expression with a
+     * synthetic call, which {@link #checkSyntheticMethodInvocation} checks, so this method does not
+     * also report the cast of a possibly-null expression.
+     */
+    @Override
+    protected void checkTypecastSafety(TypeCastTree typeCastTree) {
+        if (isPrimitive(typeCastTree) && !isPrimitive(typeCastTree.getExpression())) {
+            return;
+        }
+        super.checkTypecastSafety(typeCastTree);
     }
 
     @Override
