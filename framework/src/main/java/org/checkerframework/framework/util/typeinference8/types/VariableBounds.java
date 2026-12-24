@@ -235,7 +235,14 @@ public class VariableBounds {
             addConstraintsFromComplementaryBounds(parent, kind, otherType);
             if (!otherType.ignoreAnnotations) {
                 Set<AbstractQualifier> aQuals = otherType.getQualifiers();
-                addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                if (otherType.isUseOfVariable()) {
+                    // The primary annotations of a use of another variable bound this variable
+                    // whatever the other variable is instantiated to. Record them: this variable
+                    // may be resolved before the use becomes a proper type.
+                    addQualifierBound(kind, aQuals);
+                } else {
+                    addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                }
             }
             return true;
         }
