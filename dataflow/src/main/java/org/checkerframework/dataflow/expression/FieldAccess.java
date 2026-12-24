@@ -158,7 +158,7 @@ public class FieldAccess extends JavaExpression {
     public String toString() {
         String receiverString =
                 (receiver instanceof ClassName)
-                        ? receiver.getType().toString()
+                        ? ((ClassName) receiver).getTypeString()
                         : receiver.toString();
         if (Node.disambiguateOwner) {
             return receiverString + "." + field + "{owner=" + ((Symbol) field).owner + "}";

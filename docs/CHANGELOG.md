@@ -677,6 +677,11 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+A dependent type annotation for a static field or method of a generic class, such as
+`@KeyFor("C.m")` for the keys of a `static Map<String, Integer> m` in a `class C<K>`, names the
+class without its type parameters.  Previously, it could be `C<K>.m`, which cannot be parsed and
+does not equal `C.m`, so a lambda such as `m.keySet().forEach(s -> ...)` was rejected.
+
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,

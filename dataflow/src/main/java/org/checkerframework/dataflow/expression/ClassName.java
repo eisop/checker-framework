@@ -31,6 +31,16 @@ public class ClassName extends JavaExpression {
         this.typeString = typeString;
     }
 
+    /**
+     * Returns the string representation of the raw type of this, as it is written before the name
+     * of a static member.
+     *
+     * @return the string representation of the raw type of this
+     */
+    /*package-private*/ String getTypeString() {
+        return typeString;
+    }
+
     @Override
     public boolean equals(@Nullable Object obj) {
         if (this == obj) {
