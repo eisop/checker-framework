@@ -14,12 +14,9 @@ import java.util.List;
  */
 public class ViewpointTestCheckerDoNotCacheTest extends CheckerFrameworkPerFileTest {
 
-    /**
-     * The tests for which the Viewpoint Test Checker crashes or gives other diagnostics without
-     * caching.
-     */
+    /** The tests for which the Viewpoint Test Checker gives other diagnostics without caching. */
     private static final List<String> DIFFERENT_WITHOUT_CACHING =
-            Arrays.asList("Issue386.java", "RawFBoundedAdaptation.java", "VarargsConstructor.java");
+            Arrays.asList("RawFBoundedAdaptation.java");
 
     /**
      * Creates a ViewpointTestCheckerDoNotCacheTest.
