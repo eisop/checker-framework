@@ -117,7 +117,8 @@ public class Subsequence {
      *
      * @param expr some tree
      * @param factory an AnnotatedTypeFactory
-     * @return null or a new Subsequence from the declaration of {@code varTree}
+     * @return a new Subsequence from the declaration of the field that {@code expr} accesses, or
+     *     null if there is none or it cannot be expressed at {@code expr}
      */
     public static @Nullable Subsequence getSubsequenceFromReceiver(
             JavaExpression expr, BaseAnnotatedTypeFactoryForIndexChecker factory) {
@@ -142,6 +143,10 @@ public class Subsequence {
                 standardizeAndViewpointAdapt(
                         factory.hasSubsequenceToValue(hasSub), fa, factory.getChecker());
 
+        if (array == null || from == null || to == null) {
+            // The subsequence cannot be expressed at the field access, so nothing is known.
+            return null;
+        }
         return new Subsequence(array, from, to);
     }
 
@@ -153,9 +158,10 @@ public class Subsequence {
      * @param s a Java expression string
      * @param fieldAccess the field access
      * @param checker used to parse the expression
-     * @return the argument, standardized and viewpoint-adapted
+     * @return the argument, standardized and viewpoint-adapted, or null if it cannot be expressed
+     *     at the field access
      */
-    private static String standardizeAndViewpointAdapt(
+    private static @Nullable String standardizeAndViewpointAdapt(
             String s, FieldAccess fieldAccess, SourceChecker checker) {
         JavaExpression parseResult;
         try {
@@ -164,9 +170,10 @@ public class Subsequence {
             return s;
         }
 
-        return parseResult
-                .atFieldAccess(fieldAccess.getReceiver(), fieldAccess.getField())
-                .toString();
+        JavaExpression adapted =
+                parseResult.atFieldAccess(fieldAccess.getReceiver(), fieldAccess.getField());
+        // Two different `Unknown`s have the same string.
+        return adapted.containsUnknown() ? null : adapted.toString();
     }
 
     /**

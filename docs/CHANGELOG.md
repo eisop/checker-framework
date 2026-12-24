@@ -945,7 +945,8 @@ enclosing instance is `o`.
 `Outer.this` in a dependent type annotation on a field of an inner class that extends its outer
 class denotes the enclosing instance of the receiver of a field access, not the receiver. For a
 field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
-`i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
+`i.map.get(i.key).toString()`, which can throw a `NullPointerException`. The same holds for
+`@HasSubsequence`, for which the Index Checker accepted an index for the wrong array.
 
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
@@ -1258,6 +1259,7 @@ eisop#3071
 eisop#3073
 eisop#3074
 eisop#3081
+eisop#3114
 eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
