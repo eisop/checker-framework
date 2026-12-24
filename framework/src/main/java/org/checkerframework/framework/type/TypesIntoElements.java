@@ -46,6 +46,16 @@ import javax.lang.model.util.Types;
  */
 public final class TypesIntoElements {
 
+    /**
+     * Replaces the annotations of a type by the written ones, and keeps those in a hierarchy in
+     * which nothing is written, also for the use of a type variable.
+     */
+    private static final AnnotatedTypeReplacer WRITTEN_ANNOTATION_REPLACER =
+            new AnnotatedTypeReplacer() {
+                @Override
+                public void resolvePrimaries(AnnotatedTypeMirror from, AnnotatedTypeMirror to) {}
+            };
+
     /** Do not instantiate. */
     private TypesIntoElements() {
         throw new AssertionError("Class TypesIntoElements cannot be instantiated.");
@@ -182,9 +192,15 @@ public final class TypesIntoElements {
             AnnotatedTypeFactory atypeFactory,
             VariableTree var) {
         VarSymbol sym = (VarSymbol) TreeUtils.elementFromDeclaration(var);
-        // The declared type, with defaults.  The type of `var` as the left-hand side of its
-        // initializer is viewpoint-adapted to the enclosing class, which another use must not be.
-        AnnotatedTypeMirror type = atypeFactory.getAnnotatedType(sym);
+        // The declared type, with defaults but without refinement from the initializer.
+        AnnotatedTypeMirror type =
+                atypeFactory instanceof GenericAnnotatedTypeFactory
+                        ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
+                                .getAnnotatedTypeWithoutFlow(var)
+                        : atypeFactory.getAnnotatedType(var);
+        // Store a written annotation as it is written.  In `type`, a dependent type annotation is
+        // standardized, so it would be stored in addition to the written one.
+        WRITTEN_ANNOTATION_REPLACER.visit(atypeFactory.fromElement(sym), type);
 
         TypeAnnotationPosition tapos = TypeAnnotationUtils.fieldTAPosition(((JCTree) var).pos);
 
