@@ -6,6 +6,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.nullness.qual.PolyNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 class EisopIssue3081 {
@@ -51,6 +52,10 @@ class EisopIssue3081 {
 
     static <T extends @Nullable Object> @PolyNull T poly(@PolyNull T t) {
         return t;
+    }
+
+    static <T extends @Nullable Object> List<@PolyNull T> polyList(List<@PolyNull T> l) {
+        return l;
     }
 
     static void use(Object o) {}
@@ -127,5 +132,14 @@ class EisopIssue3081 {
         id(poly(n)).toString();
         // :: error: (argument.type.incompatible) :: error: (type.arguments.not.inferred)
         use(id(poly(n)));
+    }
+
+    // The qualifier variable for `@PolyNull` has both lower and upper bounds.
+    void polymorphicTypeArgument(List<String> l, List<@Nullable String> n, String s) {
+        first(polyList(l)).toString();
+        // :: error: (dereference.of.nullable)
+        first(polyList(n)).toString();
+        first(polyList(new ArrayList<>()));
+        first(polyList(Arrays.asList(id(s), s)));
     }
 }

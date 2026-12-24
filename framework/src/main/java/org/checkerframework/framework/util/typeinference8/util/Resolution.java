@@ -12,6 +12,7 @@ import org.checkerframework.framework.util.typeinference8.types.CaptureVariable;
 import org.checkerframework.framework.util.typeinference8.types.Dependencies;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
+import org.checkerframework.framework.util.typeinference8.types.QualifierVar;
 import org.checkerframework.framework.util.typeinference8.types.UseOfVariable;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds;
@@ -454,7 +455,10 @@ public class Resolution {
      * @return {@code type} with the qualifier bounds of {@code ai} for equality
      */
     private ProperType withEqualQualifiers(Variable ai, ProperType type) {
-        Set<AbstractQualifier> equalBounds = ai.getBounds().qualifierBounds.get(BoundKind.EQUAL);
+        Set<AbstractQualifier> equalBounds =
+                new LinkedHashSet<>(ai.getBounds().qualifierBounds.get(BoundKind.EQUAL));
+        // The instantiation of a polymorphic qualifier is not known yet.
+        equalBounds.removeIf(q -> q instanceof QualifierVar);
         if (equalBounds.isEmpty()) {
             return type;
         }
