@@ -16,12 +16,14 @@ import com.sun.tools.javac.tree.JCTree;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionConverter;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -398,7 +400,7 @@ public class DependentTypesHelper {
         } else {
             throw new BugInCF("Unexpected tree: %s kind: %s", tree, tree.getKind());
         }
-        convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
+        convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, tree), declaredMethodType);
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
@@ -514,7 +516,7 @@ public class DependentTypesHelper {
                     "atFieldAccess(%s, %s) created %s%n",
                     type, TreeUtils.toStringTruncated(fieldAccess, 65), stringToJavaExpr);
         }
-        convertAnnotatedTypeMirror(stringToJavaExpr, type);
+        convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, fieldAccess), type);
     }
 
     /**
@@ -1001,7 +1003,7 @@ public class DependentTypesHelper {
                 } else {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
-                        if (containsUnwritableUnknown(result)) {
+                        if (result != null && containsUnwritableUnknown(result)) {
                             result = createError(expression, CANNOT_BE_EXPRESSED);
                             createdInexpressibleError = true;
                         }
@@ -1483,6 +1485,36 @@ public class DependentTypesHelper {
             }
         }.scan(expr, null);
         return found[0];
+    }
+
+    /**
+     * Returns a view of {@code stringToJavaExpr}, which viewpoint-adapts an expression to {@code
+     * useSite}, that returns an {@link Unknown} for an expression whose string denotes something
+     * else at {@code useSite}.
+     *
+     * @param stringToJavaExpr parses a string and viewpoint-adapts the result to {@code useSite}
+     * @param useSite an invocation or a field access
+     * @return a view of {@code stringToJavaExpr} that returns only expressions that can be written
+     *     at {@code useSite}
+     */
+    protected StringToJavaExpression writableAt(
+            StringToJavaExpression stringToJavaExpr, ExpressionTree useSite) {
+        return stringExpr -> {
+            JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
+            if (!expr.containsOfClass(FieldAccess.class)
+                    && !expr.containsOfClass(MethodCall.class)) {
+                // Only the name of a member can denote something else.
+                return expr;
+            }
+            TreePath path = atypeFactory.getPath(useSite);
+            if (path == null) {
+                path = new TreePath(atypeFactory.getRoot());
+            }
+            return new UseSiteTypeVisitor(atypeFactory.getProcessingEnv(), path).visit(expr, null)
+                            == null
+                    ? new Unknown(expr.getType())
+                    : expr;
+        };
     }
 
     /**
