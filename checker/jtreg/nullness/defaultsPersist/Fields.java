@@ -9,6 +9,31 @@
 
 public class Fields {
 
+    // The annotation is stored only as written, not also in standardized form, `this.m`.
+    @TADescriptions({
+        @TADescription(
+                annotation = "org/checkerframework/checker/nullness/qual/NonNull",
+                type = "FIELD"),
+        @TADescription(
+                annotation = "org/checkerframework/checker/initialization/qual/Initialized",
+                type = "FIELD"),
+        @TADescription(
+                annotation = "org/checkerframework/checker/nullness/qual/UnknownKeyFor",
+                type = "FIELD"),
+        @TADescription(
+                annotation = "org/checkerframework/checker/nullness/qual/Nullable",
+                type = "FIELD"),
+        @TADescription(
+                annotation = "org/checkerframework/checker/initialization/qual/Initialized",
+                type = "FIELD"),
+        @TADescription(
+                annotation = "org/checkerframework/checker/nullness/qual/KeyFor",
+                type = "FIELD"),
+    })
+    public String fieldDependentType() {
+        return "Object m = new Object(); @KeyFor(\"m\") @Nullable Object f;";
+    }
+
     @TADescriptions({
         @TADescription(
                 annotation = "org/checkerframework/checker/nullness/qual/NonNull",
