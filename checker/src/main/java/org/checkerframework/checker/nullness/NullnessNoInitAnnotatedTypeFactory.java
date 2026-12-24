@@ -795,7 +795,12 @@ public class NullnessNoInitAnnotatedTypeFactory
             AnnotationMirror componentAnno =
                     componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
             if (componentAnno != null) {
-                type.replaceAnnotation(componentAnno);
+                // A variable that holds the value of a @MonotonicNonNull component is not itself
+                // @MonotonicNonNull: it may be null.
+                type.replaceAnnotation(
+                        AnnotationUtils.areSame(componentAnno, MONOTONIC_NONNULL)
+                                ? NULLABLE
+                                : componentAnno);
             }
         }
 
