@@ -143,12 +143,13 @@ public class UseOfVariable extends AbstractType {
             return this;
         }
         if (!hasPrimaryAnno) {
-            return instantiation;
+            return ignoreAnnotations ? ignoreAnnotations(instantiation, null) : instantiation;
         }
         // The use's primary annotation applies to the instantiation, as in TypeVariableSubstitutor:
         // otherwise the bound `T <: @Nullable E` of `class C<E, T extends @Nullable E>` would
         // become `T <: X` after E := X. A polymorphic qualifier is a qualifier variable (see
-        // #getQualifiers), not a qualifier of the instantiation, so it is not copied.
+        // #getQualifiers), which has its own bounds. It is not copied, but it does replace the
+        // qualifier of the instantiation, which is therefore ignored.
         QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
         AnnotationMirrorSet annos = new AnnotationMirrorSet();
         for (AnnotationMirror anno : type.getAnnotations()) {
@@ -156,13 +157,14 @@ public class UseOfVariable extends AbstractType {
                 annos.add(anno);
             }
         }
-        if (annos.isEmpty()) {
-            return instantiation;
-        }
         AnnotatedTypeMirror atm = instantiation.getAnnotatedType().deepCopy();
         atm.replaceAnnotations(annos);
         return new ProperType(
-                atm, instantiation.getJavaType(), qualifierVars, context, ignoreAnnotations);
+                atm,
+                instantiation.getJavaType(),
+                qualifierVars,
+                context,
+                ignoreAnnotations || !hasOnlyFixedAnnos);
     }
 
     /**
@@ -175,13 +177,13 @@ public class UseOfVariable extends AbstractType {
     }
 
     /**
-     * Returns true if this use has a primary annotation and none of its annotations is polymorphic,
-     * so that the primary annotations of the variable are irrelevant for this use.
+     * Returns true if this use has a primary annotation, which replaces the primary annotation of
+     * the variable.
      *
-     * @return true if the primary annotations of the variable are irrelevant for this use
+     * @return true if this use has a primary annotation
      */
-    /*package-private*/ boolean hasOnlyFixedAnnos() {
-        return hasOnlyFixedAnnos;
+    /*package-private*/ boolean hasPrimaryAnno() {
+        return hasPrimaryAnno;
     }
 
     /**
@@ -221,6 +223,11 @@ public class UseOfVariable extends AbstractType {
             // if all the bounds of a variable have annotations to be ignored, the instantiation of
             // that variable is as flexible as possible.
             VariableBounds variableBounds = variable.getBounds();
+            if (kind == BoundKind.LOWER && !hasOnlyFixedAnnos && !bound.ignoreAnnotations) {
+                // The qualifier of the bound, such as that of an argument, is a bound on the
+                // polymorphic qualifier of this use instead of on the variable.
+                variableBounds.addQualifierVarLowerBounds(bound.getQualifiers(), getQualifiers());
+            }
             if (bound.getTypeKind() == TypeKind.TYPEVAR && kind == BoundKind.EQUAL) {
                 variableBounds.addBound(
                         parent,

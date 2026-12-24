@@ -2,6 +2,7 @@ package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.ExpressionTree;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.util.typeinference8.constraint.Constraint.Kind;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
 import org.checkerframework.framework.util.typeinference8.constraint.QualifierTyping;
@@ -38,7 +39,7 @@ public class QualifierVar extends AbstractQualifier {
             new EnumMap<>(BoundKind.class);
 
     /** The instantiation of this variable. This is set during inference. */
-    protected AnnotationMirror instantiation;
+    protected @Nullable AnnotationMirror instantiation;
 
     /**
      * Creates a {@link QualifierVar}.
@@ -169,7 +170,7 @@ public class QualifierVar extends AbstractQualifier {
     }
 
     @Override
-    AnnotationMirror getInstantiation() {
+    @Nullable AnnotationMirror getInstantiation() {
         if (instantiation == null) {
             AnnotationMirror lub = null;
             for (AbstractQualifier lower : qualifierBounds.get(BoundKind.LOWER)) {

@@ -304,6 +304,20 @@ public class VariableBounds {
     }
 
     /**
+     * Adds the constraint that each {@link QualifierVar} in {@code qualifiers} is a supertype of
+     * the qualifier in {@code lowerBounds} in the same hierarchy.
+     *
+     * @param lowerBounds the primary qualifiers of a subtype of a use of this variable
+     * @param qualifiers the primary qualifiers of that use
+     */
+    /*package-private*/ void addQualifierVarLowerBounds(
+            Set<AbstractQualifier> lowerBounds, Set<AbstractQualifier> qualifiers) {
+        Set<AbstractQualifier> qualifierVars = new LinkedHashSet<>(qualifiers);
+        qualifierVars.removeIf(q -> !(q instanceof QualifierVar));
+        addQualifierConstraint(lowerBounds, qualifierVars, Kind.QUALIFIER_SUBTYPE);
+    }
+
+    /**
      * Add a {@link QualifierTyping} constraint for a qualifier in {@code setT} and the qualifier in
      * {@code setS} in the same hierarchy.
      *
@@ -451,7 +465,7 @@ public class VariableBounds {
 
     /**
      * If {@code type} is a use of a variable, adds {@code qualifiers} as a qualifier bound of that
-     * variable, unless {@link UseOfVariable#hasOnlyFixedAnnos}: the primary annotation of the use
+     * variable, unless {@link UseOfVariable#hasPrimaryAnno}: the primary annotation of the use
      * replaces the qualifier of the variable, so a bound of such a use says nothing about the
      * variable.
      *
@@ -461,7 +475,7 @@ public class VariableBounds {
      */
     private static void copyQualifierBound(
             AbstractType type, BoundKind kind, Set<? extends AbstractQualifier> qualifiers) {
-        if (type.isUseOfVariable() && !((UseOfVariable) type).hasOnlyFixedAnnos()) {
+        if (type.isUseOfVariable() && !((UseOfVariable) type).hasPrimaryAnno()) {
             ((UseOfVariable) type)
                     .getVariable()
                     .getBounds()

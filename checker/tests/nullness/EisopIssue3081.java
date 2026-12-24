@@ -8,6 +8,7 @@ import org.checkerframework.checker.nullness.qual.PolyNull;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 class EisopIssue3081 {
     static <T> @Nullable T nullable(T t) {
@@ -57,6 +58,15 @@ class EisopIssue3081 {
     static <T extends @Nullable Object> List<@PolyNull T> polyList(List<@PolyNull T> l) {
         return l;
     }
+
+    static <T extends @Nullable Object> @PolyNull T poly2(@PolyNull T t1, @PolyNull T t2) {
+        return t1;
+    }
+
+    static <T extends @Nullable Object> void polySuper(List<? super @PolyNull T> l) {}
+
+    static <T extends @Nullable Object> void polySuper2(
+            List<? super @PolyNull T> l, @PolyNull T t) {}
 
     static void use(Object o) {}
 
@@ -134,12 +144,51 @@ class EisopIssue3081 {
         use(id(poly(n)));
     }
 
+    // The argument of a parameter with a polymorphic qualifier is a poly expression, whose type is
+    // inferred together with the polymorphic qualifier.
+    void nestedPolymorphic(@Nullable String n, String s, boolean b) {
+        id(poly(id(s))).toString();
+        id(poly(poly(s))).toString();
+        id(poly(id(poly(id(s))))).toString();
+        id(poly(b ? s : id(s))).toString();
+        id(poly(nonNull(n))).toString();
+        id(poly2(id(s), poly(s))).toString();
+        id(poly(Objects.requireNonNull(s))).toString();
+        use(id(poly(id(s))));
+        field = id(poly(id(s)));
+
+        // :: error: (dereference.of.nullable)
+        id(poly(id(n))).toString();
+        // :: error: (dereference.of.nullable)
+        id(poly(poly(n))).toString();
+        // :: error: (dereference.of.nullable)
+        id(poly(b ? s : id(n))).toString();
+        // :: error: (dereference.of.nullable)
+        id(poly2(id(s), id(n))).toString();
+        // :: error: (dereference.of.nullable)
+        id(poly2(id(n), id(s))).toString();
+        // :: error: (argument.type.incompatible) :: error: (type.arguments.not.inferred)
+        use(id(poly(id(n))));
+    }
+
     // The qualifier variable for `@PolyNull` has both lower and upper bounds.
     void polymorphicTypeArgument(List<String> l, List<@Nullable String> n, String s) {
         first(polyList(l)).toString();
         // :: error: (dereference.of.nullable)
         first(polyList(n)).toString();
         first(polyList(new ArrayList<>()));
-        first(polyList(Arrays.asList(id(s), s)));
+        first(polyList(Arrays.asList(id(s), s))).toString();
+        first(polyList(polyList(Arrays.asList(id(s), s)))).toString();
+    }
+
+    // Nothing but the return type determines the instantiation of `@PolyNull`.
+    String polymorphicFromReturnType() {
+        return first(polyList(new ArrayList<>()));
+    }
+
+    void polymorphicLowerBound(@Nullable String n, String s) {
+        polySuper(new ArrayList<>());
+        polySuper2(new ArrayList<>(), s);
+        polySuper2(new ArrayList<>(), id(n));
     }
 }
