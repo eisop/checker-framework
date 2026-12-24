@@ -21,6 +21,32 @@ public class EisopIssue3038 {
         x = o;
     }
 
+    void nested(
+            List<? extends List<List<String>>> l,
+            List<List<@Nullable String>> o,
+            List<List<String>> p) {
+        var x = l.get(0);
+        x = p;
+        // :: error: (assignment.type.incompatible)
+        x = o;
+    }
+
+    static class Arrays<X extends List<String>> {
+        List<? extends X[]> l;
+
+        Arrays(List<? extends X[]> l) {
+            this.l = l;
+        }
+    }
+
+    // The initializer is a capture whose upper bound is an array of another capture.
+    void captureOfArrayOfCapture(Arrays<?> a, List<@Nullable String>[] o, List<String>[] p) {
+        var x = a.l.get(0);
+        x = p;
+        // :: error: (assignment.type.incompatible)
+        x = o;
+    }
+
     void conditional(
             boolean b, List<? extends List<String>> l, List<String> p, List<@Nullable String> o) {
         var x = b ? l.get(0) : p;

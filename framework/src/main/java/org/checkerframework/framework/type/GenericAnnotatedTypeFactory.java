@@ -2979,8 +2979,9 @@ public abstract class GenericAnnotatedTypeFactory<
         if (recordedType == null) {
             return false;
         }
-        AnnotatedTypeMirror type = TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
-        return type != null && sameAnnotationsComparer.visit(recordedType, type, null);
+        // The comparison only reads the types, so it does not need an independent copy.
+        AnnotatedTypeMirror type = TypeFromMemberVisitor.upperBoundOfCaptures(sourceType, this);
+        return sameAnnotationsComparer.visit(recordedType, type, null);
     }
 
     /** Compares the annotations of two types, including those of enclosing types. */

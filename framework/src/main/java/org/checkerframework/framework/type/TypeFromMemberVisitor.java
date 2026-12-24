@@ -63,7 +63,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         ExpressionTree initializer = variableTree.getInitializer();
         if (initializer != null) {
             if (isVar) {
-                computeVarType = () -> varTypeFromSourceType(f.getAnnotatedType(initializer), f);
+                // getAnnotatedType returns a new type for an expression, so no copy is needed.
+                computeVarType = () -> upperBoundOfCaptures(f.getAnnotatedType(initializer), f);
             }
         } else if (isVar || variableTree.getType() == null) {
             if (ElementUtils.isBindingVariable(elt)) {
@@ -446,8 +447,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      * @param type the type from which javac computes the type of the variable, or null; not
      *     modified
      * @param f the type factory
-     * @return a new type, or null if {@code type} is null; then the type of the variable is javac's
-     *     type
+     * @return a new type that shares no components with {@code type}, which the caller may modify
+     *     or freeze; or null if {@code type} is null, then the type of the variable is javac's type
+     * @see #upperBoundOfCaptures(AnnotatedTypeMirror, AnnotatedTypeFactory)
      */
     /*package-private*/ static @Nullable AnnotatedTypeMirror varTypeFromSourceType(
             @Nullable AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
@@ -456,13 +458,15 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
 
     /**
      * Returns {@code type} with a wildcard or a captured type variable, at the top level or as the
-     * component type of an array type, replaced by its upper bound.
+     * component type of an array type, replaced by its upper bound. Unlike {@link
+     * #varTypeFromSourceType}, this does not copy: use it only to read the result, or if {@code
+     * type} is not used afterwards.
      *
      * @param type a type; not modified
      * @param f the type factory
      * @return {@code type}, or a type that can share components with it
      */
-    private static AnnotatedTypeMirror upperBoundOfCaptures(
+    /*package-private*/ static AnnotatedTypeMirror upperBoundOfCaptures(
             AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
         if (type.getKind() == TypeKind.WILDCARD) {
             return upperBoundOfCaptures(((AnnotatedWildcardType) type).getExtendsBound(), f);
