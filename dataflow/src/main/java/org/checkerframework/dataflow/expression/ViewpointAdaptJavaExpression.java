@@ -1,7 +1,10 @@
 package org.checkerframework.dataflow.expression;
 
+import com.sun.source.tree.Tree;
+
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.TypeKindUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.List;
@@ -9,6 +12,10 @@ import java.util.List;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * This class has methods to viewpoint-adapt {@link JavaExpression} by replacing {@link
@@ -54,6 +61,12 @@ import javax.lang.model.element.TypeElement;
  * A call through {@code super} of a method that can be overridden selects the method of the
  * superclass, which a call on another expression does not, so it is replaced by an {@link Unknown}
  * unless {@code super} is kept.
+ *
+ * <p>The replacement of a {@link FormalParameter} is the argument before its conversion to the type
+ * of the parameter. If the enclosing expression can have another value for the unconverted
+ * argument, it is replaced by an {@link Unknown}. For example, for a parameter of type {@code long}
+ * and an argument of type {@code int}, {@code #1 + 1} can overflow, and {@code m(#1)} passes an
+ * {@code Integer} instead of a {@code Long} to a parameter of type {@code Object}.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -288,8 +301,14 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
             }
             receiver = superReceiver.toThisReference();
         }
-        return new MethodCall(
-                methodCallExpr.getType(), method, receiver, convert(methodCallExpr.getArguments()));
+        List<? extends VariableElement> parameters = method.getParameters();
+        List<JavaExpression> arguments = methodCallExpr.getArguments();
+        for (int i = 0; i < arguments.size(); i++) {
+            if (isBoxedDifferently(arguments.get(i), parameters.get(i).asType())) {
+                return new Unknown(methodCallExpr.getType());
+            }
+        }
+        return new MethodCall(methodCallExpr.getType(), method, receiver, convert(arguments));
     }
 
     /**
@@ -341,9 +360,127 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         if (args != null) {
             int index = parameterExpr.getIndex() - 1;
             if (index < args.size()) {
-                return args.get(index);
+                JavaExpression arg = args.get(index);
+                return losesPrecision(arg.getType(), parameterExpr.getType())
+                        ? new Unknown(parameterExpr.getType())
+                        : arg;
             }
         }
         return super.visitFormalParameter(parameterExpr, unused);
+    }
+
+    @Override
+    protected JavaExpression visitArrayCreation(ArrayCreation arrayCreationExpr, Void unused) {
+        // The dimensions are always converted to int.
+        TypeMirror type = arrayCreationExpr.getType();
+        for (JavaExpression initializer : arrayCreationExpr.getInitializers()) {
+            if (isBoxedDifferently(initializer, ((ArrayType) type).getComponentType())) {
+                return new Unknown(type);
+            }
+        }
+        return super.visitArrayCreation(arrayCreationExpr, unused);
+    }
+
+    @Override
+    protected JavaExpression visitBinaryOperation(BinaryOperation binaryOpExpr, Void unused) {
+        return isOperandOfOtherType(binaryOpExpr.getLeft(), binaryOpExpr)
+                        || isOperandOfOtherType(binaryOpExpr.getRight(), binaryOpExpr)
+                ? new Unknown(binaryOpExpr.getType())
+                : super.visitBinaryOperation(binaryOpExpr, unused);
+    }
+
+    @Override
+    protected JavaExpression visitUnaryOperation(UnaryOperation unaryOpExpr, Void unused) {
+        return isOperandOfOtherType(unaryOpExpr.getOperand(), unaryOpExpr)
+                ? new Unknown(unaryOpExpr.getType())
+                : super.visitUnaryOperation(unaryOpExpr, unused);
+    }
+
+    /**
+     * Returns the type of the argument that replaces {@code expr}.
+     *
+     * @param expr an expression in the declaration
+     * @return the type of the argument that replaces {@code expr}, or null if {@code expr} is not a
+     *     {@link FormalParameter} that is replaced
+     */
+    private @Nullable TypeMirror typeOfReplacingArgument(JavaExpression expr) {
+        if (args == null || !(expr instanceof FormalParameter)) {
+            return null;
+        }
+        int index = ((FormalParameter) expr).getIndex() - 1;
+        return index < args.size() ? args.get(index).getType() : null;
+    }
+
+    /**
+     * Returns true if the conversion of an argument to the type of a formal parameter can lose
+     * precision (JLS 5.1.2).
+     *
+     * @param argumentType the type of an argument
+     * @param parameterType the type of the formal parameter
+     * @return true if the conversion can lose precision
+     */
+    private static boolean losesPrecision(TypeMirror argumentType, TypeMirror parameterType) {
+        TypeKind parameterKind = parameterType.getKind();
+        if (!TypeKindUtils.isFloatingPoint(parameterKind)) {
+            return false;
+        }
+        TypeKind argumentKind = TypeKindUtils.primitiveOrBoxedToTypeKind(argumentType);
+        return argumentKind == TypeKind.LONG
+                || (argumentKind == TypeKind.INT && parameterKind == TypeKind.FLOAT);
+    }
+
+    /**
+     * Returns true if {@code expr} is a {@link FormalParameter} of a primitive type that is
+     * replaced by an argument of another primitive type, and is converted to a reference type. Then
+     * the argument is boxed to an instance of another class.
+     *
+     * @param expr an expression in the declaration
+     * @param targetType the type to which {@code expr} is converted
+     * @return true if the argument that replaces {@code expr} is boxed to another class
+     */
+    private boolean isBoxedDifferently(JavaExpression expr, TypeMirror targetType) {
+        TypeMirror argumentType = typeOfReplacingArgument(expr);
+        return argumentType != null
+                && expr.getType().getKind().isPrimitive()
+                && !targetType.getKind().isPrimitive()
+                && TypeKindUtils.primitiveOrBoxedToTypeKind(argumentType)
+                        != expr.getType().getKind();
+    }
+
+    /**
+     * Returns true if {@code operand} is a {@link FormalParameter} that is replaced by an argument
+     * whose type can change the value of {@code operation}, because the operation is evaluated in
+     * another type.
+     *
+     * @param operand an operand of {@code operation}
+     * @param operation a unary or binary operation in the declaration
+     * @return true if the argument that replaces {@code operand} can change the value
+     */
+    private boolean isOperandOfOtherType(JavaExpression operand, JavaExpression operation) {
+        TypeMirror argumentType = typeOfReplacingArgument(operand);
+        if (argumentType == null) {
+            return false;
+        }
+        TypeKind parameterKind = operand.getType().getKind();
+        if (operation instanceof BinaryOperation) {
+            Tree.Kind operator = ((BinaryOperation) operation).getOperationKind();
+            if ((operator == Tree.Kind.EQUAL_TO || operator == Tree.Kind.NOT_EQUAL_TO)
+                    && argumentType.getKind().isPrimitive() != parameterKind.isPrimitive()) {
+                // One compares values, the other one can compare references.
+                return true;
+            }
+        }
+        if (!parameterKind.isPrimitive()) {
+            return false;
+        }
+        TypeKind argumentKind = TypeKindUtils.primitiveOrBoxedToTypeKind(argumentType);
+        if (argumentKind == parameterKind) {
+            return false;
+        }
+        // In a string concatenation, the operand is not promoted, and a char is not a number.
+        return argumentKind == null
+                || TypesUtils.isString(operation.getType())
+                || TypeKindUtils.widenedNumericType(argumentKind, argumentKind)
+                        != TypeKindUtils.widenedNumericType(parameterKind, parameterKind);
     }
 }

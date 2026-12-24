@@ -867,6 +867,12 @@ a method `map(String)`.  The same holds for `@KeyFor("map(arg())")` if the class
 overrides `arg()` with a more specific return type that selects another overload.  Previously, the
 annotation was taken to be about the other member.
 
+In a contract or a dependent type annotation, an expression with a formal parameter can no longer be
+expressed at a call if converting the argument to the type of the parameter can change its value.
+For example, `#1 + 1` for a `long` parameter can overflow for an `int` argument, and `m(#1)` passes
+an `Integer` instead of a `Long` if the parameter of `m` has type `Object`.  Previously, the
+conversion was ignored.
+
 A dependent type annotation can now call a method that a class inherits from two interfaces, neither
 of which overrides the other, and an overloaded method such as `m(#1)` for an `Integer` if there are
 methods `m(Object)` and `m(int)`.  Previously, this was an `expression.unparsable.type.invalid`

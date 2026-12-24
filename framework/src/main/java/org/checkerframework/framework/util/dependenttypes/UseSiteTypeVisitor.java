@@ -22,7 +22,6 @@ import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.dataflow.expression.ValueLiteral;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Resolver;
-import org.checkerframework.javacutil.TypeKindUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -254,49 +253,19 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
                 : arrayCreationExpr.getType();
     }
 
+    // Viewpoint adaptation does not change the type in which an operation is evaluated.
+
     @Override
     protected @Nullable TypeMirror visitBinaryOperation(BinaryOperation binaryOpExpr, Void unused) {
-        TypeMirror left = visit(binaryOpExpr.getLeft(), null);
-        TypeMirror right = visit(binaryOpExpr.getRight(), null);
-        if (left == null || right == null) {
-            return null;
-        }
-        switch (binaryOpExpr.getOperationKind()) {
-            case LEFT_SHIFT:
-            case RIGHT_SHIFT:
-            case UNSIGNED_RIGHT_SHIFT:
-                return promotedType(binaryOpExpr, left, left);
-            default:
-                return promotedType(binaryOpExpr, left, right);
-        }
+        return visit(binaryOpExpr.getLeft(), null) == null
+                        || visit(binaryOpExpr.getRight(), null) == null
+                ? null
+                : binaryOpExpr.getType();
     }
 
     @Override
     protected @Nullable TypeMirror visitUnaryOperation(UnaryOperation unaryOpExpr, Void unused) {
-        TypeMirror operand = visit(unaryOpExpr.getOperand(), null);
-        return operand == null ? null : promotedType(unaryOpExpr, operand, operand);
-    }
-
-    /**
-     * Returns the type of an operation for operands of the given types.
-     *
-     * @param operation a unary or binary operation
-     * @param left the type of the left operand
-     * @param right the type of the right operand, or {@code left} if only the type of the left
-     *     operand determines the type of the operation
-     * @return the type of the operation
-     */
-    private TypeMirror promotedType(JavaExpression operation, TypeMirror left, TypeMirror right) {
-        TypeMirror declaredType = operation.getType();
-        if (!TypesUtils.isNumeric(declaredType) && !TypesUtils.isNumericBoxed(declaredType)) {
-            // The type is boolean or String, whatever the types of the operands are.
-            return declaredType;
-        }
-        TypeKind leftKind = TypeKindUtils.primitiveOrBoxedToTypeKind(left);
-        TypeKind rightKind = TypeKindUtils.primitiveOrBoxedToTypeKind(right);
-        return leftKind == null || rightKind == null
-                ? types.getNoType(TypeKind.NONE)
-                : types.getPrimitiveType(TypeKindUtils.widenedNumericType(leftKind, rightKind));
+        return visit(unaryOpExpr.getOperand(), null) == null ? null : unaryOpExpr.getType();
     }
 
     @Override

@@ -1,0 +1,237 @@
+// An invocation converts an argument to the type of the formal parameter. A dependent type
+// annotation or a contract at the invocation is about the unconverted argument. If the conversion
+// can change the value of the enclosing expression, it cannot be expressed there. Each expected
+// `dereference.of.nullable` is a NullPointerException at run time.
+
+import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
+import org.checkerframework.checker.nullness.qual.KeyFor;
+import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.dataflow.qual.Pure;
+
+import java.util.Collections;
+import java.util.Map;
+
+class EisopIssue3045Conversions {
+    static class BParent {
+        private final Map<String, String> good = Collections.singletonMap("key", "value");
+        private final Map<String, String> bad = Collections.emptyMap();
+
+        @Pure
+        final Map<String, String> map(Object n) {
+            return n instanceof Integer ? bad : good;
+        }
+    }
+
+    // In `key`, a `long` is boxed to a `Long`.
+    static class Boxing extends BParent {
+        @KeyFor("super.map(#1)") String key(long n) {
+            return super.map(n).keySet().iterator().next();
+        }
+
+        @KeyFor("this.map(#1)") String thisKey(long n) {
+            return this.map(n).keySet().iterator().next();
+        }
+
+        void use(long n, @KeyFor("super.map(#1)") String k) {
+            super.map(n).get(k).toString();
+        }
+
+        void test(Boxing other, int i) {
+            // :: error: (dereference.of.nullable)
+            other.map(i).get(other.key(i)).toString();
+            // :: error: (dereference.of.nullable)
+            other.map(i).get(other.thisKey(i)).toString();
+            // :: error: (dereference.of.nullable)
+            map(i).get(key(i)).toString();
+            // :: error: (dereference.of.nullable)
+            super.map(i).get(this.key(i)).toString();
+        }
+
+        void unboxing(Boxing other, Integer i) {
+            // :: error: (dereference.of.nullable)
+            other.map(i).get(other.key(i)).toString();
+        }
+
+        void parameter(Boxing other, int i, String k) {
+            if (other.map(i).containsKey(k)) {
+                // :: error: (expression.unparsable.type.invalid)
+                // :: error: (argument.type.incompatible)
+                other.use(i, k);
+            }
+        }
+
+        void sameType(Boxing other, long n, Long boxed, String k) {
+            other.map(n).get(other.key(n)).toString();
+            other.map(boxed).get(other.key(boxed)).toString();
+            if (other.map(n).containsKey(k)) {
+                other.use(n, k);
+            }
+        }
+    }
+
+    static class WParent {
+        private final Map<String, String> good = Collections.singletonMap("key", "value");
+        private final Map<String, String> bad = Collections.emptyMap();
+
+        @Pure
+        final Map<String, String> map(long n) {
+            return n < 0 ? bad : good;
+        }
+
+        @Pure
+        final Map<String, String> isNegative(boolean b) {
+            return b ? bad : good;
+        }
+
+        @Pure
+        final Map<String, String> precise(double d) {
+            return d == 16777217d ? bad : good;
+        }
+    }
+
+    // In `key`, the operation is evaluated in `long`, and does not overflow.
+    static class Width extends WParent {
+        @KeyFor("super.map(#1 + 1)") String key(long n) {
+            return super.map(n + 1).keySet().iterator().next();
+        }
+
+        @KeyFor("map(-#1)") String negatedKey(long n) {
+            return map(-n).keySet().iterator().next();
+        }
+
+        // The type of the comparison is always `boolean`.
+        @KeyFor("isNegative(#1 + 1 < 0)") String comparisonKey(long n) {
+            return isNegative(n + 1 < 0).keySet().iterator().next();
+        }
+
+        @KeyFor("map(#1)") String forwardedKey(long n) {
+            return map(n).keySet().iterator().next();
+        }
+
+        // The conversion of an `int` to `float` rounds; that to `double` does not.
+        @KeyFor("precise(#1)") String floatKey(float f) {
+            return precise(f).keySet().iterator().next();
+        }
+
+        void test(Width other, int i) {
+            // :: error: (dereference.of.nullable)
+            other.map(i + 1).get(other.key(i)).toString();
+            // :: error: (dereference.of.nullable)
+            other.map(-i).get(other.negatedKey(i)).toString();
+            // :: error: (dereference.of.nullable)
+            other.isNegative(i + 1 < 0).get(other.comparisonKey(i)).toString();
+            // :: error: (dereference.of.nullable)
+            other.precise(i).get(other.floatKey(i)).toString();
+        }
+
+        void sameType(Width other, long n, float f) {
+            other.map(n + 1).get(other.key(n)).toString();
+            other.isNegative(n + 1 < 0).get(other.comparisonKey(n)).toString();
+            other.precise(f).get(other.floatKey(f)).toString();
+        }
+
+        // The value is the same.
+        void forwarded(Width other, int i, Integer boxed) {
+            other.map(i).get(other.forwardedKey(i)).toString();
+            other.map(boxed).get(other.forwardedKey(boxed)).toString();
+        }
+    }
+
+    // `==` compares two `int`s, but the references of two `Integer`s.
+    static class Equality {
+        private final Map<String, String> good = Collections.singletonMap("key", "value");
+        private final Map<String, String> bad = Collections.emptyMap();
+
+        @Pure
+        final Map<String, String> map(boolean b) {
+            return b ? good : bad;
+        }
+
+        @KeyFor("map(#1 == #2)") String key(int i, int j) {
+            return map(i == j).keySet().iterator().next();
+        }
+    }
+
+    void equality(Equality other, Integer i, Integer j, int k, int l) {
+        // :: error: (dereference.of.nullable)
+        other.map(i == j).get(other.key(i, j)).toString();
+        other.map(k == l).get(other.key(k, l)).toString();
+    }
+
+    // Subtyping and boxing keep the value.
+    static class Reference {
+        private final Map<String, String> map = Collections.singletonMap("key", "value");
+
+        @Pure
+        Map<String, String> map(Object o) {
+            return map;
+        }
+
+        @KeyFor("map(#1)") String key(Object o) {
+            return map(o).keySet().iterator().next();
+        }
+
+        @KeyFor("map(\"a\" + #1)")
+        String concatenationKey(Object o) {
+            return map("a" + o).keySet().iterator().next();
+        }
+
+        void test(Reference other, String s, int i, Integer boxed) {
+            other.map(s).get(other.key(s)).toString();
+            other.map(i).get(other.key(i)).toString();
+            other.map(boxed).get(other.key(boxed)).toString();
+            other.map("a" + s).get(other.concatenationKey(s)).toString();
+        }
+    }
+
+    static class Contract {
+        @Pure
+        @Nullable Object boxed(Object n) {
+            return n instanceof Integer ? null : n;
+        }
+
+        @Pure
+        @Nullable Object sum(long n) {
+            return n < 0 ? null : "x";
+        }
+
+        @EnsuresNonNull("boxed(#1)")
+        void ensureBoxed(long n) {
+            if (boxed(n) == null) {
+                throw new Error();
+            }
+        }
+
+        @EnsuresNonNull("sum(#1 + 1)")
+        void ensureSum(long n) {
+            if (sum(n + 1) == null) {
+                throw new Error();
+            }
+        }
+
+        @EnsuresNonNull("sum(#1)")
+        void ensureForwarded(long n) {
+            if (sum(n) == null) {
+                throw new Error();
+            }
+        }
+
+        void converted(int i) {
+            ensureBoxed(i);
+            // :: error: (dereference.of.nullable)
+            boxed(i).toString();
+            ensureSum(i);
+            // :: error: (dereference.of.nullable)
+            sum(i + 1).toString();
+        }
+
+        void safe(long n, int i) {
+            ensureBoxed(n);
+            boxed(n).toString();
+            ensureSum(n);
+            sum(n + 1).toString();
+            ensureForwarded(i);
+            sum(i).toString();
+        }
+    }
+}

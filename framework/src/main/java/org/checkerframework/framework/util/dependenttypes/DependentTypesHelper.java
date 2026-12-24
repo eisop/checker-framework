@@ -16,12 +16,14 @@ import com.sun.tools.javac.tree.JCTree;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionConverter;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -1499,6 +1501,11 @@ public class DependentTypesHelper {
             StringToJavaExpression stringToJavaExpr, ExpressionTree useSite) {
         return stringExpr -> {
             JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
+            if (!expr.containsOfClass(FieldAccess.class)
+                    && !expr.containsOfClass(MethodCall.class)) {
+                // Only the name of a member can denote something else.
+                return expr;
+            }
             TreePath path = atypeFactory.getPath(useSite);
             if (path == null) {
                 path = new TreePath(atypeFactory.getRoot());
