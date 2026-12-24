@@ -486,6 +486,12 @@ are satisfied:
 If either of these two conditions is violated, then \<mymap.get(mykey)> has
 the possibility of returning \<null>.
 
+If the value type of \<mymap> is a type variable or wildcard that may be
+instantiated with a \<@Nullable> type, such as \<V> in \code{Map<K, V>} or
+\<?> in \code{Map<K, ?>}, and \<mykey> is a key in \<mymap>, then
+\<mymap.get(mykey)> has the value type itself, \<V> or the capture of \<?>:
+it is \<null> only if the map's values may be \<null>.
+
 If the key type of \<mymap> is non-\<null>, as in
 \code{HashMap<String, Integer>}, then \<null> is not a key of \<mymap>.
 A \<null> can nonetheless have a \<@KeyFor("mymap")> type, as the result of

@@ -10,13 +10,14 @@ import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeReplacer;
-import org.checkerframework.framework.util.TypeArgumentMapper;
-import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.TypeElement;
@@ -70,7 +71,8 @@ public class KeyForPropagator {
      * source and destination of the annotations depends on the direction parameter. Only @KeyFor
      * annotations are propagated and only if the type to which it would be propagated contains
      * an @UnknownKeyFor or contains no key for annotations of any kind. If any of the type
-     * arguments are wildcards than they are ignored.
+     * arguments are wildcards than they are ignored. Annotations are propagated only between type
+     * arguments that correspond as described at {@link #forwardedTypeParameters}.
      *
      * <p>Note the primary annotations of subtype/supertype are not used.
      *
@@ -102,7 +104,6 @@ public class KeyForPropagator {
             AnnotatedTypeFactory typeFactory) {
         TypeElement subtypeElement = (TypeElement) subtype.getUnderlyingType().asElement();
         TypeElement supertypeElement = (TypeElement) supertype.getUnderlyingType().asElement();
-        Types types = typeFactory.getProcessingEnv().getTypeUtils();
 
         // Note: The right-hand side of this or expression will cover raw types
         if (subtype.getTypeArguments().isEmpty()) {
@@ -117,15 +118,17 @@ public class KeyForPropagator {
             return;
         }
 
-        Set<Pair<Integer, Integer>> typeParamMappings =
-                TypeArgumentMapper.mapTypeArgumentIndices(subtypeElement, supertypeElement, types);
+        int[] forwarded = forwardedTypeParameters(subtypeElement, supertypeElement, typeFactory);
 
         List<AnnotatedTypeMirror> subtypeArgs = subtype.getTypeArguments();
         List<AnnotatedTypeMirror> supertypeArgs = supertype.getTypeArguments();
 
-        for (Pair<Integer, Integer> path : typeParamMappings) {
-            AnnotatedTypeMirror subtypeArg = subtypeArgs.get(path.first);
-            AnnotatedTypeMirror supertypeArg = supertypeArgs.get(path.second);
+        for (int i = 0; i < forwarded.length; i++) {
+            if (forwarded[i] == -1) {
+                continue;
+            }
+            AnnotatedTypeMirror subtypeArg = subtypeArgs.get(forwarded[i]);
+            AnnotatedTypeMirror supertypeArg = supertypeArgs.get(i);
 
             if (subtypeArg.getKind() == TypeKind.WILDCARD
                     || supertypeArg.getKind() == TypeKind.WILDCARD) {
@@ -148,6 +151,117 @@ public class KeyForPropagator {
                     break;
             }
         }
+    }
+
+    /**
+     * Returns, for each type parameter of {@code supertype}, the index of the type parameter of
+     * {@code subtype} that is passed for it with its {@code @KeyFor} qualifier unchanged, or -1 if
+     * there is none.
+     *
+     * <p>That a type parameter is passed for another one, which {@link
+     * org.checkerframework.framework.util.TypeArgumentMapper} computes, does not mean that its
+     * qualifier is: for {@code class RealMap<V, K> extends HashMap<@KeyFor("real") K, V>}, the keys
+     * of a {@code RealMap<Integer, @KeyFor("other") String>} are keys of {@code real}, and need not
+     * be keys of {@code other}. This method returns -1 for the key type in this case.
+     *
+     * <p>If {@code subtype} inherits {@code supertype} along several paths, a type parameter must
+     * be passed unchanged along all of them. Java requires that the paths agree on the Java types
+     * of the type arguments, but not on their qualifiers: a {@code class C<V, K> extends HashMap<K,
+     * V> implements RealInterface<K, V>}, where {@code interface RealInterface<K, V> extends
+     * Map<@KeyFor("real") K, V>}, can be modified through the type {@code RealInterface}, so its
+     * keys need not have the qualifier of {@code K}.
+     *
+     * @param subtype a class or interface
+     * @param supertype a class or interface
+     * @param typeFactory the type factory
+     * @return for each type parameter of {@code supertype}, the index of the type parameter of
+     *     {@code subtype} that is passed for it unchanged along all paths, or -1; all are -1 if
+     *     {@code subtype} is not a subtype of {@code supertype}
+     */
+    /*package-private*/ int[] forwardedTypeParameters(
+            TypeElement subtype, TypeElement supertype, AnnotatedTypeFactory typeFactory) {
+        return forwardedTypeParameters(subtype, supertype, typeFactory, new HashMap<>());
+    }
+
+    /**
+     * Implements {@link #forwardedTypeParameters(TypeElement, TypeElement, AnnotatedTypeFactory)}.
+     *
+     * @param subtype a class or interface
+     * @param supertype a class or interface
+     * @param typeFactory the type factory
+     * @param results the results for {@code supertype} and the subtypes of it that have been
+     *     visited, so that each is visited once although it can be on many paths; side-effected
+     * @return see {@link #forwardedTypeParameters(TypeElement, TypeElement, AnnotatedTypeFactory)};
+     *     not to be modified
+     */
+    private int[] forwardedTypeParameters(
+            TypeElement subtype,
+            TypeElement supertype,
+            AnnotatedTypeFactory typeFactory,
+            Map<TypeElement, int[]> results) {
+        int[] known = results.get(subtype);
+        if (known != null) {
+            return known;
+        }
+        int[] result = new int[supertype.getTypeParameters().size()];
+        if (subtype.equals(supertype)) {
+            Arrays.setAll(result, i -> i);
+            results.put(subtype, result);
+            return result;
+        }
+        Arrays.fill(result, -1);
+        Types types = typeFactory.getProcessingEnv().getTypeUtils();
+        boolean isFirstPath = true;
+        // The type arguments of a type declaration are its type parameters, so those of its direct
+        // supertypes show what it passes for them. An annotation in the extends or implements
+        // clause is the primary annotation of the type variable.
+        for (AnnotatedDeclaredType direct :
+                typeFactory.getFrozenAnnotatedType(subtype).directSupertypes()) {
+            TypeElement directElement = (TypeElement) direct.getUnderlyingType().asElement();
+            if (!TypesUtils.isErasedSubtype(directElement.asType(), supertype.asType(), types)) {
+                continue;
+            }
+            int[] fromDirect =
+                    forwardedTypeParameters(directElement, supertype, typeFactory, results);
+            List<AnnotatedTypeMirror> directArgs = direct.getTypeArguments();
+            for (int i = 0; i < result.length; i++) {
+                int index = -1;
+                // A raw type has no type arguments.
+                if (fromDirect[i] != -1 && fromDirect[i] < directArgs.size()) {
+                    index =
+                            indexOfUnchangedParameter(
+                                    directArgs.get(fromDirect[i]), subtype, types);
+                }
+                if (isFirstPath) {
+                    result[i] = index;
+                } else if (result[i] != index) {
+                    result[i] = -1;
+                }
+            }
+            isFirstPath = false;
+        }
+        results.put(subtype, result);
+        return result;
+    }
+
+    /**
+     * Returns the index of the type parameter of {@code typeElement} that {@code typeArg} is a use
+     * of, if that use has no {@code @KeyFor} qualifier; otherwise, returns -1.
+     *
+     * @param typeArg a type argument in an extends or implements clause of {@code typeElement}
+     * @param typeElement a class or interface
+     * @param types the type utilities
+     * @return the index of the type parameter that {@code typeArg} is an unqualified use of, or -1
+     */
+    private int indexOfUnchangedParameter(
+            AnnotatedTypeMirror typeArg, TypeElement typeElement, Types types) {
+        if (typeArg.getKind() != TypeKind.TYPEVAR
+                || typeArg.getAnnotationInHierarchy(UNKNOWN_KEYFOR) != null) {
+            return -1;
+        }
+        return typeElement
+                .getTypeParameters()
+                .indexOf(types.asElement(typeArg.getUnderlyingType()));
     }
 
     /**
