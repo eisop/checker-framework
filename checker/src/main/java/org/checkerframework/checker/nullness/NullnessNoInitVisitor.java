@@ -326,28 +326,6 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
                             ? "jspecify.unrecognized.location.resource"
                             : "jspecify.unrecognized.location.local");
         }
-        if (ElementUtils.isBindingVariable(varElt)) {
-            // The variable of a nested pattern that matches null is bound to the value of a record
-            // component, which must be compatible with the nullness written on the pattern.
-            AnnotatedTypeMirror componentType =
-                    AnnotatedTypes.getNullMatchingComponentType(atypeFactory, tree);
-            if (componentType != null) {
-                AnnotatedTypeMirror varType = atypeFactory.getAnnotatedTypeLhs(tree);
-                AnnotationMirror componentAnno =
-                        componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-                AnnotationMirror varAnno = varType.getEffectiveAnnotationInHierarchy(NULLABLE);
-                if (componentAnno != null
-                        && varAnno != null
-                        && !qualHierarchy.isSubtypeShallow(
-                                componentAnno,
-                                componentType.getUnderlyingType(),
-                                varAnno,
-                                varType.getUnderlyingType())) {
-                    checker.reportError(
-                            tree, "assignment.type.incompatible", componentType, varType);
-                }
-            }
-        }
 
         return super.visitVariable(tree, p);
     }
