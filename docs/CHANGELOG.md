@@ -853,6 +853,14 @@ the enclosing type is that of `outer` and gets no defaults.
 A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
 from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
 
+A contract that names `super`, such as `@EnsuresNonNull("super.f")`, is now viewpoint-adapted as one
+that names `this` is: after `other.m()`, the postcondition refines `other.f`, not the `f` of the
+caller.
+
+A dependent type annotation whose expression would name a field that a subclass hides, such as
+`@KeyFor("this.map")` at a call on a receiver whose class declares another field `map`, is now an
+error at the call.  Previously, it was taken for the field of the subclass.
+
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
 contract is about the enclosing instance of `i`, which cannot be named. Such a postcondition is
@@ -879,14 +887,6 @@ l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capt
 An assignment to the variable is checked against that bound.  Previously, unsafe assignments such as
 `x = o` for a `List<@Nullable String> o` were accepted, and safe assignments to a variable whose
 initializer is an array of a captured type were rejected.
-
-A contract that names `super`, such as `@EnsuresNonNull("super.f")`, is now viewpoint-adapted as one
-that names `this` is: after `other.m()`, the postcondition refines `other.f`, not the `f` of the
-caller.
-
-A dependent type annotation whose expression would name a field that a subclass hides, such as
-`@KeyFor("this.map")` at a call on a receiver whose class declares another field `map`, is now an
-error at the call.  Previously, it was taken for the field of the subclass.
 
 ### Implementation details
 
