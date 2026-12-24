@@ -874,11 +874,11 @@ control flow graphs when caching was disabled.
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
 
-A pattern variable with an explicit type in a record pattern, whose Java type is a supertype of the
-type of the record component, such as `List<String> l` in `Box(List<String> l)` for a component of
-type `List<@Nullable String>`, is checked against the type of the component, as a variable declared
-using `var` is. Such a pattern matches without a test, and a mismatch in its type arguments was
-missed.
+A pattern variable with an explicit type in a record pattern, such as `List<String> l` in
+`Box(List<String> l)`, is checked against the type of the record component if the pattern matches
+every value of the component.  Previously, a mismatch in the type arguments, as for a component of
+type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
+primary qualifier.
 
 ### Implementation details
 

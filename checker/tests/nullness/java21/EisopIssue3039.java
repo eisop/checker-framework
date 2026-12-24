@@ -4,6 +4,7 @@
 // type of the record component, matches the component without a test, so its type is checked
 // against the type of the component.
 
+import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
@@ -14,6 +15,14 @@ public class EisopIssue3039 {
     record NonNullBox(List<String> l) {}
 
     record ObjectBox(Object o) {}
+
+    record NullableBox(@Nullable String s) {}
+
+    record ArrayBox(@Nullable String[] a) {}
+
+    record GenericBox<T>(T t) {}
+
+    record Outer(Box b) {}
 
     static void typeArgument(Object o) {
         // :: error: (assignment.type.incompatible)
@@ -47,5 +56,56 @@ public class EisopIssue3039 {
         if (o instanceof ObjectBox(String s)) {
             s.length();
         }
+    }
+
+    // The type arguments of the record are inferred from the type of the matched value.
+    static void inferred(GenericBox<List<@Nullable String>> g) {
+        // :: error: (assignment.type.incompatible)
+        if (g instanceof GenericBox(List<String> l)) {
+            l.get(0).length();
+        }
+        if (g instanceof GenericBox(List<@Nullable String> l)) {}
+    }
+
+    static void array(Object o) {
+        // :: error: (assignment.type.incompatible)
+        if (o instanceof ArrayBox(String[] a)) {
+            a[0].length();
+        }
+    }
+
+    static void nestedRecord(Object o) {
+        // :: error: (assignment.type.incompatible)
+        if (o instanceof Outer(Box(List<String> l))) {
+            l.get(0).length();
+        }
+    }
+
+    static int switchPattern(Object o) {
+        return switch (o) {
+            // :: error: (assignment.type.incompatible)
+            case Box(List<String> l) -> l.get(0).length();
+            default -> 0;
+        };
+    }
+
+    // The type of a local variable without a written qualifier is refined to that of the component.
+    static void primaryQualifier(Object o) {
+        if (o instanceof NullableBox(String s)) {
+            // :: error: (dereference.of.nullable)
+            s.length();
+        }
+        // :: error: (assignment.type.incompatible)
+        if (o instanceof NullableBox(@NonNull String s)) {
+            s.length();
+        }
+    }
+
+    // The written type is validated, whether or not the pattern matches without a test.
+    static void invalidType(Object o) {
+        // :: error: (type.invalid.conflicting.annos)
+        if (o instanceof Box(List<@Nullable @NonNull String> l)) {}
+        // :: error: (type.invalid.conflicting.annos)
+        if (o instanceof Box(java.util.ArrayList<@Nullable @NonNull String> l)) {}
     }
 }
