@@ -871,6 +871,9 @@ The Resource Leak Checker now gives the same results with `-AatfDoNotCache` as w
 Previously, it crashed or gave wrong results, because the checkers that it runs did not share their
 control flow graphs when caching was disabled.
 
+The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
+declared using `var`, as it does for a variable with an explicit type.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -1127,6 +1130,7 @@ eisop#3023
 eisop#3024
 eisop#3025
 eisop#3026
+eisop#3040
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

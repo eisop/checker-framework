@@ -168,16 +168,27 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         boolean result = super.commonAssignmentCheck(varTree, valueExp, errorKey, extraArgs);
-        if (isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp)) {
-            // If an assignment occurs inside a constructor with result type @Unique, it will
-            // invalidate the @Unique property by using the "this" reference.
-            checker.reportError(valueExp, "unique.leaked");
-            result = false;
-        } else if (canBeLeaked(valueExp)) {
-            checker.reportError(valueExp, "unique.leaked");
+        if (reportIfAssignmentLeaks(valueExp)) {
             result = false;
         }
         return result;
+    }
+
+    /**
+     * Reports {@code unique.leaked} if assigning {@code valueExp} to a variable leaks a {@code
+     * Unique} reference. In a constructor with result type {@code @Unique}, assigning {@code this}
+     * is a leak, because it creates an alias of the constructor result.
+     *
+     * @param valueExp the expression that is assigned
+     * @return true if an error was reported
+     */
+    private boolean reportIfAssignmentLeaks(ExpressionTree valueExp) {
+        if ((isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp))
+                || canBeLeaked(valueExp)) {
+            checker.reportError(valueExp, "unique.leaked");
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -250,7 +261,30 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
                 }
             }
         }
+        // BaseTypeVisitor#visitVariable checks the initializer of a variable declared using `var`
+        // with the overload of commonAssignmentCheck that takes the type of the variable, which
+        // does not report a leak.
+        ExpressionTree initializer = tree.getInitializer();
+        if (initializer != null && TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
+            checkVarInitializer(initializer);
+        }
         return super.visitVariable(tree, p);
+    }
+
+    /**
+     * Reports {@code unique.leaked} if initializing a variable declared using {@code var} with
+     * {@code initializer} leaks a {@code Unique} reference. As for a variable with an explicit
+     * type, checks each result expression of a conditional or switch expression.
+     *
+     * @param initializer the initializer, or a result expression of it
+     */
+    private void checkVarInitializer(ExpressionTree initializer) {
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(initializer);
+        if (results.isEmpty()) {
+            reportIfAssignmentLeaks(initializer);
+        } else {
+            results.forEach(this::checkVarInitializer);
+        }
     }
 
     @Override
