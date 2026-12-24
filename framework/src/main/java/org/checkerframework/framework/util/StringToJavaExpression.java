@@ -256,7 +256,7 @@ public interface StringToJavaExpression {
     }
 
     /**
-     * uf found Parses a string as if it were written at the declaration of the field and then
+     * Parses a string as if it were written at the declaration of the field and then
      * viewpoint-adapts the result to the use.
      *
      * @param expression a Java expression to parse
