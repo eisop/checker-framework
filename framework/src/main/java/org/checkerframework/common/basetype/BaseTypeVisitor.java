@@ -2160,12 +2160,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // that it is bound to as first computed (see GenericAnnotatedTypeFactory#getVarType), which
         // can differ from that type when the analysis has finished, for example after a later pass
         // over a loop. The programmer did not write the type, so it is not validated.
-        boolean hasWrittenType =
+        boolean isTypeWritten =
                 tree.getType() != null && !TreeUtils.isVariableTreeDeclaredUsingVar(tree);
-        if ((hasWrittenType || componentType == null) && !validateTypeOf(tree)) {
-            return;
-        }
-        if (componentType == null) {
+        boolean isValid = (!isTypeWritten && componentType != null) || validateTypeOf(tree);
+        if (componentType == null || !isValid) {
             return;
         }
         Tree oldValueOfVarType = valueOfVarType;
