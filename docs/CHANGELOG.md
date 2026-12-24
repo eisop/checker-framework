@@ -841,6 +841,32 @@ interface that the anonymous class extends or implements, not by the enclosing c
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
 
+The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
+class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.
+Previously, the defaults were ignored for a class from a class file, for a class in another source
+file, for a class that javac had already generated, and for a qualified name such as
+`Outer<String>.Inner`, so the diagnostics depended on the order of the classes in the compilation.
+The type arguments are now also checked against the bounds of the type parameters with these
+defaults.  For an anonymous class with an explicit enclosing instance, as in `outer.new Inner() {}`,
+the enclosing type is that of `outer` and gets no defaults.
+
+A stub file can now contain a class with an `extends` or `implements` clause that is also compiled
+from source.  Previously, the whole stub file was ignored with a "Parse problem" warning.
+
+A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
+is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The
+contract is about the enclosing instance of `i`, which cannot be named. Such a postcondition is
+ignored, and such a precondition is reported as not satisfied. The same holds for a dependent type
+annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
+enclosing instance is `o`.
+
+A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
+applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
+Inner()`. The new object cannot be named there.
+
+A contract on a method or constructor of a local class that names the `this` of an enclosing class
+is applied to that instance, also in a subclass of the enclosing class.
+
 The Resource Leak Checker now gives the same results with `-AatfDoNotCache` as without it.
 Previously, it crashed or gave wrong results, because the checkers that it runs did not share their
 control flow graphs when caching was disabled.
@@ -932,6 +958,9 @@ New method `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the an
 element frozen and, when it is cached, without the deep copy that `getAnnotatedType(Element)` makes.
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
+
+New method `TreeUtils.getEnclosingExpression`, which returns the enclosing expression of a class
+instance creation on all Java versions.
 
 New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
 `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
@@ -1093,6 +1122,7 @@ eisop#3012
 eisop#3015
 eisop#3017
 eisop#3019
+eisop#3021
 eisop#3023
 eisop#3024
 eisop#3025

@@ -403,8 +403,11 @@ public class DependentTypesHelper {
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
         // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
-        // for a method invocation.  (A constructor invocation has no receiver `super`.)
-        replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        // for a method invocation.  The result of a constructor keeps the annotation, so that an
+        // annotation that is written in the class instance creation is compared with it.
+        if (tree instanceof MethodInvocationTree) {
+            replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        }
     }
 
     /**
