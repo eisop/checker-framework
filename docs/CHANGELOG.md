@@ -863,7 +863,12 @@ an argument is an error, and an annotation on the result is ignored.  This happe
 the class of the receiver hides, such as `@KeyFor("this.map")` for a receiver whose class declares
 another field `map`, also if the fields are private, and for a method call that would select another
 overload, such as `@KeyFor("map(#1)")` for an `Object` parameter and a `String` argument if there is
-a method `map(String)`.  Previously, the annotation was taken to be about the other member.
+a method `map(String)`.  The same holds for `@KeyFor("map(arg())")` if the class of the receiver
+overrides `arg()` with a more specific return type that selects another overload.  Previously, the
+annotation was taken to be about the other member.
+
+A dependent type annotation can now call a method that a class inherits from two interfaces, neither
+of which overrides the other.  Previously, this was an `expression.unparsable.type.invalid` error.
 
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The

@@ -135,6 +135,12 @@ public class Resolver {
     // Note that currently access(...) is defined in InvalidSymbolError, a superclass of AccessError
     private static final Method ACCESSERROR_ACCESS;
 
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError} class. */
+    private static final Class<?> AMBIGUITYERROR;
+
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError#mergeAbstracts} method. */
+    private static final Method AMBIGUITYERROR_MERGE_ABSTRACTS;
+
     /**
      * {@code com.sun.tools.javac.comp.Resolve$MethodResolutionContext} no-arg-style constructor.
      */
@@ -313,6 +319,20 @@ public class Resolver {
         } catch (NoSuchMethodException e) {
             throw new BugInCF(
                     "Compiler 'Resolve$AccessError' class doesn't contain required 'access' method",
+                    e);
+        }
+
+        try {
+            AMBIGUITYERROR = Class.forName("com.sun.tools.javac.comp.Resolve$AmbiguityError");
+            AMBIGUITYERROR_MERGE_ABSTRACTS =
+                    AMBIGUITYERROR.getDeclaredMethod("mergeAbstracts", Type.class);
+            AMBIGUITYERROR_MERGE_ABSTRACTS.setAccessible(true);
+        } catch (ClassNotFoundException e) {
+            throw new BugInCF("Compiler 'Resolve$AmbiguityError' class could not be retrieved.", e);
+        } catch (NoSuchMethodException e) {
+            throw new BugInCF(
+                    "Compiler 'Resolve$AmbiguityError' class doesn't contain required"
+                            + " 'mergeAbstracts' method",
                     e);
         }
 
@@ -996,6 +1016,12 @@ public class Resolver {
                                 allowBoxing,
                                 useVarargs);
                 RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, oldContext);
+                if (AMBIGUITYERROR.isInstance(resolveResult)) {
+                    // Abstract methods with the same signature, such as those of two interfaces,
+                    // are not ambiguous (JLS 15.12.2.5).
+                    resolveResult =
+                            invokeNoException(resolveResult, AMBIGUITYERROR_MERGE_ABSTRACTS, site);
+                }
                 ExecutableElement methodResult;
                 if (resolveResult.getKind() == ElementKind.METHOD
                         || resolveResult.getKind() == ElementKind.CONSTRUCTOR) {
