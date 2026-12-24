@@ -43,6 +43,17 @@ public class EisopIssue3074 {
         }
     }
 
+    // `super.key` is the field of `this`.
+    class Sub extends Inner {
+        Sub(@KeyFor("EisopIssue3074.this.map") String k) {
+            super(k);
+        }
+
+        void ownKey() {
+            EisopIssue3074.this.map.get(super.key).toString();
+        }
+    }
+
     static void client(Inner i) {
         // :: error: (dereference.of.nullable)
         i.map.get(i.key).toString();
