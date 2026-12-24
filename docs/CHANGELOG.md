@@ -884,6 +884,12 @@ An assignment to the variable is checked against that bound.  Previously, unsafe
 `x = o` for a `List<@Nullable String> o` were accepted, and safe assignments to a variable whose
 initializer is an array of a captured type were rejected.
 
+A pattern variable with an explicit type in a record pattern, such as `List<String> l` in
+`Box(List<String> l)`, is checked against the type of the record component if the pattern matches
+every value of the component.  Previously, a mismatch in the type arguments, as for a component of
+type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
+primary qualifier.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -1141,6 +1147,7 @@ eisop#3024
 eisop#3025
 eisop#3026
 eisop#3038
+eisop#3039
 eisop#3040
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

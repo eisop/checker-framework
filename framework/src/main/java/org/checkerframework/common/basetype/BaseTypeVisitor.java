@@ -2117,29 +2117,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             } else {
                 commonAssignmentCheck(tree, tree.getInitializer(), "assignment.type.incompatible");
             }
-        } else if (ElementUtils.isBindingVariable(varElt)
-                && (tree.getType() == null || TreeUtils.isVariableTreeDeclaredUsingVar(tree))) {
-            // The type of a pattern variable declared using `var` is the type of the record
-            // component that it is bound to as first computed (see
-            // GenericAnnotatedTypeFactory#getVarType), which can differ from that type when the
-            // analysis has finished, for example after a later pass over a loop. The programmer
-            // did not write the type, so it is not validated.
-            AnnotatedTypeMirror componentType =
-                    AnnotatedTypes.getRecordComponentType(atypeFactory, tree);
-            if (componentType == null) {
-                validateTypeOf(tree);
-            } else {
-                Tree oldValueOfVarType = valueOfVarType;
-                if (atypeFactory.isVarTypeOf(tree, componentType)) {
-                    valueOfVarType = tree;
-                }
-                try {
-                    commonAssignmentCheck(
-                            variableType, componentType, tree, "assignment.type.incompatible");
-                } finally {
-                    valueOfVarType = oldValueOfVarType;
-                }
-            }
+        } else if (ElementUtils.isBindingVariable(varElt)) {
+            checkBindingVariable(tree, variableType);
         } else if (varElt.getKind() != ElementKind.LOCAL_VARIABLE
                 || !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
             // commonAssignmentCheck validates the type of `tree`,
@@ -2161,6 +2140,47 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         checkSlowTypechecking(tree, startSlowTypeCheckingTree, startMillis);
 
         return result;
+    }
+
+    /**
+     * Checks the declaration of a pattern variable. If its pattern is nested in a record pattern
+     * and matches every value of the record component, such as {@code List<String> l} or {@code var
+     * l} for a component of type {@code List<@Nullable String>}, the variable is bound without a
+     * test, as by an assignment, so the type of the component must be compatible with the type of
+     * the variable. Any other pattern is a run-time test, for which only the written type is
+     * validated.
+     *
+     * @param tree the declaration of a pattern variable
+     * @param variableType the type of the variable
+     */
+    private void checkBindingVariable(VariableTree tree, AnnotatedTypeMirror variableType) {
+        AnnotatedTypeMirror componentType =
+                AnnotatedTypes.getNullMatchingComponentType(atypeFactory, tree);
+        if (componentType == null) {
+            validateTypeOf(tree);
+            return;
+        }
+        // The type of a pattern variable declared using `var` is the type of the record component
+        // that it is bound to as first computed (see GenericAnnotatedTypeFactory#getVarType), which
+        // can differ from that type when the analysis has finished, for example after a later pass
+        // over a loop. The programmer did not write the type, so it is not validated.
+        boolean valid =
+                tree.getType() == null
+                        || TreeUtils.isVariableTreeDeclaredUsingVar(tree)
+                        || validateTypeOf(tree);
+        if (!valid) {
+            return;
+        }
+        Tree oldValueOfVarType = valueOfVarType;
+        if (atypeFactory.isVarTypeOf(tree, componentType)) {
+            valueOfVarType = tree;
+        }
+        try {
+            commonAssignmentCheck(
+                    variableType, componentType, tree, "assignment.type.incompatible");
+        } finally {
+            valueOfVarType = oldValueOfVarType;
+        }
     }
 
     /**
