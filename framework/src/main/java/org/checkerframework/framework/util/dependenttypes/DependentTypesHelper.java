@@ -1628,7 +1628,35 @@ public class DependentTypesHelper {
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
         }
+        // An argument with the bottom type, such as `null`, satisfies every requirement.
+        methodType = methodType.deepCopy();
+        List<AnnotatedTypeMirror> parameterTypes = methodType.getParameterTypes();
+        List<? extends ExpressionTree> arguments = tree.getArguments();
+        for (int i = 0; i < Math.min(parameterTypes.size(), arguments.size()); i++) {
+            AnnotatedTypeMirror parameterType = parameterTypes.get(i);
+            if (hasDependentType(parameterType)) {
+                AnnotatedTypeMirror argumentType = atypeFactory.getAnnotatedType(arguments.get(i));
+                replaceAnnotationsWithTop(
+                        parameterType,
+                        am ->
+                                hasInexpressibleElement(am)
+                                        && hasBottomInHierarchy(argumentType, am));
+            }
+        }
         reportInexpressibleExpressions(methodType, tree);
+    }
+
+    /**
+     * Returns true if the effective annotation of {@code type} in the hierarchy of {@code anno} is
+     * the bottom annotation.
+     *
+     * @param type a type
+     * @param anno an annotation
+     * @return true if {@code type} has the bottom annotation in the hierarchy of {@code anno}
+     */
+    private boolean hasBottomInHierarchy(AnnotatedTypeMirror type, AnnotationMirror anno) {
+        AnnotationMirror bottom = atypeFactory.getQualifierHierarchy().getBottomAnnotation(anno);
+        return AnnotationUtils.containsSame(type.getEffectiveAnnotations(), bottom);
     }
 
     /**
