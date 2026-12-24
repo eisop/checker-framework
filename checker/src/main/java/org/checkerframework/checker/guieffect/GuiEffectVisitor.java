@@ -2,6 +2,7 @@ package org.checkerframework.checker.guieffect;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -578,12 +579,14 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      *     parent
      * @param child the child of the leaf of {@code path} through which the path was reached
      */
+    @SuppressWarnings("interning:not.interned") // comparing AST nodes
     private void scanUp(TreePath path, Tree child) {
         Tree tree = path.getLeaf();
         switch (tree.getKind()) {
             case ASSIGNMENT:
                 AssignmentTree assignmentTree = (AssignmentTree) tree;
-                if (!firstRecheck(assignmentTree.getExpression())) {
+                if (assignmentTree.getExpression() != child
+                        || !firstRecheck(assignmentTree.getExpression())) {
                     break;
                 }
                 commonAssignmentCheck(
@@ -594,7 +597,8 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case VARIABLE:
                 VariableTree variableTree = (VariableTree) tree;
-                if (!firstRecheck(variableTree.getInitializer())) {
+                if (variableTree.getInitializer() != child
+                        || !firstRecheck(variableTree.getInitializer())) {
                     break;
                 }
                 commonAssignmentCheck(
@@ -621,7 +625,6 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                 break;
             case LAMBDA_EXPRESSION:
                 LambdaExpressionTree lambdaTree = (LambdaExpressionTree) tree;
-                @SuppressWarnings("interning:not.interned") // comparing AST nodes
                 boolean isBody = lambdaTree.getBody() == child;
                 if (isBody
                         && lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
@@ -638,9 +641,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                                 body,
                                 "return.type.incompatible");
                     }
-                    break;
                 }
-                scanUp(path.getParentPath(), tree);
                 break;
             case RETURN:
                 ReturnTree returnTree = (ReturnTree) tree;
@@ -670,15 +671,22 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                     }
                 }
                 break;
-            case METHOD:
-                // Stop scanning at method boundaries, since the expression can't escape the method
-                // without either being assigned to a field or returned.
-                return;
-            case CLASS:
-                // An initializer block of a class: nothing is assigned, passed, or returned.
-                return;
-            default:
+            case PARENTHESIZED:
                 scanUp(path.getParentPath(), tree);
+                break;
+            case CONDITIONAL_EXPRESSION:
+                if (((ConditionalExpressionTree) tree).getCondition() != child) {
+                    scanUp(path.getParentPath(), tree);
+                }
+                break;
+            default:
+                // The value of `child` is the value of an enclosing switch expression, or it is
+                // not assigned, passed, or returned.
+                TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(child, path);
+                if (switchPath != null) {
+                    scanUp(switchPath.getParentPath(), switchPath.getLeaf());
+                }
+                break;
         }
     }
 

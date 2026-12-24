@@ -371,8 +371,8 @@ The GUI Effect Checker reports an anonymous inner class or lambda expression tha
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
 constructor or that is the body of an expression lambda, and reports each such value once. It no
-longer crashes when one is passed as a variable-arity argument or created in an instance
-initializer block.
+longer crashes when one is passed as a variable-arity argument or created in an initializer block,
+also of an enum or a record.
 
 A parenthesized literal is treated like the plain literal in these places:
 
@@ -1173,6 +1173,7 @@ eisop#3039
 eisop#3040
 eisop#3042
 eisop#3045
+eisop#3095
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
