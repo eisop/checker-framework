@@ -177,13 +177,29 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
     /**
      * Reports {@code unique.leaked} if assigning {@code valueExp} to a variable leaks a {@code
      * Unique} reference. In a constructor with result type {@code @Unique}, assigning {@code this}
-     * is a leak, because it creates an alias of the constructor result.
+     * is a leak, because it creates an alias of the constructor result. Parentheses and casts
+     * around {@code valueExp} are ignored, and each result expression of a conditional or switch
+     * expression within them is checked.
      *
      * @param valueExp the expression that is assigned
      * @return true if an error was reported
      */
+    @SuppressWarnings("interning:not.interned") // AST node comparison
     private boolean reportIfAssignmentLeaks(ExpressionTree valueExp) {
-        if ((isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp))
+        ExpressionTree stripped = TreeUtils.withoutParensOrCasts(valueExp);
+        if (stripped != valueExp) {
+            // BaseTypeVisitor#commonAssignmentCheck does not look for result expressions within
+            // parentheses or a cast.
+            List<ExpressionTree> results = TreeUtils.getResultExpressions(stripped);
+            if (!results.isEmpty()) {
+                boolean reported = false;
+                for (ExpressionTree result : results) {
+                    reported |= reportIfAssignmentLeaks(result);
+                }
+                return reported;
+            }
+        }
+        if ((isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(stripped))
                 || canBeLeaked(valueExp)) {
             checker.reportError(valueExp, "unique.leaked");
             return true;
@@ -337,13 +353,17 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
      * Returns true if {@code exp} has type {@code @Unique} and is not a method invocation nor a new
      * class expression. It checks whether the tree expression is unique by either checking for an
      * explicit annotation or checking whether the class of the tree expression {@code exp} has type
-     * {@code @Unique}
+     * {@code @Unique}. Parentheses and casts around {@code exp} are ignored: they denote the same
+     * reference.
      *
      * @param exp the Tree to check
      * @return true if {@code exp} has type {@code @Unique} and is not a method invocation nor a new
      *     class expression
      */
     private boolean canBeLeaked(Tree exp) {
+        if (exp instanceof ExpressionTree) {
+            exp = TreeUtils.withoutParensOrCasts((ExpressionTree) exp);
+        }
         AnnotatedTypeMirror type = atypeFactory.getAnnotatedType(exp);
         boolean isMethodInvocation = exp instanceof MethodInvocationTree;
         boolean isNewClass = exp instanceof NewClassTree;

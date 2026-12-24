@@ -874,6 +874,10 @@ control flow graphs when caching was disabled.
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
 
+The Aliasing Checker reports `unique.leaked` for an assigned `@Unique` reference in parentheses or
+in a cast, such as `Object x = (Object) u;` and `Object y = (b ? u : v);`, and for `(this)` in a
+constructor whose result is `@Unique`.
+
 The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
 l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
 An assignment to the variable is checked against that bound.  Previously, unsafe assignments such as
