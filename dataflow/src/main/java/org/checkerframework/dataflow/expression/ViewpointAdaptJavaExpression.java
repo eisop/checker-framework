@@ -66,7 +66,8 @@ import javax.lang.model.type.TypeMirror;
  * of the parameter. If the enclosing expression can have another value for the unconverted
  * argument, it is replaced by an {@link Unknown}. For example, for a parameter of type {@code long}
  * and an argument of type {@code int}, {@code #1 + 1} can overflow, and {@code m(#1)} passes an
- * {@code Integer} instead of a {@code Long} to a parameter of type {@code Object}.
+ * {@code Integer} instead of a {@code Long} to a parameter of type {@code Object}. For an argument
+ * of type {@code Long}, {@code m(#1)} passes the argument itself instead of a newly boxed value.
  */
 public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
@@ -304,7 +305,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         List<? extends VariableElement> parameters = method.getParameters();
         List<JavaExpression> arguments = methodCallExpr.getArguments();
         for (int i = 0; i < arguments.size(); i++) {
-            if (isBoxedDifferently(arguments.get(i), parameters.get(i).asType())) {
+            if (isConvertedBeforeBoxing(arguments.get(i), parameters.get(i).asType())) {
                 return new Unknown(methodCallExpr.getType());
             }
         }
@@ -374,7 +375,7 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
         // The dimensions are always converted to int.
         TypeMirror type = arrayCreationExpr.getType();
         for (JavaExpression initializer : arrayCreationExpr.getInitializers()) {
-            if (isBoxedDifferently(initializer, ((ArrayType) type).getComponentType())) {
+            if (isConvertedBeforeBoxing(initializer, ((ArrayType) type).getComponentType())) {
                 return new Unknown(type);
             }
         }
@@ -430,21 +431,22 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
     }
 
     /**
-     * Returns true if {@code expr} is a {@link FormalParameter} of a primitive type that is
-     * replaced by an argument of another primitive type, and is converted to a reference type. Then
-     * the argument is boxed to an instance of another class.
+     * Returns true if {@code expr} is a {@link FormalParameter} of a primitive type that is boxed,
+     * and the argument that replaces it has another type. Then the argument is converted before the
+     * boxing: widening leads to an instance of another class, and unboxing to another reference
+     * than the argument, which a method can distinguish with {@code ==}.
      *
      * @param expr an expression in the declaration
      * @param targetType the type to which {@code expr} is converted
-     * @return true if the argument that replaces {@code expr} is boxed to another class
+     * @return true if the argument that replaces {@code expr} is converted before it is boxed
      */
-    private boolean isBoxedDifferently(JavaExpression expr, TypeMirror targetType) {
+    private boolean isConvertedBeforeBoxing(JavaExpression expr, TypeMirror targetType) {
         TypeMirror argumentType = typeOfReplacingArgument(expr);
+        TypeKind parameterKind = expr.getType().getKind();
         return argumentType != null
-                && expr.getType().getKind().isPrimitive()
+                && parameterKind.isPrimitive()
                 && !targetType.getKind().isPrimitive()
-                && TypeKindUtils.primitiveOrBoxedToTypeKind(argumentType)
-                        != expr.getType().getKind();
+                && argumentType.getKind() != parameterKind;
     }
 
     /**

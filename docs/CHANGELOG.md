@@ -869,8 +869,9 @@ annotation was taken to be about the other member.
 
 In a contract or a dependent type annotation, an expression with a formal parameter can no longer be
 expressed at a call if converting the argument to the type of the parameter can change its value.
-For example, `#1 + 1` for a `long` parameter can overflow for an `int` argument, and `m(#1)` passes
-an `Integer` instead of a `Long` if the parameter of `m` has type `Object`.  Previously, the
+For example, `#1 + 1` for a `long` parameter can overflow for an `int` argument.  If the parameter
+of `m` has type `Object`, then `m(#1)` for a `long` parameter would pass an `Integer` instead of a
+`Long` for an `int` argument, and another reference for a `Long` argument.  Previously, the
 conversion was ignored.
 
 A dependent type annotation can now call a method that a class inherits from two interfaces, neither

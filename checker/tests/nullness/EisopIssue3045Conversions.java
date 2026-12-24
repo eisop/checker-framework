@@ -60,12 +60,137 @@ class EisopIssue3045Conversions {
             }
         }
 
-        void sameType(Boxing other, long n, Long boxed, String k) {
+        void sameType(Boxing other, long n, String k) {
             other.map(n).get(other.key(n)).toString();
-            other.map(boxed).get(other.key(boxed)).toString();
             if (other.map(n).containsKey(k)) {
                 other.use(n, k);
             }
+        }
+    }
+
+    // In `key`, the argument is unboxed and boxed again, so `map` gets another reference.
+    static class Identity {
+        static final Long token = Long.valueOf(1000L);
+
+        private final Map<String, String> good = Collections.singletonMap("key", "value");
+        private final Map<String, String> bad = Collections.singletonMap("other", "value");
+
+        @Pure
+        final Map<String, String> map(Object n) {
+            return n == token ? bad : good;
+        }
+
+        @Pure
+        final Map<String, String> arrayMap(Object[] array) {
+            return array[0] == token ? bad : good;
+        }
+
+        @Pure
+        final Map<String, String> varargsMap(Object... array) {
+            return array[0] == token ? bad : good;
+        }
+
+        @Pure
+        final Map<String, String> primitiveMap(long n) {
+            return good;
+        }
+
+        @KeyFor("map(#1)") String key(long n) {
+            return map(n).keySet().iterator().next();
+        }
+
+        @KeyFor("arrayMap(new Object[] {#1})") String arrayKey(long n) {
+            return arrayMap(new Object[] {n}).keySet().iterator().next();
+        }
+
+        @KeyFor("varargsMap(#1)") String varargsKey(long n) {
+            return varargsMap(n).keySet().iterator().next();
+        }
+
+        @KeyFor("map(#1)") String referenceKey(Object n) {
+            return map(n).keySet().iterator().next();
+        }
+
+        @KeyFor("primitiveMap(#1)") String primitiveKey(long n) {
+            return primitiveMap(n).keySet().iterator().next();
+        }
+
+        void use(long n, @KeyFor("map(#1)") String k) {
+            map(n).get(k).toString();
+        }
+
+        @Pure
+        @Nullable Object get(Object n) {
+            return n == token ? null : n;
+        }
+
+        @EnsuresNonNull("get(#1)")
+        void ensure(long n) {
+            if (get(n) == null) {
+                throw new Error();
+            }
+        }
+
+        void test(Identity other, Long i) {
+            // :: error: (dereference.of.nullable)
+            other.map(i).get(other.key(i)).toString();
+        }
+
+        void array(Identity other, Long i) {
+            // :: error: (dereference.of.nullable)
+            other.arrayMap(new Object[] {i}).get(other.arrayKey(i)).toString();
+        }
+
+        void varargs(Identity other, Long i) {
+            // :: error: (dereference.of.nullable)
+            other.varargsMap(i).get(other.varargsKey(i)).toString();
+        }
+
+        void parameter(Identity other, Long i, String k) {
+            if (other.map(i).containsKey(k)) {
+                // :: error: (expression.unparsable.type.invalid)
+                // :: error: (argument.type.incompatible)
+                other.use(i, k);
+            }
+        }
+
+        void contract(Long i) {
+            ensure(i);
+            // :: error: (dereference.of.nullable)
+            get(i).toString();
+        }
+
+        // Without unboxing, `map` gets the same reference.
+        void reference(Identity other, Long i) {
+            other.map(i).get(other.referenceKey(i)).toString();
+        }
+
+        // A primitive value has no identity.
+        void primitive(Identity other, Long i) {
+            other.primitiveMap(i).get(other.primitiveKey(i)).toString();
+        }
+    }
+
+    static class SuperIdentityParent {
+        static final Long token = Long.valueOf(1000L);
+
+        private final Map<String, String> good = Collections.singletonMap("key", "value");
+        private final Map<String, String> bad = Collections.emptyMap();
+
+        @Pure
+        final Map<String, String> map(Object n) {
+            return n == token ? bad : good;
+        }
+    }
+
+    static class SuperIdentity extends SuperIdentityParent {
+        @KeyFor("super.map(#1)") String key(long n) {
+            return super.map(n).keySet().iterator().next();
+        }
+
+        void test(SuperIdentity other, Long i) {
+            // :: error: (dereference.of.nullable)
+            other.map(i).get(other.key(i)).toString();
         }
     }
 
