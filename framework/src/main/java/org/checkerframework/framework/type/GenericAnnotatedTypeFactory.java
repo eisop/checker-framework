@@ -352,8 +352,8 @@ public abstract class GenericAnnotatedTypeFactory<
      *
      * <p>The initial capacity of the map is set by {@link #getCacheSize()}.
      *
-     * <p>This field is intentionally not final; it should only be re-assigned by {@link
-     * #setRoot(CompilationUnitTree)}.
+     * <p>This field is intentionally not final; it is only assigned by {@link
+     * #addSharedCFGForTree(Tree, ControlFlowGraph)}, when the first CFG is added.
      */
     protected @MonotonicNonNull IdentityHashMap<Tree, ControlFlowGraph> subcheckerSharedCFG;
 
@@ -554,8 +554,7 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Clears the caches associated with the shared CFG for the given type factory, if it is safe to
-     * do so.
+     * Clears the shared control flow graphs for the given type factory, if it is safe to do so.
      *
      * @param factory a type factory
      */
@@ -564,7 +563,7 @@ public abstract class GenericAnnotatedTypeFactory<
             // This is the first subchecker running in a group that share CFGs, so it must clear its
             // ultimate parent's shared CFG before adding a new shared CFG.
             factory.shouldClearSubcheckerSharedCFGs = false;
-            // Unlike the per-CU caches above, do not re-instantiate here: the map must stay null
+            // Unlike the per-CU maps in setRoot, do not re-instantiate here: the map must stay null
             // for a factory that never shares CFGs (see the field's invariant), and when it is
             // used it is lazily created pre-sized to getCacheSize() by addSharedCFGForTree.
             // Reallocating with a default-capacity map would break both properties.
