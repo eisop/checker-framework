@@ -935,8 +935,9 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
                 && !atypeFactory
                         .getAnnotatedType(tree.getExpression())
                         .hasEffectiveAnnotation(NONNULL)) {
-            // The unboxing of a nullable expression is reported; don't issue any other errors.
-            return null;
+            // The unboxing of a nullable expression is reported; don't issue any other errors
+            // about the cast itself.
+            return scan(tree.getExpression(), p);
         }
         checkJSpecifyLocation(tree, null, tree.getType(), "jspecify.unrecognized.location.cast");
         return super.visitTypeCast(tree, p);
