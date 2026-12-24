@@ -159,7 +159,11 @@ public class InexpressibleExpressions {
             // :: error: (expression.unparsable.type.invalid)
             super.list.add(super.f);
             Object o = super.t;
+            // The assignment is safe.  The annotation of the type argument is about `a(String)`.
+            // At a field access, it is parsed as if it were written in GenericBase, where it is
+            // about `a(Object)`.  That method cannot be expressed here.
             @FlowExp("this.a(\"x\")")
+            // :: error: (assignment.type.incompatible)
             Object p = this.t;
         }
     }
