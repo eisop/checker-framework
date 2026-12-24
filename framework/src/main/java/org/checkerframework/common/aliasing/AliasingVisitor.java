@@ -168,7 +168,10 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
             @CompilerMessageKey String errorKey,
             Object... extraArgs) {
         boolean result = super.commonAssignmentCheck(varTree, valueExp, errorKey, extraArgs);
-        if (reportIfAssignmentLeaks(valueExp)) {
+        // For a conditional or switch expression, the overridden method calls this method for each
+        // result expression.
+        if (TreeUtils.getResultExpressions(valueExp).isEmpty()
+                && reportIfAssignmentLeaks(valueExp)) {
             result = false;
         }
         return result;
@@ -177,30 +180,24 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
     /**
      * Reports {@code unique.leaked} if assigning {@code valueExp} to a variable leaks a {@code
      * Unique} reference. In a constructor with result type {@code @Unique}, assigning {@code this}
-     * is a leak, because it creates an alias of the constructor result. Parentheses and casts
-     * around {@code valueExp} are ignored, and each result expression of a conditional or switch
-     * expression within them is checked.
+     * is a leak, because it creates an alias of the constructor result. Parentheses and casts are
+     * ignored, and each result expression of a conditional or switch expression is checked.
      *
      * @param valueExp the expression that is assigned
      * @return true if an error was reported
      */
-    @SuppressWarnings("interning:not.interned") // AST node comparison
     private boolean reportIfAssignmentLeaks(ExpressionTree valueExp) {
         ExpressionTree stripped = TreeUtils.withoutParensOrCasts(valueExp);
-        if (stripped != valueExp) {
-            // BaseTypeVisitor#commonAssignmentCheck does not look for result expressions within
-            // parentheses or a cast.
-            List<ExpressionTree> results = TreeUtils.getResultExpressions(stripped);
-            if (!results.isEmpty()) {
-                boolean reported = false;
-                for (ExpressionTree result : results) {
-                    reported |= reportIfAssignmentLeaks(result);
-                }
-                return reported;
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(stripped);
+        if (!results.isEmpty()) {
+            boolean reported = false;
+            for (ExpressionTree result : results) {
+                reported |= reportIfAssignmentLeaks(result);
             }
+            return reported;
         }
         if ((isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(stripped))
-                || canBeLeaked(valueExp)) {
+                || canBeLeaked(stripped)) {
             checker.reportError(valueExp, "unique.leaked");
             return true;
         }
@@ -282,25 +279,9 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
         // does not report a leak.
         ExpressionTree initializer = tree.getInitializer();
         if (initializer != null && TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
-            checkVarInitializer(initializer);
+            reportIfAssignmentLeaks(initializer);
         }
         return super.visitVariable(tree, p);
-    }
-
-    /**
-     * Reports {@code unique.leaked} if initializing a variable declared using {@code var} with
-     * {@code initializer} leaks a {@code Unique} reference. As for a variable with an explicit
-     * type, checks each result expression of a conditional or switch expression.
-     *
-     * @param initializer the initializer, or a result expression of it
-     */
-    private void checkVarInitializer(ExpressionTree initializer) {
-        List<ExpressionTree> results = TreeUtils.getResultExpressions(initializer);
-        if (results.isEmpty()) {
-            reportIfAssignmentLeaks(initializer);
-        } else {
-            results.forEach(this::checkVarInitializer);
-        }
     }
 
     @Override

@@ -49,4 +49,18 @@ public class EisopIssue3073 {
         // :: error: (unique.leaked)
         Object self2 = (Object) this;
     }
+
+    void nestedConditional(@Unique Object u, boolean b, boolean c) {
+        Object x =
+                (b
+                        ? c
+                                // :: error: (unique.leaked)
+                                ? u
+                                : new Object()
+                        : new Object());
+        // :: error: (unique.leaked)
+        Object y = (Object) (b ? new Object() : c ? new Object() : u);
+        // :: error: (unique.leaked)
+        var z = (b ? new Object() : c ? new Object() : u);
+    }
 }
