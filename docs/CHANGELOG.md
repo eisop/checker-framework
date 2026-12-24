@@ -814,9 +814,10 @@ A checker that uses a viewpoint adapter no longer crashes with `Set vararg type 
 parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
 
 The type of a field that is stored in a class file is now its declared type. Previously, a checker
-that uses a viewpoint adapter also stored the type adapted to the declaring class, so that a use of
-the field in another class was a false positive `type.invalid.conflicting.annos`. A dependent type
-annotation such as `@KeyFor("map")` was also stored a second time, as `@KeyFor("this.map")`.
+that uses a viewpoint adapter also stored the type adapted to the declaring class. If the type has
+type arguments or is an array type, a use of the field in another class could then be a false
+positive `type.invalid.conflicting.annos`. In every checker, a dependent type annotation such as
+`@KeyFor("map")` was also stored a second time, as `@KeyFor("this.map")`.
 
 The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
