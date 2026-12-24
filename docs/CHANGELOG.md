@@ -955,6 +955,9 @@ element frozen and, when it is cached, without the deep copy that `getAnnotatedT
 
 New method `TreeUtils.getOutermostAnnotatedTypeTree`.
 
+New method `TreeUtils.getEnclosingExpression`, which returns the enclosing expression of a class
+instance creation on all Java versions.
+
 New methods `TreeUtils.containsInnerClassNamedThroughSubclass` and
 `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`.
 

@@ -26,7 +26,6 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
@@ -34,7 +33,6 @@ import com.sun.source.util.Trees;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
-import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.util.Options;
 
 import org.checkerframework.checker.initialization.qual.UnderInitialization;
@@ -4234,7 +4232,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public final @Nullable AnnotatedTypeMirror getReceiverType(ExpressionTree expression) {
         AnnotatedTypeMirror receiverType;
-        ExpressionTree receiver = TreeUtils.getReceiverTree(expression);
+        ExpressionTree receiver =
+                expression instanceof NewClassTree
+                        ? TreeUtils.getEnclosingExpression((NewClassTree) expression)
+                        : TreeUtils.getReceiverTree(expression);
         if (receiver != null) {
             receiverType = getAnnotatedType(receiver);
         } else {
@@ -4247,30 +4248,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             } else {
                 receiverType = null;
             }
-        }
-        // In Java versions below 11, consider the following code:
-        // class Outer {
-        //   class Inner{}
-        // }
-        // class Top {
-        //   void test(Outer outer) {
-        //     outer.new Inner(){};
-        //   }
-        // }
-        // the receiverType of outer.new Inner(){} is Top instead of Outer,
-        // because Java below 11 organizes newClassTree of an anonymous class in a different
-        // way: there is a synthetic argument representing the enclosing expression type.
-        // In such case, use the synthetic argument as its receiver type.
-        if ((expression instanceof NewClassTree)
-                && TreeUtils.hasSyntheticArgument((NewClassTree) expression)) {
-            ExpressionTree syntheticArg = ((NewClassTree) expression).getArguments().get(0);
-            // javac wraps the enclosing expression in a synthetic null check `<*nullchk*>outer`.
-            // The type of that tree is the defaulted Java type, which loses the annotations of
-            // the enclosing expression's type, such as those on its type arguments.
-            if (((JCTree) syntheticArg).hasTag(JCTree.Tag.NULLCHK)) {
-                syntheticArg = ((UnaryTree) syntheticArg).getExpression();
-            }
-            receiverType = getAnnotatedType(syntheticArg);
         }
         return receiverType;
     }

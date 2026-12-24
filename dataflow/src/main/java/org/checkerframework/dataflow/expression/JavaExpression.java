@@ -862,6 +862,7 @@ public abstract class JavaExpression {
      * @param outerClass a class that encloses {@code innerClass}
      * @param scope the innermost class that encloses the use, or null if it is not known
      * @return {@code outerClass}, or a subclass of it that is {@code scope} or encloses it
+     * @see ElementUtils#findClassWithMember(TypeElement, TypeElement)
      */
     /*package-private*/ static TypeElement classOfEnclosingInstance(
             @Nullable TypeElement innerClass, TypeElement outerClass, @Nullable TypeElement scope) {
@@ -1054,14 +1055,10 @@ public abstract class JavaExpression {
             // Before Java 11, the first argument is the enclosing expression.
             argumentsJe = argumentsJe.subList(1, argumentsJe.size());
         }
-        TypeElement constructedClass = ElementUtils.enclosingTypeElement(constructor);
-        if (constructedClass != null && ElementUtils.isAnonymous(constructedClass)) {
-            // The declaration that is adapted is that of the superclass constructor.
-            DeclaredType supertype = ElementUtils.getAnonymousSupertype(constructedClass);
-            if (supertype != null) {
-                constructedClass = (TypeElement) supertype.asElement();
-            }
-        }
+        // For an anonymous class, the declaration that is adapted is that of the superclass
+        // constructor.
+        TypeElement constructedClass =
+                ElementUtils.enclosingTypeElement(TreeUtils.getSuperConstructor(newClassTree));
         return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
                 this,
                 enclosingInstance(newClassTree, constructedClass, enclosingType),
@@ -1085,17 +1082,9 @@ public abstract class JavaExpression {
             NewClassTree newClassTree,
             @Nullable TypeElement constructedClass,
             @Nullable TypeMirror enclosingType) {
-        ExpressionTree enclosingExpression = newClassTree.getEnclosingExpression();
+        ExpressionTree enclosingExpression = TreeUtils.getEnclosingExpression(newClassTree);
         if (enclosingExpression != null) {
             return fromTree(enclosingExpression, enclosingType);
-        }
-        if (TreeUtils.hasSyntheticArgument(newClassTree)) {
-            // Before Java 11, javac turns `o.new Inner() {}` into `new Inner(<*nullchk*>o) {}`.
-            ExpressionTree argument = newClassTree.getArguments().get(0);
-            if (argument instanceof UnaryTree) {
-                argument = ((UnaryTree) argument).getExpression();
-            }
-            return fromTree(argument, enclosingType);
         }
         if (constructedClass == null) {
             return null;
