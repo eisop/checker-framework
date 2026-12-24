@@ -4,6 +4,7 @@
 // type of the record component, matches the component without a test, so its type is checked
 // against the type of the component.
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -23,6 +24,8 @@ public class EisopIssue3039 {
     record GenericBox<T>(T t) {}
 
     record Outer(Box b) {}
+
+    record MonotonicBox(@MonotonicNonNull String s) {}
 
     static void typeArgument(Object o) {
         // :: error: (assignment.type.incompatible)
@@ -107,5 +110,25 @@ public class EisopIssue3039 {
         if (o instanceof Box(List<@Nullable @NonNull String> l)) {}
         // :: error: (type.invalid.conflicting.annos)
         if (o instanceof Box(java.util.ArrayList<@Nullable @NonNull String> l)) {}
+    }
+
+    // A @MonotonicNonNull reference must not be assigned to another one. A pattern variable is
+    // @MonotonicNonNull only if that is written.
+    static void monotonic(Object o) {
+        // :: error: (monotonic.type.incompatible)
+        if (o instanceof MonotonicBox(@MonotonicNonNull String s)) {}
+        if (o instanceof MonotonicBox(var s)) {
+            // :: error: (dereference.of.nullable)
+            s.length();
+        }
+        if (o instanceof MonotonicBox(String s)) {
+            // :: error: (dereference.of.nullable)
+            s.length();
+            s = null;
+        }
+        if (o instanceof MonotonicBox(@Nullable String s)) {
+            // :: error: (dereference.of.nullable)
+            s.length();
+        }
     }
 }
