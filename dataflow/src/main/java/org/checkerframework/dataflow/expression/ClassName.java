@@ -3,7 +3,10 @@ package org.checkerframework.dataflow.expression;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.javacutil.AnnotationProvider;
+import org.checkerframework.javacutil.TypesUtils;
 
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -24,11 +27,11 @@ public class ClassName extends JavaExpression {
      */
     public ClassName(TypeMirror type) {
         super(type);
-        String typeString = type.toString();
-        if (typeString.endsWith(">")) {
-            typeString = typeString.substring(0, typeString.indexOf('<'));
-        }
-        this.typeString = typeString;
+        // The name of the element has no type arguments, also not those of an enclosing class.
+        this.typeString =
+                type.getKind() == TypeKind.DECLARED
+                        ? TypesUtils.getQualifiedName((DeclaredType) type)
+                        : type.toString();
     }
 
     /**
