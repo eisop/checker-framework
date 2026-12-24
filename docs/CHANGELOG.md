@@ -810,6 +810,11 @@ lambda, and in expressions that use its result, were missed, such as `e.toString
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
 
+Concurrent compilations in one JVM, as in a Gradle daemon or a language server, no longer interfere
+with each other. Previously, they shared visitors in static fields, which led to crashes such as a
+`NullPointerException` for `visitedNodes`. These fields also kept types of the last compilation, and
+with them its type factory, in memory.
+
 The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
@@ -955,6 +960,10 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+Removed the fields `AnnotatedTypeMirror.EQUALITY_COMPARER` and `AnnotatedTypeMirror.HASHCODE_VISITOR`,
+and the method `AsSuperVisitor#sameAnnotatedTypeFactory`.  Each type factory has its own visitors now.
+New method `AsSuperVisitor.of` returns the visitor of a type factory.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

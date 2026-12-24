@@ -74,12 +74,6 @@ import javax.lang.model.util.Types;
  */
 public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeMirror> {
 
-    /** An EqualityAtmComparer. */
-    protected static final EqualityAtmComparer EQUALITY_COMPARER = new EqualityAtmComparer();
-
-    /** A HashcodeAtmVisitor. */
-    protected static final HashcodeAtmVisitor HASHCODE_VISITOR = new HashcodeAtmVisitor();
-
     /** The factory to use for lazily creating annotated types. */
     protected final AnnotatedTypeFactory atypeFactory;
 
@@ -216,13 +210,13 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             return false;
         }
 
-        return EQUALITY_COMPARER.visit(this, (AnnotatedTypeMirror) o, null);
+        return atypeFactory.equalityComparer.visit(this, (AnnotatedTypeMirror) o, null);
     }
 
     @Pure
     @Override
     public final int hashCode() {
-        return HASHCODE_VISITOR.compute(this);
+        return atypeFactory.hashcodeVisitor.compute(this);
     }
 
     /**
