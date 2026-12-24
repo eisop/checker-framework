@@ -1,8 +1,6 @@
 package org.checkerframework.framework.util.dependenttypes;
 
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.Trees;
 import com.sun.tools.javac.code.Type;
 
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
@@ -24,6 +22,7 @@ import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.dataflow.expression.ValueLiteral;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Resolver;
+import org.checkerframework.javacutil.TypeKindUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.ArrayList;
@@ -67,23 +66,23 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
     /** The type utilities. */
     private final Types types;
 
-    /** The current compilation unit. */
-    private final CompilationUnitTree root;
+    /** The path to the invocation or field access where the annotation is used. */
+    private final TreePath useSite;
 
-    /** Finds the method that a call selects. Initialized lazily by {@link #findMethod}. */
+    /** Finds the method that a call selects. Initialized lazily by {@link #visitMethodCall}. */
     private @MonotonicNonNull Resolver resolver = null;
 
     /**
      * Creates a UseSiteTypeVisitor.
      *
      * @param env the processing environment
-     * @param root the current compilation unit
+     * @param useSite the path to the invocation or field access where the annotation is used
      */
-    UseSiteTypeVisitor(ProcessingEnvironment env, CompilationUnitTree root) {
+    UseSiteTypeVisitor(ProcessingEnvironment env, TreePath useSite) {
         this.env = env;
         this.elements = env.getElementUtils();
         this.types = env.getTypeUtils();
-        this.root = root;
+        this.useSite = useSite;
     }
 
     /**
@@ -114,7 +113,7 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
         if (receiverType == null || receiverType.getKind() == TypeKind.NONE) {
             return null;
         }
-        receiverType = TypesUtils.upperBound(receiverType);
+        receiverType = types.capture(TypesUtils.upperBound(receiverType));
         VariableElement field = fieldAccessExpr.getField();
         return isHidden(field, receiverType)
                 ? null
@@ -150,7 +149,7 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
                 || argumentTypes == null) {
             return null;
         }
-        receiverType = TypesUtils.upperBound(receiverType);
+        receiverType = types.capture(TypesUtils.upperBound(receiverType));
         TypeElement clazz = TypesUtils.getTypeElement(receiverType);
         if (clazz == null) {
             return null;
@@ -165,16 +164,13 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
             }
         }
 
-        ExecutableElement selected =
-                findMethod(method, clazz, receiverType, argumentTypes, new TreePath(root));
-        if (selected == null) {
-            return null;
+        if (resolver == null) {
+            resolver = new Resolver(env);
         }
-        // A private or protected method is accessible in the body of the class, but not everywhere
-        // in the compilation unit.  The string must denote the method in both.
-        TreePath classPath = Trees.instance(env).getPath(clazz);
-        if (classPath != null
-                && findMethod(method, clazz, receiverType, argumentTypes, classPath) == null) {
+        String name = method.getSimpleName().toString();
+        ExecutableElement selected =
+                resolver.findMethod(name, receiverType, useSite, argumentTypes, true);
+        if (selected == null || !isSameMethod(selected, method, clazz, receiverType)) {
             return null;
         }
 
@@ -182,36 +178,6 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
         return ((Type) returnType).containsAny(((Type) selected.asType()).getTypeArguments())
                 ? types.getNoType(TypeKind.NONE)
                 : returnType;
-    }
-
-    /**
-     * Returns the method that a call with the name of {@code method} selects at {@code path}, if it
-     * is {@code method} or another declaration of it; otherwise null.
-     *
-     * @param method a method
-     * @param clazz the class of {@code receiverType}
-     * @param receiverType the type of the receiver
-     * @param argumentTypes the types of the arguments
-     * @param path where to resolve the call
-     * @return {@code method} or another declaration of it, or null
-     */
-    private @Nullable ExecutableElement findMethod(
-            ExecutableElement method,
-            TypeElement clazz,
-            TypeMirror receiverType,
-            List<TypeMirror> argumentTypes,
-            TreePath path) {
-        if (resolver == null) {
-            resolver = new Resolver(env);
-        }
-        String name = method.getSimpleName().toString();
-        ExecutableElement selected = resolver.findMethod(name, receiverType, path, argumentTypes);
-        if (selected == null) {
-            selected = resolver.findMethod(name, receiverType, path, argumentTypes, true);
-        }
-        return selected != null && isSameMethod(selected, method, clazz, receiverType)
-                ? selected
-                : null;
     }
 
     /**
@@ -290,15 +256,47 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
 
     @Override
     protected @Nullable TypeMirror visitBinaryOperation(BinaryOperation binaryOpExpr, Void unused) {
-        return visit(binaryOpExpr.getLeft(), null) == null
-                        || visit(binaryOpExpr.getRight(), null) == null
-                ? null
-                : binaryOpExpr.getType();
+        TypeMirror left = visit(binaryOpExpr.getLeft(), null);
+        TypeMirror right = visit(binaryOpExpr.getRight(), null);
+        if (left == null || right == null) {
+            return null;
+        }
+        switch (binaryOpExpr.getOperationKind()) {
+            case LEFT_SHIFT:
+            case RIGHT_SHIFT:
+            case UNSIGNED_RIGHT_SHIFT:
+                return promotedType(binaryOpExpr, left, left);
+            default:
+                return promotedType(binaryOpExpr, left, right);
+        }
     }
 
     @Override
     protected @Nullable TypeMirror visitUnaryOperation(UnaryOperation unaryOpExpr, Void unused) {
-        return visit(unaryOpExpr.getOperand(), null) == null ? null : unaryOpExpr.getType();
+        TypeMirror operand = visit(unaryOpExpr.getOperand(), null);
+        return operand == null ? null : promotedType(unaryOpExpr, operand, operand);
+    }
+
+    /**
+     * Returns the type of an operation for operands of the given types.
+     *
+     * @param operation a unary or binary operation
+     * @param left the type of the left operand
+     * @param right the type of the right operand, or {@code left} if only the type of the left
+     *     operand determines the type of the operation
+     * @return the type of the operation
+     */
+    private TypeMirror promotedType(JavaExpression operation, TypeMirror left, TypeMirror right) {
+        TypeMirror declaredType = operation.getType();
+        if (!TypesUtils.isNumeric(declaredType) && !TypesUtils.isNumericBoxed(declaredType)) {
+            // The type is boolean or String, whatever the types of the operands are.
+            return declaredType;
+        }
+        TypeKind leftKind = TypeKindUtils.primitiveOrBoxedToTypeKind(left);
+        TypeKind rightKind = TypeKindUtils.primitiveOrBoxedToTypeKind(right);
+        return leftKind == null || rightKind == null
+                ? types.getNoType(TypeKind.NONE)
+                : types.getPrimitiveType(TypeKindUtils.widenedNumericType(leftKind, rightKind));
     }
 
     @Override

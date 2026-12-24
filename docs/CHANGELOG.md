@@ -868,7 +868,9 @@ overrides `arg()` with a more specific return type that selects another overload
 annotation was taken to be about the other member.
 
 A dependent type annotation can now call a method that a class inherits from two interfaces, neither
-of which overrides the other.  Previously, this was an `expression.unparsable.type.invalid` error.
+of which overrides the other, and an overloaded method such as `m(#1)` for an `Integer` if there are
+methods `m(Object)` and `m(int)`.  Previously, this was an `expression.unparsable.type.invalid`
+error.
 
 A contract that names the `this` of an enclosing class, such as `@EnsuresNonNull("Outer.this.f")`,
 is no longer applied to the receiver of a call `i.m()`, where `i` is not `this` or `super`. The

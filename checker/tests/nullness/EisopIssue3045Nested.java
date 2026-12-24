@@ -259,6 +259,32 @@ class EisopIssue3045Nested {
         other.receiver().same.get(other.sameKey()).toString();
     }
 
+    // The types of the operands determine the type of an operation.
+    static class Operations {
+        final Map<String, String> good = Collections.singletonMap("key", "value");
+        final Map<String, String> bad = Collections.emptyMap();
+
+        @Pure
+        Map<String, String> map(long l) {
+            return good;
+        }
+
+        @Pure
+        Map<String, String> map(int i) {
+            return bad;
+        }
+
+        @KeyFor("map(#1 + 1)") String key(long l) {
+            return map(l + 1).keySet().iterator().next();
+        }
+
+        void operand(int i, long l) {
+            // :: error: (dereference.of.nullable)
+            map(i + 1).get(key(i)).toString();
+            map(l + 1).get(key(l)).toString();
+        }
+    }
+
     // The overload is only accessible in the class that declares it.
     static class PrivateOverload extends Parent {
         private final Map<String, String> bad = Collections.emptyMap();
