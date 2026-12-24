@@ -20,6 +20,19 @@ public class EisopIssue3040 {
         var y = b ? new Object() : c ? v : null;
     }
 
+    void bothBranches(@Unique Object u, @Unique Object v, boolean b) {
+        var x =
+                b
+                        // :: error: (unique.leaked)
+                        ? u
+                        // :: error: (unique.leaked)
+                        : v;
+    }
+
+    void freshConditional(boolean b) {
+        var x = b ? new Object() : new Object();
+    }
+
     void fresh() {
         var y = new Object();
         Object z = new Object();

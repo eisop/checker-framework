@@ -176,18 +176,15 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
 
     /**
      * Reports {@code unique.leaked} if assigning {@code valueExp} to a variable leaks a {@code
-     * Unique} reference.
+     * Unique} reference. In a constructor with result type {@code @Unique}, assigning {@code this}
+     * is a leak, because it creates an alias of the constructor result.
      *
      * @param valueExp the expression that is assigned
      * @return true if an error was reported
      */
     private boolean reportIfAssignmentLeaks(ExpressionTree valueExp) {
-        if (isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp)) {
-            // If an assignment occurs inside a constructor with result type @Unique, it will
-            // invalidate the @Unique property by using the "this" reference.
-            checker.reportError(valueExp, "unique.leaked");
-            return true;
-        } else if (canBeLeaked(valueExp)) {
+        if ((isInUniqueConstructor() && TreeUtils.isExplicitThisDereference(valueExp))
+                || canBeLeaked(valueExp)) {
             checker.reportError(valueExp, "unique.leaked");
             return true;
         }
