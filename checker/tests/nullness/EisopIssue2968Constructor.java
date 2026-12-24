@@ -55,6 +55,11 @@ public class EisopIssue2968Constructor {
             EisopIssue2968Constructor.this.g = new Object();
         }
 
+        @EnsuresNonNull("#1.f")
+        Inner(EisopIssue2968Constructor p, int parameter) {
+            p.f = new Object();
+        }
+
         void implicitOwn() {
             new Inner(1);
             // :: error: (dereference.of.nullable)
@@ -127,6 +132,14 @@ public class EisopIssue2968Constructor {
 
     static void anonymousOuter(Inner i) {
         i.new Inner("") {};
+        i.f.toString();
+    }
+
+    // The enclosing instance is not a parameter of the constructor of Inner.
+    static void anonymousParameter(Inner i, EisopIssue2968Constructor p) {
+        i.new Inner(p, 1) {};
+        p.f.toString();
+        // :: error: (dereference.of.nullable)
         i.f.toString();
     }
 

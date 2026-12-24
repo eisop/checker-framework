@@ -1050,6 +1050,10 @@ public abstract class JavaExpression {
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         newClassTree, constructor, newClassTree.getArguments(), enclosingType);
+        if (TreeUtils.hasSyntheticArgument(newClassTree)) {
+            // Before Java 11, the first argument is the enclosing expression.
+            argumentsJe = argumentsJe.subList(1, argumentsJe.size());
+        }
         TypeElement constructedClass = ElementUtils.enclosingTypeElement(constructor);
         if (constructedClass != null && ElementUtils.isAnonymous(constructedClass)) {
             // The declaration that is adapted is that of the superclass constructor.
@@ -1084,6 +1088,14 @@ public abstract class JavaExpression {
         ExpressionTree enclosingExpression = newClassTree.getEnclosingExpression();
         if (enclosingExpression != null) {
             return fromTree(enclosingExpression, enclosingType);
+        }
+        if (TreeUtils.hasSyntheticArgument(newClassTree)) {
+            // Before Java 11, javac turns `o.new Inner() {}` into `new Inner(<*nullchk*>o) {}`.
+            ExpressionTree argument = newClassTree.getArguments().get(0);
+            if (argument instanceof UnaryTree) {
+                argument = ((UnaryTree) argument).getExpression();
+            }
+            return fromTree(argument, enclosingType);
         }
         if (constructedClass == null) {
             return null;
