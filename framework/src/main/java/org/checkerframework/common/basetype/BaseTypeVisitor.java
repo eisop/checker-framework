@@ -32,6 +32,7 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.PackageTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
@@ -2098,10 +2099,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     tree, tree.getInitializer(), "enum.declaration.type.incompatible");
         } else if (tree.getInitializer() != null) {
             if (TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
-                // The type of a variable declared using `var` is the type of the initializer as
-                // first computed (see GenericAnnotatedTypeFactory#getVarType), which can differ
-                // from the type of the initializer when the analysis has finished. The programmer
-                // did not write that type, so it is not validated.
+                // The type of a variable declared using `var` is computed from the type of the
+                // initializer as first computed (see GenericAnnotatedTypeFactory#getVarType), which
+                // can differ from the type of the initializer when the analysis has finished. The
+                // programmer did not write that type, so it is not validated.
                 ExpressionTree initializer = tree.getInitializer();
                 Tree oldValueOfVarType = valueOfVarType;
                 if (atypeFactory.isVarTypeOf(tree, atypeFactory.getAnnotatedType(initializer))) {
@@ -2116,29 +2117,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             } else {
                 commonAssignmentCheck(tree, tree.getInitializer(), "assignment.type.incompatible");
             }
-        } else if (ElementUtils.isBindingVariable(varElt)
-                && (tree.getType() == null || TreeUtils.isVariableTreeDeclaredUsingVar(tree))) {
-            // The type of a pattern variable declared using `var` is the type of the record
-            // component that it is bound to as first computed (see
-            // GenericAnnotatedTypeFactory#getVarType), which can differ from that type when the
-            // analysis has finished, for example after a later pass over a loop. The programmer
-            // did not write the type, so it is not validated.
-            AnnotatedTypeMirror componentType =
-                    AnnotatedTypes.getRecordComponentType(atypeFactory, tree);
-            if (componentType == null) {
-                validateTypeOf(tree);
-            } else {
-                Tree oldValueOfVarType = valueOfVarType;
-                if (atypeFactory.isVarTypeOf(tree, componentType)) {
-                    valueOfVarType = tree;
-                }
-                try {
-                    commonAssignmentCheck(
-                            variableType, componentType, tree, "assignment.type.incompatible");
-                } finally {
-                    valueOfVarType = oldValueOfVarType;
-                }
-            }
+        } else if (ElementUtils.isBindingVariable(varElt)) {
+            checkBindingVariable(tree, variableType);
         } else if (varElt.getKind() != ElementKind.LOCAL_VARIABLE
                 || !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
             // commonAssignmentCheck validates the type of `tree`,
@@ -2160,6 +2140,47 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         checkSlowTypechecking(tree, startSlowTypeCheckingTree, startMillis);
 
         return result;
+    }
+
+    /**
+     * Checks the declaration of a pattern variable. If its pattern is nested in a record pattern
+     * and matches every value of the record component, such as {@code List<String> l} or {@code var
+     * l} for a component of type {@code List<@Nullable String>}, the variable is bound without a
+     * test, as by an assignment, so the type of the component must be compatible with the type of
+     * the variable. Any other pattern is a run-time test, for which only the written type is
+     * validated.
+     *
+     * @param tree the declaration of a pattern variable
+     * @param variableType the type of the variable
+     */
+    private void checkBindingVariable(VariableTree tree, AnnotatedTypeMirror variableType) {
+        AnnotatedTypeMirror componentType =
+                AnnotatedTypes.getNullMatchingComponentType(atypeFactory, tree);
+        if (componentType == null) {
+            validateTypeOf(tree);
+            return;
+        }
+        // The type of a pattern variable declared using `var` is the type of the record component
+        // that it is bound to as first computed (see GenericAnnotatedTypeFactory#getVarType), which
+        // can differ from that type when the analysis has finished, for example after a later pass
+        // over a loop. The programmer did not write the type, so it is not validated.
+        boolean valid =
+                tree.getType() == null
+                        || TreeUtils.isVariableTreeDeclaredUsingVar(tree)
+                        || validateTypeOf(tree);
+        if (!valid) {
+            return;
+        }
+        Tree oldValueOfVarType = valueOfVarType;
+        if (atypeFactory.isVarTypeOf(tree, componentType)) {
+            valueOfVarType = tree;
+        }
+        try {
+            commonAssignmentCheck(
+                    variableType, componentType, tree, "assignment.type.incompatible");
+        } finally {
+            valueOfVarType = oldValueOfVarType;
+        }
     }
 
     /**
@@ -2582,6 +2603,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         ParameterizedExecutableType mType = atypeFactory.methodFromUse(tree);
         AnnotatedExecutableType invokedMethod = mType.executableType;
         List<AnnotatedTypeMirror> typeargs = mType.typeArgs;
+        atypeFactory
+                .getDependentTypesHelper()
+                .checkMethodInvocationForInexpressibleExpressions(invokedMethod, tree);
 
         List<AnnotatedTypeParameterBounds> paramBounds =
                 CollectionsPlume.mapList(
@@ -7079,6 +7103,63 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     public Void visitIdentifier(IdentifierTree tree, Void p) {
         checkAccess(tree, p);
         return super.visitIdentifier(tree, p);
+    }
+
+    @Override
+    public Void visitMemberSelect(MemberSelectTree tree, Void p) {
+        // Only viewpoint adaptation to the receiver `super` creates an expression that cannot be
+        // expressed, so only a field access with that receiver is checked.
+        ExpressionTree receiverTree = tree.getExpression();
+        if (atypeFactory.getDependentTypesHelper().hasDependentAnnotations()
+                && receiverTree instanceof IdentifierTree
+                && InternalUtils.isSuperName(((IdentifierTree) receiverTree).getName())
+                && TreeUtils.isFieldAccess(tree)) {
+            boolean isAssigned = isAssignedTo(tree);
+            atypeFactory
+                    .getDependentTypesHelper()
+                    .checkFieldAccessForInexpressibleExpressions(
+                            () ->
+                                    isAssigned
+                                            ? atypeFactory.getAnnotatedTypeLhs(tree)
+                                            : atypeFactory.getAnnotatedType(tree),
+                            tree,
+                            isAssigned);
+        }
+        return super.visitMemberSelect(tree, p);
+    }
+
+    /**
+     * Returns true if the current path, which ends in {@code tree}, assigns to {@code tree}: by an
+     * assignment, a compound assignment, or an increment or decrement.
+     *
+     * @param tree the leaf of the current path
+     * @return true if the current path assigns to {@code tree}
+     */
+    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+    private boolean isAssignedTo(ExpressionTree tree) {
+        TreePath parentPath = getCurrentPath().getParentPath();
+        Tree parent = parentPath.getLeaf();
+        while (parent instanceof ParenthesizedTree) {
+            tree = (ExpressionTree) parent;
+            parentPath = parentPath.getParentPath();
+            parent = parentPath.getLeaf();
+        }
+        if (parent instanceof AssignmentTree) {
+            return ((AssignmentTree) parent).getVariable() == tree;
+        } else if (parent instanceof CompoundAssignmentTree) {
+            return ((CompoundAssignmentTree) parent).getVariable() == tree;
+        } else if (parent instanceof UnaryTree) {
+            switch (parent.getKind()) {
+                case PREFIX_INCREMENT:
+                case PREFIX_DECREMENT:
+                case POSTFIX_INCREMENT:
+                case POSTFIX_DECREMENT:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return false;
     }
 
     /**

@@ -63,7 +63,8 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         ExpressionTree initializer = variableTree.getInitializer();
         if (initializer != null) {
             if (isVar) {
-                computeVarType = () -> f.getAnnotatedType(initializer);
+                // getAnnotatedType returns a new type for an expression, so no copy is needed.
+                computeVarType = () -> upperBoundOfCaptures(f.getAnnotatedType(initializer), f);
             }
         } else if (isVar || variableTree.getType() == null) {
             if (ElementUtils.isBindingVariable(elt)) {
@@ -434,21 +435,21 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
     }
 
     /**
-     * Returns the type of a variable declared using {@code var} without an initializer, or of a
-     * pattern variable without a type tree, computed from {@code type}, the type from which javac
-     * computes it: the element type of the expression of an enhanced for loop, or the type of a
+     * Returns the type of a variable declared using {@code var}, or of a pattern variable without a
+     * type tree, computed from {@code type}, the type from which javac computes it: the type of the
+     * initializer, the element type of the expression of an enhanced for loop, or the type of a
      * record component. A wildcard or a captured type variable, also as the component type of an
      * array type, is replaced by its upper bound, as javac does for the type of the variable, so
      * that an assignment to the variable is checked against that bound. Captured type variables in
-     * the type arguments of the bound are kept, as in the type of a {@code var} variable with an
-     * initializer, rather than replaced by javac's further projection, which would lose their
-     * annotations and those of the other type arguments.
+     * the type arguments of the bound are kept, rather than replaced by javac's further projection,
+     * which would lose their annotations and those of the other type arguments.
      *
      * @param type the type from which javac computes the type of the variable, or null; not
      *     modified
      * @param f the type factory
-     * @return a new type, or null if {@code type} is null; then the type of the variable is javac's
-     *     type
+     * @return a new type that shares no components with {@code type}, which the caller may modify
+     *     or freeze; or null if {@code type} is null, then the type of the variable is javac's type
+     * @see #upperBoundOfCaptures(AnnotatedTypeMirror, AnnotatedTypeFactory)
      */
     /*package-private*/ static @Nullable AnnotatedTypeMirror varTypeFromSourceType(
             @Nullable AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
@@ -457,13 +458,15 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
 
     /**
      * Returns {@code type} with a wildcard or a captured type variable, at the top level or as the
-     * component type of an array type, replaced by its upper bound.
+     * component type of an array type, replaced by its upper bound. Unlike {@link
+     * #varTypeFromSourceType}, this does not copy: use it only to read the result, or if {@code
+     * type} is not used afterwards.
      *
      * @param type a type; not modified
      * @param f the type factory
      * @return {@code type}, or a type that can share components with it
      */
-    private static AnnotatedTypeMirror upperBoundOfCaptures(
+    /*package-private*/ static AnnotatedTypeMirror upperBoundOfCaptures(
             AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
         if (type.getKind() == TypeKind.WILDCARD) {
             return upperBoundOfCaptures(((AnnotatedWildcardType) type).getExtendsBound(), f);

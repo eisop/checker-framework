@@ -123,6 +123,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -134,6 +135,7 @@ import java.util.regex.Pattern;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
@@ -343,10 +345,15 @@ public abstract class GenericAnnotatedTypeFactory<
      * any checker for which getParentChecker() returns non-null). This map is also unused (and
      * therefore null) for a checker with no subcheckers with which it can share CFGs.
      *
+     * <p>This is not a cache, so it is used even if {@link #shouldCache} is false. A checker can
+     * use the results of a subchecker by looking them up by the blocks of its own CFG, as the
+     * Resource Leak Checker does for the Must Call Checker. That works only if both use the same
+     * CFG.
+     *
      * <p>The initial capacity of the map is set by {@link #getCacheSize()}.
      *
-     * <p>This field is intentionally not final; it should only be re-assigned by {@link
-     * #setRoot(CompilationUnitTree)}.
+     * <p>This field is intentionally not final; it is only assigned by {@link
+     * #addSharedCFGForTree(Tree, ControlFlowGraph)}, when the first CFG is added.
      */
     protected @MonotonicNonNull IdentityHashMap<Tree, ControlFlowGraph> subcheckerSharedCFG;
 
@@ -527,27 +534,27 @@ public abstract class GenericAnnotatedTypeFactory<
             this.flowResultAnalysisCaches.clear();
             this.initializerCache.clear();
             this.defaultQualifierForUseTypeAnnotator.clearCache();
+        }
 
-            if (this.checker.getParentChecker() == null) {
-                // This is an ultimate parent checker, so after it runs the shared CFG it is using
-                // will no longer be needed, and can be cleared.
-                this.shouldClearSubcheckerSharedCFGs = true;
-                if (this.checker.getSubcheckers().isEmpty()) {
-                    // If this checker has no subcheckers, then any maps that are currently
-                    // being maintained should be cleared right away.
-                    clearSharedCFG(this);
-                }
-            } else {
-                GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
-                        this.checker.getUltimateParentChecker().getTypeFactory();
-                clearSharedCFG(ultimateParentATF);
+        // The shared CFGs are not a cache; see subcheckerSharedCFG.
+        if (this.checker.getParentChecker() == null) {
+            // This is an ultimate parent checker, so after it runs the shared CFG it is using
+            // will no longer be needed, and can be cleared.
+            this.shouldClearSubcheckerSharedCFGs = true;
+            if (this.checker.getSubcheckers().isEmpty()) {
+                // If this checker has no subcheckers, then any maps that are currently
+                // being maintained should be cleared right away.
+                clearSharedCFG(this);
             }
+        } else {
+            GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
+                    this.checker.getUltimateParentChecker().getTypeFactory();
+            clearSharedCFG(ultimateParentATF);
         }
     }
 
     /**
-     * Clears the caches associated with the shared CFG for the given type factory, if it is safe to
-     * do so.
+     * Clears the shared control flow graphs for the given type factory, if it is safe to do so.
      *
      * @param factory a type factory
      */
@@ -556,7 +563,7 @@ public abstract class GenericAnnotatedTypeFactory<
             // This is the first subchecker running in a group that share CFGs, so it must clear its
             // ultimate parent's shared CFG before adding a new shared CFG.
             factory.shouldClearSubcheckerSharedCFGs = false;
-            // Unlike the per-CU caches above, do not re-instantiate here: the map must stay null
+            // Unlike the per-CU maps in setRoot, do not re-instantiate here: the map must stay null
             // for a factory that never shares CFGs (see the field's invariant), and when it is
             // used it is lazily created pre-sized to getCacheSize() by addSharedCFGForTree.
             // Reallocating with a default-capacity map would break both properties.
@@ -1448,6 +1455,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 inferenceResultCache.clear();
             }
             clearNodeValueInferenceResults();
+            clearFlowDependentParameterTypes();
             performFlowAnalysisForClassImpl(classTree);
         } finally {
             flowAnalysisDepth--;
@@ -1974,7 +1982,6 @@ public abstract class GenericAnnotatedTypeFactory<
 
         // Analyze `method` and all lambdas contained in `method` until the type of the lambda
         // result expressions do not change.
-        boolean firstIteration = true;
         // The types of the variables declared using `var` that are computed from now on, which
         // are those at this index of varTypesInOrder and later, are computed again if the method
         // is analyzed again.
@@ -1994,6 +2001,9 @@ public abstract class GenericAnnotatedTypeFactory<
                             /* updateInitializationStore= */ false,
                             /* isStatic= */ false,
                             capturedStore);
+            // Without the analysis of the method, the result types of its lambdas do not change,
+            // so they need not be computed.
+            boolean analysisSkipped = flowAnalysisSkippedMethods.contains(methodTree);
             boolean anyLambdaResultChanged = false;
             while (!lambdaQueueInMethod.isEmpty()) {
                 Pair<LambdaExpressionTree, @Nullable Store> lambdaPair =
@@ -2011,6 +2021,10 @@ public abstract class GenericAnnotatedTypeFactory<
                                 /* isStatic= */ false,
                                 lambdaPair.second);
                 lambdaToCFG.put(lambda, cfgLambda);
+                if (analysisSkipped || isVoidLambda(lambda)) {
+                    // The result types of a void lambda cannot change the types in the method.
+                    continue;
+                }
 
                 List<AnnotationMirrorSet> returnedExpressionAnnos =
                         CollectionsPlume.mapList(
@@ -2025,11 +2039,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 lambdaToResultTypes.put(lambda, returnedExpressionAnnos);
             }
 
-            if (!anyLambdaResultChanged
-                    || (firstIteration && containsAllVoidLambdas(lambdaToCFG.keySet()))
-                    // Without the analysis of the method, the result types of its lambdas do not
-                    // change.
-                    || flowAnalysisSkippedMethods.contains(methodTree)) {
+            if (!anyLambdaResultChanged) {
                 classQueue.addAll(classQueueInMethod);
                 break; // Done with this method.
             } else {
@@ -2048,7 +2058,15 @@ public abstract class GenericAnnotatedTypeFactory<
                     removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
                 }
                 computed.clear();
-                firstIteration = false;
+                // The type of a parameter of an implicitly typed lambda is inferred from the
+                // enclosing expression, whose type can depend on the result types of lambdas.
+                for (LambdaExpressionTree lambda : lambdaToCFG.keySet()) {
+                    if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
+                        for (VariableTree param : lambda.getParameters()) {
+                            removeFromElementCaches(TreeUtils.elementFromDeclaration(param));
+                        }
+                    }
+                }
             }
         }
         postAnalyzeWithBodyPath(methodCFG);
@@ -2056,22 +2074,16 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if every lambda in {@code lambdas} has a void return type; otherwise false.
+     * Returns true if the function type of {@code lambda} has a void return type.
      *
-     * @param lambdas lambdas that are all contained within the same method
-     * @return true if no lambda has a non-void return type
+     * @param lambda a lambda expression
+     * @return true if the function type of {@code lambda} has a void return type
      */
-    private boolean containsAllVoidLambdas(Set<LambdaExpressionTree> lambdas) {
-        for (LambdaExpressionTree lambda : lambdas) {
-            if (TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
-                            .getReturnType()
-                            .getKind()
-                    != TypeKind.VOID) {
-                // The lambda return type is not void.
-                return false;
-            }
-        }
-        return true;
+    private boolean isVoidLambda(LambdaExpressionTree lambda) {
+        return TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
+                        .getReturnType()
+                        .getKind()
+                == TypeKind.VOID;
     }
 
     /** Sorts a list of trees with the variables first. */
@@ -2286,14 +2298,26 @@ public abstract class GenericAnnotatedTypeFactory<
                                 Collections.emptyMap()));
             }
         } else {
-            performAnalysis(
-                    ast,
-                    fieldValues,
-                    cfg,
-                    isInitializationCode,
-                    updateInitializationStore,
-                    isStatic,
-                    capturedStore);
+            boolean isLambda = ast.getKind() == UnderlyingAST.Kind.LAMBDA;
+            if (isLambda) {
+                analyzedLambdaParameters =
+                        parametersOfEnclosingLambdas(((CFGLambda) ast).getLambdaTree());
+            }
+            try {
+                performAnalysis(
+                        ast,
+                        fieldValues,
+                        cfg,
+                        isInitializationCode,
+                        updateInitializationStore,
+                        isStatic,
+                        capturedStore);
+            } finally {
+                if (isLambda) {
+                    analyzedLambdaParameters = Collections.emptySet();
+                    clearFlowDependentParameterTypes();
+                }
+            }
         }
         queueDeclaredClassesAndLambdas(classQueue, lambdaQueue, ast, cfg);
         return cfg;
@@ -2799,7 +2823,7 @@ public abstract class GenericAnnotatedTypeFactory<
             if (varTree.getInitializer() == child
                     && TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
                     && !varTypes.containsKey(varTree)) {
-                recordVarType(varTree, type.deepCopy());
+                recordVarType(varTree, TypeFromMemberVisitor.varTypeFromSourceType(type, this));
             }
         } else if (parent instanceof EnhancedForLoopTree) {
             EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
@@ -2955,11 +2979,9 @@ public abstract class GenericAnnotatedTypeFactory<
         if (recordedType == null) {
             return false;
         }
-        AnnotatedTypeMirror type =
-                varTree.getInitializer() != null
-                        ? sourceType
-                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
-        return type != null && sameAnnotationsComparer.visit(recordedType, type, null);
+        // The comparison only reads the types, so it does not need an independent copy.
+        AnnotatedTypeMirror type = TypeFromMemberVisitor.upperBoundOfCaptures(sourceType, this);
+        return sameAnnotationsComparer.visit(recordedType, type, null);
     }
 
     /** Compares the annotations of two types, including those of enclosing types. */
@@ -3456,7 +3478,8 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Cache used exclusively during stub parsing to memoize the primary defaults of parameter-less
-     * declared types (like {@code java.lang.Object}).
+     * declared types (like {@code java.lang.Object}). It does not contain the supertypes of a
+     * class, which get their defaults in the scope of the class.
      *
      * <p>Standard factory caches are disabled during parsing to prevent caching partially loaded
      * stub annotations. This targeted cache bridges the performance gap by preventing heavy
@@ -3478,7 +3501,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * Void)}.
      *
      * @param elt an element
-     * @param type the type obtained from {@code elt}
+     * @param type the type obtained from {@code elt}, or, if {@code elt} is a class, a supertype
+     *     that is written in its extends or implements clause; then {@code elt} determines the
+     *     defaults, but is not the element of {@code type}
      */
     @Override
     public void addComputedTypeAnnotations(Element elt, AnnotatedTypeMirror type) {
@@ -3486,7 +3511,12 @@ public abstract class GenericAnnotatedTypeFactory<
 
         if (isParsingAnnotationFile() && elt != null && type.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType adt = (AnnotatedDeclaredType) type;
-            if (adt.getTypeArguments().isEmpty()) {
+            // For the supertypes of a class, elt is that class, whose own type can have other
+            // defaults.
+            boolean isSupertype =
+                    ElementUtils.isTypeElement(elt)
+                            && !elt.equals(adt.getUnderlyingType().asElement());
+            if (!isSupertype && adt.getTypeArguments().isEmpty()) {
                 AnnotationMirrorSet cached = parsePhasePrimaryDefaultsCache.get(elt);
                 if (cached != null) {
                     type.addMissingAnnotations(cached);
@@ -3507,13 +3537,196 @@ public abstract class GenericAnnotatedTypeFactory<
         }
     }
 
+    /**
+     * While the CFG of a lambda is analyzed, the parameters of that lambda and of the lambdas that
+     * enclose it; otherwise empty.
+     */
+    private Set<Element> analyzedLambdaParameters = Collections.emptySet();
+
+    /**
+     * Returns the parameters of {@code lambda} and of the lambdas that enclose it in its method or
+     * initializer, if they are implicitly typed. The others are not flow-dependent.
+     *
+     * @param lambda a lambda expression
+     * @return the parameters of {@code lambda} and of the lambdas that enclose it that are
+     *     implicitly typed
+     */
+    private Set<Element> parametersOfEnclosingLambdas(LambdaExpressionTree lambda) {
+        Set<Element> result = Collections.emptySet();
+        for (TreePath p = getPath(lambda); p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof LambdaExpressionTree) {
+                LambdaExpressionTree enclosing = (LambdaExpressionTree) leaf;
+                if (!enclosing.getParameters().isEmpty()
+                        && TreeUtils.isImplicitlyTypedLambda(enclosing)) {
+                    if (result.isEmpty()) {
+                        result = Collections.newSetFromMap(new IdentityHashMap<>());
+                    }
+                    for (VariableTree param : enclosing.getParameters()) {
+                        result.add(TreeUtils.elementFromDeclaration(param));
+                    }
+                }
+            } else if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The declaration type of such a parameter is inferred from the invocation that encloses its
+     * lambda, with the stores of the enclosing method and the results of the other lambdas in it.
+     * It can change while the enclosing method is analyzed, but not:
+     *
+     * <ul>
+     *   <li>When no dataflow analysis is running: the analyses of the classes that have been
+     *       analyzed are complete, and the analysis of a class clears the cached types when it
+     *       starts.
+     *   <li>While the lambda, or a lambda nested in it, is analyzed: the analysis of the enclosing
+     *       method is complete, the results of the other lambdas do not change, and the types of
+     *       the parameters of an implicitly typed lambda are determined before its body is
+     *       considered (JLS 18.5.2.2). The cached types are cleared when the analysis of the lambda
+     *       ends; the enclosing method can be analyzed again with other results of its lambdas.
+     * </ul>
+     *
+     * In both cases, the type must be computed with the same value of {@link #useFlow}.
+     */
+    @Override
+    protected boolean canCacheFlowDependentParameterType(Element param) {
+        return useFlow == everUseFlow
+                && (flowAnalysisDepth == 0 || analyzedLambdaParameters.contains(param));
+    }
+
+    /**
+     * A method invocation whose type {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, with the receiver type it computed.
+     */
+    private static final class ActiveInvocation {
+        /** The method invocation. */
+        final MethodInvocationTree tree;
+
+        /** The value of {@link #useFlow} when the computation started. */
+        final boolean useFlow;
+
+        /** True if {@link #receiver} has been computed. */
+        boolean hasReceiver;
+
+        /**
+         * The receiver type of {@link #tree}, which is not modified; valid if {@link #hasReceiver}.
+         */
+        @Nullable AnnotatedTypeMirror receiver;
+
+        /**
+         * Creates an ActiveInvocation.
+         *
+         * @param tree the method invocation
+         * @param useFlow the value of {@link #useFlow}
+         */
+        ActiveInvocation(MethodInvocationTree tree, boolean useFlow) {
+            this.tree = tree;
+            this.useFlow = useFlow;
+        }
+
+        /**
+         * Returns true if this is the computation for {@code tree}.
+         *
+         * @param tree a method invocation
+         * @return true if {@code tree} is {@link #tree}
+         */
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isFor(MethodInvocationTree tree) {
+            return this.tree == tree;
+        }
+    }
+
+    /**
+     * The method invocations whose types {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, innermost first. Empty when no such computation is running.
+     */
+    private final ArrayDeque<ActiveInvocation> activeInvocations = new ArrayDeque<>();
+
     @Override
     protected ParameterizedExecutableType methodFromUse(
             MethodInvocationTree tree, boolean inferTypeArg) {
-        ParameterizedExecutableType mType = super.methodFromUse(tree, inferTypeArg);
+        ParameterizedExecutableType mType;
+        if (canNeedTypeOfItself(tree)) {
+            activeInvocations.push(new ActiveInvocation(tree, useFlow));
+            try {
+                mType = super.methodFromUse(tree, inferTypeArg);
+            } finally {
+                activeInvocations.pop();
+            }
+        } else {
+            mType = super.methodFromUse(tree, inferTypeArg);
+        }
         AnnotatedExecutableType method = mType.executableType;
         dependentTypesHelper.atMethodInvocation(method, tree);
         return mType;
+    }
+
+    /**
+     * Returns true if computing the type of {@code tree} can need the type of {@code tree} again,
+     * so that {@link #getMethodReceiverType} may be asked for its receiver again during the
+     * computation. That computation needs the types of the arguments only to infer type arguments
+     * or to resolve polymorphic qualifiers, and the type of an argument needs the method type of
+     * {@code tree} only for an argument whose type depends on its target, such as a lambda. So this
+     * returns false for an invocation without arguments and for a method that is neither generic
+     * nor declares a polymorphic qualifier; their receivers are computed as usual.
+     *
+     * @param tree a method invocation
+     * @return true if computing the type of {@code tree} can need the type of {@code tree} again
+     */
+    private boolean canNeedTypeOfItself(MethodInvocationTree tree) {
+        if (tree.getArguments().isEmpty()) {
+            return false;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        return !method.getTypeParameters().isEmpty() || methodDeclaresPolymorphicQualifier(method);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Inferring the type arguments of an invocation can need the type of the invocation again:
+     * the parameter types of an implicitly typed lambda argument come from the invocation's method
+     * type, with the partial result of the running inference. Computing its receiver again would
+     * type the receiver expression again, and in a chain {@code s.map(e -> e).map(e -> e)...} each
+     * receiver is such an invocation, so the time would double with each link.
+     *
+     * <p>Within the computation of the type of an invocation, its receiver type does not change.
+     * The receiver is not an argument, so it is not part of the inference problem of the invocation
+     * or of an enclosing one. What its type depends on does not change during the computation: the
+     * dataflow store, and the partial result of any enclosing inference, such as the type of a
+     * lambda parameter that is the receiver, because that inference waits for the computation. So
+     * this returns a copy of the receiver type that the enclosing computation for the same
+     * invocation computed, if {@link #useFlow} is the same. The copy has the same captured type
+     * variables, as the receiver expression is evaluated once. Nothing is kept after the
+     * computation of the type of the invocation ends.
+     */
+    @Override
+    public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
+        // For an invocation for which canNeedTypeOfItself is false, no ActiveInvocation is
+        // pushed, so the innermost one, if any, is for another tree.
+        ActiveInvocation current = activeInvocations.peek();
+        if (current == null || !current.isFor(tree) || current.hasReceiver) {
+            return super.getMethodReceiverType(tree);
+        }
+        Iterator<ActiveInvocation> outer = activeInvocations.iterator();
+        outer.next(); // Skip current.
+        while (outer.hasNext()) {
+            ActiveInvocation active = outer.next();
+            if (active.isFor(tree) && active.hasReceiver && active.useFlow == useFlow) {
+                current.receiver = active.receiver;
+                current.hasReceiver = true;
+                return active.receiver == null ? null : active.receiver.deepCopy();
+            }
+        }
+        AnnotatedTypeMirror receiver = super.getMethodReceiverType(tree);
+        current.receiver = receiver == null ? null : receiver.deepCopy();
+        current.hasReceiver = true;
+        return receiver;
     }
 
     @Override
@@ -4351,9 +4564,6 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return true if a shared CFG was found to actually add to (duplicate keys also return true)
      */
     public boolean addSharedCFGForTree(Tree tree, ControlFlowGraph cfg) {
-        if (!shouldCache) {
-            return false;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
@@ -4392,9 +4602,6 @@ public abstract class GenericAnnotatedTypeFactory<
      *     not available
      */
     public @Nullable ControlFlowGraph getSharedCFGForTree(Tree tree) {
-        if (!shouldCache) {
-            return null;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;

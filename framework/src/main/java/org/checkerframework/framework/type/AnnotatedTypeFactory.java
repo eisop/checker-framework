@@ -9,7 +9,10 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -20,16 +23,16 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
-import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.util.Options;
 
 import org.checkerframework.checker.initialization.qual.UnderInitialization;
@@ -618,6 +621,24 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     private IdentityHashMap<Tree, AnnotatedTypeMirror> classAndMethodTreeCache;
 
     /**
+     * Memoizes {@link #isFlowDependentParameter(Element)} for parameters. It depends only on the
+     * source code of the current compilation unit, so it is cleared by {@link
+     * #setRoot(CompilationUnitTree)}.
+     */
+    private final IdentityHashMap<Element, Boolean> flowDependentParameters =
+            new IdentityHashMap<>();
+
+    /**
+     * The types that {@link #fromMember} computed for the declarations of parameters for which
+     * {@link #isFlowDependentParameter} holds, while {@link
+     * #canCacheFlowDependentParameterType(Element)} held for them. Such a type is valid only as
+     * long as that method holds; a factory that overrides it clears this cache with {@link
+     * #clearFlowDependentParameterTypes()} whenever it stops holding.
+     */
+    private final IdentityHashMap<Tree, AnnotatedTypeMirror> flowDependentParameterTypes =
+            new IdentityHashMap<>();
+
+    /**
      * Mapping from an expression tree to its annotated type; before defaults are applied, just what
      * the programmer wrote. The type of a flow-dependent expression (see {@link
      * #isFlowDependent(ExpressionTree)}) is only cached and used as {@link
@@ -658,7 +679,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from a member tree to its annotated type; before defaults are applied, just what the
-     * programmer wrote.
+     * programmer wrote. The declaration of a parameter for which {@link #isFlowDependentParameter}
+     * holds is not cached.
      *
      * <p>This field is intentionally not final; it should only be re-assigned by {@link
      * #setRoot(CompilationUnitTree)}.
@@ -676,7 +698,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
     /**
      * Mapping from an Element to its annotated type; before defaults are applied, just what the
-     * programmer wrote.
+     * programmer wrote. A parameter for which {@link #isFlowDependentParameter} holds is not
+     * cached.
      */
     private final Map<Element, AnnotatedTypeMirror> elementCache;
 
@@ -686,13 +709,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * AnnotatedTypeMirror)} (type annotators, qualifier-parameter defaults, and qualifier
      * defaulting). Unlike {@link #elementCache} (which holds the pre-defaults type), a hit here
      * skips the entire post-{@code fromElement} pipeline, which JFR shows is dominated by the
-     * defaulting walk. The declaration type of an element is flow-insensitive, so this is a pure
-     * function of the element for checkers where {@link #shouldCacheElementType} holds. The type of
-     * a variable declared using {@code var} is the type of its initializer as the dataflow analysis
-     * first computes it; it is removed by {@link #removeFromElementCaches} when the analysis
-     * computes it again. Null when {@code !shouldCache}. Stores frozen types, which {@link
-     * #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)} returns deep
-     * copies, since callers mutate the result.
+     * defaulting walk. The declaration type of an element is flow-insensitive, except for a
+     * parameter for which {@link #isFlowDependentParameter} holds, whose type is not cached, so
+     * this is a pure function of the element for checkers where {@link #shouldCacheElementType}
+     * holds. The type of a variable declared using {@code var} is the type of its initializer as
+     * the dataflow analysis first computes it; it is removed by {@link #removeFromElementCaches}
+     * when the analysis computes it again. Null when {@code !shouldCache}. Stores frozen types,
+     * which {@link #getFrozenAnnotatedType(Element)} returns; {@link #getAnnotatedType(Element)}
+     * returns deep copies, since callers mutate the result.
      */
     private final @Nullable Map<Element, AnnotatedTypeMirror> elementTypeCache;
 
@@ -1378,6 +1402,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         // Test for the caches rather than shouldCache: declarationFromElement uses
         // elementToTreeCache whenever it exists.
+        flowDependentParameters.clear();
+        flowDependentParameterTypes.clear();
         if (elementToTreeCache != null) {
             // Clear the caches with trees because once the compilation unit changes,
             // the trees may be modified and lose type arguments.
@@ -2346,9 +2372,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (elt == null) {
             throw new BugInCF("AnnotatedTypeFactory.getAnnotatedType: null element");
         }
-        // The declaration type is flow-insensitive, so for checkers where shouldCacheElementType()
-        // holds it is a pure function of the element; a hit skips the whole fromElement +
-        // addComputedTypeAnnotations pipeline (JFR shows it is dominated by the defaulting walk).
+        // The declaration type is flow-insensitive, except for a parameter for which
+        // isFlowDependentParameter holds, which is not cached, so for checkers where
+        // shouldCacheElementType() holds it is a pure function of the element; a hit skips the
+        // whole fromElement + addComputedTypeAnnotations pipeline (JFR shows it is dominated by
+        // the defaulting walk).
         boolean useCache = shouldCache && shouldCacheElementType();
         if (useCache) {
             AnnotatedTypeMirror cached = elementTypeCache.get(elt);
@@ -2370,7 +2398,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // processed yet, and `elementTypeCache` is never cleared between compilation units (see
         // setRoot). Reading the cache then is safe: it holds only types computed outside parsing.
         // `fromElement`'s `elementCache` applies the same guard; see `isParsingAnnotationFile`.
-        if (useCache && !isParsingAnnotationFile()) {
+        if (useCache && !isParsingAnnotationFile() && !isFlowDependentParameter(elt)) {
             // The type becomes shared once it is cached.
             type.freeze();
             elementTypeCache.put(elt, type);
@@ -2600,20 +2628,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the annotated type of the type tree {@code tree} in the header of a class, as {@link
-     * #getAnnotatedTypeFromTypeTree(Tree)} does, with the simple names in it looked up in the body
-     * of {@code scope}, the class that encloses that class. Unlike the path of {@code tree}, which
-     * is known only for a tree in the compilation unit being checked, this also works for the
-     * header of a class in another compilation unit. The result is not cached.
+     * Returns the annotated type of the type tree {@code tree} in the header of {@code clazz}, as
+     * {@link #getAnnotatedTypeFromTypeTree(Tree)} does. The simple names in it are looked up in the
+     * body of the class that encloses {@code clazz}, and it gets the defaults of {@code clazz}.
+     * Unlike the path of {@code tree}, which is known only for a tree in the compilation unit being
+     * checked, this also works for the header of a class in another compilation unit. The result is
+     * not cached.
      *
-     * @param tree a type tree in the header of a class
-     * @param scope the class that encloses that class, or null for a top-level class
+     * @param tree a type tree in the header of {@code clazz}
+     * @param clazz a class
      * @return the annotated type of {@code tree}
      */
     /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeFromHeaderTypeTree(
-            Tree tree, @Nullable TypeElement scope) {
-        AnnotatedTypeMirror type = TypeFromTree.fromTypeTree(this, tree, scope);
-        addComputedTypeAnnotations(tree, type);
+            Tree tree, TypeElement clazz) {
+        AnnotatedTypeMirror type =
+                TypeFromTree.fromTypeTree(
+                        this, tree, ElementUtils.strictEnclosingTypeElement(clazz));
+        // Do not use the overload for trees, which takes the defaults from the scope of the tree.
+        // That is known only in the compilation unit being checked, and it is not clazz for a
+        // qualified name such as Outer<String>.Inner.
+        addComputedTypeAnnotations(clazz, type);
         return type;
     }
 
@@ -2736,7 +2770,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * Returns the type of the extends or implements clause.
      *
      * <p>The primary qualifier is either an explicit annotation on {@code clause}, or it is the
-     * qualifier upper bounds for uses of the type of the clause.
+     * qualifier upper bounds for uses of the type of the clause. The type arguments, including
+     * those of enclosing types, get the defaults of the class that declares the clause, as in
+     * {@link #getAnnotatedTypeFromHeaderTypeTree}, which computes the supertypes of that class.
      *
      * @param clause tree that represents an extends or implements clause
      * @return the type of the extends or implements clause
@@ -2745,45 +2781,66 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         AnnotatedTypeMirror fromTypeTree = fromTypeTree(clause);
         AnnotationMirrorSet bound = getTypeDeclarationBounds(fromTypeTree.getUnderlyingType());
         fromTypeTree.addMissingAnnotations(bound);
-        addComputedTypeAnnotations(clause, fromTypeTree);
-        addAnonymousClassCreationAnnos(clause, fromTypeTree);
+        Tree parent = parentOfExtendsImplements(clause);
+        NewClassTree newClassTree = parent instanceof NewClassTree ? (NewClassTree) parent : null;
+        ClassTree classTree =
+                newClassTree != null ? newClassTree.getClassBody() : (ClassTree) parent;
+        TypeElement classElement = TreeUtils.elementFromDeclaration(classTree);
+        if (newClassTree != null
+                && fromTypeTree.getKind() == TypeKind.DECLARED
+                && ((AnnotatedDeclaredType) fromTypeTree).getEnclosingType() != null) {
+            // In outer.new Inner() {}, the enclosing type is that of outer.
+            // It is not written in the clause, so it does not get defaults.
+            AnnotatedDeclaredType superclass =
+                    getAnnotatedType(classElement).directSupertypes().get(0);
+            ((AnnotatedDeclaredType) fromTypeTree).setEnclosingType(superclass.getEnclosingType());
+        }
+        // Do not use the overload for trees; see getAnnotatedTypeFromHeaderTypeTree.
+        addComputedTypeAnnotations(classElement, fromTypeTree);
+        if (newClassTree != null) {
+            // An anonymous class's supertype is annotated by its creation expression, as in `new
+            // @HERE Class() {}`. Do this after the defaulting, which would otherwise overwrite the
+            // written annotation.
+            for (AnnotationMirror anno : getExplicitNewClassAnnos(newClassTree)) {
+                // The clause can have several annotations in one hierarchy. That is an error, which
+                // is reported for the creation expression. Keep only one of them here.
+                while (fromTypeTree.removeAnnotationInHierarchy(anno)) {}
+                fromTypeTree.addAnnotation(anno);
+            }
+        }
         return fromTypeTree;
     }
 
     /**
-     * If {@code clause} is the extends or implements clause of an anonymous class, adds the
-     * annotations written on the creation expression to {@code type}.
+     * Returns the class instance creation that {@code clause} belongs to if it is the extends or
+     * implements clause of an anonymous class, and the class that declares it otherwise.
      *
-     * <p>An anonymous class's supertype is annotated by its creation expression, as in {@code
-     * new @HERE Class() {}}. javac attaches that annotation to the anonymous class declaration's
-     * modifiers in Java 11 and lower, and to the clause itself in Java 12 and later; {@link
+     * <p>In javac's AST, the clause of an anonymous class is shared with {@code
+     * NewClassTree.clazz}. Depending on traversal or cache order, the parent of the clause in its
+     * path may be the {@code NewClassTree} directly or the anonymous {@code ClassTree}, whose
+     * parent is the {@code NewClassTree}.
+     *
+     * <p>javac attaches an annotation in {@code new @HERE Class() {}} to the modifiers of the
+     * anonymous class in Java 11 and lower, and to the clause itself in Java 12 and later; {@link
      * #getExplicitNewClassAnnos} reconciles the two.
      *
-     * <p>Call this after {@link #addComputedTypeAnnotations}, whose defaulting would otherwise
-     * overwrite the written annotation.
-     *
-     * @param clause an extends or implements clause
-     * @param type the type of {@code clause}, side-effected by this method
+     * @param clause an extends or implements clause in the current compilation unit
+     * @return a {@code NewClassTree} for an anonymous class, or a {@code ClassTree}
      */
-    private void addAnonymousClassCreationAnnos(Tree clause, AnnotatedTypeMirror type) {
+    private Tree parentOfExtendsImplements(Tree clause) {
         TreePath path = getPath(clause);
         TreePath parentPath = path == null ? null : path.getParentPath();
-        Tree parent = parentPath == null ? null : parentPath.getLeaf();
-        // In javac's AST, an anonymous class's extends/implements clause is shared with
-        // NewClassTree.clazz. Depending on traversal or cache order, the clause's parent in the
-        // TreePath may be the NewClassTree directly or the anonymous ClassTree (with the
-        // NewClassTree as its parent).
-        NewClassTree newClassTree = null;
-        if (parent instanceof NewClassTree) {
-            newClassTree = (NewClassTree) parent;
-        } else if (parent instanceof ClassTree
-                && parentPath.getParentPath() != null
-                && parentPath.getParentPath().getLeaf() instanceof NewClassTree) {
-            newClassTree = (NewClassTree) parentPath.getParentPath().getLeaf();
+        if (parentPath == null) {
+            throw new BugInCF("No class for extends or implements clause %s", clause);
         }
-        if (newClassTree != null) {
-            type.replaceAnnotations(getExplicitNewClassAnnos(newClassTree));
+        Tree parent = parentPath.getLeaf();
+        if (parent instanceof ClassTree && parentPath.getParentPath() != null) {
+            Tree grandparent = parentPath.getParentPath().getLeaf();
+            if (grandparent instanceof NewClassTree) {
+                return grandparent;
+            }
         }
+        return parent;
     }
 
     // **********************************************************************
@@ -2874,7 +2931,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
         // Caching is disabled if annotation files are being parsed, because calls to this
         // method before the annotation files are fully read can return incorrect results.
-        if (shouldCache && !isParsingAnnotationFile()) {
+        if (shouldCache && !isParsingAnnotationFile() && !isFlowDependentParameter(elt)) {
             elementCache.put(elt, frozenDeepCopy(type));
         }
         return type;
@@ -2992,8 +3049,28 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     "AnnotatedTypeFactory.fromMember: not a method or variable declaration: "
                             + tree);
         }
-        if (shouldCache) {
-            AnnotatedTypeMirror cached = fromMemberTreeCache.get(tree);
+        // The declaration type of a parameter for which isFlowDependentParameter holds can depend
+        // on the dataflow store. It is never cached in fromMemberTreeCache, only in
+        // flowDependentParameterTypes while it cannot change.
+        Element flowDependentParameter = null;
+        if (tree instanceof VariableTree) {
+            Element elt = TreeUtils.elementFromDeclaration((VariableTree) tree);
+            if (isFlowDependentParameter(elt)) {
+                flowDependentParameter = elt;
+            }
+        }
+        IdentityHashMap<Tree, AnnotatedTypeMirror> cache;
+        if (!shouldCache) {
+            cache = null;
+        } else if (flowDependentParameter == null) {
+            cache = fromMemberTreeCache;
+        } else if (canCacheFlowDependentParameterType(flowDependentParameter)) {
+            cache = flowDependentParameterTypes;
+        } else {
+            cache = null;
+        }
+        if (cache != null) {
+            AnnotatedTypeMirror cached = cache.get(tree);
             if (cached != null) {
                 return cached.deepCopy();
             }
@@ -3015,8 +3092,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             }
         }
 
-        if (shouldCache) {
-            fromMemberTreeCache.put(tree, frozenDeepCopy(result));
+        // While type argument inference is running, the type of a lambda parameter can come from
+        // the partial result of the inference of the enclosing invocation, so it is not cached in
+        // flowDependentParameterTypes. Reading it there is fine: a type computed outside inference
+        // is the complete one, as for the cached types of flow-dependent expressions.
+        if (cache != null
+                && (flowDependentParameter == null
+                        || !(isInferring() || isInferringStandalone()))) {
+            cache.put(tree, frozenDeepCopy(result));
         }
 
         return result;
@@ -3128,22 +3211,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * annotated types of its subexpressions or from type argument inference, which both depend on
      * the dataflow store and on whether type argument inference is running.
      *
-     * <p>Identifiers, including {@code this} and {@code super}, and {@code C.this} are not
-     * flow-dependent: their types are cached on the first query and reused in every later phase. A
-     * factory's {@link #getSelfType} may still read the dataflow store, as the Initialization
-     * Checker's does to choose the type frame of {@code this}. The type it then caches is the one
-     * computed from the store before the tree's node when the transfer function of that node first
-     * queried it during the analysis of its CFG. A later query, with the cache or with {@code
-     * -AatfDoNotCache}, reads the store before that node as well, whether it comes from the
-     * finished analysis or from a re-run of the node's block ({@code
-     * AbstractAnalysis#getStoreBefore(Tree, Map)}).
+     * <p>An identifier that refers to a parameter whose declared type depends on the store (see
+     * {@link #isFlowDependentParameter}) is flow-dependent. Other identifiers, including {@code
+     * this} and {@code super}, and {@code C.this} are not flow-dependent: their types are cached on
+     * the first query and reused in every later phase. A factory's {@link #getSelfType} may still
+     * read the dataflow store, as the Initialization Checker's does to choose the type frame of
+     * {@code this}. The type it then caches is the one computed from the store before the tree's
+     * node when the transfer function of that node first queried it during the analysis of its CFG.
+     * A later query, with the cache or with {@code -AatfDoNotCache}, reads the store before that
+     * node as well, whether it comes from the finished analysis or from a re-run of the node's
+     * block ({@code AbstractAnalysis#getStoreBefore(Tree, Map)}).
      *
      * @param tree an expression tree without enclosing parentheses
      * @return true if the type of {@code tree} that {@link #fromExpression} computes can depend on
      *     the dataflow store
      */
-    private static boolean isFlowDependent(ExpressionTree tree) {
+    private boolean isFlowDependent(ExpressionTree tree) {
         switch (tree.getKind()) {
+            case IDENTIFIER:
+                // The declared type of some lambda parameters depends on the store.
+                Element param = TreeUtils.elementFromUse((IdentifierTree) tree);
+                return param != null && isFlowDependentParameter(param);
             case METHOD_INVOCATION:
             case NEW_CLASS:
             case CONDITIONAL_EXPRESSION:
@@ -3185,6 +3273,103 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         if (elementTypeCache != null) {
             elementTypeCache.remove(elt);
         }
+    }
+
+    /**
+     * Returns true if the declaration type of {@code param}, a parameter for which {@link
+     * #isFlowDependentParameter} holds, cannot change as long as this method returns true for it,
+     * so that it can be computed once and reused in the meantime. This implementation, which
+     * performs no dataflow analysis, returns true.
+     *
+     * @param param a parameter for which {@link #isFlowDependentParameter} holds
+     * @return true if the declaration type of {@code param} can be cached for now
+     */
+    protected boolean canCacheFlowDependentParameterType(Element param) {
+        return true;
+    }
+
+    /**
+     * Removes the cached declaration types of the parameters for which {@link
+     * #isFlowDependentParameter} holds. See {@link #canCacheFlowDependentParameterType(Element)}.
+     */
+    /*package-private*/ void clearFlowDependentParameterTypes() {
+        flowDependentParameterTypes.clear();
+    }
+
+    /**
+     * Returns true if {@code elt} is a parameter whose declared type can depend on the dataflow
+     * store: a parameter of an implicitly typed lambda that is in a loop or a {@code finally} block
+     * of the method or initializer that contains it, possibly in another lambda. The type of such a
+     * parameter is inferred from the invocation or assignment that encloses the lambda, whose type
+     * can depend on the refined types of its subexpressions. The dataflow analysis computes those
+     * types more than once: in each pass over a loop, and in each copy of a {@code finally} block,
+     * one for each way of leaving the {@code try} statement. Its types are therefore not cached as
+     * declared types, and an identifier that refers to it is {@linkplain #isFlowDependent
+     * flow-dependent}.
+     *
+     * <p>Outside loops and {@code finally} blocks, the enclosing expression is typed once in each
+     * analysis of the method. When the result type of a lambda changes, the method is analyzed
+     * again, and {@link GenericAnnotatedTypeFactory} removes the cached types of the parameters of
+     * its lambdas, so they are computed again from the new results.
+     *
+     * @param elt an element
+     * @return true if {@code elt} is a parameter whose declared type can depend on the dataflow
+     *     store
+     */
+    private boolean isFlowDependentParameter(Element elt) {
+        if (elt.getKind() != ElementKind.PARAMETER) {
+            return false;
+        }
+        Boolean result = flowDependentParameters.get(elt);
+        if (result == null) {
+            result = computeIsFlowDependentParameter(elt);
+            flowDependentParameters.put(elt, result);
+        }
+        return result;
+    }
+
+    /**
+     * Computes {@link #isFlowDependentParameter} for a parameter.
+     *
+     * @param param a parameter
+     * @return true if {@code param} is a parameter whose declared type can depend on the dataflow
+     *     store
+     */
+    private boolean computeIsFlowDependentParameter(Element param) {
+        Tree decl = declarationFromElement(param);
+        if (decl == null) {
+            // A parameter that is not declared in source code is not a lambda parameter.
+            return false;
+        }
+        TreePath path = getPath(decl);
+        if (path == null || path.getParentPath() == null) {
+            // The declaration is not in the current compilation unit, so it is not analyzed.
+            return false;
+        }
+        Tree lambda = path.getParentPath().getLeaf();
+        if (!(lambda instanceof LambdaExpressionTree)
+                || !TreeUtils.isImplicitlyTypedLambda(lambda)) {
+            return false;
+        }
+        Tree child = lambda;
+        for (TreePath p = path.getParentPath().getParentPath(); p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean isFinallyBlock =
+                    leaf instanceof TryTree && ((TryTree) leaf).getFinallyBlock() == child;
+            if (leaf instanceof WhileLoopTree
+                    || leaf instanceof DoWhileLoopTree
+                    || leaf instanceof ForLoopTree
+                    || leaf instanceof EnhancedForLoopTree
+                    || isFinallyBlock) {
+                return true;
+            }
+            if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
+                return false;
+            }
+            child = leaf;
+        }
+        return false;
     }
 
     /**
@@ -3281,7 +3466,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * #addComputedTypeAnnotations(Tree, AnnotatedTypeMirror)}.
      *
      * @param elt an element
-     * @param type the type obtained from {@code elt}
+     * @param type the type obtained from {@code elt}, or, if {@code elt} is a class, a supertype
+     *     that is written in its extends or implements clause; then {@code elt} determines the
+     *     defaults, but is not the element of {@code type}
      */
     protected void addComputedTypeAnnotations(Element elt, AnnotatedTypeMirror type) {
         // Pass.
@@ -4045,7 +4232,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     public final @Nullable AnnotatedTypeMirror getReceiverType(ExpressionTree expression) {
         AnnotatedTypeMirror receiverType;
-        ExpressionTree receiver = TreeUtils.getReceiverTree(expression);
+        ExpressionTree receiver =
+                expression instanceof NewClassTree
+                        ? TreeUtils.getEnclosingExpression((NewClassTree) expression)
+                        : TreeUtils.getReceiverTree(expression);
         if (receiver != null) {
             receiverType = getAnnotatedType(receiver);
         } else {
@@ -4058,30 +4248,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             } else {
                 receiverType = null;
             }
-        }
-        // In Java versions below 11, consider the following code:
-        // class Outer {
-        //   class Inner{}
-        // }
-        // class Top {
-        //   void test(Outer outer) {
-        //     outer.new Inner(){};
-        //   }
-        // }
-        // the receiverType of outer.new Inner(){} is Top instead of Outer,
-        // because Java below 11 organizes newClassTree of an anonymous class in a different
-        // way: there is a synthetic argument representing the enclosing expression type.
-        // In such case, use the synthetic argument as its receiver type.
-        if ((expression instanceof NewClassTree)
-                && TreeUtils.hasSyntheticArgument((NewClassTree) expression)) {
-            ExpressionTree syntheticArg = ((NewClassTree) expression).getArguments().get(0);
-            // javac wraps the enclosing expression in a synthetic null check `<*nullchk*>outer`.
-            // The type of that tree is the defaulted Java type, which loses the annotations of
-            // the enclosing expression's type, such as those on its type arguments.
-            if (((JCTree) syntheticArg).hasTag(JCTree.Tag.NULLCHK)) {
-                syntheticArg = ((UnaryTree) syntheticArg).getExpression();
-            }
-            receiverType = getAnnotatedType(syntheticArg);
         }
         return receiverType;
     }
@@ -4390,7 +4556,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @param methodElt a method
      * @return true if the method's declared type uses a polymorphic qualifier
      */
-    private boolean methodDeclaresPolymorphicQualifier(ExecutableElement methodElt) {
+    /*package-private*/ boolean methodDeclaresPolymorphicQualifier(ExecutableElement methodElt) {
         Boolean cached = methodDeclaresPolyCache.get(methodElt);
         if (cached != null) {
             return cached;
