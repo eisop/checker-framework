@@ -1,7 +1,7 @@
 // @below-java21-jdk-skip-test
 
-// Test case for EISOP issue #3053:
-// https://github.com/eisop/checker-framework/issues/3053
+// The variable of a record pattern whose component type is the capture of `? extends U` has the
+// type `U`, not `@Nullable U`.
 
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;

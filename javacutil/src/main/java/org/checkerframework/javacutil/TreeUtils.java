@@ -906,6 +906,27 @@ public final class TreeUtils {
     }
 
     /**
+     * Returns the enclosing expression that is written in {@code tree}: {@code o} for {@code o.new
+     * Inner()}. Unlike {@link NewClassTree#getEnclosingExpression()}, this also finds the enclosing
+     * expression that javac before Java 11 turns into a synthetic argument.
+     *
+     * @param tree a new class tree
+     * @return the enclosing expression without parentheses, or null if there is none
+     * @see #hasSyntheticArgument(NewClassTree)
+     */
+    public static @Nullable ExpressionTree getEnclosingExpression(NewClassTree tree) {
+        ExpressionTree enclosing = tree.getEnclosingExpression();
+        if (hasSyntheticArgument(tree)) {
+            enclosing = tree.getArguments().get(0);
+            // javac wraps the enclosing expression in a synthetic null check `<*nullchk*>outer`.
+            if (((JCTree) enclosing).hasTag(JCTree.Tag.NULLCHK)) {
+                enclosing = ((UnaryTree) enclosing).getExpression();
+            }
+        }
+        return enclosing == null ? null : withoutParens(enclosing);
+    }
+
+    /**
      * Returns the name of the invoked method.
      *
      * @param tree the method invocation

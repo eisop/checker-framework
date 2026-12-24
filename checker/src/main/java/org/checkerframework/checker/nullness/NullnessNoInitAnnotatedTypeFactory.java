@@ -793,17 +793,16 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
                 return;
             }
-            AnnotationMirror componentAnno = componentType.getAnnotationInHierarchy(NULLABLE);
-            if (componentAnno == null && type.getKind() == TypeKind.TYPEVAR) {
-                // The component is a type variable without a primary annotation, as a captured
-                // type variable whose upper bound is the type of the variable.  Its value is a
-                // value of that type, as for an assignment.
+            if (type.getKind() == TypeKind.TYPEVAR
+                    && !componentType.hasAnnotationInHierarchy(NULLABLE)) {
+                // The component is a type variable without a primary annotation, as a captured type
+                // variable whose upper bound is the type of the variable.  Its value is a value of
+                // that type, as for an assignment.
                 type.removeAnnotationInHierarchy(NULLABLE);
                 return;
             }
-            if (componentAnno == null) {
-                componentAnno = componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-            }
+            AnnotationMirror componentAnno =
+                    componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
             if (componentAnno != null) {
                 type.replaceAnnotation(componentAnno);
             }

@@ -345,10 +345,15 @@ public abstract class GenericAnnotatedTypeFactory<
      * any checker for which getParentChecker() returns non-null). This map is also unused (and
      * therefore null) for a checker with no subcheckers with which it can share CFGs.
      *
+     * <p>This is not a cache, so it is used even if {@link #shouldCache} is false. A checker can
+     * use the results of a subchecker by looking them up by the blocks of its own CFG, as the
+     * Resource Leak Checker does for the Must Call Checker. That works only if both use the same
+     * CFG.
+     *
      * <p>The initial capacity of the map is set by {@link #getCacheSize()}.
      *
-     * <p>This field is intentionally not final; it should only be re-assigned by {@link
-     * #setRoot(CompilationUnitTree)}.
+     * <p>This field is intentionally not final; it is only assigned by {@link
+     * #addSharedCFGForTree(Tree, ControlFlowGraph)}, when the first CFG is added.
      */
     protected @MonotonicNonNull IdentityHashMap<Tree, ControlFlowGraph> subcheckerSharedCFG;
 
@@ -529,27 +534,27 @@ public abstract class GenericAnnotatedTypeFactory<
             this.flowResultAnalysisCaches.clear();
             this.initializerCache.clear();
             this.defaultQualifierForUseTypeAnnotator.clearCache();
+        }
 
-            if (this.checker.getParentChecker() == null) {
-                // This is an ultimate parent checker, so after it runs the shared CFG it is using
-                // will no longer be needed, and can be cleared.
-                this.shouldClearSubcheckerSharedCFGs = true;
-                if (this.checker.getSubcheckers().isEmpty()) {
-                    // If this checker has no subcheckers, then any maps that are currently
-                    // being maintained should be cleared right away.
-                    clearSharedCFG(this);
-                }
-            } else {
-                GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
-                        this.checker.getUltimateParentChecker().getTypeFactory();
-                clearSharedCFG(ultimateParentATF);
+        // The shared CFGs are not a cache; see subcheckerSharedCFG.
+        if (this.checker.getParentChecker() == null) {
+            // This is an ultimate parent checker, so after it runs the shared CFG it is using
+            // will no longer be needed, and can be cleared.
+            this.shouldClearSubcheckerSharedCFGs = true;
+            if (this.checker.getSubcheckers().isEmpty()) {
+                // If this checker has no subcheckers, then any maps that are currently
+                // being maintained should be cleared right away.
+                clearSharedCFG(this);
             }
+        } else {
+            GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
+                    this.checker.getUltimateParentChecker().getTypeFactory();
+            clearSharedCFG(ultimateParentATF);
         }
     }
 
     /**
-     * Clears the caches associated with the shared CFG for the given type factory, if it is safe to
-     * do so.
+     * Clears the shared control flow graphs for the given type factory, if it is safe to do so.
      *
      * @param factory a type factory
      */
@@ -558,7 +563,7 @@ public abstract class GenericAnnotatedTypeFactory<
             // This is the first subchecker running in a group that share CFGs, so it must clear its
             // ultimate parent's shared CFG before adding a new shared CFG.
             factory.shouldClearSubcheckerSharedCFGs = false;
-            // Unlike the per-CU caches above, do not re-instantiate here: the map must stay null
+            // Unlike the per-CU maps in setRoot, do not re-instantiate here: the map must stay null
             // for a factory that never shares CFGs (see the field's invariant), and when it is
             // used it is lazily created pre-sized to getCacheSize() by addSharedCFGForTree.
             // Reallocating with a default-capacity map would break both properties.
@@ -2818,7 +2823,7 @@ public abstract class GenericAnnotatedTypeFactory<
             if (varTree.getInitializer() == child
                     && TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
                     && !varTypes.containsKey(varTree)) {
-                recordVarType(varTree, type.deepCopy());
+                recordVarType(varTree, TypeFromMemberVisitor.varTypeFromSourceType(type, this));
             }
         } else if (parent instanceof EnhancedForLoopTree) {
             EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
@@ -2974,11 +2979,9 @@ public abstract class GenericAnnotatedTypeFactory<
         if (recordedType == null) {
             return false;
         }
-        AnnotatedTypeMirror type =
-                varTree.getInitializer() != null
-                        ? sourceType
-                        : TypeFromMemberVisitor.varTypeFromSourceType(sourceType, this);
-        return type != null && sameAnnotationsComparer.visit(recordedType, type, null);
+        // The comparison only reads the types, so it does not need an independent copy.
+        AnnotatedTypeMirror type = TypeFromMemberVisitor.upperBoundOfCaptures(sourceType, this);
+        return sameAnnotationsComparer.visit(recordedType, type, null);
     }
 
     /** Compares the annotations of two types, including those of enclosing types. */
@@ -3475,7 +3478,8 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Cache used exclusively during stub parsing to memoize the primary defaults of parameter-less
-     * declared types (like {@code java.lang.Object}).
+     * declared types (like {@code java.lang.Object}). It does not contain the supertypes of a
+     * class, which get their defaults in the scope of the class.
      *
      * <p>Standard factory caches are disabled during parsing to prevent caching partially loaded
      * stub annotations. This targeted cache bridges the performance gap by preventing heavy
@@ -3497,7 +3501,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * Void)}.
      *
      * @param elt an element
-     * @param type the type obtained from {@code elt}
+     * @param type the type obtained from {@code elt}, or, if {@code elt} is a class, a supertype
+     *     that is written in its extends or implements clause; then {@code elt} determines the
+     *     defaults, but is not the element of {@code type}
      */
     @Override
     public void addComputedTypeAnnotations(Element elt, AnnotatedTypeMirror type) {
@@ -3505,7 +3511,12 @@ public abstract class GenericAnnotatedTypeFactory<
 
         if (isParsingAnnotationFile() && elt != null && type.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType adt = (AnnotatedDeclaredType) type;
-            if (adt.getTypeArguments().isEmpty()) {
+            // For the supertypes of a class, elt is that class, whose own type can have other
+            // defaults.
+            boolean isSupertype =
+                    ElementUtils.isTypeElement(elt)
+                            && !elt.equals(adt.getUnderlyingType().asElement());
+            if (!isSupertype && adt.getTypeArguments().isEmpty()) {
                 AnnotationMirrorSet cached = parsePhasePrimaryDefaultsCache.get(elt);
                 if (cached != null) {
                     type.addMissingAnnotations(cached);
@@ -4553,9 +4564,6 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return true if a shared CFG was found to actually add to (duplicate keys also return true)
      */
     public boolean addSharedCFGForTree(Tree tree, ControlFlowGraph cfg) {
-        if (!shouldCache) {
-            return false;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
@@ -4594,9 +4602,6 @@ public abstract class GenericAnnotatedTypeFactory<
      *     not available
      */
     public @Nullable ControlFlowGraph getSharedCFGForTree(Tree tree) {
-        if (!shouldCache) {
-            return null;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
