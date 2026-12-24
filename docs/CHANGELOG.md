@@ -876,8 +876,9 @@ declared using `var`, as it does for a variable with an explicit type.
 
 The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
 l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
-An assignment to the variable is checked against that bound: unsafe assignments such as `x = o` for
-a `List<@Nullable String> o` were missed, and safe ones to an array of a capture were rejected.
+An assignment to the variable is checked against that bound.  Previously, unsafe assignments such as
+`x = o` for a `List<@Nullable String> o` were accepted, and safe assignments to a variable whose
+initializer is an array of a captured type were rejected.
 
 ### Implementation details
 

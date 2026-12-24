@@ -21,6 +21,26 @@ public class EisopIssue3038 {
         x = o;
     }
 
+    void conditional(
+            boolean b, List<? extends List<String>> l, List<String> p, List<@Nullable String> o) {
+        var x = b ? l.get(0) : p;
+        x = p;
+        // :: error: (assignment.type.incompatible)
+        x = o;
+    }
+
+    <T> void typeVariableBound(List<? extends T> l, T t) {
+        var x = l.get(0);
+        x = t;
+        T y = x;
+    }
+
+    void superWildcard(List<? super String> l) {
+        var x = l.get(0);
+        x = new Object();
+        x.toString();
+    }
+
     void nullableBound(List<? extends @Nullable String> l) {
         var x = l.get(0);
         // :: error: (dereference.of.nullable)
