@@ -3,6 +3,7 @@
 // The variable of a record pattern whose component type is the capture of `? extends U` has the
 // type `U`, not `@Nullable U`.
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -12,6 +13,8 @@ class EisopIssue3053 {
     record L<T extends @Nullable Object>(T v) implements S<T> {}
 
     record LNull<T extends @Nullable Object>(@Nullable T v) {}
+
+    record LMonotonic<T extends @Nullable Object>(@MonotonicNonNull T v) {}
 
     record Box<T extends @Nullable Object>(L<T> l) {}
 
@@ -135,6 +138,14 @@ class EisopIssue3053 {
 
     static <U extends @Nullable Object> U explicitNullableComponent(LNull<? extends U> l) {
         if (l instanceof LNull(var v)) {
+            // :: error: (return.type.incompatible)
+            return v;
+        }
+        throw new AssertionError();
+    }
+
+    static <U extends @Nullable Object> U monotonicComponent(LMonotonic<? extends U> l) {
+        if (l instanceof LMonotonic(var v)) {
             // :: error: (return.type.incompatible)
             return v;
         }

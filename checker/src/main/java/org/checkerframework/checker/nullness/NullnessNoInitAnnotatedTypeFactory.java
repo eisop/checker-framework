@@ -822,6 +822,9 @@ public class NullnessNoInitAnnotatedTypeFactory
          * of {@code componentType} is a value of the type variable, whereas the effective
          * annotation of {@code componentType} is that of the bound of the type variable.
          *
+         * <p>This is not a subtype test, because the bounds of the type of a pattern variable are
+         * not annotated yet when this method is called.
+         *
          * @param componentType the type of a record component
          * @param typeVarTM the underlying type variable of a pattern variable
          * @return true if {@code componentType} is, or is bounded by, an unannotated use of {@code
