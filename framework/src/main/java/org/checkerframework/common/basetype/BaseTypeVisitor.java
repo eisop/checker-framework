@@ -2099,10 +2099,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     tree, tree.getInitializer(), "enum.declaration.type.incompatible");
         } else if (tree.getInitializer() != null) {
             if (TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
-                // The type of a variable declared using `var` is the type of the initializer as
-                // first computed (see GenericAnnotatedTypeFactory#getVarType), which can differ
-                // from the type of the initializer when the analysis has finished. The programmer
-                // did not write that type, so it is not validated.
+                // The type of a variable declared using `var` is computed from the type of the
+                // initializer as first computed (see GenericAnnotatedTypeFactory#getVarType), which
+                // can differ from the type of the initializer when the analysis has finished. The
+                // programmer did not write that type, so it is not validated.
                 ExpressionTree initializer = tree.getInitializer();
                 Tree oldValueOfVarType = valueOfVarType;
                 if (atypeFactory.isVarTypeOf(tree, atypeFactory.getAnnotatedType(initializer))) {

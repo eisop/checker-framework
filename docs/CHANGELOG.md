@@ -874,6 +874,12 @@ control flow graphs when caching was disabled.
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
 
+The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
+l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
+An assignment to the variable is checked against that bound.  Previously, unsafe assignments such as
+`x = o` for a `List<@Nullable String> o` were accepted, and safe assignments to a variable whose
+initializer is an array of a captured type were rejected.
+
 A pattern variable with an explicit type in a record pattern, such as `List<String> l` in
 `Box(List<String> l)`, is checked against the type of the record component if the pattern matches
 every value of the component.  Previously, a mismatch in the type arguments, as for a component of
@@ -1136,6 +1142,7 @@ eisop#3023
 eisop#3024
 eisop#3025
 eisop#3026
+eisop#3038
 eisop#3039
 eisop#3040
 

@@ -247,8 +247,8 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
             checker.reportError(tree, "unique.location.forbidden");
         } else if (varType.getKind() == TypeKind.ARRAY) {
             // Check the annotated type rather than the type tree: the tree of a `var` variable is
-            // javac's type of the variable, which differs from its annotated type, the type of the
-            // initializer, if that is a captured type variable.
+            // javac's type of the variable, which differs from its annotated type if that has
+            // captured type variables as type arguments.
             AnnotatedArrayType arrayType = (AnnotatedArrayType) varType;
             if (arrayType.getComponentType().hasAnnotation(Unique.class)) {
                 checker.reportError(tree, "unique.location.forbidden");
