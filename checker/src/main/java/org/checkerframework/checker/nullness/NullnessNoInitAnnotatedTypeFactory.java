@@ -80,6 +80,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 
 /** The annotated type factory for the nullness type-system. */
 public class NullnessNoInitAnnotatedTypeFactory
@@ -793,11 +794,7 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
                 return;
             }
-            if (type.getKind() == TypeKind.TYPEVAR
-                    && !componentType.hasAnnotationInHierarchy(NULLABLE)) {
-                // The component is a type variable without a primary annotation, as a captured type
-                // variable whose upper bound is the type of the variable.  Its value is a value of
-                // that type, as for an assignment.
+            if (isBoundedByUnannotatedUse(componentType, type)) {
                 type.removeAnnotationInHierarchy(NULLABLE);
                 return;
             }
@@ -806,6 +803,36 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (componentAnno != null) {
                 type.replaceAnnotation(componentAnno);
             }
+        }
+
+        /**
+         * Returns true if {@code typeVar} is a type variable and {@code componentType} is an
+         * unannotated use of it, or is a type variable, such as a captured type variable, with such
+         * an upper bound. Then a value of {@code componentType} is a value of the type variable,
+         * whereas the effective annotation of {@code componentType} is that of the bound of the
+         * type variable.
+         *
+         * @param componentType the type of a record component
+         * @param typeVar the type of a pattern variable
+         * @return true if {@code componentType} is, or is bounded by, an unannotated use of the
+         *     type variable {@code typeVar}
+         */
+        private boolean isBoundedByUnannotatedUse(
+                AnnotatedTypeMirror componentType, AnnotatedTypeMirror typeVar) {
+            if (typeVar.getKind() != TypeKind.TYPEVAR) {
+                return false;
+            }
+            TypeVariable typeVarTM = (TypeVariable) typeVar.getUnderlyingType();
+            AnnotatedTypeMirror bound = componentType;
+            while (bound.getKind() == TypeKind.TYPEVAR
+                    && !bound.hasAnnotationInHierarchy(NULLABLE)) {
+                AnnotatedTypeVariable boundVar = (AnnotatedTypeVariable) bound;
+                if (TypesUtils.areSame(boundVar.getUnderlyingType(), typeVarTM)) {
+                    return true;
+                }
+                bound = boundVar.getUpperBound();
+            }
+            return false;
         }
 
         @Override

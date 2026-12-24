@@ -89,4 +89,22 @@ class EisopIssue3053 {
         }
         throw new AssertionError();
     }
+
+    // `@Nullable U` is not a subtype of `U`, so the variable has the type `@Nullable U`.
+    static <U extends Object> void nullableBound(S<? extends @Nullable U> s) {
+        if (s instanceof L(var v) && v != null) {
+            v.toString();
+        }
+        if (s instanceof L(var v)) {
+            // :: error: (dereference.of.nullable)
+            v.toString();
+        }
+    }
+
+    static <T extends @Nullable Object> T sameVariable(L<T> l) {
+        if (l instanceof L<T>(T t)) {
+            return t;
+        }
+        throw new AssertionError();
+    }
 }
