@@ -860,6 +860,11 @@ ignored, and such a precondition is reported as not satisfied. The same holds fo
 annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
 enclosing instance is `o`.
 
+`Outer.this` in a dependent type annotation on a field of an inner class that extends its outer
+class denotes the enclosing instance of the receiver of a field access, not the receiver. For a
+field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
+`i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
+
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.

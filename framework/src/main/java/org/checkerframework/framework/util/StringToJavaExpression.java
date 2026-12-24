@@ -274,7 +274,8 @@ public interface StringToJavaExpression {
         VariableElement fieldEle = TreeUtils.variableElementFromUse(fieldAccess);
         JavaExpression receiver = JavaExpression.fromTree(fieldAccess.getExpression());
         JavaExpression javaExpr = StringToJavaExpression.atFieldDecl(expression, fieldEle, checker);
-        return javaExpr.atFieldAccess(receiver);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                javaExpr, receiver, null, ElementUtils.enclosingTypeElement(fieldEle));
     }
 
     /**
