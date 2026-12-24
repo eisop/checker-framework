@@ -1173,6 +1173,8 @@ eisop#3039
 eisop#3040
 eisop#3042
 eisop#3045
+eisop#3097
+eisop#3098
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
