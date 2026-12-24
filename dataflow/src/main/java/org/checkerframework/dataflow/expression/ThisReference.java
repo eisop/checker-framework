@@ -8,10 +8,14 @@ import org.checkerframework.javacutil.TypesUtils;
 
 import java.util.Objects;
 
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 /** A use of {@code this}. */
 public class ThisReference extends JavaExpression {
+    /** The class whose {@code this} this is, or null if the type is not a declared type. */
+    private final @Nullable TypeElement thisClass;
+
     /**
      * Create a new ThisReference.
      *
@@ -19,6 +23,16 @@ public class ThisReference extends JavaExpression {
      */
     public ThisReference(TypeMirror type) {
         super(type);
+        this.thisClass = TypesUtils.getTypeElement(type);
+    }
+
+    /**
+     * Returns the class whose {@code this} this is.
+     *
+     * @return the class whose {@code this} this is, or null if the type is not a declared type
+     */
+    @Nullable TypeElement getThisClass() {
+        return thisClass;
     }
 
     // `this` and `Outer.this` denote different objects, so two ThisReferences are equal only if
@@ -28,26 +42,15 @@ public class ThisReference extends JavaExpression {
         if (this == obj) {
             return true;
         }
-        return obj instanceof ThisReference && isSameClass((ThisReference) obj);
+        return obj instanceof ThisReference
+                && Objects.equals(thisClass, ((ThisReference) obj).thisClass);
     }
 
-    /**
-     * Returns true if {@code other} is the {@code this} of the same class as this.
-     *
-     * @param other a {@code this} reference
-     * @return true if {@code other} is the {@code this} of the same class as this
-     */
-    private boolean isSameClass(ThisReference other) {
-        return Objects.equals(
-                TypesUtils.getTypeElement(type), TypesUtils.getTypeElement(other.type));
-    }
-
+    // The hash code of the class, which is also that of a SuperReference used in it: FieldAccess
+    // and MethodCall can treat that `super` as equal to this `this`.
     @Override
     public int hashCode() {
-        // FieldAccess#equals treats accesses of a field through any `this` or `super` as equal,
-        // and FieldAccess#hashCode uses the hash code of the receiver, so every `this` and
-        // `super` must have the same hash code.
-        return 0;
+        return Objects.hashCode(thisClass);
     }
 
     @Override
@@ -88,7 +91,7 @@ public class ThisReference extends JavaExpression {
 
     @Override
     public boolean syntacticEquals(JavaExpression je) {
-        return je instanceof ThisReference && isSameClass((ThisReference) je);
+        return equals(je);
     }
 
     @Override

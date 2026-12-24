@@ -59,6 +59,12 @@
       "enabled": false
     },
     {
+      "description": "Stay on JGit 7: JGit 8 requires Java 25, and buildSrc, which uses JGit, is compiled by the JVM that runs Gradle, which is JDK 21 in CI.",
+      "matchPackageNames": ["/^org\\.eclipse\\.jgit:/"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Never update com.google.errorprone:javac; Renovate proposes 9-dev-r4023-3 as an update to our pinned 9+181-r4173-1, but that is not a version we want.",
       "matchPackageNames": ["com.google.errorprone:javac"],
       "enabled": false

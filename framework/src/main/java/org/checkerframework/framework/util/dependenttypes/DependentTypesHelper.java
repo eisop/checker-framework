@@ -20,6 +20,7 @@ import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionConverter;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
+import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
@@ -31,7 +32,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
-import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -59,6 +59,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -127,9 +129,29 @@ public class DependentTypesHelper {
     private final ExpressionErrorCollector expressionErrorCollector =
             new ExpressionErrorCollector();
 
+    /** Returns true if a type contains a type variable. */
+    private final SimpleAnnotatedTypeScanner<Boolean, Void> typeVariableFinder =
+            new SimpleAnnotatedTypeScanner<>(
+                    (type, p) -> type.getKind() == TypeKind.TYPEVAR, Boolean::logicalOr, false);
+
+    /**
+     * The error of an expression that, after viewpoint adaptation, contains an {@link Unknown} that
+     * was not created from an expression: the expression cannot be expressed where the annotated
+     * member is used. The string "?" of such an {@link Unknown} does not denote it, and the strings
+     * of two different ones are equal, so the expression is not written into the annotation.
+     */
+    private static final String CANNOT_BE_EXPRESSED = "cannot be expressed here";
+
+    /**
+     * True if this has created an error {@link #CANNOT_BE_EXPRESSED}. Until then, there is nothing
+     * to report.
+     */
+    private boolean createdInexpressibleError = false;
+
     /**
      * This scans the annotated type and replaces any dependent type annotation that has a parse
-     * error with the top annotation in the hierarchy.
+     * error, other than an expression that cannot be expressed here, with the top annotation in the
+     * hierarchy.
      */
     protected final ErrorAnnoReplacer errorAnnoReplacer;
 
@@ -163,7 +185,7 @@ public class DependentTypesHelper {
      */
     public DependentTypesHelper(AnnotatedTypeFactory atypeFactory) {
         this.atypeFactory = atypeFactory;
-        this.errorAnnoReplacer = new ErrorAnnoReplacer(atypeFactory.getQualifierHierarchy());
+        this.errorAnnoReplacer = new ErrorAnnoReplacer();
         this.annoToElements = new HashMap<>();
         for (Class<? extends Annotation> expressionAnno :
                 atypeFactory.getSupportedTypeQualifiers()) {
@@ -378,6 +400,14 @@ public class DependentTypesHelper {
         }
         convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
+        // The result guarantees nothing about an expression that cannot be expressed here.  Any
+        // other annotation with such an expression, of a parameter or a type argument of the
+        // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
+        // for a method invocation.  The result of a constructor keeps the annotation, so that an
+        // annotation that is written in the class instance creation is compared with it.
+        if (tree instanceof MethodInvocationTree) {
+            replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        }
     }
 
     /**
@@ -971,6 +1001,10 @@ public class DependentTypesHelper {
                 } else {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
+                        if (containsUnwritableUnknown(result)) {
+                            result = createError(expression, CANNOT_BE_EXPRESSED);
+                            createdInexpressibleError = true;
+                        }
                     } catch (JavaExpressionParseException e) {
                         result = createError(expression, e);
                     }
@@ -1101,7 +1135,7 @@ public class DependentTypesHelper {
      * the function returns a non-null annotation, then the original annotation is replaced with the
      * result. If the function returns null, the original annotation is retained.
      */
-    private static class AnnotatedTypeReplacer
+    private class AnnotatedTypeReplacer
             extends AnnotatedTypeScanner<Void, Function<AnnotationMirror, AnnotationMirror>> {
 
         @Override
@@ -1151,7 +1185,9 @@ public class DependentTypesHelper {
                         // AnnotatedTypeMirror#replace only removes one annotation that is in the
                         // same hierarchy as the passed argument.
                         type.removeAnnotation(anno);
-                        type.addAnnotation(newAnno);
+                        if (!isRedundantInexpressible(newAnno, type.getAnnotations())) {
+                            type.addAnnotation(newAnno);
+                        }
                     }
                 }
             }
@@ -1408,34 +1444,214 @@ public class DependentTypesHelper {
     }
 
     /**
-     * Replaces a dependent type annotation with a parser error with the top qualifier in the
-     * hierarchy.
+     * Replaces a dependent type annotation with a parse error, other than an expression that cannot
+     * be expressed here, with the top qualifier in the hierarchy.
      */
     protected class ErrorAnnoReplacer extends SimpleAnnotatedTypeScanner<Void, Void> {
 
-        /**
-         * Create an ErrorAnnoReplacer.
-         *
-         * @param qh the qualifier hierarchy
-         */
-        private ErrorAnnoReplacer(QualifierHierarchy qh) {
+        /** Create an ErrorAnnoReplacer. */
+        private ErrorAnnoReplacer() {
             super((AnnotatedTypeMirror type, Void aVoid) -> {
-                AnnotationMirrorSet replacementAnnos = null;
-                for (AnnotationMirror am : type.getAnnotations()) {
-                    if (isExpressionAnno(am) && hasErrorElement(am)) {
-                        if (replacementAnnos == null) {
-                            replacementAnnos = new AnnotationMirrorSet();
-                        }
-                        replacementAnnos.add(qh.getTopAnnotation(am));
-                    }
-                }
-
-                if (replacementAnnos != null) {
-                    type.replaceAnnotations(replacementAnnos);
-                }
+                replaceParseErrorAnnotationsWithTop(type);
                 return null;
             });
         }
+    }
+
+    /**
+     * Returns true if {@code expr} contains an {@link Unknown} that was not created from an
+     * expression. Its string "?" does not denote it, and the strings of two different ones are
+     * equal. (The string of an {@link Unknown} that was created from an expression is the source
+     * text of that expression.)
+     *
+     * @param expr a Java expression
+     * @return true if {@code expr} contains an {@link Unknown} that was not created from an
+     *     expression
+     */
+    protected static boolean containsUnwritableUnknown(JavaExpression expr) {
+        if (!expr.containsUnknown()) {
+            return false;
+        }
+        boolean[] found = {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitUnknown(Unknown unknownExpr, Void unused) {
+                if (!unknownExpr.hasOriginalExpression()) {
+                    found[0] = true;
+                }
+                return null;
+            }
+        }.scan(expr, null);
+        return found[0];
+    }
+
+    /**
+     * Replaces each primary dependent type annotation of {@code type} that contains an expression
+     * that cannot be expressed here with the top qualifier of its hierarchy.
+     *
+     * @param type the type whose primary annotations to replace; is side-effected by this method
+     */
+    protected void replaceInexpressibleAnnotationsWithTop(AnnotatedTypeMirror type) {
+        replaceAnnotationsWithTop(type, this::hasInexpressibleElement);
+    }
+
+    /**
+     * Replaces each primary dependent type annotation of {@code type} that has a parse error, other
+     * than an expression that cannot be expressed here, with the top qualifier of its hierarchy.
+     *
+     * @param type the type whose primary annotations to replace; is side-effected by this method
+     */
+    private void replaceParseErrorAnnotationsWithTop(AnnotatedTypeMirror type) {
+        replaceAnnotationsWithTop(type, am -> hasErrorElement(am) && !hasInexpressibleElement(am));
+    }
+
+    /**
+     * Replaces each primary dependent type annotation of {@code type} that satisfies {@code
+     * predicate} with the top qualifier of its hierarchy.
+     *
+     * @param type the type whose primary annotations to replace; is side-effected by this method
+     * @param predicate which dependent type annotations to replace
+     */
+    private void replaceAnnotationsWithTop(
+            AnnotatedTypeMirror type, Predicate<AnnotationMirror> predicate) {
+        AnnotationMirrorSet replacementAnnos = null;
+        for (AnnotationMirror am : type.getAnnotations()) {
+            if (isExpressionAnno(am) && predicate.test(am)) {
+                if (replacementAnnos == null) {
+                    replacementAnnos = new AnnotationMirrorSet();
+                }
+                replacementAnnos.add(atypeFactory.getQualifierHierarchy().getTopAnnotation(am));
+            }
+        }
+        if (replacementAnnos != null) {
+            type.replaceAnnotations(replacementAnnos);
+        }
+    }
+
+    /**
+     * Returns true if {@code am} contains an expression that cannot be expressed here.
+     *
+     * @param am a dependent type annotation
+     * @return true if {@code am} contains an expression that cannot be expressed here
+     */
+    private boolean hasInexpressibleElement(AnnotationMirror am) {
+        for (DependentTypesError error : errorElements(am)) {
+            if (error.error.equals(CANNOT_BE_EXPRESSED)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if {@code anno} contains an expression that cannot be expressed here and {@code
+     * annos} contains an annotation of the same class that does, too.
+     *
+     * <p>A type can have two annotations of the same class that denote the same expressions: the
+     * one written on a declaration and, once the declaring class has been checked and its types
+     * have been stored in the elements, the standardized one. Viewpoint adaptation converts both to
+     * the same annotation, except when an expression cannot be expressed: the error records the
+     * expression as written, so the two errors differ.
+     *
+     * @param anno a dependent type annotation
+     * @param annos the annotations of a type
+     * @return true if {@code anno} and an annotation in {@code annos} of the same class contain an
+     *     expression that cannot be expressed here
+     */
+    private boolean isRedundantInexpressible(AnnotationMirror anno, AnnotationMirrorSet annos) {
+        if (!createdInexpressibleError
+                || !isExpressionAnno(anno)
+                || !hasInexpressibleElement(anno)) {
+            return false;
+        }
+        for (AnnotationMirror other : annos) {
+            if (AnnotationUtils.areSameByName(anno, other) && hasInexpressibleElement(other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reports an error at {@code tree} for each dependent type annotation in {@code methodType}
+     * with an expression that cannot be expressed at {@code tree}. {@code methodType} is the type
+     * of the method that {@code tree} invokes, after {@link #atMethodInvocation}. Each of its
+     * annotations, except the primary annotation of the return type, which is top, can be a
+     * requirement that no type is known to satisfy.
+     *
+     * <p>Only the annotations written on the declaration of the invoked method are
+     * viewpoint-adapted at {@code tree}, so this method reports nothing if that declaration has
+     * none. An annotation that comes from type variable substitution is reported where it was
+     * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
+     *
+     * @param methodType the type of the invoked method
+     * @param tree a method invocation
+     */
+    public void checkMethodInvocationForInexpressibleExpressions(
+            AnnotatedExecutableType methodType, MethodInvocationTree tree) {
+        if (!createdInexpressibleError) {
+            return;
+        }
+        Element element = TreeUtils.elementFromUse(tree);
+        if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
+            return;
+        }
+        reportInexpressibleExpressions(methodType, tree);
+    }
+
+    /**
+     * Reports an error at {@code tree} for each dependent type annotation in the type of the field
+     * access {@code tree}, whose receiver is {@code super}, with an expression that cannot be
+     * expressed at {@code tree}. The caller checks that {@link #hasDependentAnnotations()}. Each of
+     * its annotations, except the primary annotation if the field is only read, can be a
+     * requirement that no type is known to satisfy.
+     *
+     * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
+     * the field and those that replace a type variable in it, so this method reports nothing only
+     * if the declared type of the field has neither.
+     *
+     * @param typeSupplier supplies the type of {@code tree}; it is called only if there can be
+     *     something to report
+     * @param tree a field access
+     * @param isAssigned true if {@code tree} is assigned to, so that its primary annotations are
+     *     requirements
+     */
+    public void checkFieldAccessForInexpressibleExpressions(
+            Supplier<? extends AnnotatedTypeMirror> typeSupplier,
+            MemberSelectTree tree,
+            boolean isAssigned) {
+        AnnotatedTypeMirror declaredType =
+                atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
+        if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {
+            return;
+        }
+        // Computing the type of the field access can create the first such error.
+        AnnotatedTypeMirror type = typeSupplier.get();
+        if (!createdInexpressibleError) {
+            return;
+        }
+        if (!isAssigned) {
+            type = type.deepCopy();
+            type.clearAnnotations();
+        }
+        reportInexpressibleExpressions(type, tree);
+    }
+
+    /**
+     * Reports an error at {@code tree} for each dependent type annotation in {@code type} with an
+     * expression that cannot be expressed here.
+     *
+     * @param type a type
+     * @param tree the tree at which to report
+     */
+    private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
+        List<DependentTypesError> inexpressible = new ArrayList<>();
+        for (DependentTypesError error : expressionErrorCollector.visit(type)) {
+            if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {
+                inexpressible.add(error);
+            }
+        }
+        reportErrors(tree, inexpressible);
     }
 
     /**

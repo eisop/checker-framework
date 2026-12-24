@@ -52,6 +52,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -365,7 +366,7 @@ public abstract class JavaExpression {
         } else if (receiverNode instanceof ThisNode) {
             result = new ThisReference(receiverNode.getType());
         } else if (receiverNode instanceof SuperNode) {
-            result = new SuperReference(receiverNode.getType());
+            result = superReference(((SuperNode) receiverNode).getTree());
         } else if (receiverNode instanceof LocalVariableNode) {
             LocalVariableNode lv = (LocalVariableNode) receiverNode;
             result = new LocalVariable(lv);
@@ -552,7 +553,7 @@ public abstract class JavaExpression {
                     result = new ThisReference(typeOfId);
                     break;
                 } else if (InternalUtils.isSuperName(identifierName)) {
-                    result = new SuperReference(typeOfId);
+                    result = superReference(identifierTree);
                     break;
                 }
                 assert TreeUtils.isUseOfElement(identifierTree)
@@ -773,6 +774,20 @@ public abstract class JavaExpression {
     }
 
     /**
+     * Returns the {@code super} of the given identifier.
+     *
+     * @param superTree an identifier {@code super} that is not the method of a constructor
+     *     invocation
+     * @return the {@code super} of {@code superTree}
+     */
+    private static SuperReference superReference(IdentifierTree superTree) {
+        // javac gives `super` a field symbol whose owner is the class in which it is used.
+        Element superField = TreeUtils.elementFromUse(superTree);
+        return new SuperReference(
+                TreeUtils.typeOf(superTree), (TypeElement) superField.getEnclosingElement());
+    }
+
+    /**
      * Returns the implicit receiver of ele.
      *
      * <p>Returns either a new ClassName or a new ThisReference depending on whether ele is static
@@ -835,21 +850,36 @@ public abstract class JavaExpression {
     }
 
     /**
-     * Returns the innermost class, among {@code innermostClass} and the classes that enclose it,
-     * that is {@code superclass} or a subclass of it.
+     * Returns the class whose {@code this} is the enclosing instance of an object, for an object
+     * that is created or used without naming its enclosing instance (JLS 8.8.7.1 and 15.9.2).
      *
-     * @param innermostClass the class at which to start, or null
-     * @param superclass a class or interface
-     * @return the innermost class, among {@code innermostClass} and the classes that enclose it,
-     *     that is {@code superclass} or a subclass of it; null if there is none
+     * <p>A local or anonymous class captures the {@code this} of the class that lexically encloses
+     * it, so the result is {@code outerClass}. The same holds for a member of such a class. For any
+     * other member class, the result is the innermost class that is {@code outerClass} or a
+     * subclass of it, because the subclass inherits the member class.
+     *
+     * @param innerClass the inner class of the object, or null if it is not known
+     * @param outerClass a class that encloses {@code innerClass}
+     * @param scope the innermost class that encloses the use, or null if it is not known
+     * @return {@code outerClass}, or a subclass of it that is {@code scope} or encloses it
+     * @see ElementUtils#findClassWithMember(TypeElement, TypeElement)
      */
-    /*package-private*/ static @Nullable TypeElement innermostEnclosingSubclass(
-            @Nullable TypeElement innermostClass, TypeElement superclass) {
-        TypeElement result = innermostClass;
-        while (result != null && !isSubclassOrSame(result, superclass)) {
-            result = ElementUtils.strictEnclosingTypeElement(result);
+    /*package-private*/ static TypeElement classOfEnclosingInstance(
+            @Nullable TypeElement innerClass, TypeElement outerClass, @Nullable TypeElement scope) {
+        for (TypeElement c = innerClass;
+                c != null;
+                c = ElementUtils.strictEnclosingTypeElement(c)) {
+            NestingKind nestingKind = c.getNestingKind();
+            if (nestingKind == NestingKind.LOCAL || nestingKind == NestingKind.ANONYMOUS) {
+                return outerClass;
+            }
         }
-        return result;
+        for (TypeElement c = scope; c != null; c = ElementUtils.strictEnclosingTypeElement(c)) {
+            if (isSubclassOrSame(c, outerClass)) {
+                return c;
+            }
+        }
+        return outerClass;
     }
 
     /**
@@ -1017,13 +1047,57 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atConstructorInvocation(
             NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
-        JavaExpression receiverJe = getReceiver(newClassTree, enclosingType);
         ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         newClassTree, constructor, newClassTree.getArguments(), enclosingType);
-        return ViewpointAdaptJavaExpression.viewpointAdapt(
-                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(constructor));
+        if (TreeUtils.hasSyntheticArgument(newClassTree)) {
+            // Before Java 11, the first argument is the enclosing expression.
+            argumentsJe = argumentsJe.subList(1, argumentsJe.size());
+        }
+        // For an anonymous class, the declaration that is adapted is that of the superclass
+        // constructor.
+        TypeElement constructedClass =
+                ElementUtils.enclosingTypeElement(TreeUtils.getSuperConstructor(newClassTree));
+        return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
+                this,
+                enclosingInstance(newClassTree, constructedClass, enclosingType),
+                argumentsJe,
+                constructedClass);
+    }
+
+    /**
+     * Returns the enclosing instance of the object that {@code newClassTree} creates (JLS 15.9.2).
+     *
+     * @param newClassTree constructor invocation
+     * @param constructedClass the class that is constructed, or null if it is not known
+     * @param enclosingType the type of the innermost class that encloses {@code newClassTree}, or
+     *     null if it is not known
+     * @return {@code o} for {@code o.new Inner()}; for {@code new Inner()}, the {@code this} of the
+     *     class that {@link #classOfEnclosingInstance} returns, which differs for member classes
+     *     and local classes; null if {@code constructedClass} is not known or has no enclosing
+     *     instance, as a static class or a local class in a static method
+     */
+    private static @Nullable JavaExpression enclosingInstance(
+            NewClassTree newClassTree,
+            @Nullable TypeElement constructedClass,
+            @Nullable TypeMirror enclosingType) {
+        ExpressionTree enclosingExpression = TreeUtils.getEnclosingExpression(newClassTree);
+        if (enclosingExpression != null) {
+            return fromTree(enclosingExpression, enclosingType);
+        }
+        if (constructedClass == null) {
+            return null;
+        }
+        TypeElement outerClass =
+                TypesUtils.getTypeElement(
+                        ((DeclaredType) constructedClass.asType()).getEnclosingType());
+        if (outerClass == null) {
+            return null;
+        }
+        TypeElement scope = enclosingType == null ? null : TypesUtils.getTypeElement(enclosingType);
+        return new ThisReference(
+                classOfEnclosingInstance(constructedClass, outerClass, scope).asType());
     }
 
     /**
