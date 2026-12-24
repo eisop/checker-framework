@@ -39,6 +39,7 @@ import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreeUtils;
@@ -1170,7 +1171,11 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         Element element = TreeUtils.elementFromTree(tree);
 
         if (element != null) {
-            ElementKind elemKind = element.getKind();
+            // A pattern variable is a local variable (JLS 6.3.1).
+            ElementKind elemKind =
+                    ElementUtils.isBindingVariable(element)
+                            ? ElementKind.LOCAL_VARIABLE
+                            : element.getKind();
             // TypeUseLocation.java doesn't have ENUM type use location right now.
             for (AnnotationMirror am : type.getAnnotations()) {
                 List<TypeUseLocation> locations =
