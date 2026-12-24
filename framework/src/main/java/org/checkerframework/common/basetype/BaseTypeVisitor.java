@@ -1067,8 +1067,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             AnnotatedDeclaredType other =
                     supertypes.putIfAbsent(supertype.getUnderlyingType().asElement(), supertype);
             // The types may differ if one is a subtype of the other, as for a type parameter that
-            // is @Covariant: then the class has the more specific type.
+            // is @Covariant: then the class has the more specific type.  Report only one conflict
+            // for each class or interface.
             if (other != null
+                    && !conflicts.contains(other)
                     && !typeHierarchy.isSubtype(other, supertype)
                     && !typeHierarchy.isSubtype(supertype, other)) {
                 conflicts.add(other);
