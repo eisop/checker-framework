@@ -13,6 +13,13 @@ public class EisopIssue3040 {
         Object z = u;
     }
 
+    void conditional(@Unique Object u, @Unique Object v, boolean b, boolean c) {
+        // :: error: (unique.leaked)
+        var x = b ? u : new Object();
+        // :: error: (unique.leaked)
+        var y = b ? new Object() : c ? v : null;
+    }
+
     void fresh() {
         var y = new Object();
         Object z = new Object();
@@ -22,6 +29,11 @@ public class EisopIssue3040 {
         @Unique UniqueCtor() {
             // :: error: (unique.leaked)
             var self = this;
+        }
+
+        @Unique UniqueCtor(boolean b) {
+            // :: error: (unique.leaked)
+            var self = b ? this : null;
         }
     }
 }
