@@ -104,6 +104,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -4394,7 +4395,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     /**
      * Cache for {@link #shouldSkipUses(Element)}. Maps the qualified name of an enclosing class to
-     * whether its uses should be skipped.
+     * whether its uses should be skipped. An anonymous class, whose qualified name is empty, is not
+     * cached.
      */
     private final IdentityHashMap<javax.lang.model.element.Name, Boolean> shouldSkipUsesCache =
             new IdentityHashMap<>();
@@ -4402,6 +4404,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     /**
      * Tests whether the class owner of the passed element matches the pattern specified in the
      * {@code checker.skipUses} property.
+     *
+     * <p>For the constructor of an anonymous class, this tests the class or interface that the
+     * anonymous class extends or implements: the only use of the constructor is the class instance
+     * creation, which names that class or interface.
      *
      * @param element the element
      * @return true iff the enclosing class of element should be skipped
@@ -4415,10 +4421,19 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             throw new BugInCF(
                     "enclosingTypeElement(%s [%s]) => null%n", element, element.getClass());
         }
+        if (ElementUtils.isAnonymousConstructor(element)) {
+            DeclaredType supertype = ElementUtils.getAnonymousSupertype(typeElement);
+            if (supertype != null) {
+                typeElement = (TypeElement) supertype.asElement();
+            }
+        }
         javax.lang.model.element.Name qualifiedName = typeElement.getQualifiedName();
-        Boolean cached = shouldSkipUsesCache.get(qualifiedName);
-        if (cached != null) {
-            return cached;
+        boolean cacheable = qualifiedName.length() != 0;
+        if (cacheable) {
+            Boolean cached = shouldSkipUsesCache.get(qualifiedName);
+            if (cached != null) {
+                return cached;
+            }
         }
 
         @SuppressWarnings("signature:assignment.type.incompatible" // TypeElement.toString():
@@ -4426,7 +4441,9 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         )
         @FullyQualifiedName String name = typeElement.toString();
         boolean result = shouldSkipUses(name);
-        shouldSkipUsesCache.put(qualifiedName, result);
+        if (cacheable) {
+            shouldSkipUsesCache.put(qualifiedName, result);
+        }
         return result;
     }
 
