@@ -1574,7 +1574,8 @@ public final class TypesUtils {
                 // `SubRaw` in `class SubRaw extends Outer`, so climb to that class.
                 while (type.getKind() == TypeKind.DECLARED
                         && !((DeclaredType) type).asElement().equals(declaringClass)) {
-                    if (isRaw(type)) {
+                    // The supertypes of a member of a raw type are erased, too.
+                    if (isRawOrMemberOfRaw(type)) {
                         return true;
                     }
                     type = ((TypeElement) ((DeclaredType) type).asElement()).getSuperclass();

@@ -9,7 +9,6 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
-import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -371,12 +370,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         AnnotatedDeclaredType current = type;
         Tree name = typeTree;
         while (true) {
-            if (name instanceof AnnotatedTypeTree) {
-                name = ((AnnotatedTypeTree) name).getUnderlyingType();
-            }
-            if (name instanceof ParameterizedTypeTree) {
-                name = ((ParameterizedTypeTree) name).getType();
-            }
+            name = SupertypeFinder.withoutAnnotationsAndTypeArguments(name);
             if (!(name instanceof MemberSelectTree)) {
                 return current;
             }
