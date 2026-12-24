@@ -841,6 +841,13 @@ interface that the anonymous class extends or implements, not by the enclosing c
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
 
+A class or interface that inherits a generic class or interface along several paths whose type
+arguments differ in their qualifiers is reported as `declaration.inconsistent.supertype.arguments`,
+as javac rejects different Java type arguments. For example, a class that extends `ArrayList<E>`
+and implements an interface that extends `List<@Nullable E>` is rejected. Previously, the type of
+such a class depended on the path along which it was viewed, and the Nullness Checker accepted code
+that throws a `NullPointerException`.
+
 The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
 class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.
 Previously, the defaults were ignored for a class from a class file, for a class in another source

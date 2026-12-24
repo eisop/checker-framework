@@ -826,6 +826,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         checkExtendsAndImplements(classTree);
 
+        checkInheritedTypeArguments(classTree);
+
         checkQualifierParameter(classTree);
 
         super.visitClass(classTree, null);
@@ -1031,6 +1033,67 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // Do the same check as above for implements clauses.
         for (Tree boundClause : classTree.getImplementsClause()) {
             checkExtendsOrImplements(boundClause, classBounds, classType, false);
+        }
+    }
+
+    /**
+     * Reports an error if the class inherits a generic class or interface along several paths whose
+     * type arguments differ in their qualifiers. Java requires only that the Java types of the type
+     * arguments are the same (JLS 8.1.5). With different qualifiers, the type of the class would
+     * depend on the path along which it is viewed as the supertype.
+     *
+     * @param classTree a class declaration
+     */
+    private void checkInheritedTypeArguments(ClassTree classTree) {
+        // Paths can only differ if the class has several direct supertypes other than Object. A
+        // conflict among the supertypes of one direct supertype is reported at its declaration.
+        int clauses = classTree.getImplementsClause().size();
+        if (classTree.getExtendsClause() != null) {
+            clauses++;
+        }
+        if (clauses < 2) {
+            return;
+        }
+        AnnotatedDeclaredType classType =
+                atypeFactory.getAnnotatedType(TreeUtils.elementFromDeclaration(classTree));
+        Map<Element, AnnotatedDeclaredType> supertypes = new IdentityHashMap<>();
+        // Two types of the same class or interface that the class inherits, at the same index.
+        List<AnnotatedDeclaredType> conflicts = new ArrayList<>();
+        List<AnnotatedDeclaredType> conflictsWith = new ArrayList<>();
+        for (AnnotatedDeclaredType supertype : AnnotatedTypes.getSuperTypes(classType)) {
+            if (supertype.getTypeArguments().isEmpty()) {
+                continue;
+            }
+            AnnotatedDeclaredType other =
+                    supertypes.putIfAbsent(supertype.getUnderlyingType().asElement(), supertype);
+            // The types may differ if one is a subtype of the other, as for a type parameter that
+            // is @Covariant: then the class has the more specific type.
+            if (other != null
+                    && !typeHierarchy.isSubtype(other, supertype)
+                    && !typeHierarchy.isSubtype(supertype, other)) {
+                conflicts.add(other);
+                conflictsWith.add(supertype);
+            }
+        }
+        for (int i = 0; i < conflicts.size(); i++) {
+            // A conflict for List<E> implies one for Collection<E>; report only the former.
+            TypeMirror conflictType = conflicts.get(i).getUnderlyingType();
+            boolean isImplied = false;
+            for (AnnotatedDeclaredType other : conflicts) {
+                TypeMirror otherType = other.getUnderlyingType();
+                if (!types.isSameType(types.erasure(otherType), types.erasure(conflictType))
+                        && TypesUtils.isErasedSubtype(otherType, conflictType, types)) {
+                    isImplied = true;
+                    break;
+                }
+            }
+            if (!isImplied) {
+                checker.reportError(
+                        classTree,
+                        "declaration.inconsistent.supertype.arguments",
+                        conflicts.get(i),
+                        conflictsWith.get(i));
+            }
         }
     }
 
