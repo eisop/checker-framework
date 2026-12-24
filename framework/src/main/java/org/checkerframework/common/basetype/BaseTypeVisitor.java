@@ -1056,7 +1056,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
         AnnotatedDeclaredType classType =
                 atypeFactory.getAnnotatedType(TreeUtils.elementFromDeclaration(classTree));
-        Map<Element, AnnotatedDeclaredType> supertypes = new IdentityHashMap<>();
+        IdentityHashMap<Element, AnnotatedDeclaredType> supertypes = new IdentityHashMap<>();
         // Two types of the same class or interface that the class inherits, at the same index.
         List<AnnotatedDeclaredType> conflicts = new ArrayList<>();
         List<AnnotatedDeclaredType> conflictsWith = new ArrayList<>();
