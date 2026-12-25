@@ -370,10 +370,9 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
         AnnotatedTypeMirror boundReceiver;
         switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
             case BOUND:
-                boundReceiver = atypeFactory.getAnnotatedType(tree.getQualifierExpression());
-                break;
             case SUPER:
-                boundReceiver = atypeFactory.getSelfType(tree);
+                // For `Outer.super::m`, the receiver is not the `this` at the method reference.
+                boundReceiver = atypeFactory.getAnnotatedType(tree.getQualifierExpression());
                 break;
             default:
                 boundReceiver = null;
