@@ -1286,6 +1286,7 @@ eisop#3097
 eisop#3098
 eisop#3099
 eisop#3119
+eisop#3138
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
