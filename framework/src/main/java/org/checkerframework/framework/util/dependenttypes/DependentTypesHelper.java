@@ -1662,14 +1662,13 @@ public class DependentTypesHelper {
 
     /**
      * Reports an error at {@code tree} for each dependent type annotation in the type of the field
-     * access {@code tree}, whose receiver is {@code super}, with an expression that cannot be
-     * expressed at {@code tree}. The caller checks that {@link #hasDependentAnnotations()}. Each of
-     * its annotations, except the primary annotation if the field is only read, can be a
-     * requirement that no type is known to satisfy.
+     * access {@code tree} with an expression that cannot be expressed at {@code tree}. The caller
+     * checks that {@link #hasDependentAnnotations()}. Each of its annotations, except the primary
+     * annotation if the field is only read, can be a requirement that no type is known to satisfy.
      *
-     * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
-     * the field and those that replace a type variable in it, so this method reports nothing only
-     * if the declared type of the field has neither.
+     * <p>{@link #atFieldAccess} and {@link #atVariableDeclaration} viewpoint-adapt both the
+     * annotations written on the declaration of the field and those that replace a type variable in
+     * it, so this method reports nothing only if the declared type of the field has neither.
      *
      * @param typeSupplier supplies the type of {@code tree}; it is called only if there can be
      *     something to report
@@ -1679,7 +1678,7 @@ public class DependentTypesHelper {
      */
     public void checkFieldAccessForInexpressibleExpressions(
             Supplier<? extends AnnotatedTypeMirror> typeSupplier,
-            MemberSelectTree tree,
+            ExpressionTree tree,
             boolean isAssigned) {
         AnnotatedTypeMirror declaredType =
                 atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
