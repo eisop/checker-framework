@@ -1,6 +1,5 @@
-// Tests that a multi-catch parameter is treated like the parameter of a single catch if an
-// exception
-// class has a qualifier on its declaration or a default qualifier for its uses.
+// Tests that a multi-catch parameter is treated like the parameter of a single catch. The class of
+// an exception has a qualifier on its declaration or a default qualifier for its uses.
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.checkerframework.framework.qual.DefaultQualifierForUse;

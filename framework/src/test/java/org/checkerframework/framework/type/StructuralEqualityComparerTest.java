@@ -14,6 +14,7 @@ import org.checkerframework.framework.testchecker.h1h2checker.quals.H1Top;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
@@ -464,5 +465,23 @@ public class StructuralEqualityComparerTest {
         AnnotatedUnionType copy = type.shallowCopy(true);
         assertAlternatives(type, H1S1.class, H1S1.class);
         assertAlternatives(copy, H1S1.class, H1S1.class);
+    }
+
+    /**
+     * Viewing a union type as a supertype gives the least upper bound of the qualifiers of its
+     * alternatives, and does not change the union type.
+     */
+    @Test
+    public void asSuperOfUnionKeepsAlternatives() {
+        AnnotatedUnionType union = unionType("e1e2", H1S1.class, H1S2.class);
+        AnnotatedTypeMirror runtimeException =
+                factory()
+                        .getAnnotatedType(
+                                factory()
+                                        .getElementUtils()
+                                        .getTypeElement("java.lang.RuntimeException"));
+        AnnotatedTypeMirror asSuper = AnnotatedTypes.asSuper(factory(), union, runtimeException);
+        Assert.assertTrue(asSuper.hasAnnotation(H1Top.class));
+        assertAlternatives(union, H1S1.class, H1S2.class);
     }
 }
