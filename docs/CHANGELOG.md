@@ -271,7 +271,7 @@ so does a constructor of `Inner`, also for an anonymous class.
 
 A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
 as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
-type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for
+type whose bound is raw, a member of a raw type, or a subclass of one, as `u.new Inner().get()` for
 `<U extends Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)`
 is now that of the superclass, independent of the type of `o`: it is erased if the superclass is a
 member of a raw type, and an `o` with other type arguments than the enclosing type of the superclass

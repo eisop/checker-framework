@@ -6,7 +6,9 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 
 class EisopIssue3102 {
     static class Base<T> {
-        class Inner<U> {}
+        class Inner<U> {
+            class Deep<V> {}
+        }
 
         class Plain {}
     }
@@ -15,10 +17,25 @@ class EisopIssue3102 {
 
     @Tainted Sub.@Untainted Inner<String> parameterized;
 
+    @Untainted Sub.@Tainted Inner<String> taintedInner;
+
+    @Tainted Sub.@Untainted Inner<String>[] array;
+
+    @Tainted Sub.@Untainted Inner<String>.@Untainted Deep<String> deep;
+
     @Tainted Sub.@Untainted Plain plain;
 
-    void use() {
+    void use(@Tainted Sub.@Untainted Inner<String> param) {
         @Untainted Object o = parameterized;
+        // :: error: (assignment.type.incompatible)
+        o = taintedInner;
+        o = array[0];
+        o = deep;
         o = plain;
+        o = param;
+        @Tainted Sub.@Untainted Inner<String> local = parameterized;
+        o = local;
+        // :: error: (assignment.type.incompatible)
+        parameterized = taintedInner;
     }
 }

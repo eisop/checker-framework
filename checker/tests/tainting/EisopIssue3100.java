@@ -25,6 +25,12 @@ class EisopIssue3100 {
                 super(s);
             }
         }
+
+        class SubSub extends Sub {
+            SubSub(@Untainted String s) {
+                super(s);
+            }
+        }
     }
 
     <T extends A.Sub> @Untainted Object raw(T t) {
@@ -32,7 +38,49 @@ class EisopIssue3100 {
         return t.new Inner().get();
     }
 
+    <T extends A.SubSub> @Untainted Object rawSubclass(T t) {
+        // :: error: (return.type.incompatible)
+        return t.new Inner().get();
+    }
+
+    static class SubOfRaw extends A.Sub {
+        SubOfRaw(A a, @Untainted String s) {
+            a.super(s);
+        }
+    }
+
+    <T extends SubOfRaw> @Untainted Object subclassOfRaw(T t) {
+        // :: error: (return.type.incompatible)
+        return t.new Inner().get();
+    }
+
+    static class Box<X extends A.Sub> {
+        X x;
+
+        Box(X x) {
+            this.x = x;
+        }
+    }
+
+    @Untainted Object capturedBound(Box<?> box) {
+        // :: error: (return.type.incompatible)
+        return box.x.new Inner().get();
+    }
+
+    <T extends A.Sub & Runnable> @Untainted Object rawIntersection(T t) {
+        // :: error: (return.type.incompatible)
+        return t.new Inner().get();
+    }
+
     <T extends A<String>.Sub> @Untainted Object parameterized(T t) {
+        return t.new Inner().get();
+    }
+
+    <T extends A<String>.SubSub> @Untainted Object parameterizedSubclass(T t) {
+        return t.new Inner().get();
+    }
+
+    <T extends A<String>.Sub & Runnable> @Untainted Object parameterizedIntersection(T t) {
         return t.new Inner().get();
     }
 }
