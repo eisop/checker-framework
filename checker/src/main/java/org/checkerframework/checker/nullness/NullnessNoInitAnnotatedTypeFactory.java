@@ -78,7 +78,9 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 
 /** The annotated type factory for the nullness type-system. */
 public class NullnessNoInitAnnotatedTypeFactory
@@ -787,16 +789,59 @@ public class NullnessNoInitAnnotatedTypeFactory
             if (componentType == null) {
                 return;
             }
-            AnnotatedTypeMirror explicitType =
-                    fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
-            if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
-                return;
+            if (!TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariable)) {
+                AnnotatedTypeMirror explicitType =
+                        fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
+                if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
+                    return;
+                }
             }
             AnnotationMirror componentAnno =
                     componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-            if (componentAnno != null) {
-                type.replaceAnnotation(componentAnno);
+            if (componentAnno == null) {
+                return;
             }
+            if (type.getKind() == TypeKind.TYPEVAR
+                    && !AnnotationUtils.areSame(componentAnno, NONNULL)
+                    && isBoundedByUnannotatedUse(
+                            componentType, (TypeVariable) type.getUnderlyingType())) {
+                type.removeAnnotationInHierarchy(NULLABLE);
+                return;
+            }
+            // A variable that holds the value of a @MonotonicNonNull component is not itself
+            // @MonotonicNonNull: it may be null.
+            type.replaceAnnotation(
+                    AnnotationUtils.areSame(componentAnno, MONOTONIC_NONNULL)
+                            ? NULLABLE
+                            : componentAnno);
+        }
+
+        /**
+         * Returns true if {@code componentType} is an unannotated use of {@code typeVarTM}, or is a
+         * type variable, such as a captured type variable, with such an upper bound. Then a value
+         * of {@code componentType} is a value of the type variable, whereas the effective
+         * annotation of {@code componentType} is that of the bound of the type variable.
+         *
+         * <p>This is not a subtype test, because the bounds of the type of a pattern variable are
+         * not annotated yet when this method is called.
+         *
+         * @param componentType the type of a record component
+         * @param typeVarTM the underlying type variable of a pattern variable
+         * @return true if {@code componentType} is, or is bounded by, an unannotated use of {@code
+         *     typeVarTM}
+         */
+        private boolean isBoundedByUnannotatedUse(
+                AnnotatedTypeMirror componentType, TypeVariable typeVarTM) {
+            AnnotatedTypeMirror bound = componentType;
+            while (bound.getKind() == TypeKind.TYPEVAR
+                    && !bound.hasAnnotationInHierarchy(NULLABLE)) {
+                AnnotatedTypeVariable boundVar = (AnnotatedTypeVariable) bound;
+                if (TypesUtils.areSame(boundVar.getUnderlyingType(), typeVarTM)) {
+                    return true;
+                }
+                bound = boundVar.getUpperBound();
+            }
+            return false;
         }
 
         @Override

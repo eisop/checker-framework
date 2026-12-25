@@ -24,7 +24,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
@@ -2071,13 +2070,6 @@ public class QualifierDefaults {
                             && outer.scope.getKind() == ElementKind.EXCEPTION_PARAMETER
                             && isTopLevelType) {
                         outer.addAnnotation(t, qual);
-                        if (t.getKind() == TypeKind.UNION) {
-                            AnnotatedUnionType aut = (AnnotatedUnionType) t;
-                            // Also apply the default to the alternative types
-                            for (AnnotatedDeclaredType anno : aut.getAlternatives()) {
-                                outer.addAnnotation(anno, qual);
-                            }
-                        }
                     }
                     return;
                 case PARAMETER:
