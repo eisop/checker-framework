@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.dependenttypes;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -27,6 +28,7 @@ import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
+import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -45,6 +47,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -693,6 +696,32 @@ public class DependentTypesHelper {
                             TreeUtils.toStringTruncated(declarationTree, 65),
                             variableElt,
                             stringToJavaExprField);
+                }
+                if (declarationTree instanceof IdentifierTree
+                        && !ElementUtils.isStatic(variableElt)
+                        && !TreeUtils.isExplicitThisDereference((IdentifierTree) declarationTree)
+                        && !InternalUtils.isSuperName(variableElt.getSimpleName())) {
+                    // A use of the field. Its receiver is the `this` of a class that can hide or
+                    // overload the member that the expression names.
+                    IdentifierTree useSite = (IdentifierTree) declarationTree;
+                    JavaExpression receiver =
+                            ((FieldAccess)
+                                            JavaExpression.fromTree(
+                                                    useSite,
+                                                    TreeUtils.typeOf(
+                                                            TreePathUtil.enclosingClass(
+                                                                    pathToVariableDecl))))
+                                    .getReceiver();
+                    StringToJavaExpression atDeclaration = stringToJavaExprField;
+                    stringToJavaExprField =
+                            writableAt(
+                                    stringExpr ->
+                                            ViewpointAdaptJavaExpression.viewpointAdapt(
+                                                    atDeclaration.toJavaExpression(stringExpr),
+                                                    receiver,
+                                                    null,
+                                                    ElementUtils.enclosingTypeElement(variableElt)),
+                                    useSite);
                 }
                 convertAnnotatedTypeMirror(stringToJavaExprField, type);
                 break;

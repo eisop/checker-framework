@@ -947,6 +947,11 @@ class denotes the enclosing instance of the receiver of a field access, not the 
 field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
 `i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
 
+A dependent type annotation of an inherited field is only used for an unqualified access of the
+field if the member that it names is not hidden or overloaded in the subclass, as for a qualified
+access such as `this.key`.  For a field `key` of type `@KeyFor("this.map") String`, the Nullness
+Checker accepted `map.get(key).toString()` in a subclass that declares another field `map`.
+
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.
@@ -1256,6 +1261,7 @@ eisop#3071
 eisop#3073
 eisop#3074
 eisop#3081
+eisop#3106
 eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
