@@ -988,6 +988,12 @@ every value of the component.  Previously, a mismatch in the type arguments, as 
 type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
 primary qualifier.
 
+The type arguments written in a record pattern get their qualifiers from the matched value, as those
+that javac infers do: javac does not permit annotations in the type of a record pattern, so they
+cannot be written.  For a value of type `Box<@Nullable String>`, the variable `s` in
+`case Box<String>(String s)` is `@Nullable`.  Previously, the type arguments had the default
+qualifiers, which missed errors and gave false errors.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
