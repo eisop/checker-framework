@@ -452,60 +452,68 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
          * correspond. visitDeclared is the only method that had this
          * problem.
          */
-        List<? extends AnnotatedTypeMirror> tatypes = type.getTypeArguments();
-
-        if (tatypes == null) {
-            return null;
-        }
-
-        // May be zero for a "diamond" (inferred type args in constructor invocation).
-        int numTypeArgs = typeArgTree.getTypeArguments().size();
-        if (numTypeArgs != 0) {
-            // TODO: this should be an equality, but in the past it failed with:
-            //   daikon/Debug.java; message: size mismatch for type arguments:
-            //   @NonNull Object and Class<?>
-            // but I didn't manage to reduce it to a test case.
-            assert tatypes.size() <= numTypeArgs || skipChecks
-                    : "size mismatch for type arguments: " + type + " and " + typeArgTree;
-
-            for (int i = 0; i < tatypes.size(); ++i) {
-                AnnotatedTypeMirror typeArg = tatypes.get(i);
-                Tree argTree = typeArgTree.getTypeArguments().get(i);
-                Tree wildcardTree = withoutAnnotations(argTree);
-                if (TypesUtils.isCapturedTypeVariable(typeArg.getUnderlyingType())
-                        && wildcardTree instanceof WildcardTree) {
-                    // The type of a cast is capture converted, so the type argument for a wildcard
-                    // tree is a captured type variable, whose bounds do not correspond to the
-                    // written ones. Validate the written wildcard as the type of its own tree:
-                    // check that it is structurally valid, as for conflicting qualifiers, and its
-                    // bounds against each other and the type arguments written in its bound.
-                    // Standardize its dependent-type expressions first, as for the type of a cast,
-                    // so that "map" and "this.map" are the same.
-                    AnnotatedTypeMirror wildcardType =
-                            atypeFactory.getAnnotatedTypeFromTypeTree(argTree);
-                    List<DiagMessage> diagMessages = isValidStructurally(wildcardType);
-                    if (!diagMessages.isEmpty()) {
-                        for (DiagMessage d : diagMessages) {
-                            checker.report(argTree, d);
-                        }
-                        isValid = false;
-                        continue;
-                    }
-                    visitor.getTypeFactory()
-                            .getDependentTypesHelper()
-                            .atExpression(wildcardType, (ExpressionTree) wildcardTree);
-                    scan(wildcardType, argTree);
-                } else {
-                    scan(typeArg, argTree);
-                }
-            }
-        }
+        scanTypeArguments(type, typeArgTree, skipChecks);
 
         // Don't call the super version, because it creates a mismatch
         // between the first and second parameters.
         // return super.visitDeclared(type, tree);
 
         return null;
+    }
+
+    /**
+     * Scans each type argument of {@code type} with its own tree.
+     *
+     * @param type a parameterized type
+     * @param tree the tree for {@code type}
+     * @param skipChecks true if uses of the class of {@code type} are skipped
+     */
+    private void scanTypeArguments(
+            AnnotatedDeclaredType type, ParameterizedTypeTree tree, boolean skipChecks) {
+        List<? extends AnnotatedTypeMirror> typeArgs = type.getTypeArguments();
+        List<? extends Tree> typeArgTrees = tree.getTypeArguments();
+        // May be empty for a "diamond" (inferred type args in constructor invocation).
+        if (typeArgTrees.isEmpty()) {
+            return;
+        }
+        // TODO: this should be an equality, but in the past it failed with:
+        //   daikon/Debug.java; message: size mismatch for type arguments:
+        //   @NonNull Object and Class<?>
+        // but I didn't manage to reduce it to a test case.
+        assert typeArgs.size() <= typeArgTrees.size() || skipChecks
+                : "size mismatch for type arguments: " + type + " and " + tree;
+
+        for (int i = 0; i < typeArgs.size(); ++i) {
+            AnnotatedTypeMirror typeArg = typeArgs.get(i);
+            Tree argTree = typeArgTrees.get(i);
+            Tree wildcardTree = withoutAnnotations(argTree);
+            if (TypesUtils.isCapturedTypeVariable(typeArg.getUnderlyingType())
+                    && wildcardTree instanceof WildcardTree) {
+                // The type of a cast is capture converted, so the type argument for a wildcard
+                // tree is a captured type variable, whose bounds do not correspond to the
+                // written ones. Validate the written wildcard as the type of its own tree:
+                // check that it is structurally valid, as for conflicting qualifiers, and its
+                // bounds against each other and the type arguments written in its bound.
+                // Standardize its dependent-type expressions first, as for the type of a cast,
+                // so that "map" and "this.map" are the same.
+                AnnotatedTypeMirror wildcardType =
+                        atypeFactory.getAnnotatedTypeFromTypeTree(argTree);
+                List<DiagMessage> diagMessages = isValidStructurally(wildcardType);
+                if (!diagMessages.isEmpty()) {
+                    for (DiagMessage d : diagMessages) {
+                        checker.report(argTree, d);
+                    }
+                    isValid = false;
+                    continue;
+                }
+                visitor.getTypeFactory()
+                        .getDependentTypesHelper()
+                        .atExpression(wildcardType, (ExpressionTree) wildcardTree);
+                scan(wildcardType, argTree);
+            } else {
+                scan(typeArg, argTree);
+            }
+        }
     }
 
     /**
@@ -810,6 +818,10 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                                         atypeFactory.getAnnotatedTypeFromTypeTree(
                                                 enclosingParamTree);
                 visitParameterizedType(enclosingType, enclosingParamTree);
+                scanTypeArguments(
+                        enclosingType,
+                        enclosingParamTree,
+                        checker.shouldSkipUses(enclosingType.getUnderlyingType().asElement()));
                 nameTree = enclosingParamTree.getType();
             } else {
                 // A raw or simple-name enclosing type has no argument tree to validate.
