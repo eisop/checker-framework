@@ -8,6 +8,7 @@ import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 
@@ -27,7 +28,6 @@ import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import javax.lang.model.element.Element;
@@ -104,7 +104,7 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
                 for (int i = 0; i < args.size(); i++) {
                     // Here we are traversing the arguments of the method call.
                     // For every argument we check if it is a reference to "this".
-                    if (possibleValues(args.get(i)).stream()
+                    if (uniqueReferences(args.get(i), true).stream()
                             .anyMatch(TreeUtils::isExplicitThisDereference)) {
                         // If it is a reference to "this", there is still hope that
                         // it is not being leaked (2. and 3. from the javadoc).
@@ -188,36 +188,76 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
      * @return true if an error was reported
      */
     private boolean reportIfLeaked(ExpressionTree exp) {
-        boolean reported = false;
-        for (ExpressionTree value : possibleValues(exp)) {
-            if ((TreeUtils.isExplicitThisDereference(value) && isInUniqueConstructor())
-                    || canBeLeaked(value)) {
-                checker.reportError(value, "unique.leaked");
-                reported = true;
-            }
+        List<ExpressionTree> leaked = uniqueReferences(exp, isInUniqueConstructor());
+        for (ExpressionTree reference : leaked) {
+            checker.reportError(reference, "unique.leaked");
         }
-        return reported;
+        return !leaked.isEmpty();
     }
 
     /**
-     * Returns the expressions that {@code exp} may evaluate to: {@code exp} without parentheses and
-     * casts, which denote the same reference, or, for a conditional or switch expression, the
-     * possible values of its result expressions.
+     * Returns the {@code @Unique} references that {@code exp} may evaluate to: {@code exp} without
+     * parentheses and casts or, for a conditional or switch expression, those of its result
+     * expressions. A reference is {@code @Unique} if its type or the type of a cast around it is.
+     * The result does not contain method invocations and new class expressions: their value has no
+     * other alias.
      *
      * @param exp an expression
-     * @return the expressions that {@code exp} may evaluate to
+     * @param isThisUnique true if {@code this} is a {@code @Unique} reference
+     * @return the {@code @Unique} references that {@code exp} may evaluate to
      */
-    private static List<ExpressionTree> possibleValues(ExpressionTree exp) {
-        ExpressionTree stripped = TreeUtils.withoutParensOrCasts(exp);
-        List<ExpressionTree> results = TreeUtils.getResultExpressions(stripped);
-        if (results.isEmpty()) {
-            return Collections.singletonList(stripped);
+    private List<ExpressionTree> uniqueReferences(ExpressionTree exp, boolean isThisUnique) {
+        List<ExpressionTree> references = new ArrayList<>();
+        addUniqueReferences(exp, isThisUnique, false, references);
+        return references;
+    }
+
+    /**
+     * Adds the result of {@link #uniqueReferences} to {@code references}.
+     *
+     * @param exp an expression
+     * @param isThisUnique true if {@code this} is a {@code @Unique} reference
+     * @param isCastToUnique true if {@code exp} is the operand of a cast to a {@code @Unique} type
+     * @param references the list to add to
+     */
+    private void addUniqueReferences(
+            ExpressionTree exp,
+            boolean isThisUnique,
+            boolean isCastToUnique,
+            List<ExpressionTree> references) {
+        exp = TreeUtils.withoutParens(exp);
+        if (exp instanceof TypeCastTree) {
+            TypeCastTree cast = (TypeCastTree) exp;
+            // The type of the cast itself does not have the annotations written in it as explicit
+            // annotations.
+            AnnotatedTypeMirror castType =
+                    atypeFactory.getAnnotatedTypeFromTypeTree(cast.getType());
+            addUniqueReferences(
+                    cast.getExpression(),
+                    isThisUnique,
+                    isCastToUnique
+                            || isUniqueClass(castType)
+                            || castType.hasAnnotation(Unique.class),
+                    references);
+            return;
         }
-        List<ExpressionTree> values = new ArrayList<>();
-        for (ExpressionTree result : results) {
-            values.addAll(possibleValues(result));
+        List<ExpressionTree> results = TreeUtils.getResultExpressions(exp);
+        if (!results.isEmpty()) {
+            for (ExpressionTree result : results) {
+                addUniqueReferences(result, isThisUnique, isCastToUnique, references);
+            }
+            return;
         }
-        return values;
+        if (exp instanceof MethodInvocationTree
+                || exp instanceof NewClassTree
+                || exp.getKind() == Tree.Kind.NULL_LITERAL) {
+            return;
+        }
+        if (isCastToUnique
+                || (isThisUnique && TreeUtils.isExplicitThisDereference(exp))
+                || hasUniqueType(exp)) {
+            references.add(exp);
+        }
     }
 
     @Override
@@ -237,7 +277,9 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
         // expression while visiting its parent. That is not a pseudo-assignment: if the switch
         // expression is an argument, its result expressions are checked as part of the argument.
         TreePath path = getCurrentPath();
-        if (path == null || errorKey.equals("switch.expression.type.incompatible")) {
+        if (path == null
+                || !(valueTree instanceof ExpressionTree)
+                || errorKey.equals("switch.expression.type.incompatible")) {
             return result;
         }
         Tree.Kind visitorLeafKind = path.getLeaf().getKind();
@@ -245,20 +287,14 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
         if (visitorLeafKind == Tree.Kind.NEW_CLASS
                 || visitorLeafKind == Tree.Kind.METHOD_INVOCATION) {
             // Handling pseudo-assignments
-            List<? extends Tree> values =
-                    valueTree instanceof ExpressionTree
-                            ? possibleValues((ExpressionTree) valueTree)
-                            : Collections.singletonList(valueTree);
-            for (Tree value : values) {
-                if (canBeLeaked(value)) {
-                    Tree.Kind parentKind = getCurrentPath().getParentPath().getLeaf().getKind();
-
-                    if (!varType.hasAnnotation(NonLeaked.class)
-                            && !(varType.hasAnnotation(LeakedToResult.class)
-                                    && parentKind == Tree.Kind.EXPRESSION_STATEMENT)) {
-                        checker.reportError(value, "unique.leaked");
-                        result = false;
-                    }
+            Tree.Kind parentKind = path.getParentPath().getLeaf().getKind();
+            if (!varType.hasAnnotation(NonLeaked.class)
+                    && !(varType.hasAnnotation(LeakedToResult.class)
+                            && parentKind == Tree.Kind.EXPRESSION_STATEMENT)) {
+                for (ExpressionTree reference :
+                        uniqueReferences((ExpressionTree) valueTree, false)) {
+                    checker.reportError(reference, "unique.leaked");
+                    result = false;
                 }
             }
         }
@@ -351,21 +387,15 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
     }
 
     /**
-     * Returns true if {@code exp} has type {@code @Unique} and is not a method invocation nor a new
-     * class expression. It checks whether the tree expression is unique by either checking for an
-     * explicit annotation or checking whether the class of the tree expression {@code exp} has type
-     * {@code @Unique}
+     * Returns true if the type of {@code exp} has an explicit {@code @Unique} annotation or is a
+     * class whose declaration has one.
      *
-     * @param exp the Tree to check, such as one of the {@link #possibleValues} of an expression
-     * @return true if {@code exp} has type {@code @Unique} and is not a method invocation nor a new
-     *     class expression
+     * @param exp an expression
+     * @return true if {@code exp} has type {@code @Unique}
      */
-    private boolean canBeLeaked(Tree exp) {
+    private boolean hasUniqueType(ExpressionTree exp) {
         AnnotatedTypeMirror type = atypeFactory.getAnnotatedType(exp);
-        boolean isMethodInvocation = exp instanceof MethodInvocationTree;
-        boolean isNewClass = exp instanceof NewClassTree;
-        boolean isUniqueType = isUniqueClass(type) || type.hasExplicitAnnotation(Unique.class);
-        return isUniqueType && !isMethodInvocation && !isNewClass;
+        return isUniqueClass(type) || type.hasExplicitAnnotation(Unique.class);
     }
 
     /**

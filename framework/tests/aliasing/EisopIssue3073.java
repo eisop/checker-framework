@@ -32,6 +32,28 @@ public class EisopIssue3073 {
         Object[] a = {(Object) u};
     }
 
+    @Unique static class Data {
+        @Unique Data() {}
+    }
+
+    static @Unique Object fresh() {
+        return new Object();
+    }
+
+    void castToUnique(Object o, boolean b) {
+        // :: error: (unique.leaked) :: warning: (cast.unsafe)
+        Object x = (Data) o;
+        // :: error: (unique.leaked) :: warning: (cast.unsafe)
+        Object y = (Object) (Data) o;
+        // :: error: (unique.leaked) :: warning: (cast.unsafe)
+        Object z = (b ? null : (@Unique Object) o);
+        // :: error: (unique.leaked) :: warning: (cast.unsafe)
+        sink((Data) (b ? o : new Data()));
+        Object v = (Data) new Data();
+        Object w = (Data) fresh();
+        sink((Data) null);
+    }
+
     void parenthesized(@Unique Object u, @Unique Object v, boolean b, int k) {
         // :: error: (unique.leaked) :: error: (unique.leaked)
         Object x = (b ? u : v);
