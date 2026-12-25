@@ -1052,8 +1052,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * @param classTree a class declaration
      */
     private void checkInheritedTypeArguments(ClassTree classTree) {
-        if (classTree.getImplementsClause().isEmpty()) {
-            // The class has only one direct supertype.
+        // Enum<E>, the superclass of an enum E, is not written, but is a Comparable<E>. The other
+        // supertypes that are not written, such as Object and Record, have no generic supertypes.
+        boolean hasSuperclass =
+                classTree.getExtendsClause() != null || classTree.getKind() == Tree.Kind.ENUM;
+        if (classTree.getImplementsClause().size() + (hasSuperclass ? 1 : 0) < 2) {
             return;
         }
         AnnotatedDeclaredType classType =
@@ -1076,11 +1079,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     return;
                 }
                 List<AnnotatedDeclaredType> others = inherited.putIfAbsent(element, typesHere);
-                if (others != null) {
+                if (others != null && !conflicts.containsKey(element)) {
                     Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> conflict =
                             findIncomparable(others, typesHere);
                     if (conflict != null) {
-                        conflicts.putIfAbsent(element, conflict);
+                        conflicts.put(element, conflict);
                     }
                     others.addAll(typesHere);
                 }
@@ -1129,13 +1132,17 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * {@code Pair<@Nullable A, B>}, but those two are incomparable.
      *
      * @param types1 types of a class or interface
-     * @param types2 types of the same class or interface
+     * @param types2 types of the same class or interface; may be {@code types1}
      * @return two incomparable types, or null if there are none
      */
+    @SuppressWarnings("interning:not.interned") // Checking for exact object.
     private @Nullable Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> findIncomparable(
             List<AnnotatedDeclaredType> types1, List<AnnotatedDeclaredType> types2) {
-        for (AnnotatedDeclaredType type1 : types1) {
-            for (AnnotatedDeclaredType type2 : types2) {
+        for (int i = 0; i < types1.size(); i++) {
+            AnnotatedDeclaredType type1 = types1.get(i);
+            // Within one list, compare each pair only once.
+            for (int j = types1 == types2 ? i + 1 : 0; j < types2.size(); j++) {
+                AnnotatedDeclaredType type2 = types2.get(j);
                 if (!type1.equals(type2)
                         && !typeHierarchy.isSubtype(type1, type2)
                         && !typeHierarchy.isSubtype(type2, type1)) {
