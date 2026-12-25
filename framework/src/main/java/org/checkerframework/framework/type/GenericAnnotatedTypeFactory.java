@@ -2650,6 +2650,32 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return AnnotatedTypeMirror of {@code lhsTree}
      */
     public AnnotatedTypeMirror getAnnotatedTypeLhs(Tree lhsTree) {
+        AnnotatedTypeMirror res = getAnnotatedTypeWithoutFlow(lhsTree);
+        // A field declaration initializer assigns to an implicit this.field.
+        // Viewpoint-adapt the field's declared type to the enclosing class just as
+        // for an explicit member access, against a use of the class.
+        if (viewpointAdapter != null && lhsTree instanceof VariableTree) {
+            VariableElement field = TreeUtils.elementFromDeclaration((VariableTree) lhsTree);
+            if (field.getKind().isField() && !ElementUtils.isStatic(field)) {
+                TypeElement enclosingType = (TypeElement) field.getEnclosingElement();
+                AnnotatedTypeMirror adapted = res.shallowCopy();
+                viewpointAdapter.viewpointAdaptMember(
+                        getAnnotatedType(enclosingType).asUse(), field, adapted);
+                res = adapted;
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Returns the type of a left-hand side of an assignment without flow-sensitive refinement. For
+     * the declaration of a field, this is the declared type, whereas {@link #getAnnotatedTypeLhs}
+     * viewpoint-adapts it to the enclosing class.
+     *
+     * @param lhsTree left-hand side of an assignment
+     * @return the type of {@code lhsTree} without flow-sensitive refinement
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithoutFlow(Tree lhsTree) {
         boolean oldUseFlow = useFlow;
         boolean oldShouldCache = shouldCache;
         boolean oldComputingAnnotatedTypeMirrorOfLhs = computingAnnotatedTypeMirrorOfLhs;
@@ -2693,20 +2719,6 @@ public abstract class GenericAnnotatedTypeFactory<
                 }
                 res = getAnnotatedType(lhsTree);
                 // Value of shouldCache no longer used below, so no need to reset.
-
-                // A field declaration initializer assigns to an implicit this.field.
-                // Viewpoint-adapt the field's declared type to the enclosing class just as
-                // for an explicit member access, against a use of the class.
-                if (viewpointAdapter != null) {
-                    VariableElement field = TreeUtils.elementFromDeclaration(varTree);
-                    if (field.getKind().isField() && !ElementUtils.isStatic(field)) {
-                        TypeElement enclosingType = (TypeElement) field.getEnclosingElement();
-                        AnnotatedTypeMirror adapted = res.shallowCopy();
-                        viewpointAdapter.viewpointAdaptMember(
-                                getAnnotatedType(enclosingType).asUse(), field, adapted);
-                        res = adapted;
-                    }
-                }
                 break;
             case IDENTIFIER:
                 Element elt = TreeUtils.elementFromTree(lhsTree);
@@ -3321,22 +3333,28 @@ public abstract class GenericAnnotatedTypeFactory<
         if (componentType == null) {
             return;
         }
+        // The type of a variable declared using `var` is not written.
         AnnotatedTypeMirror explicitType =
-                fromElement(TreeUtils.elementFromDeclaration(bindingVariableTree));
+                TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariableTree)
+                        ? null
+                        : fromElement(TreeUtils.elementFromDeclaration(bindingVariableTree));
         // As for a variable declared using `var`, a captured type variable stands for its upper
         // bound.
         AnnotatedTypeMirror valueType =
                 TypeFromMemberVisitor.upperBoundOfCaptures(componentType, this);
         for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
-            if (explicitType.hasAnnotationInHierarchy(top)) {
-                continue;
-            }
-            if (isBoundedByUnannotatedUse(componentType, type, top)) {
-                type.removeAnnotationInHierarchy(top);
+            if (explicitType != null && explicitType.hasAnnotationInHierarchy(top)) {
                 continue;
             }
             AnnotationMirror componentAnno = valueType.getEffectiveAnnotationInHierarchy(top);
-            if (componentAnno != null && !dependentTypesHelper.isExpressionAnno(componentAnno)) {
+            if (componentAnno == null) {
+                continue;
+            }
+            // The bottom qualifier is more precise than the type variable.
+            if (!AnnotationUtils.areSame(componentAnno, qualHierarchy.getBottomAnnotation(top))
+                    && isBoundedByUnannotatedUse(componentType, type, top)) {
+                type.removeAnnotationInHierarchy(top);
+            } else if (!dependentTypesHelper.isExpressionAnno(componentAnno)) {
                 type.replaceAnnotation(componentAnno);
             }
         }
@@ -3348,6 +3366,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * captured type variable, with such an upper bound. Then a value of {@code componentType} is a
      * value of the type variable, whereas the effective annotation of {@code componentType} is that
      * of the bound of the type variable.
+     *
+     * <p>This is not a subtype test, because the bounds of the type of a pattern variable are not
+     * annotated yet when this method is called.
      *
      * @param componentType the type of a record component
      * @param typeVar the type of a pattern variable
@@ -4074,9 +4095,11 @@ public abstract class GenericAnnotatedTypeFactory<
                     defaultQualifierForUseTypeAnnotator.visit(typeArg);
                     defaultForTypeAnnotator.visit(typeArg);
                 }
-            } else if (type.getKind().isPrimitive()) {
-                // Don't apply the default for local variables with primitive types. (The primary
-                // location is the only location, so this is a special case of the above.)
+            } else if (type.getKind().isPrimitive() || type.getKind() == TypeKind.UNION) {
+                // Don't apply the default for local variables with primitive types or, for an
+                // exception parameter, union types. (The primary location, which includes the
+                // alternatives of a union type, is the only location, so this is a special case of
+                // the above.)
             } else {
                 defaultQualifierForUseTypeAnnotator.visit(type);
                 defaultForTypeAnnotator.visit(type);

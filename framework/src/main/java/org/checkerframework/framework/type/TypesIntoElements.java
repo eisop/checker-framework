@@ -182,17 +182,15 @@ public final class TypesIntoElements {
             AnnotatedTypeFactory atypeFactory,
             VariableTree var) {
         VarSymbol sym = (VarSymbol) TreeUtils.elementFromDeclaration(var);
-        AnnotatedTypeMirror type;
-        if (atypeFactory instanceof GenericAnnotatedTypeFactory) {
-            // TODO: this is rather ugly: we do not want refinement from the
-            // initializer of the field. We need a general way to get
-            // the "defaulted" type of a variable.
-            type =
-                    ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
-                            .getAnnotatedTypeLhs(var);
-        } else {
-            type = atypeFactory.getAnnotatedType(var);
-        }
+        // The declared type, with defaults but without refinement from the initializer.
+        AnnotatedTypeMirror type =
+                atypeFactory instanceof GenericAnnotatedTypeFactory
+                        ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
+                                .getAnnotatedTypeWithoutFlow(var)
+                        : atypeFactory.getAnnotatedType(var);
+        // Store a written annotation as it is written.  In `type`, a dependent type annotation is
+        // standardized, so it would be stored in addition to the written one.
+        new WrittenAnnotationReplacer().visit(atypeFactory.fromElement(sym), type);
 
         TypeAnnotationPosition tapos = TypeAnnotationUtils.fieldTAPosition(((JCTree) var).pos);
 
@@ -550,5 +548,14 @@ public final class TypesIntoElements {
             markVisited(type, res);
             return res;
         }
+    }
+
+    /**
+     * Replaces the annotations of a type by the written ones, and keeps those in a hierarchy in
+     * which nothing is written, also for the use of a type variable.
+     */
+    private static class WrittenAnnotationReplacer extends AnnotatedTypeReplacer {
+        @Override
+        public void resolvePrimaries(AnnotatedTypeMirror from, AnnotatedTypeMirror to) {}
     }
 }

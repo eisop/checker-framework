@@ -29,6 +29,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
 import org.checkerframework.framework.type.QualifierHierarchy;
@@ -202,18 +203,21 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
     /**
      * Should the top-level declared or primitive type be checked?
      *
-     * <p>If {@code type} is not a declared or primitive type, then this method returns true.
+     * <p>If {@code type} is not a declared, primitive, or union type, then this method returns
+     * true. The alternatives of a top-level union type are also top-level types.
      *
      * <p>Top-level type is not checked if tree is a local variable or an expression tree.
      *
      * @param type the AnnotatedTypeMirror being validated
      * @param tree a Tree whose type is {@code type}
-     * @return true if the top-level type should be checked, if {@code type} is a declared or
-     *     primitive type
+     * @return true if the top-level type should be checked, if {@code type} is a declared,
+     *     primitive, or union type
      */
     protected boolean shouldCheckTopLevelDeclaredOrPrimitiveType(
             AnnotatedTypeMirror type, Tree tree) {
-        if (type.getKind() != TypeKind.DECLARED && !type.getKind().isPrimitive()) {
+        if (type.getKind() != TypeKind.DECLARED
+                && type.getKind() != TypeKind.UNION
+                && !type.getKind().isPrimitive()) {
             return true;
         }
         return !TreeUtils.isLocalVariable(tree)
@@ -623,6 +627,17 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         }
 
         return Pair.of(typeargtree, type);
+    }
+
+    @Override
+    public Void visitUnion(AnnotatedUnionType type, Tree tree) {
+        // If the union type is a top-level type, then so is each alternative.
+        boolean checkAlternatives = checkTopLevelDeclaredOrPrimitiveType;
+        for (AnnotatedDeclaredType alternative : type.getAlternatives()) {
+            checkTopLevelDeclaredOrPrimitiveType = checkAlternatives;
+            scan(alternative, tree);
+        }
+        return null;
     }
 
     @Override
