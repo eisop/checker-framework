@@ -136,11 +136,11 @@ public abstract class AbstractViewpointAdapter implements ViewpointAdapter {
                                 unsubstitutedConstructorType, mappings);
 
         // 4. Update target constructor type in place with adapted components.
+        // Set the vararg type first, so that it corresponds to the new parameter list.
+        constructorType.computeVarargType(unsubstitutedConstructorType);
         constructorType.setParameterTypes(unsubstitutedConstructorType.getParameterTypes());
         constructorType.setTypeVariables(unsubstitutedConstructorType.getTypeVariables());
         constructorType.setReturnType(unsubstitutedConstructorType.getReturnType());
-        // Recompute the vararg type to ensure it corresponds to the newly updated parameter list.
-        constructorType.computeVarargType();
     }
 
     @Override
@@ -205,10 +205,10 @@ public abstract class AbstractViewpointAdapter implements ViewpointAdapter {
         // 5. Update target method type in place with adapted components.
         methodType.setReturnType(unsubstitutedMethodType.getReturnType());
         methodType.setReceiverType(unsubstitutedMethodType.getReceiverType());
+        // Set the vararg type first, so that it corresponds to the new parameter list.
+        methodType.computeVarargType(unsubstitutedMethodType);
         methodType.setParameterTypes(unsubstitutedMethodType.getParameterTypes());
         methodType.setTypeVariables(unsubstitutedMethodType.getTypeVariables());
-        // Recompute the vararg type to ensure it corresponds to the newly updated parameter list.
-        methodType.computeVarargType();
     }
 
     /**
