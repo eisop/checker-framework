@@ -8,6 +8,7 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -73,6 +74,7 @@ import org.checkerframework.framework.qual.TypeUseLocation;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.poly.DefaultQualifierPolymorphism;
 import org.checkerframework.framework.type.poly.QualifierPolymorphism;
 import org.checkerframework.framework.type.treeannotator.ListTreeAnnotator;
@@ -3249,6 +3251,7 @@ public abstract class GenericAnnotatedTypeFactory<
         if (debug) {
             log("%s GATF.addComputedTypeAnnotations#3(%s, %s)%n", thisClass, treeString, type);
         }
+        addNullMatchingComponentAnnotations(tree, type);
         treeAnnotator.visit(tree, type);
         if (debug) {
             log(
@@ -3289,6 +3292,110 @@ public abstract class GenericAnnotatedTypeFactory<
                     "%s GATF.addComputedTypeAnnotations#9(%s, %s, %s) done%n",
                     thisClass, treeString, type, this.useFlow);
         }
+    }
+
+    /**
+     * If {@code tree} is the declaration or a use of a pattern variable whose pattern is nested in
+     * a record pattern and matches every value of its record component (see {@link
+     * AnnotatedTypes#getNullMatchingComponentType}), gives {@code type} the qualifiers of the
+     * record component, in every hierarchy in which the declaration of the variable does not write
+     * a qualifier. The variable is bound without a test, as by an assignment, so its type is that
+     * of the component rather than the default for a pattern variable. A dependent type qualifier
+     * is not used, because its expression is only valid in the record, and neither is a qualifier
+     * that is not permitted on a local variable. {@code type} may already contain default
+     * annotations, which this method replaces.
+     *
+     * <p>If the variable is declared with a type variable as its type and the record component is
+     * an unannotated use of that type variable, or is bounded by one, as a captured type variable
+     * can be, then {@code type} is an unannotated use of the type variable, too.
+     *
+     * @param tree an AST node
+     * @param type the type of {@code tree}; is side-effected by this method
+     */
+    private void addNullMatchingComponentAnnotations(Tree tree, AnnotatedTypeMirror type) {
+        Tree bindingVariable = null;
+        if (tree instanceof VariableTree) {
+            if (ElementUtils.isBindingVariable(
+                    TreeUtils.elementFromDeclaration((VariableTree) tree))) {
+                bindingVariable = tree;
+            }
+        } else if (tree instanceof IdentifierTree) {
+            Element elt = TreeUtils.elementFromUse((IdentifierTree) tree);
+            if (elt != null && ElementUtils.isBindingVariable(elt)) {
+                bindingVariable = declarationFromElement(elt);
+            }
+        }
+        if (!(bindingVariable instanceof VariableTree)) {
+            return;
+        }
+        VariableTree bindingVariableTree = (VariableTree) bindingVariable;
+        AnnotatedTypeMirror componentType =
+                AnnotatedTypes.getNullMatchingComponentType(this, bindingVariableTree);
+        if (componentType == null) {
+            return;
+        }
+        // The type of a variable declared using `var` is not written. VariableTree#getType returns
+        // null for such a variable on some javac versions.
+        AnnotatedTypeMirror explicitType =
+                bindingVariableTree.getType() == null
+                                || TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariableTree)
+                        ? null
+                        : fromElement(TreeUtils.elementFromDeclaration(bindingVariableTree));
+        // As for a variable declared using `var`, a captured type variable stands for its upper
+        // bound.
+        AnnotatedTypeMirror valueType =
+                TypeFromMemberVisitor.upperBoundOfCaptures(componentType, this);
+        for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+            if (explicitType != null && explicitType.hasAnnotationInHierarchy(top)) {
+                continue;
+            }
+            AnnotationMirror componentAnno = valueType.getEffectiveAnnotationInHierarchy(top);
+            if (componentAnno == null
+                    || !defaults.permittedAtLocation(
+                            componentAnno, TypeUseLocation.LOCAL_VARIABLE)) {
+                continue;
+            }
+            // The bottom qualifier is more precise than the type variable.
+            if (!AnnotationUtils.areSame(componentAnno, qualHierarchy.getBottomAnnotation(top))
+                    && isBoundedByUnannotatedUse(componentType, type, top)) {
+                type.removeAnnotationInHierarchy(top);
+            } else if (!dependentTypesHelper.isExpressionAnno(componentAnno)) {
+                type.replaceAnnotation(componentAnno);
+            }
+        }
+    }
+
+    /**
+     * Returns true if {@code typeVar} is a type variable and {@code componentType} is a use of it
+     * without a qualifier in the hierarchy of {@code top}, or is a type variable, such as a
+     * captured type variable, with such an upper bound. Then a value of {@code componentType} is a
+     * value of the type variable, whereas the effective annotation of {@code componentType} is that
+     * of the bound of the type variable.
+     *
+     * <p>This is not a subtype test, because the bounds of the type of a pattern variable are not
+     * annotated yet when this method is called.
+     *
+     * @param componentType the type of a record component
+     * @param typeVar the type of a pattern variable
+     * @param top the top qualifier of a hierarchy
+     * @return true if {@code componentType} is, or is bounded by, a use of the type variable {@code
+     *     typeVar} without a qualifier in the hierarchy of {@code top}
+     */
+    private boolean isBoundedByUnannotatedUse(
+            AnnotatedTypeMirror componentType, AnnotatedTypeMirror typeVar, AnnotationMirror top) {
+        if (typeVar.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        TypeVariable typeVarTM = (TypeVariable) typeVar.getUnderlyingType();
+        AnnotatedTypeMirror bound = componentType;
+        while (bound.getKind() == TypeKind.TYPEVAR && !bound.hasAnnotationInHierarchy(top)) {
+            AnnotatedTypeVariable boundVar = (AnnotatedTypeVariable) bound;
+            if (TypesUtils.areSame(boundVar.getUnderlyingType(), typeVarTM)) {
+                return true;
+            }
+            bound = boundVar.getUpperBound();
+        }
+        return false;
     }
 
     /**
