@@ -952,7 +952,9 @@ pattern: a component that it names is replaced by the pattern variable that is b
 `record R(Map<String, String> map, @KeyFor("map") String key)` and the pattern `R(var m, var k)`,
 the type of `k` is `@KeyFor("m") String`.  Previously, the Nullness Checker accepted
 `map.get(k).toString()` for any variable `map` that was in scope, and rejected
-`m.get(k).toString()`.
+`m.get(k).toString()`.  The annotation cannot be expressed if the pattern binds no variable to the
+component, if the variable is reassigned, or if the record declares the accessor of the component
+explicitly or comes from a class file; on a type argument, that is an error at the pattern.
 
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
