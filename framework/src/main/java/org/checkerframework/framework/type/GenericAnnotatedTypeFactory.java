@@ -3993,9 +3993,11 @@ public abstract class GenericAnnotatedTypeFactory<
                     defaultQualifierForUseTypeAnnotator.visit(typeArg);
                     defaultForTypeAnnotator.visit(typeArg);
                 }
-            } else if (type.getKind().isPrimitive()) {
-                // Don't apply the default for local variables with primitive types. (The primary
-                // location is the only location, so this is a special case of the above.)
+            } else if (type.getKind().isPrimitive() || type.getKind() == TypeKind.UNION) {
+                // Don't apply the default for local variables with primitive types or, for an
+                // exception parameter, union types. (The primary location, which includes the
+                // alternatives of a union type, is the only location, so this is a special case of
+                // the above.)
             } else {
                 defaultQualifierForUseTypeAnnotator.visit(type);
                 defaultForTypeAnnotator.visit(type);
