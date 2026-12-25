@@ -27,6 +27,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.UnionType;
 import javax.lang.model.type.WildcardType;
 
 /**
@@ -169,8 +170,15 @@ public class CFTreeBuilder extends TreeBuilder {
                 }
                 typeTree = maker.TypeIntersection(components);
                 break;
-            // case UNION:
-            // TODO: case UNION similar to INTERSECTION, but write test first.
+            case UNION:
+                UnionType unionType = (UnionType) type;
+                List<JCExpression> alternatives = List.nil();
+                for (TypeMirror alternative : unionType.getAlternatives()) {
+                    alternatives =
+                            alternatives.append((JCExpression) createAnnotatedType(alternative));
+                }
+                typeTree = maker.TypeUnion(alternatives);
+                break;
             case DECLARED:
                 typeTree = maker.Type((Type) type);
 
