@@ -4217,6 +4217,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 if (!qualHierarchy.isSubtypeShallow(foundPrimary, required, throwTM)) {
                     checker.reportError(
                             tree.getExpression(), "throw.type.invalid", foundPrimary, required);
+                    // The alternatives of a union type with an invalid annotation have it, too.
+                    break;
                 }
                 for (AnnotatedTypeMirror altern : unionType.getAlternatives()) {
                     TypeMirror alternTM = altern.getUnderlyingType();
