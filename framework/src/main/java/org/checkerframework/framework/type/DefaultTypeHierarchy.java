@@ -1,5 +1,8 @@
 package org.checkerframework.framework.type;
 
+import com.sun.tools.javac.code.Type.UnionClassType;
+
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.Covariant;
@@ -28,6 +31,8 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -818,15 +823,10 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitDeclared_Union(
             AnnotatedDeclaredType subtype, AnnotatedUnionType supertype, Void p) {
-        Types types = checker.getTypeUtils();
-        for (AnnotatedDeclaredType supertypeAltern : supertype.getAlternatives()) {
-            if (TypesUtils.isErasedSubtype(
-                            subtype.getUnderlyingType(), supertypeAltern.getUnderlyingType(), types)
-                    && isSubtype(subtype, supertypeAltern, currentTop)) {
-                return true;
-            }
-        }
-        return false;
+        AnnotatedDeclaredType alternative = findSuperclassAlternative(subtype, supertype);
+        return alternative != null
+                ? isSubtype(subtype, alternative, currentTop)
+                : isSubtypeOfUnionLub(subtype, supertype);
     }
 
     @Override
@@ -887,6 +887,24 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     public Boolean visitIntersection_Typevar(
             AnnotatedIntersectionType subtype, AnnotatedTypeVariable supertype, Void p) {
         return visitIntersection_Type(subtype, supertype);
+    }
+
+    @Override
+    public Boolean visitIntersection_Union(
+            AnnotatedIntersectionType subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, inferring T for the arguments `e` and `f` of
+        //   <T> T two(T t, T u)
+        // where e and f are multi-catch parameters with different alternatives, all of which
+        // implement the same interface.
+        for (AnnotatedTypeMirror bound : subtype.getBounds()) {
+            AnnotatedDeclaredType alternative = findSuperclassAlternative(bound, supertype);
+            if (alternative != null) {
+                return isSubtype(bound, alternative, currentTop);
+            }
+        }
+        // Do not compare each bound with the union type: a bound such as RuntimeException does not
+        // have the other supertypes that the alternatives have in common.
+        return isSubtypeOfUnionLub(subtype, supertype);
     }
 
     @Override
@@ -1265,6 +1283,15 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     }
 
     @Override
+    public Boolean visitTypevar_Union(
+            AnnotatedTypeVariable subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, inferring T for the arguments `e` and `s` of
+        //   <T> T get(T t, Supplier<? extends T> s)
+        // where e is a multi-catch parameter and s is a Supplier<? extends RuntimeException>.
+        return visitTypevar_Type(subtype, supertype);
+    }
+
+    @Override
     public Boolean visitTypevar_Wildcard(
             AnnotatedTypeVariable subtype, AnnotatedWildcardType supertype, Void p) {
         return visitType_Wildcard(subtype, supertype);
@@ -1322,6 +1349,14 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     }
 
     @Override
+    public Boolean visitWildcard_Union(
+            AnnotatedWildcardType subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, the least upper bound of two List<E1 | E2> with different alternatives is
+        // a List<? extends E1 | E2>.
+        return visitWildcard_Type(subtype, supertype);
+    }
+
+    @Override
     public Boolean visitWildcard_Wildcard(
             AnnotatedWildcardType subtype, AnnotatedWildcardType supertype, Void p) {
         return visitWildcard_Type(subtype, supertype);
@@ -1362,6 +1397,80 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
         }
         isSubtypeVisitHistory.put(subtype, supertype, currentTop, result);
         return result;
+    }
+
+    /**
+     * Returns the alternative of {@code union} whose class is a superclass of the class of {@code
+     * type}. There is at most one, because the alternatives are not subclasses of each other.
+     *
+     * @param type a type
+     * @param union a union type
+     * @return the alternative whose class is a superclass of that of {@code type}, or null if there
+     *     is none
+     */
+    private @Nullable AnnotatedDeclaredType findSuperclassAlternative(
+            AnnotatedTypeMirror type, AnnotatedUnionType union) {
+        Types types = checker.getTypeUtils();
+        for (AnnotatedDeclaredType alternative : union.getAlternatives()) {
+            if (TypesUtils.isErasedSubtype(
+                    type.getUnderlyingType(), alternative.getUnderlyingType(), types)) {
+                return alternative;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns true if {@code subtype} is a subtype of the least upper bound of the alternatives of
+     * {@code supertype}. javac treats a union type in a type argument as that least upper bound, so
+     * {@code subtype} need not be a subclass of an alternative: it can be {@code RuntimeException}
+     * for {@code E1 | E2}.
+     *
+     * <p>The least upper bound is an intersection type if the alternatives have several supertypes
+     * in common, such as {@code RuntimeException & Source<@NonNull String>}. The primary annotation
+     * of the union type does not include the qualifiers on the type arguments of those supertypes.
+     *
+     * @param subtype a type whose class is not a subclass of an alternative of {@code supertype}
+     * @param supertype a union type
+     * @return true if {@code subtype} is a subtype of the least upper bound of the alternatives
+     */
+    private boolean isSubtypeOfUnionLub(AnnotatedTypeMirror subtype, AnnotatedUnionType supertype) {
+        if (!isPrimarySubtype(subtype, supertype)) {
+            return false;
+        }
+        TypeMirror javaLub = ((UnionClassType) supertype.getUnderlyingType()).getLub();
+        if (!hasTypeArguments(javaLub)) {
+            // The primary annotations are the only ones.
+            return true;
+        }
+        AnnotatedTypeFactory typeFactory = supertype.atypeFactory;
+        AnnotatedTypeMirror lub = null;
+        for (AnnotatedDeclaredType alternative : supertype.getAlternatives()) {
+            // The Java type of the least upper bound of all alternatives is a supertype of each.
+            lub =
+                    AnnotatedTypes.leastUpperBound(
+                            typeFactory, lub == null ? alternative : lub, alternative, javaLub);
+        }
+        return isSubtype(subtype, lub, currentTop);
+    }
+
+    /**
+     * Returns true if {@code type}, or a bound of it if it is an intersection type, has type
+     * arguments.
+     *
+     * @param type a declared type or an intersection type
+     * @return true if {@code type} or a bound of it has type arguments
+     */
+    private static boolean hasTypeArguments(TypeMirror type) {
+        if (type.getKind() == TypeKind.INTERSECTION) {
+            for (TypeMirror bound : ((IntersectionType) type).getBounds()) {
+                if (hasTypeArguments(bound)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return !((DeclaredType) type).getTypeArguments().isEmpty();
     }
 
     /**
