@@ -1,6 +1,5 @@
-// A method reference `Outer.super::m` binds the receiver of the method of the outer class, which
-// can
-// be @GuardSatisfied although `this` at the method reference is not.
+// A method reference `Outer.super::m` binds the receiver of the method of the outer class. That
+// receiver can be @GuardSatisfied although `this` at the method reference is not.
 
 import org.checkerframework.checker.lock.qual.GuardSatisfied;
 
