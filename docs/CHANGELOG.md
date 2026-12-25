@@ -947,6 +947,13 @@ class denotes the enclosing instance of the receiver of a field access, not the 
 field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
 `i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
 
+The expression in a dependent type annotation of a record component is viewpoint-adapted to a record
+pattern: a component that it names is replaced by the pattern variable that is bound to it.  For
+`record R(Map<String, String> map, @KeyFor("map") String key)` and the pattern `R(var m, var k)`,
+the type of `k` is `@KeyFor("m") String`.  Previously, the Nullness Checker accepted
+`map.get(k).toString()` for any variable `map` that was in scope, and rejected
+`m.get(k).toString()`.
+
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.
@@ -1256,6 +1263,7 @@ eisop#3071
 eisop#3073
 eisop#3074
 eisop#3081
+eisop#3093
 eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
