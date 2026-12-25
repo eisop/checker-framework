@@ -36,6 +36,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
@@ -75,8 +76,17 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
     /** The type factory. */
     private final GenericAnnotatedTypeFactory<V, ?, ?, ?> atypeFactory;
 
-    /** Finds the methods that an enhanced for loop and a try-with-resources statement call. */
+    /**
+     * Finds the {@code iterator()} method that an enhanced for loop calls and the {@code close()}
+     * method that a try-with-resources statement calls.
+     */
     private final TreeBuilder treeBuilder;
+
+    /** The {@code Iterator.hasNext()} method, which an enhanced for loop calls. */
+    private final ExecutableElement iteratorHasNext;
+
+    /** The {@code Iterator.next()} method, which an enhanced for loop calls. */
+    private final ExecutableElement iteratorNext;
 
     /** The name {@code this}. */
     private final Name thisName;
@@ -158,6 +168,10 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
         this.conservativeSourceDefaults =
                 atypeFactory.getChecker().useConservativeDefault("source");
         this.treeBuilder = new TreeBuilder(atypeFactory.getProcessingEnv());
+        this.iteratorHasNext =
+                TreeUtils.getMethod(Iterator.class, "hasNext", 0, atypeFactory.getProcessingEnv());
+        this.iteratorNext =
+                TreeUtils.getMethod(Iterator.class, "next", 0, atypeFactory.getProcessingEnv());
         this.thisName = atypeFactory.getElementUtils().getName("this");
         this.superName = atypeFactory.getElementUtils().getName("super");
         this.className = atypeFactory.getElementUtils().getName("class");
@@ -589,15 +603,12 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
         public Void visitEnhancedForLoop(EnhancedForLoopTree tree, Void p) {
             ExpressionTree expression = tree.getExpression();
             if (TypesUtils.upperBound(TreeUtils.typeOf(expression)).getKind() != TypeKind.ARRAY) {
-                MemberSelectTree iterator = treeBuilder.buildIteratorMethodAccess(expression);
-                MethodInvocationTree iteratorCall = treeBuilder.buildMethodInvocation(iterator);
-                if (isRelevantElement(TreeUtils.elementFromUse(iterator))
-                        || isRelevantElement(
+                // The loop uses the result of iterator() as an Iterator, whatever its type is.
+                if (isRelevantElement(
                                 TreeUtils.elementFromUse(
-                                        treeBuilder.buildHasNextMethodAccess(iteratorCall)))
-                        || isRelevantElement(
-                                TreeUtils.elementFromUse(
-                                        treeBuilder.buildNextMethodAccess(iteratorCall)))) {
+                                        treeBuilder.buildIteratorMethodAccess(expression)))
+                        || isRelevantElement(iteratorHasNext)
+                        || isRelevantElement(iteratorNext)) {
                     relevant = true;
                     return null;
                 }
