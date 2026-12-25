@@ -144,7 +144,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -826,6 +828,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         checkExtendsAndImplements(classTree);
 
+        checkInheritedTypeArguments(classTree);
+
         checkQualifierParameter(classTree);
 
         super.visitClass(classTree, null);
@@ -1032,6 +1036,121 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         for (Tree boundClause : classTree.getImplementsClause()) {
             checkExtendsOrImplements(boundClause, classBounds, classType, false);
         }
+    }
+
+    /**
+     * Reports an error if the class inherits a generic class or interface through several of its
+     * direct supertypes, with type arguments that differ in their qualifiers. Java requires only
+     * that the Java types of the type arguments are the same (JLS 8.1.5). With different
+     * qualifiers, the type of the class would depend on the path along which it is viewed as the
+     * supertype.
+     *
+     * <p>Any two types of the same class or interface must be comparable; see {@link
+     * #findIncomparable}. Does not report a conflict in a class or interface for which a direct
+     * supertype already has one, because that is reported at the declaration of that supertype.
+     *
+     * @param classTree a class declaration
+     */
+    private void checkInheritedTypeArguments(ClassTree classTree) {
+        // Enum<E>, the superclass of an enum E, is not written, but is a Comparable<E>. The other
+        // supertypes that are not written, such as Object and Record, have no generic supertypes.
+        boolean hasSuperclass =
+                classTree.getExtendsClause() != null || classTree.getKind() == Tree.Kind.ENUM;
+        if (classTree.getImplementsClause().size() + (hasSuperclass ? 1 : 0) < 2) {
+            return;
+        }
+        AnnotatedDeclaredType classType =
+                atypeFactory.getAnnotatedType(TreeUtils.elementFromDeclaration(classTree));
+        // The types of each generic class or interface that the class inherits.
+        Map<Element, List<AnnotatedDeclaredType>> inherited = new HashMap<>();
+        // Two incomparable types of a class or interface.
+        Map<Element, Pair<AnnotatedDeclaredType, AnnotatedDeclaredType>> conflicts =
+                new LinkedHashMap<>();
+        Set<Element> conflictsInSupertype = new HashSet<>();
+        for (AnnotatedDeclaredType directSupertype : classType.directSupertypes()) {
+            Map<Element, List<AnnotatedDeclaredType>> inheritedHere = new LinkedHashMap<>();
+            addGenericType(directSupertype, inheritedHere);
+            for (AnnotatedDeclaredType supertype : AnnotatedTypes.getSuperTypes(directSupertype)) {
+                addGenericType(supertype, inheritedHere);
+            }
+            inheritedHere.forEach((element, typesHere) -> {
+                if (findIncomparable(typesHere, typesHere) != null) {
+                    conflictsInSupertype.add(element);
+                    return;
+                }
+                List<AnnotatedDeclaredType> others = inherited.putIfAbsent(element, typesHere);
+                if (others != null && !conflicts.containsKey(element)) {
+                    Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> conflict =
+                            findIncomparable(others, typesHere);
+                    if (conflict != null) {
+                        conflicts.put(element, conflict);
+                    }
+                    others.addAll(typesHere);
+                }
+            });
+        }
+        conflicts.keySet().removeAll(conflictsInSupertype);
+
+        conflicts.forEach((element, conflict) -> {
+            // A conflict for List<E> implies one for Collection<E>; report only the former.
+            for (Element other : conflicts.keySet()) {
+                if (!other.equals(element)
+                        && TypesUtils.isErasedSubtype(other.asType(), element.asType(), types)) {
+                    return;
+                }
+            }
+            checker.reportError(
+                    classTree,
+                    "declaration.inconsistent.supertype.arguments",
+                    conflict.first,
+                    conflict.second);
+        });
+    }
+
+    /**
+     * Adds {@code type} to the list for its class or interface, if it has type arguments.
+     *
+     * @param type a type
+     * @param genericTypes a map from a generic class or interface to types of it; side-effected
+     */
+    private static void addGenericType(
+            AnnotatedDeclaredType type, Map<Element, List<AnnotatedDeclaredType>> genericTypes) {
+        if (!type.getTypeArguments().isEmpty()) {
+            genericTypes
+                    .computeIfAbsent(type.getUnderlyingType().asElement(), e -> new ArrayList<>(1))
+                    .add(type);
+        }
+    }
+
+    /**
+     * Returns a type in {@code types1} and one in {@code types2} neither of which is a subtype of
+     * the other. All types are of the same class or interface, so without a type parameter that is
+     * {@code @Covariant}, these are two types with different qualifiers on their type arguments.
+     *
+     * <p>Every pair must be compared: for a {@code Pair} with covariant type parameters, {@code
+     * Pair<@Nullable A, @Nullable B>} is comparable with both {@code Pair<A, @Nullable B>} and
+     * {@code Pair<@Nullable A, B>}, but those two are incomparable.
+     *
+     * @param types1 types of a class or interface
+     * @param types2 types of the same class or interface; may be {@code types1}
+     * @return two incomparable types, or null if there are none
+     */
+    @SuppressWarnings("interning:not.interned") // Checking for exact object.
+    private @Nullable Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> findIncomparable(
+            List<AnnotatedDeclaredType> types1, List<AnnotatedDeclaredType> types2) {
+        for (int i = 0; i < types1.size(); i++) {
+            AnnotatedDeclaredType type1 = types1.get(i);
+            // Within one list, compare each pair only once.
+            for (int j = types1 == types2 ? i + 1 : 0; j < types2.size(); j++) {
+                AnnotatedDeclaredType type2 = types2.get(j);
+                if (!type1.equals(type2)
+                        && !typeHierarchy.isSubtype(type1, type2)
+                        && !typeHierarchy.isSubtype(type2, type1)) {
+                    return Pair.of(type1, type2);
+                }
+            }
+        }
+        return null;
     }
 
     /**
