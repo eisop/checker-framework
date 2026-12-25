@@ -111,6 +111,11 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     /** Map from the name of an alias, such as {@code @kg}, to its base unit with a prefix. */
     private final Map<String, AnnotationMirror> aliasMap = new HashMap<>();
 
+    /**
+     * Creates a UnitsAnnotatedTypeFactory.
+     *
+     * @param checker the Units Checker
+     */
     @SuppressWarnings("this-escape")
     public UnitsAnnotatedTypeFactory(BaseTypeChecker checker) {
         // use true to enable flow inference, false to disable it

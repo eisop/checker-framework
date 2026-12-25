@@ -25,8 +25,14 @@ class TypeFromTree {
 
     // These visitors have no state.  The visitor for type trees has state, so each type factory has
     // its own: AnnotatedTypeFactory#typeTreeVisitor.
+
+    /** Implements {@link #fromMember}. */
     private static final TypeFromMemberVisitor memberVisitor = new TypeFromMemberVisitor();
+
+    /** Implements {@link #fromClassTree}. */
     private static final TypeFromClassVisitor classVisitor = new TypeFromClassVisitor();
+
+    /** Implements {@link #fromExpression}. */
     private static final TypeFromExpressionVisitor expressionVisitor =
             new TypeFromExpressionVisitor();
 
