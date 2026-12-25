@@ -144,7 +144,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1037,54 +1040,61 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
-     * Reports an error if the class inherits a generic class or interface along several paths whose
-     * type arguments differ in their qualifiers. Java requires only that the Java types of the type
-     * arguments are the same (JLS 8.1.5). With different qualifiers, the type of the class would
-     * depend on the path along which it is viewed as the supertype.
+     * Reports an error if the class inherits a generic class or interface through several of its
+     * direct supertypes, with type arguments that differ in their qualifiers. Java requires only
+     * that the Java types of the type arguments are the same (JLS 8.1.5). With different
+     * qualifiers, the type of the class would depend on the path along which it is viewed as the
+     * supertype.
+     *
+     * <p>Does not report a conflict that a direct supertype already has, because it is reported at
+     * the declaration of that supertype.
      *
      * @param classTree a class declaration
      */
     private void checkInheritedTypeArguments(ClassTree classTree) {
-        // Paths can only differ if the class has several direct supertypes other than Object. A
-        // conflict among the supertypes of one direct supertype is reported at its declaration.
-        int clauses = classTree.getImplementsClause().size();
-        if (classTree.getExtendsClause() != null) {
-            clauses++;
-        }
-        if (clauses < 2) {
+        if (classTree.getImplementsClause().isEmpty()) {
+            // The class has only one direct supertype.
             return;
         }
         AnnotatedDeclaredType classType =
                 atypeFactory.getAnnotatedType(TreeUtils.elementFromDeclaration(classTree));
-        IdentityHashMap<Element, AnnotatedDeclaredType> supertypes = new IdentityHashMap<>();
-        // Two types of the same class or interface that the class inherits, at the same index.
-        List<AnnotatedDeclaredType> conflicts = new ArrayList<>();
-        List<AnnotatedDeclaredType> conflictsWith = new ArrayList<>();
-        for (AnnotatedDeclaredType supertype : AnnotatedTypes.getSuperTypes(classType)) {
-            if (supertype.getTypeArguments().isEmpty()) {
-                continue;
-            }
-            AnnotatedDeclaredType other =
-                    supertypes.putIfAbsent(supertype.getUnderlyingType().asElement(), supertype);
-            // The types may differ if one is a subtype of the other, as for a type parameter that
-            // is @Covariant: then the class has the more specific type.  Report only one conflict
-            // for each class or interface.
-            if (other != null
-                    && !conflicts.contains(other)
-                    && !typeHierarchy.isSubtype(other, supertype)
-                    && !typeHierarchy.isSubtype(supertype, other)) {
-                conflicts.add(other);
-                conflictsWith.add(supertype);
+        // The first type of each generic class or interface that the class inherits.
+        Map<Element, AnnotatedDeclaredType> inherited = new HashMap<>();
+        // The conflicting type for a type in `inherited`.
+        Map<Element, AnnotatedDeclaredType> conflicts = new LinkedHashMap<>();
+        Set<Element> conflictsInSupertype = new HashSet<>();
+        for (AnnotatedDeclaredType directSupertype : classType.directSupertypes()) {
+            Map<Element, AnnotatedDeclaredType> inheritedHere = new HashMap<>();
+            Set<AnnotatedDeclaredType> supertypes = new LinkedHashSet<>();
+            supertypes.add(directSupertype);
+            supertypes.addAll(AnnotatedTypes.getSuperTypes(directSupertype));
+            for (AnnotatedDeclaredType supertype : supertypes) {
+                if (supertype.getTypeArguments().isEmpty()) {
+                    continue;
+                }
+                Element element = supertype.getUnderlyingType().asElement();
+                AnnotatedDeclaredType otherHere = inheritedHere.putIfAbsent(element, supertype);
+                if (otherHere != null) {
+                    if (isInconsistentInheritance(otherHere, supertype)) {
+                        conflictsInSupertype.add(element);
+                    }
+                    continue;
+                }
+                AnnotatedDeclaredType other = inherited.putIfAbsent(element, supertype);
+                if (other != null && isInconsistentInheritance(other, supertype)) {
+                    conflicts.putIfAbsent(element, supertype);
+                }
             }
         }
-        for (int i = 0; i < conflicts.size(); i++) {
+        conflicts.keySet().removeAll(conflictsInSupertype);
+
+        for (Map.Entry<Element, AnnotatedDeclaredType> conflict : conflicts.entrySet()) {
+            Element element = conflict.getKey();
             // A conflict for List<E> implies one for Collection<E>; report only the former.
-            TypeMirror conflictType = conflicts.get(i).getUnderlyingType();
             boolean isImplied = false;
-            for (AnnotatedDeclaredType other : conflicts) {
-                TypeMirror otherType = other.getUnderlyingType();
-                if (!types.isSameType(types.erasure(otherType), types.erasure(conflictType))
-                        && TypesUtils.isErasedSubtype(otherType, conflictType, types)) {
+            for (Element other : conflicts.keySet()) {
+                if (!other.equals(element)
+                        && TypesUtils.isErasedSubtype(other.asType(), element.asType(), types)) {
                     isImplied = true;
                     break;
                 }
@@ -1093,10 +1103,24 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 checker.reportError(
                         classTree,
                         "declaration.inconsistent.supertype.arguments",
-                        conflicts.get(i),
-                        conflictsWith.get(i));
+                        inherited.get(element),
+                        conflict.getValue());
             }
         }
+    }
+
+    /**
+     * Returns true if a class must not inherit both types. It may if one is a subtype of the other,
+     * as for a type parameter that is {@code @Covariant}: then the class has the more specific
+     * type.
+     *
+     * @param type1 a type
+     * @param type2 a type of the same class or interface
+     * @return true if a class must not inherit both types
+     */
+    private boolean isInconsistentInheritance(
+            AnnotatedDeclaredType type1, AnnotatedDeclaredType type2) {
+        return !typeHierarchy.isSubtype(type1, type2) && !typeHierarchy.isSubtype(type2, type1);
     }
 
     /**

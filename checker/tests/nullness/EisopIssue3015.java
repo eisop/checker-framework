@@ -298,7 +298,6 @@ class EisopIssue3015Paths {
     // :: error: (declaration.inconsistent.supertype.arguments)
     static class Conflict<V, @KeyForBottom K> extends HashMap<K, V> implements Real<K, V> {}
 
-    // :: error: (declaration.inconsistent.supertype.arguments)
     static class ConflictSub<V, @KeyForBottom K> extends Conflict<V, K> implements Map<K, V> {}
 
     // :: error: (declaration.inconsistent.supertype.arguments)

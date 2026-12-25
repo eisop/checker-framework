@@ -874,7 +874,8 @@ arguments differ in their qualifiers is reported as `declaration.inconsistent.su
 as javac rejects different Java type arguments. For example, a class that extends `ArrayList<E>`
 and implements an interface that extends `List<@Nullable E>` is rejected. Previously, the type of
 such a class depended on the path along which it was viewed, and the Nullness Checker accepted code
-that throws a `NullPointerException`.
+that throws a `NullPointerException`.  The error is reported only for the class that introduces the
+conflict, not for its subclasses.
 
 The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
 class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.
@@ -1228,6 +1229,7 @@ eisop#3042
 eisop#3045
 eisop#3047
 eisop#3053
+eisop#3068
 eisop#3073
 eisop#3074
 eisop#3081

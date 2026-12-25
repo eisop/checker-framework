@@ -6,6 +6,7 @@ import org.checkerframework.checker.nullness.qual.KeyForBottom;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +21,11 @@ public class EisopIssue3068 {
     // A List<E> through ArrayList, and a List<@Nullable E> through NullableList.
     // :: error: (declaration.inconsistent.supertype.arguments)
     static class Both<E extends @Nullable Object> extends ArrayList<E> implements NullableList<E> {}
+
+    // The conflict is only reported at the declaration of Both.
+    static class SubBoth<E extends @Nullable Object> extends Both<E> implements Serializable {}
+
+    static class SubBothList<E extends @Nullable Object> extends Both<E> implements List<E> {}
 
     // The paths agree.
     static class Same<E extends @Nullable Object> extends ArrayList<@Nullable E>
@@ -43,6 +49,14 @@ public class EisopIssue3068 {
 
     // :: error: (declaration.inconsistent.supertype.arguments)
     interface Strings extends NullableStrings, NonNullStrings {}
+
+    // :: error: (declaration.inconsistent.supertype.arguments)
+    enum StringsEnum implements NullableStrings, NonNullStrings {}
+
+    void localClass() {
+        // :: error: (declaration.inconsistent.supertype.arguments)
+        class Local extends ArrayList<String> implements NullableList<String> {}
+    }
 
     // The type parameter of Supplier is covariant, so the class is a Supplier<String>.
     interface NullableSupplier extends Supplier<@Nullable String> {}
