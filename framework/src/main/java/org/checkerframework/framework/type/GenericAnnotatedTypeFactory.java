@@ -3334,9 +3334,11 @@ public abstract class GenericAnnotatedTypeFactory<
         if (componentType == null) {
             return;
         }
-        // The type of a variable declared using `var` is not written.
+        // The type of a variable declared using `var` is not written. VariableTree#getType returns
+        // null for such a variable on some javac versions.
         AnnotatedTypeMirror explicitType =
-                TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariableTree)
+                bindingVariableTree.getType() == null
+                                || TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariableTree)
                         ? null
                         : fromElement(TreeUtils.elementFromDeclaration(bindingVariableTree));
         // As for a variable declared using `var`, a captured type variable stands for its upper
