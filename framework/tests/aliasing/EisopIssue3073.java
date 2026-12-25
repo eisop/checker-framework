@@ -1,7 +1,5 @@
-// @below-java17-jdk-skip-test
-
-// Parentheses, casts, and conditional and switch expressions around a @Unique reference do not hide
-// that storing it leaks it.
+// Parentheses, casts, and conditional expressions around a @Unique reference do not hide that it is
+// leaked. See EisopIssue3073Java17.java for switch expressions.
 
 import org.checkerframework.common.aliasing.qual.LeakedToResult;
 import org.checkerframework.common.aliasing.qual.NonLeaked;
@@ -18,14 +16,28 @@ public class EisopIssue3073 {
         Box(Object o) {}
     }
 
+    static class NonLeakingBox {
+        NonLeakingBox(@NonLeaked Object o) {}
+    }
+
+    static class LeakedToResultBox {
+        LeakedToResultBox(@LeakedToResult Object o) {}
+    }
+
+    static void varargs(Object... o) {}
+
+    static void nonLeakedElements(@NonLeaked Object... o) {}
+
+    static void nonLeakedArray(Object @NonLeaked ... o) {}
+
+    static void primitive(int i) {}
+
     void cast(@Unique Object u) {
         // :: error: (unique.leaked)
         Object x = (Object) u;
         Object y;
         // :: error: (unique.leaked)
         y = (Object) u;
-        // :: error: (unique.leaked)
-        var z = (Object) u;
         // :: error: (unique.leaked)
         sink((Object) u);
         // :: error: (unique.leaked)
@@ -54,20 +66,11 @@ public class EisopIssue3073 {
         sink((Data) null);
     }
 
-    void parenthesized(@Unique Object u, @Unique Object v, boolean b, int k) {
+    void parenthesized(@Unique Object u, @Unique Object v, boolean b) {
         // :: error: (unique.leaked) :: error: (unique.leaked)
         Object x = (b ? u : v);
         // :: error: (unique.leaked)
         Object y = ((Object) (b ? (u) : new Object()));
-        Object z =
-                (switch (k) {
-                    // :: error: (unique.leaked)
-                    case 1 -> u;
-                    // :: error: (unique.leaked)
-                    default -> v;
-                });
-        // :: error: (unique.leaked) :: error: (unique.leaked)
-        var w = (b ? u : v);
     }
 
     void fresh(boolean b) {
@@ -93,8 +96,6 @@ public class EisopIssue3073 {
                         : new Object());
         // :: error: (unique.leaked)
         Object y = (Object) (b ? new Object() : c ? new Object() : u);
-        // :: error: (unique.leaked)
-        var z = (b ? new Object() : c ? new Object() : u);
     }
 
     void arguments(@Unique Object u, boolean b) {
@@ -107,20 +108,6 @@ public class EisopIssue3073 {
         nonLeaked((Object) (b ? u : new Object()));
         leakedToResult((b ? u : new Object()));
         sink((b ? new Object() : (Object) new Object()));
-    }
-
-    void switchArgument(@Unique Object u, int k) {
-        sink(
-                switch (k) {
-                    // :: error: (unique.leaked)
-                    case 1 -> (u);
-                    default -> new Object();
-                });
-        nonLeaked(
-                switch (k) {
-                    case 1 -> u;
-                    default -> new Object();
-                });
     }
 
     void arrayInitializers(@Unique Object u, boolean b) {
@@ -156,5 +143,95 @@ public class EisopIssue3073 {
 
     @Unique EisopIssue3073(String s) {
         nonLeaked((this));
+    }
+
+    @Unique EisopIssue3073(long l) {
+        varargs();
+        varargs("a", "b");
+        // :: error: (unique.leaked)
+        varargs((this));
+        // :: error: (unique.leaked)
+        varargs("a", (this));
+        // :: error: (unique.leaked)
+        varargs((Object) this, "b", "c");
+        // :: error: (unique.leaked)
+        varargs(new Object[] {"a", this});
+        nonLeakedElements();
+        nonLeakedElements((this));
+        nonLeakedElements("a", (Object) this);
+        // The array is not leaked, but its elements may be.
+        // :: error: (unique.leaked)
+        nonLeakedArray((this));
+        // :: error: (unique.leaked)
+        nonLeakedArray("a", this);
+    }
+
+    void varargsParameter(@Unique Object u) {
+        // :: error: (unique.leaked)
+        varargs("a", (Object) u);
+        nonLeakedElements("a", (Object) u);
+    }
+
+    @Unique EisopIssue3073(char c, boolean b) {
+        // :: error: (unique.leaked)
+        new Box(this);
+        // :: error: (unique.leaked)
+        new Box((this));
+        // :: error: (unique.leaked)
+        new Box((Object) this);
+        // :: error: (unique.leaked)
+        new Box(b ? this : new Object());
+        // :: error: (unique.leaked)
+        new Box(this) {};
+        new NonLeakingBox(this);
+        new NonLeakingBox((Object) this);
+        new NonLeakingBox(b ? this : new Object());
+        new NonLeakingBox(this) {};
+        new LeakedToResultBox((Object) this);
+        // :: error: (unique.leaked)
+        Object x = new LeakedToResultBox((Object) this);
+    }
+
+    // The result is not @Unique, so `this` may be leaked.
+    EisopIssue3073(byte y) {
+        new Box((Object) this);
+        varargs("a", (this));
+    }
+
+    void unboxed(@Unique Integer i, @Unique Object o, @Unique Long l, boolean b) {
+        int a = (int) i;
+        int c = (int) o;
+        int d = i;
+        int e = b ? i : 0;
+        int f;
+        f = i;
+        int[] g = {i, (int) o};
+        int[][] h = {{i}};
+        primitive(i);
+        // The unboxed value is boxed again, which does not create an alias of the original object.
+        Object j = (Object) (int) o;
+        Object k = (Object) (@Unique Integer) (int) i;
+        Object m = b ? i : 0;
+        Object n = (Object) (b ? i : l);
+        sink(b ? i : 0);
+    }
+
+    void notUnboxed(@Unique Integer i, boolean b) {
+        // :: error: (unique.leaked)
+        Object a = (Object) (Integer) i;
+        // :: error: (unique.leaked)
+        Integer c = b ? i : null;
+        // :: error: (unique.leaked)
+        Integer[] d = {i};
+    }
+
+    void freshArrays(@Unique Object u, boolean b) {
+        Object a = (Object @Unique []) new Object[1];
+        Object c = (Object) (Object @Unique []) new Object[] {new Object()};
+        Object d = (Object @Unique []) (b ? new Object[1] : null);
+        // :: error: (unique.leaked)
+        Object e = (Object @Unique []) new Object[] {(Object) u};
+        // :: error: (unique.leaked)
+        Object[][] f = {{u}, {}};
     }
 }

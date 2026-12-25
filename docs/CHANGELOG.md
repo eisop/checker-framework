@@ -935,7 +935,10 @@ declared using `var`, as it does for a variable with an explicit type.
 
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference in parentheses, in a cast, or
 in a conditional or switch expression wherever it is stored or thrown, such as in `Object x =
-(Object) u;` and `sink(b ? u : v);`, and for `(this)` in a constructor whose result is `@Unique`.
+(Object) u;` and `sink(b ? u : v);`.  In a constructor whose result is `@Unique`, it does so for
+`this`, also as an argument of a constructor, as in `new Box(this)`.  It no longer reports
+`unique.leaked` for unboxing a `@Unique` reference, and no longer crashes for a call of a varargs
+method in such a constructor.
 
 The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
 l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
@@ -1218,6 +1221,7 @@ eisop#3053
 eisop#3073
 eisop#3074
 eisop#3081
+eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
