@@ -1617,7 +1617,13 @@ public class DependentTypesHelper {
      * none. An annotation that comes from type variable substitution is reported where it was
      * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
      *
-     * @param methodType the type of the invoked method
+     * <p>A primary annotation of a parameter type is not reported if the corresponding argument has
+     * the bottom qualifier in the hierarchy of the annotation, as {@code null} does in most
+     * hierarchies: such an argument satisfies every requirement. An annotation on a component of a
+     * parameter type, such as a type argument or an array component type, is reported whatever the
+     * argument is.
+     *
+     * @param methodType the type of the invoked method; not modified
      * @param tree a method invocation
      */
     public void checkMethodInvocationForInexpressibleExpressions(
@@ -1629,7 +1635,10 @@ public class DependentTypesHelper {
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
         }
-        // An argument with the bottom type, such as `null`, satisfies every requirement.
+        if (inexpressibleErrors(methodType).isEmpty()) {
+            return;
+        }
+        // An argument with the bottom qualifier satisfies every requirement.
         QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
         methodType = methodType.deepCopy();
         List<AnnotatedTypeMirror> parameterTypes = methodType.getParameterTypes();
@@ -1694,13 +1703,24 @@ public class DependentTypesHelper {
      * @param tree the tree at which to report
      */
     private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
+        reportErrors(tree, inexpressibleErrors(type));
+    }
+
+    /**
+     * Returns the errors for the dependent type annotations in {@code type} with an expression that
+     * cannot be expressed here, without duplicates.
+     *
+     * @param type a type
+     * @return the errors for expressions in {@code type} that cannot be expressed here
+     */
+    private List<DependentTypesError> inexpressibleErrors(AnnotatedTypeMirror type) {
         List<DependentTypesError> inexpressible = new ArrayList<>();
         for (DependentTypesError error : expressionErrorCollector.visit(type)) {
             if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {
                 inexpressible.add(error);
             }
         }
-        reportErrors(tree, inexpressible);
+        return inexpressible;
     }
 
     /**

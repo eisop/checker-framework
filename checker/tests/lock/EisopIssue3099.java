@@ -36,5 +36,60 @@ class EisopIssue3099 {
             }
             return new Local().qualified();
         }
+
+        // The local class has the same superclass as Outer.
+        Runnable qualifiedSuperSameBase(@GuardSatisfied Outer this) {
+            class Local extends Base {
+                Runnable get() {
+                    // :: error: (guardsatisfied.capture.disallowed)
+                    return Outer.super::m;
+                }
+            }
+            return new Local().get();
+        }
+
+        Runnable qualifiedSuperLocalGuardSatisfied() {
+            class Local extends Base {
+                Runnable get(@GuardSatisfied Local this) {
+                    return Outer.super::m;
+                }
+            }
+            return new Local().get();
+        }
+    }
+
+    interface I {
+        default void d(@GuardSatisfied I this) {}
+    }
+
+    // `I.super` is `this`, also if an enclosing class implements the interface.
+    static class Implementer implements I {
+        Runnable guardSatisfied(@GuardSatisfied Implementer this) {
+            // :: error: (guardsatisfied.capture.disallowed)
+            return I.super::d;
+        }
+
+        Runnable notGuardSatisfied() {
+            return I.super::d;
+        }
+
+        Runnable localGuardSatisfied() {
+            class Local implements I {
+                Runnable get(@GuardSatisfied Local this) {
+                    // :: error: (guardsatisfied.capture.disallowed)
+                    return I.super::d;
+                }
+            }
+            return new Local().get();
+        }
+
+        Runnable outerGuardSatisfied(@GuardSatisfied Implementer this) {
+            class Local implements I {
+                Runnable get() {
+                    return I.super::d;
+                }
+            }
+            return new Local().get();
+        }
     }
 }

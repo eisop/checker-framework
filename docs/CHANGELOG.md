@@ -998,6 +998,11 @@ Pair<?, ?>(var a, var b)`, as did other checkers for a component with a written 
 assignment to such a variable, including `n--`, is checked against the qualifier of the component;
 writing the top qualifier on the pattern avoids that.
 
+The type of `Outer.super`, as in `Outer.super.m()`, `Outer.super.f`, or `Outer.super::m`, is based on
+that of `Outer.this`.  Previously, in an inner class with the same superclass as `Outer`, it was
+based on that of `this`, which missed errors and gave false errors.  A method reference
+`Outer.super::m` used the qualifiers of `this` in every inner class.
+
 A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
