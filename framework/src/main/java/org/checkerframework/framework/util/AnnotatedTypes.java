@@ -1643,6 +1643,8 @@ public class AnnotatedTypes {
                     leastUpperBound(
                             atypeFactory, lub == null ? alternative : lub, alternative, javaLub);
         }
+        // The type arguments of a raw supertype have no annotations yet.
+        atypeFactory.addDefaultAnnotations(lub);
         return lub;
     }
 
