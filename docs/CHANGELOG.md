@@ -688,7 +688,9 @@ does not equal `C.m`, so a lambda such as `m.keySet().forEach(s -> ...)` was rej
 An assignment to a static field now also affects a flow refinement of the same field that is
 accessed through another class or an instance.  For a static field `f` of a generic class `C<T>` and
 a class `Sub extends C<String>`, the Nullness Checker accepted `if (f != null) { Sub.f = null;
-f.toString(); }`.
+f.toString(); }`.  After `if (!a.queue.isEmpty())`, an assignment to the field `queue` through
+another expression, such as `b.queue = other`, now also makes the result of `a.queue.peek()`
+nullable again.
 
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds

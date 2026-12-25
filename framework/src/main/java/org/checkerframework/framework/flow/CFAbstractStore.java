@@ -1050,19 +1050,18 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
                 fieldsToRemove.add(otherFieldAccess); // remove information completely
             }
             // case 1:
-            else if (fieldAccess.getField().equals(otherFieldAccess.getField())) {
-                // A static field is the same field whatever the receiver: C.f, Sub.f, and o.f.
-                if (fieldAccess.isStatic()
-                        || canAlias(fieldAccess.getReceiver(), otherFieldAccess.getReceiver())) {
-                    if (!otherFieldAccess.isFinal()) {
-                        if (val != null) {
-                            V newVal = val.leastUpperBound(otherVal);
-                            fieldsToUpdate.put(otherFieldAccess, newVal);
-                        } else {
-                            // remove information completely
-                            fieldsToRemove.add(otherFieldAccess);
-                        }
-                    }
+            // A static field is the same field whatever the receiver is: C.f, Sub.f, and o.f.
+            else if (fieldAccess.getField().equals(otherFieldAccess.getField())
+                    && !fieldAccess.isFinal()
+                    && (fieldAccess.isStatic()
+                            || canAlias(
+                                    fieldAccess.getReceiver(), otherFieldAccess.getReceiver()))) {
+                if (val != null) {
+                    V newVal = val.leastUpperBound(otherVal);
+                    fieldsToUpdate.put(otherFieldAccess, newVal);
+                } else {
+                    // remove information completely
+                    fieldsToRemove.add(otherFieldAccess);
                 }
             }
         }

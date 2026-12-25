@@ -8,8 +8,11 @@ import org.checkerframework.checker.nullness.qual.PolyNull;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.visualize.CFGVisualizer;
+import org.checkerframework.dataflow.expression.ArrayAccess;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.JavaExpression;
+import org.checkerframework.dataflow.expression.JavaExpressionScanner;
+import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
 import org.checkerframework.framework.flow.CFAbstractStore;
@@ -125,8 +128,7 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
         if (nonEmptyQueueReceivers != null && !nonEmptyQueueReceivers.isEmpty()) {
             JavaExpression expr = JavaExpression.fromNode(n);
             if (expr != null) {
-                if (nonEmptyQueueReceivers.removeIf(
-                        receiver -> receiver.containsSyntacticEqualJavaExpression(expr))) {
+                if (nonEmptyQueueReceivers.removeIf(receiver -> mayDependOn(receiver, expr))) {
                     hashCodeCache = 0;
                     if (nonEmptyQueueReceivers.isEmpty()) {
                         nonEmptyQueueReceivers = null;
@@ -134,6 +136,50 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
                 }
             }
         }
+    }
+
+    /**
+     * Returns true if an assignment to {@code assigned} may change the value of {@code expression}.
+     * An assignment to a field may change each access to the same field, such as {@code C.f} and
+     * {@code Sub.f} for a static field or {@code a.f} and {@code b.f} for an instance field. An
+     * assignment to an array element may change each element of an array that can be the same
+     * array. Both may change the result of a method call.
+     *
+     * @param expression an expression
+     * @param assigned the expression on the left-hand side of an assignment
+     * @return true if an assignment to {@code assigned} may change the value of {@code expression}
+     */
+    private boolean mayDependOn(JavaExpression expression, JavaExpression assigned) {
+        if (!(assigned instanceof FieldAccess || assigned instanceof ArrayAccess)) {
+            return expression.containsSyntacticEqualJavaExpression(assigned);
+        }
+        boolean[] result = {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitFieldAccess(FieldAccess fieldAccess, Void p) {
+                if (assigned instanceof FieldAccess
+                        && ((FieldAccess) assigned).getField().equals(fieldAccess.getField())) {
+                    result[0] = true;
+                }
+                return super.visitFieldAccess(fieldAccess, p);
+            }
+
+            @Override
+            protected Void visitArrayAccess(ArrayAccess arrayAccess, Void p) {
+                if (assigned instanceof ArrayAccess
+                        && canAlias(((ArrayAccess) assigned).getArray(), arrayAccess.getArray())) {
+                    result[0] = true;
+                }
+                return super.visitArrayAccess(arrayAccess, p);
+            }
+
+            @Override
+            protected Void visitMethodCall(MethodCall methodCall, Void p) {
+                result[0] = true;
+                return null;
+            }
+        }.scan(expression, null);
+        return result[0];
     }
 
     @Override

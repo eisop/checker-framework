@@ -40,6 +40,34 @@ class EisopIssue3126<T> {
         }
     }
 
+    static void instances(SubString s, SubInteger i) {
+        if (s.f != null) {
+            i.f = null;
+            // :: error: (dereference.of.nullable)
+            s.f.toString();
+        }
+    }
+
+    static void loop() {
+        if (SubString.f != null) {
+            for (int i = 0; i < 2; i++) {
+                // :: error: (dereference.of.nullable)
+                SubString.f.toString();
+                SubInteger.f = null;
+            }
+        }
+    }
+
+    static void conditional(boolean b) {
+        if (SubString.f != null) {
+            if (b) {
+                SubInteger.f = null;
+            }
+            // :: error: (dereference.of.nullable)
+            SubString.f.toString();
+        }
+    }
+
     static class Plain {
         static @Nullable Node node;
     }
