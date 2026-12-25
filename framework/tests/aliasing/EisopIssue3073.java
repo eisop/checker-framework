@@ -234,4 +234,76 @@ public class EisopIssue3073 {
         // :: error: (unique.leaked)
         Object[][] f = {{u}, {}};
     }
+
+    // An enclosing instance is not the result of the constructor.
+    class Inner<T> {
+        @Unique Inner(boolean b) {
+            Object x = EisopIssue3073.this;
+            Object y = (Object) EisopIssue3073.this;
+            sink(EisopIssue3073.this);
+            new Box((Object) EisopIssue3073.this);
+
+            // :: error: (unique.leaked)
+            Object z = Inner.this;
+            // :: error: (unique.leaked)
+            sink((Object) Inner.this);
+            // :: error: (unique.leaked)
+            new Box(Inner.this);
+
+            // :: error: (unique.leaked)
+            Object v = b ? EisopIssue3073.this : this;
+            // :: error: (unique.leaked)
+            new Box(b ? EisopIssue3073.this : this);
+            // :: error: (unique.leaked)
+            sink(b ? Inner.this : EisopIssue3073.this);
+
+            Object[] a =
+                    new Object[] {
+                        EisopIssue3073.this,
+                        // :: error: (unique.leaked)
+                        this,
+                        (Object) EisopIssue3073.this,
+                        // :: error: (unique.leaked)
+                        (Object) Inner.this
+                    };
+
+            // :: error: (unique.leaked) :: warning: (cast.unsafe)
+            Object w = (Object) (@Unique Object) EisopIssue3073.this;
+        }
+
+        @Unique Inner(int i) {
+            new Object() {
+                // The object of the anonymous class.
+                Object x = this;
+                // :: error: (unique.leaked)
+                Object y = Inner.this;
+            };
+            Runnable r =
+                    () -> {
+                        Object x = EisopIssue3073.this;
+                        // :: error: (unique.leaked)
+                        Object y = this;
+                    };
+        }
+
+        class Innermost {
+            @Unique Innermost() {
+                Object x = Inner.this;
+                // :: error: (unique.leaked)
+                Object y = Innermost.this;
+            }
+        }
+    }
+
+    // The enclosing instance has a @Unique type.
+    @Unique static class UniqueOuter {
+        @Unique UniqueOuter() {}
+
+        class Inner {
+            @Unique Inner() {
+                // :: error: (unique.leaked)
+                new Box((Object) UniqueOuter.this);
+            }
+        }
+    }
 }

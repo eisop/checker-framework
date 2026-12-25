@@ -147,7 +147,8 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
      * Reports {@code unique.leaked} for each {@code @Unique} reference that {@code exp} may
      * evaluate to, ignoring parentheses and casts, and for each result expression of a conditional
      * or switch expression. A reference is {@code @Unique} if its type or the type of a cast around
-     * it is. In a constructor with result type {@code @Unique}, {@code this} is, too.
+     * it is. In a constructor with result type {@code @Unique}, {@code this} is, too; see {@link
+     * #isUniqueConstructorResult}.
      *
      * <p>Does not report a fresh value, that is, a method invocation or the creation of an object
      * or array, because it has no other alias.
@@ -187,10 +188,7 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
                 || exp.getKind() == Tree.Kind.NULL_LITERAL) {
             return;
         }
-        // The type of `this` in a constructor is not always the type of the constructor result.
-        if (isCastToUnique
-                || (TreeUtils.isExplicitThisDereference(exp) && isInUniqueConstructor())
-                || hasUniqueType(exp)) {
+        if (isCastToUnique || isUniqueConstructorResult(exp) || hasUniqueType(exp)) {
             checker.reportError(exp, "unique.leaked");
         }
     }
@@ -309,6 +307,27 @@ public class AliasingVisitor extends BaseTypeVisitor<AliasingAnnotatedTypeFactor
             return true;
         }
         return false;
+    }
+
+    /**
+     * Returns true if {@code exp} is {@code this} or {@code C.this} and denotes the object that the
+     * enclosing constructor creates, and the result type of that constructor is {@code @Unique}.
+     * The type of such an expression is not always the type of the constructor result. Returns
+     * false for an enclosing instance, and for {@code this} in the body of an anonymous class
+     * within the constructor.
+     *
+     * @param exp an expression
+     * @return true if {@code exp} denotes the result of an enclosing {@code @Unique} constructor
+     */
+    private boolean isUniqueConstructorResult(ExpressionTree exp) {
+        if (!TreeUtils.isExplicitThisDereference(exp) || !isInUniqueConstructor()) {
+            return false;
+        }
+        MethodTree constructor = TreePathUtil.enclosingMethod(getCurrentPath());
+        // The element for `this` is a variable that is declared in the class whose instance it is.
+        return TreeUtils.elementFromUse(exp)
+                .getEnclosingElement()
+                .equals(TreeUtils.elementFromDeclaration(constructor).getEnclosingElement());
     }
 
     /**
