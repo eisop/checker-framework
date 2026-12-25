@@ -894,7 +894,8 @@ as javac rejects different Java type arguments. For example, a class that extend
 and implements an interface that extends `List<@Nullable E>` is rejected. Previously, the type of
 such a class depended on the path along which it was viewed, and the Nullness Checker accepted code
 that throws a `NullPointerException`.  The error is reported only for the class that introduces the
-conflict, not for its subclasses.
+conflict, not for its subclasses.  Different types are permitted for a `@Covariant` type parameter
+if, of any two of them, one is a subtype of the other.
 
 The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
 class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.

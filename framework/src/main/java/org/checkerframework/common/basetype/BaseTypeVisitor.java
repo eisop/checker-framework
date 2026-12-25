@@ -147,7 +147,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1046,8 +1045,9 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      * qualifiers, the type of the class would depend on the path along which it is viewed as the
      * supertype.
      *
-     * <p>Does not report a conflict that a direct supertype already has, because it is reported at
-     * the declaration of that supertype.
+     * <p>Any two types of the same class or interface must be comparable; see {@link
+     * #findIncomparable}. Does not report a conflict in a class or interface for which a direct
+     * supertype already has one, because that is reported at the declaration of that supertype.
      *
      * @param classTree a class declaration
      */
@@ -1058,69 +1058,92 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
         AnnotatedDeclaredType classType =
                 atypeFactory.getAnnotatedType(TreeUtils.elementFromDeclaration(classTree));
-        // The first type of each generic class or interface that the class inherits.
-        Map<Element, AnnotatedDeclaredType> inherited = new HashMap<>();
-        // The conflicting type for a type in `inherited`.
-        Map<Element, AnnotatedDeclaredType> conflicts = new LinkedHashMap<>();
+        // The types of each generic class or interface that the class inherits.
+        Map<Element, List<AnnotatedDeclaredType>> inherited = new HashMap<>();
+        // Two incomparable types of a class or interface.
+        Map<Element, Pair<AnnotatedDeclaredType, AnnotatedDeclaredType>> conflicts =
+                new LinkedHashMap<>();
         Set<Element> conflictsInSupertype = new HashSet<>();
         for (AnnotatedDeclaredType directSupertype : classType.directSupertypes()) {
-            Map<Element, AnnotatedDeclaredType> inheritedHere = new HashMap<>();
-            Set<AnnotatedDeclaredType> supertypes = new LinkedHashSet<>();
-            supertypes.add(directSupertype);
-            supertypes.addAll(AnnotatedTypes.getSuperTypes(directSupertype));
-            for (AnnotatedDeclaredType supertype : supertypes) {
-                if (supertype.getTypeArguments().isEmpty()) {
-                    continue;
-                }
-                Element element = supertype.getUnderlyingType().asElement();
-                AnnotatedDeclaredType otherHere = inheritedHere.putIfAbsent(element, supertype);
-                if (otherHere != null) {
-                    if (isInconsistentInheritance(otherHere, supertype)) {
-                        conflictsInSupertype.add(element);
-                    }
-                    continue;
-                }
-                AnnotatedDeclaredType other = inherited.putIfAbsent(element, supertype);
-                if (other != null && isInconsistentInheritance(other, supertype)) {
-                    conflicts.putIfAbsent(element, supertype);
-                }
+            Map<Element, List<AnnotatedDeclaredType>> inheritedHere = new LinkedHashMap<>();
+            addGenericType(directSupertype, inheritedHere);
+            for (AnnotatedDeclaredType supertype : AnnotatedTypes.getSuperTypes(directSupertype)) {
+                addGenericType(supertype, inheritedHere);
             }
+            inheritedHere.forEach((element, typesHere) -> {
+                if (findIncomparable(typesHere, typesHere) != null) {
+                    conflictsInSupertype.add(element);
+                    return;
+                }
+                List<AnnotatedDeclaredType> others = inherited.putIfAbsent(element, typesHere);
+                if (others != null) {
+                    Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> conflict =
+                            findIncomparable(others, typesHere);
+                    if (conflict != null) {
+                        conflicts.putIfAbsent(element, conflict);
+                    }
+                    others.addAll(typesHere);
+                }
+            });
         }
         conflicts.keySet().removeAll(conflictsInSupertype);
 
-        for (Map.Entry<Element, AnnotatedDeclaredType> conflict : conflicts.entrySet()) {
-            Element element = conflict.getKey();
+        conflicts.forEach((element, conflict) -> {
             // A conflict for List<E> implies one for Collection<E>; report only the former.
-            boolean isImplied = false;
             for (Element other : conflicts.keySet()) {
                 if (!other.equals(element)
                         && TypesUtils.isErasedSubtype(other.asType(), element.asType(), types)) {
-                    isImplied = true;
-                    break;
+                    return;
                 }
             }
-            if (!isImplied) {
-                checker.reportError(
-                        classTree,
-                        "declaration.inconsistent.supertype.arguments",
-                        inherited.get(element),
-                        conflict.getValue());
-            }
+            checker.reportError(
+                    classTree,
+                    "declaration.inconsistent.supertype.arguments",
+                    conflict.first,
+                    conflict.second);
+        });
+    }
+
+    /**
+     * Adds {@code type} to the list for its class or interface, if it has type arguments.
+     *
+     * @param type a type
+     * @param genericTypes a map from a generic class or interface to types of it; side-effected
+     */
+    private static void addGenericType(
+            AnnotatedDeclaredType type, Map<Element, List<AnnotatedDeclaredType>> genericTypes) {
+        if (!type.getTypeArguments().isEmpty()) {
+            genericTypes
+                    .computeIfAbsent(type.getUnderlyingType().asElement(), e -> new ArrayList<>(1))
+                    .add(type);
         }
     }
 
     /**
-     * Returns true if a class must not inherit both types. It may if one is a subtype of the other,
-     * as for a type parameter that is {@code @Covariant}: then the class has the more specific
-     * type.
+     * Returns a type in {@code types1} and one in {@code types2} neither of which is a subtype of
+     * the other. All types are of the same class or interface, so without a type parameter that is
+     * {@code @Covariant}, these are two types with different qualifiers on their type arguments.
      *
-     * @param type1 a type
-     * @param type2 a type of the same class or interface
-     * @return true if a class must not inherit both types
+     * <p>Every pair must be compared: for a {@code Pair} with covariant type parameters, {@code
+     * Pair<@Nullable A, @Nullable B>} is comparable with both {@code Pair<A, @Nullable B>} and
+     * {@code Pair<@Nullable A, B>}, but those two are incomparable.
+     *
+     * @param types1 types of a class or interface
+     * @param types2 types of the same class or interface
+     * @return two incomparable types, or null if there are none
      */
-    private boolean isInconsistentInheritance(
-            AnnotatedDeclaredType type1, AnnotatedDeclaredType type2) {
-        return !typeHierarchy.isSubtype(type1, type2) && !typeHierarchy.isSubtype(type2, type1);
+    private @Nullable Pair<AnnotatedDeclaredType, AnnotatedDeclaredType> findIncomparable(
+            List<AnnotatedDeclaredType> types1, List<AnnotatedDeclaredType> types2) {
+        for (AnnotatedDeclaredType type1 : types1) {
+            for (AnnotatedDeclaredType type2 : types2) {
+                if (!type1.equals(type2)
+                        && !typeHierarchy.isSubtype(type1, type2)
+                        && !typeHierarchy.isSubtype(type2, type1)) {
+                    return Pair.of(type1, type2);
+                }
+            }
+        }
+        return null;
     }
 
     /**

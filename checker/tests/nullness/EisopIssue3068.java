@@ -58,7 +58,8 @@ public class EisopIssue3068 {
         class Local extends ArrayList<String> implements NullableList<String> {}
     }
 
-    // The type parameter of Supplier is covariant, so the class is a Supplier<String>.
+    // The type parameter of Supplier is covariant, so Supplier<String> is a subtype of
+    // Supplier<@Nullable String>. See InheritedCovariantTypeArguments.java.
     interface NullableSupplier extends Supplier<@Nullable String> {}
 
     abstract static class StringSupplier implements Supplier<String>, NullableSupplier {}
