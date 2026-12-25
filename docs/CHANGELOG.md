@@ -744,6 +744,14 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 `class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
+Type argument inference uses the qualifier of an annotated use of a type variable, such as
+`@Nullable T` or `@NonNull T`, in the type of a nested generic method invocation.  For
+`<T> @Nullable T nullable(T t)`, `<T extends @Nullable Object> @NonNull T nonNull(T t)`, and
+`<S extends @Nullable Object> S id(S s)`, the Nullness Checker no longer reports a false
+`type.arguments.not.inferred` for `id(nullable(s))`, and a false `dereference.of.nullable` for
+`id(nonNull(n)).toString()` with a possibly-null `n`.  The same holds for a use in a type argument,
+such as `List<@Nullable T>`.
+
 The type variable that type argument inference creates for the capture of a `? extends` or unbounded
 wildcard in the result of a generic method has the lower bound of that capture, as in capture
 conversion, rather than the lower bound of the type parameter that it is inferred for. This removes
@@ -1208,6 +1216,7 @@ eisop#3045
 eisop#3047
 eisop#3053
 eisop#3074
+eisop#3081
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
