@@ -826,6 +826,17 @@ lambda, and in expressions that use its result, were missed, such as `e.toString
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
 
+Concurrent compilations in one JVM, as in a Gradle daemon or a language server, no longer crash
+because they share type visitors, such as with a `NullPointerException` for `visitedNodes`, because
+they share the history of garbage collections, or because one of them closes a jar file that another
+one reads.  The static fields for the visitors also kept the types of the last compilation, and with
+them its type factory, in memory.
+
+An earlier compilation in the same JVM no longer affects a later one in two cases.  A warning about a
+stub file, such as `type not found`, is reported in each compilation; previously, only the first one
+reported it, so that with `-Werror` only the first one failed.  The Units Checker no longer uses
+units from the `-Aunits` or `-AunitsDirs` option of an earlier compilation.
+
 A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
 parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
 
@@ -1042,6 +1053,10 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+Removed the fields `AnnotatedTypeMirror.EQUALITY_COMPARER` and `AnnotatedTypeMirror.HASHCODE_VISITOR`,
+and the method `AsSuperVisitor#sameAnnotatedTypeFactory`.  Each type factory has its own visitors now.
+New method `AsSuperVisitor.of` returns the visitor of a type factory.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 

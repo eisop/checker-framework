@@ -63,6 +63,8 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.tools.javac.processing.JavacProcessingEnvironment;
+import com.sun.tools.javac.util.Context;
 
 import org.checkerframework.checker.formatter.qual.FormatMethod;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
@@ -3610,8 +3612,29 @@ public class AnnotationFileParser {
     // Issue warnings
     //
 
-    /** The warnings that have been issued so far. */
-    private static final Set<String> warnings = new HashSet<>();
+    /**
+     * The key used to store and retrieve, from the compilation context, the warnings and debugging
+     * messages that this class has already issued; see {@link #isFirstOccurrence}.
+     */
+    private static final Context.Key<Set<String>> ISSUED_WARNINGS_KEY = new Context.Key<>();
+
+    /**
+     * Returns true the first time it is called for {@code warning} in a compilation. All type
+     * factories of a compilation parse the same stub files, and each would issue the same warnings.
+     *
+     * @param processingEnv the processing environment
+     * @param warning a warning or debugging message that is about to be issued
+     * @return true if {@code warning} has not been issued yet in this compilation
+     */
+    private static boolean isFirstOccurrence(ProcessingEnvironment processingEnv, String warning) {
+        Context context = ((JavacProcessingEnvironment) processingEnv).getContext();
+        Set<String> issuedWarnings = context.get(ISSUED_WARNINGS_KEY);
+        if (issuedWarnings == null) {
+            issuedWarnings = new HashSet<>();
+            context.put(ISSUED_WARNINGS_KEY, issuedWarnings);
+        }
+        return issuedWarnings.add(warning);
+    }
 
     /**
      * Issues the given warning about missing elements, only if it has not been previously issued
@@ -3675,7 +3698,7 @@ public class AnnotationFileParser {
      */
     private void warn(@Nullable NodeWithRange<?> astNode, String warning) {
         if (fileType != AnnotationFileType.JDK_STUB) {
-            if (warnings.add(warning)) {
+            if (isFirstOccurrence(processingEnv, warning)) {
                 processingEnv
                         .getMessager()
                         .printMessage(stubWarnDiagnosticKind, fileAndLine(astNode) + warning);
@@ -3694,7 +3717,7 @@ public class AnnotationFileParser {
     private void stubDebug(String fmt, Object... args) {
         if (debugAnnotationFileParser) {
             String warning = String.format(fmt, args);
-            if (warnings.add(warning)) {
+            if (isFirstOccurrence(processingEnv, warning)) {
                 System.out.flush();
                 SystemPlume.sleep(1);
                 processingEnv
@@ -3720,7 +3743,7 @@ public class AnnotationFileParser {
     /*package-private*/ static void stubDebugStatic(
             ProcessingEnvironment processingEnv, String fmt, Object... args) {
         String warning = String.format(fmt, args);
-        if (warnings.add(warning)) {
+        if (isFirstOccurrence(processingEnv, warning)) {
             System.out.flush();
             SystemPlume.sleep(1);
             processingEnv

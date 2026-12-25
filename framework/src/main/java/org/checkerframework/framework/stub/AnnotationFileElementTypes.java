@@ -2188,7 +2188,7 @@ public class AnnotationFileElementTypes {
      * (including type arguments, array component types, and wildcard/type-variable bounds), not
      * just the primary annotation: propagating only the primary annotation would silently drop an
      * explicit annotation on a fake override's return-type argument, e.g. {@code List<@Foo
-     * String>}. {@link #RETURN_TYPE_RESETTER} performs that structural clear-then-add. A plain
+     * String>}. {@link #returnTypeResetter} performs that structural clear-then-add. A plain
      * structural <em>replace</em> (only overwriting a position where {@code storedCandidate} has an
      * annotation, e.g. {@link org.checkerframework.framework.type.AnnotatedTypeReplacer}) is not
      * equivalent here and must not be used: {@code storedCandidate}'s return type is <em>not</em>
@@ -2207,7 +2207,7 @@ public class AnnotationFileElementTypes {
     private AnnotatedExecutableType refreshFakeOverride(
             ExecutableElement overridden, AnnotatedExecutableType storedCandidate) {
         AnnotatedExecutableType fresh = atypeFactory.getAnnotatedType(overridden);
-        RETURN_TYPE_RESETTER.visit(storedCandidate.getReturnType(), fresh.getReturnType());
+        returnTypeResetter.visit(storedCandidate.getReturnType(), fresh.getReturnType());
         return fresh;
     }
 
@@ -2223,7 +2223,7 @@ public class AnnotationFileElementTypes {
      * unannotated (which must become bare, not retain {@code to}'s own prior annotation, so that
      * the checker's normal defaulting fills them in when the type is read).
      */
-    private static final DoubleAnnotatedTypeScanner<Void> RETURN_TYPE_RESETTER =
+    private final DoubleAnnotatedTypeScanner<Void> returnTypeResetter =
             new DoubleAnnotatedTypeScanner<Void>() {
                 @Override
                 protected Void defaultAction(AnnotatedTypeMirror from, AnnotatedTypeMirror to) {
