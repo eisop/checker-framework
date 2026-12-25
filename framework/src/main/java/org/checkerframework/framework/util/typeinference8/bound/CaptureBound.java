@@ -206,14 +206,15 @@ public class CaptureBound {
     }
 
     /**
-     * Returns true if this bound contains any {@code variables}.
+     * Returns true if any of {@code variables} is on the left-hand side of this bound and captures
+     * a wildcard.
      *
      * @param variables inference variables
-     * @return true if this bound contains any {@code variables}
+     * @return true if any of {@code variables} captures a wildcard in this bound
      */
     public boolean isCaptureMentionsAny(Collection<Variable> variables) {
         for (Variable a : variables) {
-            if (map.containsValue(a)) {
+            if (wildcardVariables.contains(a)) {
                 return true;
             }
         }

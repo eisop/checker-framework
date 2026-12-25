@@ -775,6 +775,13 @@ qualifier, the lower bound is computed as before, whether the polymorphic qualif
 resolved, as for an argument that is itself a generic method invocation, or is a polymorphic
 qualifier of the enclosing method.
 
+Type argument inference keeps the lower bound of a captured wildcard, as `? super T`, in the return
+type of a generic method invocation that is an argument of another generic method, and resolves an
+F-bounded type parameter in such an invocation. This fixes false `argument.type.incompatible`
+errors, as for `id(sup("a")).add("b")` with a return type `List<? super T>`, and false
+`type.argument.inference.crashed` errors, as for `use(fb(), x -> x.toString())` with
+`<T extends Comparable<T>> Coll<T, ?, List<T>> fb()` and a parameter type `Coll<? extends U, A, R>`.
+
 The inferred type arguments of a class instance creation with a diamond, `new C<>(...)` or
 `new C<>(...) {...}`, and of a constructor reference `C::new` are now checked against the bounds of
 the type parameters of `C`, as written type arguments are. Type argument inference can infer a type
@@ -1173,6 +1180,9 @@ eisop#2735
 eisop#2736
 eisop#2737
 eisop#2738
+eisop#2740
+eisop#2741
+eisop#2742
 eisop#2743
 eisop#2745
 eisop#2746
