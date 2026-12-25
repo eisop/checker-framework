@@ -256,7 +256,7 @@ public interface StringToJavaExpression {
     }
 
     /**
-     * uf found Parses a string as if it were written at the declaration of the field and then
+     * Parses a string as if it were written at the declaration of the field and then
      * viewpoint-adapts the result to the use.
      *
      * @param expression a Java expression to parse
@@ -274,7 +274,8 @@ public interface StringToJavaExpression {
         VariableElement fieldEle = TreeUtils.variableElementFromUse(fieldAccess);
         JavaExpression receiver = JavaExpression.fromTree(fieldAccess.getExpression());
         JavaExpression javaExpr = StringToJavaExpression.atFieldDecl(expression, fieldEle, checker);
-        return javaExpr.atFieldAccess(receiver);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                javaExpr, receiver, null, ElementUtils.enclosingTypeElement(fieldEle));
     }
 
     /**
