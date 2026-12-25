@@ -388,7 +388,8 @@ public class KeyForAnnotatedTypeFactory
                         return result;
                     };
 
-            convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr, methodInvocationTree), declaredMethodType);
             copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());

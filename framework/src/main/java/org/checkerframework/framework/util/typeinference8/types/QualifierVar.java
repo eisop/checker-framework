@@ -2,6 +2,7 @@ package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.tree.ExpressionTree;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.util.typeinference8.constraint.Constraint.Kind;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
 import org.checkerframework.framework.util.typeinference8.constraint.QualifierTyping;
@@ -38,7 +39,7 @@ public class QualifierVar extends AbstractQualifier {
             new EnumMap<>(BoundKind.class);
 
     /** The instantiation of this variable. This is set during inference. */
-    protected AnnotationMirror instantiation;
+    protected @Nullable AnnotationMirror instantiation;
 
     /**
      * Creates a {@link QualifierVar}.
@@ -130,21 +131,21 @@ public class QualifierVar extends AbstractQualifier {
             case EQUAL:
                 for (AbstractQualifier t : qualifierBounds.get(BoundKind.EQUAL)) {
                     if (s != t) {
-                        constraints.add(new QualifierTyping(s, t, Kind.TYPE_EQUALITY));
+                        constraints.add(new QualifierTyping(s, t, Kind.QUALIFIER_EQUALITY));
                     }
                 }
                 break;
             case LOWER:
                 for (AbstractQualifier t : qualifierBounds.get(BoundKind.EQUAL)) {
                     if (s != t) {
-                        constraints.add(new QualifierTyping(s, t, Kind.SUBTYPE));
+                        constraints.add(new QualifierTyping(s, t, Kind.QUALIFIER_SUBTYPE));
                     }
                 }
                 break;
             case UPPER:
                 for (AbstractQualifier t : qualifierBounds.get(BoundKind.EQUAL)) {
                     if (s != t) {
-                        constraints.add(new QualifierTyping(t, s, Kind.SUBTYPE));
+                        constraints.add(new QualifierTyping(t, s, Kind.QUALIFIER_SUBTYPE));
                     }
                 }
                 break;
@@ -153,7 +154,7 @@ public class QualifierVar extends AbstractQualifier {
         if (kind == BoundKind.EQUAL || kind == BoundKind.UPPER) {
             for (AbstractQualifier t : qualifierBounds.get(BoundKind.LOWER)) {
                 if (s != t) {
-                    constraints.add(new QualifierTyping(t, s, Kind.SUBTYPE));
+                    constraints.add(new QualifierTyping(t, s, Kind.QUALIFIER_SUBTYPE));
                 }
             }
         }
@@ -161,7 +162,7 @@ public class QualifierVar extends AbstractQualifier {
         if (kind == BoundKind.EQUAL || kind == BoundKind.LOWER) {
             for (AbstractQualifier t : qualifierBounds.get(BoundKind.UPPER)) {
                 if (s != t) {
-                    constraints.add(new QualifierTyping(s, t, Kind.SUBTYPE));
+                    constraints.add(new QualifierTyping(s, t, Kind.QUALIFIER_SUBTYPE));
                 }
             }
         }
@@ -169,7 +170,7 @@ public class QualifierVar extends AbstractQualifier {
     }
 
     @Override
-    AnnotationMirror getInstantiation() {
+    @Nullable AnnotationMirror getInstantiation() {
         if (instantiation == null) {
             AnnotationMirror lub = null;
             for (AbstractQualifier lower : qualifierBounds.get(BoundKind.LOWER)) {
