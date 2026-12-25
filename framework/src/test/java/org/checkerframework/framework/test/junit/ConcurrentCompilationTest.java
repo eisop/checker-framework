@@ -5,6 +5,7 @@ import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.plumelib.util.StringsPlume;
 
 import java.io.File;
 import java.io.IOException;
@@ -62,8 +63,9 @@ public class ConcurrentCompilationTest {
     @Test(timeout = 300_000)
     public void noErrors() throws Exception {
         File file = writeSource(NO_ERRORS, 50);
-        String expected = compile(file, new ValueChecker());
-        Assert.assertEquals("", expected);
+        Result expected = compile(file, new ValueChecker());
+        Assert.assertEquals("", expected.output);
+        Assert.assertTrue(expected.success);
         compileConcurrently(file, expected);
     }
 
@@ -75,9 +77,12 @@ public class ConcurrentCompilationTest {
     @Test(timeout = 300_000)
     public void errors() throws Exception {
         File file = writeSource(ERROR, 90);
-        String expected = compile(file, new ValueChecker());
-        Assert.assertTrue(expected, expected.contains("[assignment.type.incompatible]"));
-        Assert.assertTrue(expected, expected.contains("90 errors"));
+        Result expected = compile(file, new ValueChecker());
+        Assert.assertEquals(
+                expected.output,
+                90,
+                StringsPlume.count(expected.output, "[assignment.type.incompatible]"));
+        Assert.assertFalse(expected.success);
         compileConcurrently(file, expected);
     }
 
@@ -99,6 +104,30 @@ public class ConcurrentCompilationTest {
     }
 
     /**
+     * Tests that each compilation reports the warnings about a stub file: the first one must not
+     * suppress those of the next one.
+     *
+     * @throws Exception if a compilation cannot be run
+     */
+    @Test(timeout = 300_000)
+    public void stubFileWarnings() throws Exception {
+        File file = writeSource("", 1);
+        File stubFile = folder.newFile("missing.astub");
+        Files.write(
+                stubFile.toPath(),
+                "package java.lang; class MissingType {}".getBytes(StandardCharsets.UTF_8));
+        for (int i = 0; i < 2; i++) {
+            Result result =
+                    compile(file, new ValueChecker(), "-Werror", "-Astubs=" + stubFile.getPath());
+            Assert.assertEquals(
+                    result.output,
+                    1,
+                    StringsPlume.count(result.output, "type not found: java.lang.MissingType"));
+            Assert.assertFalse(result.success);
+        }
+    }
+
+    /**
      * Compiles a file with an error and returns the type factory of the checker.
      *
      * @param file the file to compile
@@ -107,8 +136,8 @@ public class ConcurrentCompilationTest {
      */
     private static WeakReference<Object> typeFactoryOfCompilation(File file) throws Exception {
         ValueChecker checker = new ValueChecker();
-        String output = compile(file, checker);
-        Assert.assertTrue(output, output.contains("[assignment.type.incompatible]"));
+        Result result = compile(file, checker);
+        Assert.assertTrue(result.output, result.output.contains("[assignment.type.incompatible]"));
         return new WeakReference<>(checker.getTypeFactory());
     }
 
@@ -136,24 +165,47 @@ public class ConcurrentCompilationTest {
     }
 
     /**
-     * Runs several concurrent compilations and checks that each has the expected output.
+     * Runs several concurrent compilations and checks that each has the expected result.
      *
      * @param file the file to compile
-     * @param expected the expected output of the compiler
+     * @param expected the expected result
      * @throws Exception if a compilation cannot be run
      */
-    private static void compileConcurrently(File file, String expected) throws Exception {
+    private static void compileConcurrently(File file, Result expected) throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);
         try {
-            List<Future<String>> results = new ArrayList<>();
+            List<Future<Result>> results = new ArrayList<>();
             for (int i = 0; i < COMPILATIONS; i++) {
                 results.add(executor.submit(() -> compile(file, new ValueChecker())));
             }
-            for (Future<String> result : results) {
-                Assert.assertEquals(expected, result.get());
+            for (Future<Result> future : results) {
+                Result result = future.get();
+                Assert.assertEquals(expected.output, result.output);
+                Assert.assertEquals(expected.success, result.success);
             }
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    /** The result of a compilation. */
+    private static class Result {
+
+        /** Whether the compilation succeeded. */
+        final boolean success;
+
+        /** The output of the compiler; empty if there are no diagnostics. */
+        final String output;
+
+        /**
+         * Creates a Result.
+         *
+         * @param success whether the compilation succeeded
+         * @param output the output of the compiler
+         */
+        Result(boolean success, String output) {
+            this.success = success;
+            this.output = output;
         }
     }
 
@@ -162,10 +214,14 @@ public class ConcurrentCompilationTest {
      *
      * @param file the file to compile
      * @param checker the checker to run
-     * @return the output of the compiler; empty if there are no diagnostics
+     * @param options additional options for the compiler
+     * @return the result of the compilation
      * @throws Exception if the compilation cannot be run
      */
-    private static String compile(File file, ValueChecker checker) throws Exception {
+    private static Result compile(File file, ValueChecker checker, String... options)
+            throws Exception {
+        List<String> allOptions = new ArrayList<>(Arrays.asList(options));
+        Collections.addAll(allOptions, "-proc:only", "-AnoJreVersionCheck");
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         Writer out = new StringWriter();
         try (StandardJavaFileManager fileManager =
@@ -175,12 +231,12 @@ public class ConcurrentCompilationTest {
                             out,
                             fileManager,
                             null,
-                            Arrays.asList("-proc:only", "-AnoJreVersionCheck"),
+                            allOptions,
                             null,
                             fileManager.getJavaFileObjects(file));
             task.setProcessors(Collections.singletonList(checker));
-            task.call();
-            return out.toString();
+            boolean success = task.call();
+            return new Result(success, out.toString());
         }
     }
 }
