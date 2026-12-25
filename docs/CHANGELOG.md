@@ -785,6 +785,16 @@ lists. It now gets `type.argument.type.incompatible`, as `clear(p)` does for a g
 `<@Nullable A> void clear(Box<A> b)`. Likewise, an inferred type argument with a qualifier parameter
 now gets `type.argument.invalid.hasqualparam`.
 
+The GuiEffect Checker checks the effect of the method that a method reference refers to, as it does
+for a lambda expression that calls the method: `Runnable r = q::ui` for a `@UIEffect` method `ui`
+is now reported as `call.invalid.ui`. The receiver of such a method reference is no longer checked
+as a type, as for a method invocation. A constructor reference is not checked, as the effect of a
+constructor is not checked at an object creation.
+
+The target type of a lambda expression or method reference that initializes a variable or is
+returned from a method now has the annotations written before the type of the variable or the
+return type of the method, as `@UI` in `@UI Runnable r = q::ui`.
+
 When an annotation processor that runs before a checker, such as Lombok, claims all annotations of
 the first round of annotation processing, javac first runs the checker in a later round. On JDK 9
 and later, the checker now also checks the classes and packages declared in the source files given
@@ -1224,6 +1234,7 @@ eisop#2853
 eisop#2860
 eisop#2863
 eisop#2864
+eisop#2869
 eisop#2870
 eisop#2871
 eisop#2873
