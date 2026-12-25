@@ -3161,9 +3161,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * alternatives ({@link #getAlternatives()}), since every alternative must be assignable to a
      * catch parameter of this union type. The subtype relation compares the alternatives, so they
      * follow a change of the primary annotation: {@link #replaceAnnotation}, {@link
-     * #removeAnnotation}, and {@link #clearAnnotations} also apply to every alternative. Otherwise,
-     * for example, the alternatives of the substitute for {@code @Nullable T} would keep the
-     * qualifiers of the type argument.
+     * #removeAnnotation}, {@link #removeAnnotationInHierarchy}, and {@link #clearAnnotations} also
+     * apply to every alternative. Otherwise, for example, the alternatives of the substitute for
+     * {@code @Nullable T} would keep the qualifiers of the type argument.
      *
      * <p>Unlike {@link AnnotatedIntersectionType}, {@link AnnotatedTypeVariable}, and {@link
      * AnnotatedWildcardType}, {@link #addAnnotation} does not overwrite the qualifier of a
@@ -3212,22 +3212,26 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         /**
          * {@inheritDoc}
          *
-         * <p>Also replaces the annotation of every alternative.
+         * <p>Also removes the annotation in the hierarchy of {@code a} from every alternative, even
+         * if it differs from the primary annotation of this type. Therefore, {@link
+         * #replaceAnnotation} replaces the annotation of every alternative.
          */
         @Override
-        public void replaceAnnotation(AnnotationMirror a) {
-            super.replaceAnnotation(a);
+        public boolean removeAnnotationInHierarchy(AnnotationMirror a) {
+            boolean ret = super.removeAnnotationInHierarchy(a);
             if (alternatives != null) {
                 for (AnnotatedDeclaredType alternative : alternatives) {
-                    alternative.replaceAnnotation(a);
+                    ret |= alternative.removeAnnotationInHierarchy(a);
                 }
             }
+            return ret;
         }
 
         /**
          * {@inheritDoc}
          *
-         * <p>Also removes {@code a} from every alternative.
+         * <p>Also removes {@code a} from every alternative. An alternative with a different
+         * annotation in the same hierarchy keeps it; see {@link #removeAnnotationInHierarchy}.
          */
         @Override
         public boolean removeAnnotation(AnnotationMirror a) {

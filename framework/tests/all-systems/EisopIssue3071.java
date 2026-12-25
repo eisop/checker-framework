@@ -22,6 +22,8 @@ class EisopIssue3071 {
         return t;
     }
 
+    static void use(RuntimeException x) {}
+
     void wildcard(boolean b) {
         try {
             wildcard(b);
@@ -30,6 +32,8 @@ class EisopIssue3071 {
                 wildcard(b);
             } catch (E3 | E4 f) {
                 (b ? single(f) : single(e)).get(0).toString();
+                use((b ? single(f) : single(e)).get(0));
+                List<? extends RuntimeException> l = b ? single(f) : single(e);
             }
         }
     }
@@ -38,7 +42,7 @@ class EisopIssue3071 {
         try {
             typeVariable(s);
         } catch (E1 | E2 e) {
-            get(e, s);
+            use(get(e, s));
         }
     }
 }

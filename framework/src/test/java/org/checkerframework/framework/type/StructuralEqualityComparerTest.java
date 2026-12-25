@@ -54,7 +54,8 @@ import javax.tools.ToolProvider;
  *
  * <p>The alternatives of two union types are compared by class. All union types in these tests,
  * except in {@link #unionsWithDifferentPrimaryAnnotationsDiffer}, have the same primary annotation,
- * so that the alternatives decide the result.
+ * so that the alternatives decide the result. Two further tests check that the alternatives of a
+ * union type follow its primary annotation.
  */
 public class StructuralEqualityComparerTest {
 
@@ -389,5 +390,67 @@ public class StructuralEqualityComparerTest {
         Assert.assertTrue(areEqual(s1, unionType("e2e1", H1S1.class, H1S1.class)));
         Assert.assertFalse(areEqual(s1, s2));
         Assert.assertFalse(areEqual(s2, s1));
+    }
+
+    /**
+     * Asserts that the alternatives of {@code type} have exactly the given qualifiers of the H1
+     * hierarchy.
+     *
+     * @param type a union type
+     * @param alternativeClasses for each alternative, a qualifier of the H1 hierarchy, or null if
+     *     it has none
+     */
+    @SafeVarargs
+    private static void assertAlternatives(
+            AnnotatedUnionType type, @Nullable Class<? extends Annotation>... alternativeClasses) {
+        Assert.assertEquals(alternativeClasses.length, type.getAlternatives().size());
+        for (int i = 0; i < alternativeClasses.length; i++) {
+            Class<? extends Annotation> expected = alternativeClasses[i];
+            AnnotationMirror actual =
+                    type.getAlternatives().get(i).getAnnotationInHierarchy(qualifier(H1Top.class));
+            Assert.assertEquals(
+                    type.toString(),
+                    String.valueOf(expected == null ? null : qualifier(expected)),
+                    String.valueOf(actual));
+        }
+    }
+
+    /**
+     * Changing the primary annotation of a union type changes the annotations of its alternatives,
+     * also if they differ from the primary annotation. Adding one only applies to an alternative
+     * without an annotation.
+     */
+    @Test
+    public void unionAnnotationsApplyToAlternatives() {
+        AnnotatedUnionType replaced = unionType("e1e2", H1S1.class, H1S2.class);
+        replaced.replaceAnnotation(qualifier(H1S1.class));
+        assertAlternatives(replaced, H1S1.class, H1S1.class);
+
+        AnnotatedUnionType removed = unionType("e1e2", H1S1.class, H1S2.class);
+        Assert.assertTrue(removed.removeAnnotationInHierarchy(qualifier(H1S1.class)));
+        assertAlternatives(removed, null, null);
+        removed.addAnnotation(qualifier(H1S2.class));
+        assertAlternatives(removed, H1S2.class, H1S2.class);
+
+        AnnotatedUnionType removedOne = unionType("e1e2", H1S1.class, H1S2.class);
+        removedOne.removeAnnotation(qualifier(H1S1.class));
+        assertAlternatives(removedOne, null, H1S2.class);
+        removedOne.addMissingAnnotation(qualifier(H1Top.class));
+        assertAlternatives(removedOne, null, H1S2.class);
+
+        AnnotatedUnionType cleared = unionType("e1e2", H1S1.class, H1S2.class);
+        cleared.clearAnnotations();
+        assertAlternatives(cleared, null, null);
+    }
+
+    /** A shallow copy of a union type does not share the annotations of the alternatives. */
+    @Test
+    public void shallowCopyOfUnionHasOwnAlternatives() {
+        AnnotatedUnionType original = unionType("e1e2", H1S1.class, H1S2.class);
+        AnnotatedUnionType copy = original.shallowCopy(true);
+        assertAlternatives(copy, H1S1.class, H1S2.class);
+        copy.replaceAnnotation(qualifier(H1S1.class));
+        assertAlternatives(copy, H1S1.class, H1S1.class);
+        assertAlternatives(original, H1S1.class, H1S2.class);
     }
 }

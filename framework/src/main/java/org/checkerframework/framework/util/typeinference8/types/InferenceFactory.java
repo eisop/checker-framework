@@ -424,7 +424,10 @@ public class InferenceFactory {
         if (type.getKind() == TypeKind.TYPEVAR) {
             return (DeclaredType) ((TypeVariable) type).getUpperBound();
         }
-        return type.getKind() == TypeKind.DECLARED ? (DeclaredType) type : null;
+        // javac also represents a union type and an intersection type as a DeclaredType, which has
+        // the
+        // supertypes of the least upper bound of the alternatives or of the bounds.
+        return type instanceof DeclaredType ? (DeclaredType) type : null;
     }
 
     /**
