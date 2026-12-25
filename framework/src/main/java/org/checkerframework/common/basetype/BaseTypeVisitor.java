@@ -4344,13 +4344,15 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // the least upper bound is the captured type variable, which loses that the result
         // expressions are Strings: a qualifier on a String may be irrelevant to the checker, but
         // not one on a captured type variable, which may stand for any supertype of String.
-        // Likewise, a union type loses the qualifiers on the type arguments of the supertypes of
-        // the result expressions.
+        // Likewise, a conditional expression whose type is a union type loses the qualifiers on the
+        // type arguments of the supertypes of its operands. For a switch expression,
+        // visitSwitchExpression17 compares each result expression with that union type.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
         List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
-                && (varType.getKind() == TypeKind.UNION
+                && ((withoutParens instanceof ConditionalExpressionTree
+                                && TreeUtils.typeOf(withoutParens).getKind() == TypeKind.UNION)
                         || TypesUtils.isCapturedTypeVariable(TreeUtils.typeOf(withoutParens))
                         || results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult))) {
             boolean success = true;

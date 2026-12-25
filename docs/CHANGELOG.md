@@ -868,8 +868,7 @@ type variable, as in `e.addSuppressed(id(e))` for a multi-catch exception parame
 The checkers no longer crash when comparing a wildcard, a type variable, or an intersection type
 with a union type.  A type that is not a subtype of an alternative of the union type is compared
 with the least upper bound of the alternatives, as javac does for a union type in a type argument.
-For a conditional or switch expression that is assigned to a union type, each result expression is
-compared.
+For a conditional expression that is assigned to a union type, each operand is compared.
 
 Annotating a union type also annotates its alternatives, which the subtype relation compares.
 Previously, the alternatives kept their qualifiers, so for a multi-catch exception parameter `e` and

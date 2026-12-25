@@ -148,9 +148,8 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
                     lubs = newLubs;
                 }
             }
-            // This also replaces the annotations of the alternatives. No information is lost:
-            // `type`
-            // is a copy, and the result of asSuper has the annotations of the union type.
+            // This also replaces the annotations of the alternatives. No information is lost, since
+            // the type is a copy and the result of asSuper has the annotations of the union type.
             type.replaceAnnotations(lubs);
         }
     }
