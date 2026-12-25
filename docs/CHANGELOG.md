@@ -952,6 +952,16 @@ control flow graphs when caching was disabled.
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
 
+The Aliasing Checker reports `unique.leaked` for a `@Unique` reference in parentheses, in a cast, or
+in a conditional or switch expression wherever it is stored or thrown, such as in `Object x =
+(Object) u;` and `sink(b ? u : v);`.  In a constructor whose result is `@Unique`, it also does so
+for `this`, including as an argument of a constructor, as in `new Box(this)`.
+
+The Aliasing Checker no longer reports `unique.leaked` for unboxing a `@Unique` reference, for a
+switch expression that is passed to a `@NonLeaked` parameter, or for storing an enclosing instance,
+such as `Outer.this`, in a constructor whose result is `@Unique`.  It no longer crashes for a call
+of a varargs method in a constructor whose result is `@Unique`.
+
 The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
 l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
 An assignment to the variable is checked against that bound.  Previously, unsafe assignments such as
@@ -1233,8 +1243,10 @@ eisop#3053
 eisop#3069
 eisop#3070
 eisop#3071
+eisop#3073
 eisop#3074
 eisop#3081
+eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
