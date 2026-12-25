@@ -371,8 +371,11 @@ The GUI Effect Checker reports an anonymous inner class or lambda expression tha
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
 constructor or that is the body of an expression lambda, and reports each such value once. It no
-longer crashes when one is passed as a variable-arity argument or created in an instance
-initializer block.
+longer crashes when one is passed as a variable-arity argument or created in an initializer block,
+also of an enum or a record.
+
+An ajava file for a record that has an initializer block is no longer ignored with a `Parse problem`
+warning.
 
 A parenthesized literal is treated like the plain literal in these places:
 
@@ -676,6 +679,11 @@ source code and class files. A stub file still applies it to the type variable.
 The explicit type arguments of a method reference with a raw type before `::`, as
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
+
+A dependent type annotation for a static field or method of a generic class, such as
+`@KeyFor("C.m")` for the keys of a `static Map<String, Integer> m` in a `class C<K>`, names the
+class without its type parameters.  Previously, it could be `C<K>.m`, which cannot be parsed and
+does not equal `C.m`, so a lambda such as `m.keySet().forEach(s -> ...)` was rejected.
 
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
@@ -988,6 +996,25 @@ every value of the component.  Previously, a mismatch in the type arguments, as 
 type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
 primary qualifier.
 
+A pattern variable in a record pattern whose pattern matches every value of the record component,
+such as `Object o` or `var o` for a component of type `@Unsigned Integer`, has the qualifiers of
+the component in every checker, unless a qualifier is written on the pattern.  Previously, only the
+Nullness Checker did this; in the other checkers, such a variable had the default qualifier.  The
+Signedness and Fenum Checkers therefore reported `assignment.type.incompatible` for `o instanceof
+Pair<?, ?>(var a, var b)`, as did other checkers for a component with a written qualifier, such as
+`@UnknownInitialization`.  Now, only an incompatible use of the variable is an error.  An
+assignment to such a variable, including `n--`, is checked against the qualifier of the component;
+writing the top qualifier on the pattern avoids that.
+
+The type of `Outer.super`, as in `Outer.super.m()`, `Outer.super.f`, or `Outer.super::m`, is based on
+that of `Outer.this`.  Previously, in an inner class with the same superclass as `Outer`, it was
+based on that of `this`, which missed errors and gave false errors.  A method reference
+`Outer.super::m` used the qualifiers of `this` in every inner class.
+
+A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
+`@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
+`type.invalid.annotations.on.location` instead of crashing the checker.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -1258,13 +1285,19 @@ eisop#3042
 eisop#3045
 eisop#3047
 eisop#3053
+eisop#3065
 eisop#3068
 eisop#3069
 eisop#3070
 eisop#3071
 eisop#3073
 eisop#3074
+eisop#3075
 eisop#3081
+eisop#3095
+eisop#3097
+eisop#3098
+eisop#3099
 eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
