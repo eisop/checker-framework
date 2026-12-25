@@ -102,7 +102,6 @@ import java.lang.annotation.Target;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -3611,7 +3610,7 @@ public class AnnotationFileParser {
     //
 
     /** The warnings that have been issued so far. */
-    private static final Set<String> warnings = new HashSet<>();
+    private static final Set<String> warnings = ConcurrentHashMap.newKeySet();
 
     /**
      * Issues the given warning about missing elements, only if it has not been previously issued

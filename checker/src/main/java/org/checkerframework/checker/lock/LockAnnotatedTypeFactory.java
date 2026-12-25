@@ -513,17 +513,17 @@ public class LockAnnotatedTypeFactory
          * @return the weakest side effect annotation
          */
         public static SideEffectAnnotation weakest() {
-            if (weakest == null) {
+            SideEffectAnnotation result = weakest;
+            if (result == null) {
                 for (SideEffectAnnotation sea : values()) {
-                    if (weakest == null) {
-                        weakest = sea;
-                    }
-                    if (sea.isWeakerThan(weakest)) {
-                        weakest = sea;
+                    if (result == null || sea.isWeakerThan(result)) {
+                        result = sea;
                     }
                 }
+                // Concurrent compilations can compute this at the same time.
+                weakest = result;
             }
-            return weakest;
+            return result;
         }
     }
 

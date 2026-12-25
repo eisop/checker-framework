@@ -826,10 +826,13 @@ lambda, and in expressions that use its result, were missed, such as `e.toString
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
 
-Concurrent compilations in one JVM, as in a Gradle daemon or a language server, no longer interfere
-with each other. Previously, they shared visitors in static fields, which led to crashes such as a
-`NullPointerException` for `visitedNodes`. These fields also kept types of the last compilation, and
-with them its type factory, in memory.
+Concurrent compilations in one JVM, as in a Gradle daemon or a language server, no longer crash
+because they share type visitors, such as with a `NullPointerException` for `visitedNodes`, or
+because one of them closes a jar file that another one reads.  The static fields for the visitors
+also kept the types of the last compilation, and with them its type factory, in memory.
+
+The Units Checker no longer uses units from the `-Aunits` or `-AunitsDirs` option of an earlier
+compilation in the same JVM.
 
 A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
 parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.

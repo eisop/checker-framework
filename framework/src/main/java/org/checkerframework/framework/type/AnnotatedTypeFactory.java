@@ -602,15 +602,19 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     public WholeProgramInference.OutputFormat wpiOutputFormat;
     */
 
-    // The following visitors keep the types that they visited last.  They belong to the factory,
-    // rather than being static, so that they do not keep a finished compilation in memory and are
-    // not shared between concurrent compilations.
+    // The following visitors have state, such as the types that they visited last.  They belong to
+    // the factory, rather than being static, so that they do not keep a finished compilation in
+    // memory and are not shared between concurrent compilations.
 
     /** Implements {@link AnnotatedTypeMirror#equals}. */
     /*package-private*/ final EqualityAtmComparer equalityComparer = new EqualityAtmComparer();
 
     /** Implements {@link AnnotatedTypeMirror#hashCode}. */
     /*package-private*/ final HashcodeAtmVisitor hashcodeVisitor = new HashcodeAtmVisitor();
+
+    /** Implements {@link TypeFromTree#fromTypeTree}. */
+    /*package-private*/ final TypeFromTypeTreeVisitor typeTreeVisitor =
+            new TypeFromTypeTreeVisitor();
 
     /** The visitor that {@link AsSuperVisitor#of} returns. Null until it is first used. */
     /*package-private*/ @Nullable AsSuperVisitor asSuperVisitor = null;

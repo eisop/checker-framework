@@ -137,8 +137,17 @@ public final class TreeUtils {
         throw new AssertionError("Class TreeUtils cannot be instantiated.");
     }
 
-    /** Unique IDs for trees. Used instead of hash codes, so output is deterministic. */
-    public static final UniqueIdMap<Tree> treeUids = new UniqueIdMap<>();
+    /**
+     * Unique IDs for trees. Used instead of hash codes, so output is deterministic. Concurrent
+     * compilations share this map, so access to it is synchronized.
+     */
+    public static final UniqueIdMap<Tree> treeUids =
+            new UniqueIdMap<Tree>() {
+                @Override
+                public synchronized long get(Tree tree) {
+                    return super.get(tree);
+                }
+            };
 
     /** The latest source version supported by this compiler. */
     private static final int sourceVersionNumber =

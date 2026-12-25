@@ -23,7 +23,8 @@ import javax.lang.model.type.TypeKind;
  */
 class TypeFromTree {
 
-    private static final TypeFromTypeTreeVisitor typeTreeVisitor = new TypeFromTypeTreeVisitor();
+    // These visitors have no state.  The visitor for type trees has state, so each type factory has
+    // its own: AnnotatedTypeFactory#typeTreeVisitor.
     private static final TypeFromMemberVisitor memberVisitor = new TypeFromMemberVisitor();
     private static final TypeFromClassVisitor classVisitor = new TypeFromClassVisitor();
     private static final TypeFromExpressionVisitor expressionVisitor =
@@ -96,6 +97,7 @@ class TypeFromTree {
             AnnotatedTypeFactory typeFactory, Tree tree, @Nullable TypeElement scope) {
         abortIfTreeIsNull(typeFactory, tree);
         AnnotatedTypeMirror type;
+        TypeFromTypeTreeVisitor typeTreeVisitor = typeFactory.typeTreeVisitor;
         @Nullable TypeElement outerScope = typeTreeVisitor.setScope(scope);
         try {
             type = typeTreeVisitor.visit(tree, typeFactory);
