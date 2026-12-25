@@ -4972,29 +4972,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
-     * A scanner that indicates whether any (component) types have the same toString but different
-     * verbose toString. If so, the Checker Framework prints types verbosely.
-     */
-    private static final SimpleAnnotatedTypeScanner<Boolean, Map<String, String>>
-            checkContainsSameToString =
-                    new SimpleAnnotatedTypeScanner<>(
-                            (AnnotatedTypeMirror type, Map<String, String> map) -> {
-                                if (type == null) {
-                                    return false;
-                                }
-                                String simple = type.toString();
-                                String verbose = map.get(simple);
-                                if (verbose == null) {
-                                    map.put(simple, type.toString(true));
-                                    return false;
-                                } else {
-                                    return !verbose.equals(type.toString(true));
-                                }
-                            },
-                            Boolean::logicalOr,
-                            false);
-
-    /**
      * Returns true iff there are two annotated types (anywhere in any ATM) such that their
      * toStrings are the same but their verbose toStrings differ. If so, the Checker Framework
      * prints types verbosely.
@@ -5005,8 +4982,21 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
      */
     private static boolean containsSameToString(AnnotatedTypeMirror... atms) {
         Map<String, String> simpleToVerbose = new HashMap<>();
+        // Not a static field: a scanner keeps the types that it visited last.
+        SimpleAnnotatedTypeScanner<Boolean, Void> hasSameToString =
+                new SimpleAnnotatedTypeScanner<>(
+                        (AnnotatedTypeMirror type, Void p) -> {
+                            if (type == null) {
+                                return false;
+                            }
+                            String verbose = type.toString(true);
+                            String previous = simpleToVerbose.putIfAbsent(type.toString(), verbose);
+                            return previous != null && !previous.equals(verbose);
+                        },
+                        Boolean::logicalOr,
+                        false);
         for (AnnotatedTypeMirror atm : atms) {
-            if (checkContainsSameToString.visit(atm, simpleToVerbose)) {
+            if (hasSameToString.visit(atm)) {
                 return true;
             }
         }
