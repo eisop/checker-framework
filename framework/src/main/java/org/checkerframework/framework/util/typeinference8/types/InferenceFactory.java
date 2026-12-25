@@ -422,7 +422,8 @@ public class InferenceFactory {
         }
         TypeMirror type = TreeUtils.typeOf(receiverTree);
         if (type.getKind() == TypeKind.TYPEVAR) {
-            return (DeclaredType) ((TypeVariable) type).getUpperBound();
+            // The upper bound of a type variable can be another type variable.
+            type = TypesUtils.findConcreteUpperBound(type);
         }
         // javac also represents a union type or an intersection type as a DeclaredType. Its
         // supertypes are those of the least upper bound of the alternatives, or the bounds.

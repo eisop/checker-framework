@@ -750,9 +750,6 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
     @Override
     public AnnotatedTypeMirror visitUnion_Union(
             AnnotatedUnionType type, AnnotatedUnionType superType, Void p) {
-        for (AnnotatedTypeMirror superAltern : superType.getAlternatives()) {
-            copyPrimaryAnnos(type, superAltern);
-        }
         return copyPrimaryAnnos(type, superType);
     }
 

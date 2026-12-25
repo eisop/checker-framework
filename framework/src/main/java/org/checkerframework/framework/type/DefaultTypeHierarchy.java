@@ -895,6 +895,16 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     }
 
     @Override
+    public Boolean visitIntersection_Union(
+            AnnotatedIntersectionType subtype, AnnotatedUnionType supertype, Void p) {
+        // For example, inferring T for the arguments `e` and `f` of
+        //   <T> T two(T t, T u)
+        // where e and f are multi-catch parameters with different alternatives, all of which
+        // implement the same interface.
+        return visitIntersection_Type(subtype, supertype);
+    }
+
+    @Override
     public Boolean visitIntersection_Wildcard(
             AnnotatedIntersectionType subtype, AnnotatedWildcardType supertype, Void p) {
         return visitIntersection_Type(subtype, supertype);

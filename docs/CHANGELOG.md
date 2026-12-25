@@ -862,13 +862,13 @@ a union type, as in `for (RuntimeException x : Collections.singletonList(e))` fo
 exception parameter `e`.
 
 Type argument inference no longer crashes for a generic method invocation that is an argument of a
-method whose receiver has a union type or an intersection type, as in `e.addSuppressed(id(e))` for a
-multi-catch exception parameter `e`.
+method whose receiver has a union type, an intersection type, or a type variable bounded by another
+type variable, as in `e.addSuppressed(id(e))` for a multi-catch exception parameter `e`.
 
-The checkers no longer crash when comparing a wildcard or a type variable with a union type.  A
-type that is not a subtype of an alternative of the union type is compared with the primary
-annotation of the union type: javac treats a union type in a type argument as the least upper bound
-of its alternatives.
+The checkers no longer crash when comparing a wildcard, a type variable, or an intersection type
+with a union type.  A type that is not a subtype of an alternative of the union type is compared
+with the primary annotation of the union type: javac treats a union type in a type argument as the
+least upper bound of its alternatives.
 
 Annotating a union type also annotates its alternatives, which the subtype relation compares.
 Previously, the alternatives kept their qualifiers, so for a multi-catch exception parameter `e` and

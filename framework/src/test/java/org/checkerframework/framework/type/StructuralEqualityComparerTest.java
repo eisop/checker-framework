@@ -453,4 +453,16 @@ public class StructuralEqualityComparerTest {
         assertAlternatives(copy, H1S1.class, H1S1.class);
         assertAlternatives(original, H1S1.class, H1S2.class);
     }
+
+    /** Alternatives that are created after the union type was annotated have its annotation. */
+    @Test
+    public void lazyAlternativesHavePrimaryAnnotation() {
+        TypeMirror javaType = unionType("e1e2", H1S1.class, H1S2.class).getUnderlyingType();
+        AnnotatedUnionType type =
+                (AnnotatedUnionType) AnnotatedTypeMirror.createType(javaType, factory(), false);
+        type.addAnnotation(qualifier(H1S1.class));
+        AnnotatedUnionType copy = type.shallowCopy(true);
+        assertAlternatives(type, H1S1.class, H1S1.class);
+        assertAlternatives(copy, H1S1.class, H1S1.class);
+    }
 }

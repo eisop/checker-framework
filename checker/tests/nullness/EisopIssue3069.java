@@ -1,12 +1,11 @@
-// @below-java10-jdk-skip-test
-
 // Tests that annotating a union type, the type of a multi-catch parameter, also annotates its
-// alternatives.
+// alternatives. See EisopIssue3069Java10.java for variables declared using `var`.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 class EisopIssue3069 {
@@ -59,55 +58,43 @@ class EisopIssue3069 {
         }
     }
 
-    void refinement() {
-        try {
-            refinement();
-        } catch (E1 | E2 e) {
-            var x = nullable(e);
-            // :: error: (argument.type.incompatible)
-            use(x);
-            var x2 = nullable(e);
-            if (x2 != null) {
-                use(x2);
-                use(id(x2));
-            }
-            var x3 = nullable(e);
-            // :: error: (dereference.of.nullable)
-            x3.toString();
-        }
-    }
-
-    void localVariable() {
-        try {
-            localVariable();
-        } catch (E1 | E2 e) {
-            var y = e;
-            use(y);
-            y = nullable(e);
-            // :: error: (argument.type.incompatible)
-            use(y);
-            y = e;
-            use(y);
-            for (var z : withNull(e)) {
-                // :: error: (argument.type.incompatible)
-                use(z);
-            }
-            for (RuntimeException z : withNull(e)) {
-                // :: error: (dereference.of.nullable)
-                z.toString();
-            }
-            for (RuntimeException z : List.of(e)) {
-                z.toString();
-            }
-        }
-    }
-
     void rethrow() {
         try {
             rethrow();
         } catch (E1 | E2 e) {
             // :: error: (throwing.nullable)
             throw nullable(e);
+        }
+    }
+
+    static <T, R> R apply(T t, T u, Function<? super T, ? extends R> f) {
+        return f.apply(t);
+    }
+
+    interface I {}
+
+    static class E3 extends RuntimeException implements I {}
+
+    static class E4 extends RuntimeException implements I {}
+
+    static class E5 extends RuntimeException implements I {}
+
+    // The type argument of the least upper bound of the arguments is an intersection type.
+    void differentAlternatives() {
+        try {
+            differentAlternatives();
+        } catch (E3 | E4 e) {
+            try {
+                differentAlternatives();
+            } catch (E3 | E5 f) {
+                use(apply(e, f, x -> x));
+                // :: error: (argument.type.incompatible)
+                use(apply(e, f, x -> nullable(x)));
+                // :: error: (dereference.of.nullable)
+                apply(nullable(e), f, x -> x).toString();
+                // :: error: (dereference.of.nullable)
+                apply(e, nullable(f), x -> x).toString();
+            }
         }
     }
 }

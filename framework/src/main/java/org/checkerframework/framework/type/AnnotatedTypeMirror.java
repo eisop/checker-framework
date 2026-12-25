@@ -653,6 +653,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * has annotation in the same hierarchy as {@code annotation}, the behavior of this method is
      * undefined.
      *
+     * <p>For an {@link AnnotatedUnionType}, also adds the annotation to every alternative that has
+     * none in the same hierarchy.
+     *
      * @param annotation the annotation to add
      */
     public void addAnnotation(AnnotationMirror annotation) {
@@ -852,7 +855,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * Removes all primary annotations on this type and, in the case of {@link
      * AnnotatedTypeVariable}s, {@link AnnotatedWildcardType}s, and {@link
      * AnnotatedIntersectionType}s, clears all bounds too, matching {@link #addAnnotation} and
-     * {@link #removeAnnotation}, which already propagate to bounds for those three kinds.
+     * {@link #removeAnnotation}, which already propagate to bounds for those three kinds. For an
+     * {@link AnnotatedUnionType}, clears all alternatives.
      */
     // typetools: clearPrimaryAnnotations
     public void clearAnnotations() {
@@ -3157,13 +3161,14 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * Represents a union type, the type of a multi-catch parameter (for example, {@code catch
      * (IOException | SQLException e)}).
      *
-     * <p>The primary annotation of this type is the least upper bound of the qualifiers of its
+     * <p>The primary annotation of this type should be a supertype of the qualifiers of its
      * alternatives ({@link #getAlternatives()}), since every alternative must be assignable to a
-     * catch parameter of this union type. The subtype relation compares the alternatives, so they
-     * follow a change of the primary annotation: {@link #replaceAnnotation}, {@link
-     * #removeAnnotation}, {@link #removeAnnotationInHierarchy}, and {@link #clearAnnotations} also
-     * apply to every alternative. Otherwise, for example, the alternatives of the substitute for
-     * {@code @Nullable T} would keep the qualifiers of the type argument.
+     * catch parameter of this union type; this class does not enforce that. The subtype relation
+     * compares the alternatives, so they follow a change of the primary annotation: {@link
+     * #replaceAnnotation}, {@link #removeAnnotation}, {@link #removeAnnotationInHierarchy}, and
+     * {@link #clearAnnotations} also apply to every alternative. Otherwise, for example, the
+     * alternatives of the substitute for {@code @Nullable T} would keep the qualifiers of the type
+     * argument.
      *
      * <p>Unlike {@link AnnotatedIntersectionType}, {@link AnnotatedTypeVariable}, and {@link
      * AnnotatedWildcardType}, {@link #addAnnotation} does not overwrite the qualifier of a
@@ -3172,7 +3177,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
      * on an alternative. {@link
      * org.checkerframework.common.basetype.BaseTypeVisitor#checkExceptionParameter} and {@link
      * org.checkerframework.common.basetype.BaseTypeVisitor#checkThrownExpression} validate this
-     * type's own primary annotation and each alternative independently.
+     * type's own primary annotation and, if that is valid, each alternative.
      */
     // TODO: Ensure union types are handled everywhere.
     // TODO: Should field "annotations" contain anything?
