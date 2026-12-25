@@ -235,7 +235,8 @@ public class InvocationType {
         if (map == null) {
             return new ProperType(returnType, returnTypeJava, context);
         }
-        return InferenceType.create(returnType, returnTypeJava, map, context);
+        // A polymorphic qualifier has the same instantiation as in the parameter types.
+        return InferenceType.create(returnType, returnTypeJava, map, qualifierVars, context, false);
     }
 
     /**

@@ -1579,9 +1579,9 @@ public class DependentTypesHelper {
      * Returns true if {@code anno} contains an expression that cannot be expressed here and {@code
      * annos} contains an annotation of the same class that does, too.
      *
-     * <p>A type can have two annotations of the same class that denote the same expressions: the
-     * one written on a declaration and, once the declaring class has been checked and its types
-     * have been stored in the elements, the standardized one. Viewpoint adaptation converts both to
+     * <p>The type of a field from a class file that version 3.55.1-eisop1 or earlier of the Checker
+     * Framework created can have two annotations of the same class that denote the same
+     * expressions: the written one and the standardized one. Viewpoint adaptation converts both to
      * the same annotation, except when an expression cannot be expressed: the error records the
      * expression as written, so the two errors differ.
      *
