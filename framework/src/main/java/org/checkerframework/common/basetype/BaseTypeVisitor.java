@@ -4236,9 +4236,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             assert found != null;
             if (!typeHierarchy.isSubtypeShallowEffective(required, excParamType)) {
                 checker.reportError(excParamTree, "exception.parameter.invalid", found, required);
-            }
-
-            if (excParamType.getKind() == TypeKind.UNION) {
+            } else if (excParamType.getKind() == TypeKind.UNION) {
+                // The alternatives of a union type with an invalid annotation have it, too.
                 AnnotatedUnionType aut = (AnnotatedUnionType) excParamType;
                 for (AnnotatedTypeMirror alternativeType : aut.getAlternatives()) {
                     if (!typeHierarchy.isSubtypeShallowEffective(required, alternativeType)) {
@@ -4307,6 +4306,8 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 if (!qualHierarchy.isSubtypeShallow(foundPrimary, required, throwTM)) {
                     checker.reportError(
                             tree.getExpression(), "throw.type.invalid", foundPrimary, required);
+                    // The alternatives of a union type with an invalid annotation have it, too.
+                    break;
                 }
                 for (AnnotatedTypeMirror altern : unionType.getAlternatives()) {
                     TypeMirror alternTM = altern.getUnderlyingType();
@@ -4432,11 +4433,16 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         // the least upper bound is the captured type variable, which loses that the result
         // expressions are Strings: a qualifier on a String may be irrelevant to the checker, but
         // not one on a captured type variable, which may stand for any supertype of String.
+        // Likewise, a conditional expression whose type is a union type loses the qualifiers on the
+        // type arguments of the supertypes of its operands. For a switch expression,
+        // visitSwitchExpression17 compares each result expression with that union type.
         ExpressionTree withoutParens = TreeUtils.withoutParens(valueExpTree);
         List<ExpressionTree> results = TreeUtils.getResultExpressions(withoutParens);
         if (!results.isEmpty()
                 && TreeUtils.isPolyExpression(withoutParens)
-                && (TypesUtils.isCapturedTypeVariable(TreeUtils.typeOf(withoutParens))
+                && ((withoutParens instanceof ConditionalExpressionTree
+                                && TreeUtils.typeOf(withoutParens).getKind() == TypeKind.UNION)
+                        || TypesUtils.isCapturedTypeVariable(TreeUtils.typeOf(withoutParens))
                         || results.stream().anyMatch(BaseTypeVisitor::hasFunctionalResult))) {
             boolean success = true;
             for (ExpressionTree result : results) {
