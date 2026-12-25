@@ -235,7 +235,14 @@ public class VariableBounds {
             addConstraintsFromComplementaryBounds(parent, kind, otherType);
             if (!otherType.ignoreAnnotations) {
                 Set<AbstractQualifier> aQuals = otherType.getQualifiers();
-                addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                if (otherType.isUseOfVariable()) {
+                    // The primary annotations of a use of another variable bound this variable
+                    // whatever the other variable is instantiated to. Record them: this variable
+                    // may be resolved before the use becomes a proper type.
+                    addQualifierBound(kind, aQuals);
+                } else {
+                    addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                }
             }
             return true;
         }
@@ -294,6 +301,20 @@ public class VariableBounds {
                         qualifierBounds.get(BoundKind.LOWER), qualifiers, Kind.QUALIFIER_SUBTYPE);
                 break;
         }
+    }
+
+    /**
+     * Adds the constraint that each {@link QualifierVar} in {@code qualifiers} is a supertype of
+     * the qualifier in {@code lowerBounds} in the same hierarchy.
+     *
+     * @param lowerBounds the primary qualifiers of a subtype of a use of this variable
+     * @param qualifiers the primary qualifiers of that use
+     */
+    /*package-private*/ void addQualifierVarLowerBounds(
+            Set<AbstractQualifier> lowerBounds, Set<AbstractQualifier> qualifiers) {
+        Set<AbstractQualifier> qualifierVars = new LinkedHashSet<>(qualifiers);
+        qualifierVars.removeIf(q -> !(q instanceof QualifierVar));
+        addQualifierConstraint(lowerBounds, qualifierVars, Kind.QUALIFIER_SUBTYPE);
     }
 
     /**
@@ -426,28 +447,41 @@ public class VariableBounds {
             BoundKind kind, Set<? extends AbstractQualifier> s) {
         // Copy bound to equal variables
         for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
-            if (t.isUseOfVariable()) {
-                VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                otherBounds.qualifierBounds.get(kind).addAll(s);
-            }
+            copyQualifierBound(t, kind, s);
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.UPPER) {
             for (AbstractType t : bounds.get(BoundKind.LOWER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.UPPER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.UPPER, s);
             }
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.LOWER) {
             for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.LOWER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.LOWER, s);
             }
+        }
+    }
+
+    /**
+     * If {@code type} is a use of a variable, adds {@code qualifiers} as a qualifier bound of that
+     * variable, unless {@link UseOfVariable#hasPrimaryAnno}: the primary annotation of the use
+     * replaces the qualifier of the variable, so a bound of such a use says nothing about the
+     * variable.
+     *
+     * @param type a type
+     * @param kind the kind of bound
+     * @param qualifiers the qualifiers
+     */
+    private static void copyQualifierBound(
+            AbstractType type, BoundKind kind, Set<? extends AbstractQualifier> qualifiers) {
+        if (type.isUseOfVariable() && !((UseOfVariable) type).hasPrimaryAnno()) {
+            ((UseOfVariable) type)
+                    .getVariable()
+                    .getBounds()
+                    .qualifierBounds
+                    .get(kind)
+                    .addAll(qualifiers);
         }
     }
 

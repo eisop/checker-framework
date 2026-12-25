@@ -744,6 +744,14 @@ A local variable whose type is a type variable with a `@KeyForBottom` lower boun
 `class C<@KeyForBottom T>`, keeps that lower bound when it is assigned a value of that type, so
 returning it as a `T` is no longer a false `return.type.incompatible` error.
 
+Type argument inference uses the qualifier of an annotated use of a type variable, such as
+`@Nullable T` or `@NonNull T`, in the type of a nested generic method invocation.  For
+`<T> @Nullable T nullable(T t)`, `<T extends @Nullable Object> @NonNull T nonNull(T t)`, and
+`<S extends @Nullable Object> S id(S s)`, the Nullness Checker no longer reports a false
+`type.arguments.not.inferred` for `id(nullable(s))`, and a false `dereference.of.nullable` for
+`id(nonNull(n)).toString()` with a possibly-null `n`.  The same holds for a use in a type argument,
+such as `List<@Nullable T>`.
+
 The type variable that type argument inference creates for the capture of a `? extends` or unbounded
 wildcard in the result of a generic method has the lower bound of that capture, as in capture
 conversion, rather than the lower bound of the type parameter that it is inferred for. This removes
@@ -815,6 +823,15 @@ with each other. Previously, they shared visitors in static fields, which led to
 `NullPointerException` for `visitedNodes`. These fields also kept types of the last compilation, and
 with them its type factory, in memory.
 
+A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
+parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
+
+The type of a field that is stored in a class file is now its declared type. Previously, a checker
+that uses a viewpoint adapter also stored the type adapted to the declaring class. If the type has
+type arguments or is an array type, a use of the field in another class could then be a false
+positive `type.invalid.conflicting.annos`. In every checker, a dependent type annotation such as
+`@KeyFor("map")` was also stored a second time, as `@KeyFor("this.map")`.
+
 The time to type a chain of generic method invocations with implicitly typed lambda arguments, such
 as `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link of
 the chain.
@@ -845,6 +862,25 @@ class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
 
+The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
+a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch
+exception parameter `e`.
+
+Type argument inference no longer crashes for a generic method invocation that is an argument of a
+method whose receiver has a union type, an intersection type, or a type variable bounded by another
+type variable, as in `e.addSuppressed(id(e))` for a multi-catch exception parameter `e`.
+
+The checkers no longer crash when comparing a wildcard, a type variable, or an intersection type
+with a union type.  A type that is not a subtype of an alternative of the union type is compared
+with the least upper bound of the alternatives, as javac does for a union type in a type argument.
+For a conditional expression that is assigned to a union type, each operand is compared.
+
+Annotating a union type also annotates its alternatives, which the subtype relation compares.
+Previously, the alternatives kept their qualifiers, so for a multi-catch exception parameter `e` and
+a method `<T> @Nullable T nullable(T t)`, the Nullness Checker accepted passing `nullable(e)` to a
+parameter of type `RuntimeException`.  A qualifier written on a multi-catch exception parameter, as
+in `catch (@Untainted E1 | E2 e)`, now applies to the uses of the parameter; it was ignored before.
+
 The Nullness Checker no longer treats `m.get(k)` as non-null for a key `k` of `m` if the value type
 of `m` may be null, but is not declared `@Nullable`: a type variable or wildcard that may be
 instantiated with a `@Nullable` type, such as `V` in `Map<K, V>` or `?` in `Map<K, ?>`, or a type
@@ -856,6 +892,15 @@ Under `-AonlyUses` and `-AskipUses`, an anonymous class creation is selected by 
 interface that the anonymous class extends or implements, not by the enclosing class.  Previously,
 its arguments, its inferred type arguments, and an assignment of it were not checked under
 `-AonlyUses`, and were checked under `-AskipUses`, unless the pattern matched the enclosing class.
+
+A class or interface that inherits a generic class or interface along several paths whose type
+arguments differ in their qualifiers is reported as `declaration.inconsistent.supertype.arguments`,
+as javac rejects different Java type arguments. For example, a class that extends `ArrayList<E>`
+and implements an interface that extends `List<@Nullable E>` is rejected. Previously, the type of
+such a class depended on the path along which it was viewed, and the Nullness Checker accepted code
+that throws a `NullPointerException`.  The error is reported only for the class that introduces the
+conflict, not for its subclasses.  Different types are permitted for a `@Covariant` type parameter
+if, of any two of them, one is a subtype of the other.
 
 The type arguments in the `extends` and `implements` clauses of a class now get the defaults of that
 class, such as those of a `@DefaultQualifier` annotation on it, wherever the class comes from.
@@ -902,6 +947,11 @@ ignored, and such a precondition is reported as not satisfied. The same holds fo
 annotation in the type of a method, such as `@KeyFor("Outer.this.map")`. In `o.new Inner()`, the
 enclosing instance is `o`.
 
+`Outer.this` in a dependent type annotation on a field of an inner class that extends its outer
+class denotes the enclosing instance of the receiver of a field access, not the receiver. For a
+field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
+`i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
+
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.
@@ -915,6 +965,16 @@ control flow graphs when caching was disabled.
 
 The Aliasing Checker reports `unique.leaked` for a `@Unique` reference that initializes a variable
 declared using `var`, as it does for a variable with an explicit type.
+
+The Aliasing Checker reports `unique.leaked` for a `@Unique` reference in parentheses, in a cast, or
+in a conditional or switch expression wherever it is stored or thrown, such as in `Object x =
+(Object) u;` and `sink(b ? u : v);`.  In a constructor whose result is `@Unique`, it also does so
+for `this`, including as an argument of a constructor, as in `new Box(this)`.
+
+The Aliasing Checker no longer reports `unique.leaked` for unboxing a `@Unique` reference, for a
+switch expression that is passed to a `@NonLeaked` parameter, or for storing an enclosing instance,
+such as `Outer.this`, in a constructor whose result is `@Unique`.  It no longer crashes for a call
+of a varargs method in a constructor whose result is `@Unique`.
 
 The type of a variable declared using `var` whose initializer has a captured type, such as `var x =
 l.get(0)` for a `List<? extends List<String>> l`, is the upper bound of the capture, as for javac.
@@ -1190,12 +1250,22 @@ eisop#3023
 eisop#3024
 eisop#3025
 eisop#3026
+eisop#3037
 eisop#3038
 eisop#3039
 eisop#3040
 eisop#3042
 eisop#3045
+eisop#3047
 eisop#3053
+eisop#3068
+eisop#3069
+eisop#3070
+eisop#3071
+eisop#3073
+eisop#3074
+eisop#3081
+eisop#3119
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

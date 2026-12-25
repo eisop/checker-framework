@@ -162,6 +162,8 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
                     lubs = newLubs;
                 }
             }
+            // This also replaces the annotations of the alternatives. No information is lost, since
+            // the type is a copy and the result of asSuper has the annotations of the union type.
             type.replaceAnnotations(lubs);
         }
     }
@@ -186,17 +188,8 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         // annotations.
         // TODO: Use from.getAnnotations() to avoid a concurrent modification problem.
         to.replaceAnnotations(from.getAnnotations());
-        // if to is a Typevar or Wildcard, then replaceAnnotations also sets primary annotations on
-        // the bounds to from.getAnnotations()
-
-        if (to.getKind() == TypeKind.UNION) {
-            // Make sure that the alternatives have a primary annotations
-            // Alternatives cannot have type arguments, so asSuper isn't called recursively
-            AnnotatedUnionType unionType = (AnnotatedUnionType) to;
-            for (AnnotatedDeclaredType altern : unionType.getAlternatives()) {
-                altern.addMissingAnnotations(unionType.getAnnotationsField());
-            }
-        }
+        // if to is a Typevar, Wildcard, or Union, then replaceAnnotations also sets primary
+        // annotations on the bounds or alternatives to from.getAnnotations()
         return to;
     }
 
@@ -773,9 +766,6 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
     @Override
     public AnnotatedTypeMirror visitUnion_Union(
             AnnotatedUnionType type, AnnotatedUnionType superType, Void p) {
-        for (AnnotatedTypeMirror superAltern : superType.getAlternatives()) {
-            copyPrimaryAnnos(type, superAltern);
-        }
         return copyPrimaryAnnos(type, superType);
     }
 
