@@ -677,6 +677,11 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+An assignment to a static field now also affects a flow refinement of the same field that is
+accessed through another class or an instance.  For a static field `f` of a generic class `C<T>` and
+a class `Sub extends C<String>`, the Nullness Checker accepted `if (f != null) { Sub.f = null;
+f.toString(); }`.
+
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,
@@ -1257,6 +1262,7 @@ eisop#3073
 eisop#3074
 eisop#3081
 eisop#3119
+eisop#3126
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
