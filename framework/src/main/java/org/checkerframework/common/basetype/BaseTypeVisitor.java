@@ -6358,9 +6358,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     receiverDecl = overrider.getReceiverType();
                     receiverArg =
                             atypeFactory.getAnnotatedType(memberTree.getQualifierExpression());
-
-                    AnnotatedTypeMirror selfType = atypeFactory.getSelfType(memberTree);
-                    receiverArg.replaceAnnotations(selfType.getAnnotations());
                     break;
                 case BOUND:
                     receiverDecl = overrider.getReceiverType();
