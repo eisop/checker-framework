@@ -615,6 +615,10 @@ public class Resolution {
      * are applied: the fresh type variable of a capture variable has the lower bound of the
      * wildcard that it captures, as a captured type variable does (JLS 5.1.10).
      *
+     * <p>A lower bound that contains a captured type variable is omitted. The type variable can be
+     * a fresh one from the resolution of an F-bounded type parameter, which differs from the one in
+     * the type of the invocation, so the two types would not be recognized as equal.
+     *
      * @param ai a variable
      * @return the proper lower bounds of {@code ai}
      */
@@ -624,7 +628,8 @@ public class Resolution {
                 ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
         if (wildcard != null && wildcard.isLowerBoundedWildcard()) {
             AbstractType wildcardBound = wildcard.getWildcardLowerBound().applyInstantiations();
-            if (wildcardBound.isProper()) {
+            if (wildcardBound.isProper()
+                    && !wildcardBound.getAnnotatedType().containsCapturedTypes()) {
                 lowerBounds.add((ProperType) wildcardBound);
             }
         }
@@ -683,6 +688,10 @@ public class Resolution {
      * Instantiates the variables in {@code as} by creating fresh type variables using the bounds of
      * the variables.
      *
+     * <p>Two kinds of variables do not get a fresh type variable: a capture variable whose type
+     * argument is not a wildcard, which is equal to that type argument, and a variable for which no
+     * bound requires a fresh type variable. The latter are resolved after the other variables.
+     *
      * @param as a set of variables to resolve
      * @param boundSet the bounds set to use
      * @param context the contest
@@ -691,7 +700,6 @@ public class Resolution {
     private static BoundSet resolveWithCapture(
             Set<Variable> as, BoundSet boundSet, Java8InferenceContext context) {
         assert !boundSet.containsFalse();
-        Set<Variable> wildcardCaptures = boundSet.getWildcardCaptureVariables();
         boundSet.removeCaptures(as);
         BoundSet resolvedBoundSet = new BoundSet(context);
         List<Variable> asList = new ArrayList<>();
@@ -700,11 +708,15 @@ public class Resolution {
 
         // The variables that get a fresh type variable.
         Set<Variable> candidates = new LinkedHashSet<>();
+        // The variables that an upper bound of a fresh type variable can mention, because they are
+        // replaced by their instantiation or fresh type variable.
+        Set<Variable> substituted = new LinkedHashSet<>(as);
         for (Variable ai : as) {
-            if (ai.isCaptureVariable() && !wildcardCaptures.contains(ai)) {
+            if (ai.isCaptureVariable() && ((CaptureVariable) ai).getCapturedWildcard() == null) {
                 // ai is on the left-hand side of a capture bound, but its type argument Ai is not
                 // a wildcard, so ai = Ai.  It is instantiated once the variables in Ai are; a
                 // fresh type variable of its own would contradict that bound.
+                substituted.remove(ai);
                 continue;
             }
             ai.getBounds().applyInstantiationsToBounds();
@@ -785,12 +797,12 @@ public class Resolution {
                 }
             }
 
-            Set<AbstractType> upperBounds = upperBoundsWithWildcard(ai, as);
+            Set<AbstractType> upperBounds = upperBoundsWithWildcard(ai, substituted);
             // The bound ai <: beta for a deferred beta becomes a lower bound of beta.
             upperBounds.removeIf(bound ->
                     bound.isUseOfVariable()
                             && deferred.contains(((UseOfVariable) bound).getVariable()));
-            AbstractType upperBound = glbOfUpperBounds(upperBounds, as, context);
+            AbstractType upperBound = glbOfUpperBounds(upperBounds, substituted, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
                     ai.getBounds().qualifierBounds.get(BoundKind.UPPER);

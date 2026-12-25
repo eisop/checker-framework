@@ -3,6 +3,8 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
 
@@ -71,5 +73,16 @@ public class CaptureWildcardBoundFBounded {
 
     void argumentSuperWithFunction() {
         Object o = secondWithFunction(superT(), x -> x.toString());
+    }
+
+    static <N extends Comparable<N>> List<? super N> listSuper() {
+        throw new Error();
+    }
+
+    static <L> void take(Collection<? extends L> c) {}
+
+    void superToExtends() {
+        take(listSuper());
+        Object o = new ArrayList<>(listSuper());
     }
 }

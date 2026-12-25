@@ -55,4 +55,10 @@ public class EisopIssue2742 {
         use5(fb(), x -> x.toString()).r().get(0).toString();
         use5(fb(), x -> x.toString()).t().toString();
     }
+
+    static <X> void sup(Coll<? super X, ?, ?> c) {}
+
+    void superBound() {
+        sup(fb());
+    }
 }
