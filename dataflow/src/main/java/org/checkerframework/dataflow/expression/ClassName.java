@@ -27,11 +27,14 @@ public class ClassName extends JavaExpression {
      */
     public ClassName(TypeMirror type) {
         super(type);
-        // The name of the element has no type arguments, also not those of an enclosing class.
-        this.typeString =
+        // The name of the element has no type arguments, also not those of an enclosing class. It
+        // is
+        // empty for an anonymous class.
+        String name =
                 type.getKind() == TypeKind.DECLARED
                         ? TypesUtils.getQualifiedName((DeclaredType) type)
-                        : type.toString();
+                        : "";
+        this.typeString = name.isEmpty() ? type.toString() : name;
     }
 
     /**
