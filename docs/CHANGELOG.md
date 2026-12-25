@@ -988,6 +988,20 @@ every value of the component.  Previously, a mismatch in the type arguments, as 
 type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
 primary qualifier.
 
+A pattern variable in a record pattern whose pattern matches every value of the record component,
+such as `Object o` or `var o` for a component of type `@Unsigned Integer`, has the qualifiers of
+the component in every checker, unless a qualifier is written on the pattern.  Previously, only the
+Nullness Checker did this; in the other checkers, such a variable had the default qualifier.  The
+Signedness and Fenum Checkers therefore reported `assignment.type.incompatible` for `o instanceof
+Pair<?, ?>(var a, var b)`, as did other checkers for a component with a written qualifier, such as
+`@UnknownInitialization`.  Now, only an incompatible use of the variable is an error.  An
+assignment to such a variable, including `n--`, is checked against the qualifier of the component;
+writing the top qualifier on the pattern avoids that.
+
+A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
+`@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
+`type.invalid.annotations.on.location` instead of crashing the checker.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
