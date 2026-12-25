@@ -295,20 +295,25 @@ class EisopIssue3015Paths {
 
     interface NonNullKeys<@KeyForBottom K, V> extends Map<@NonNull K, V> {}
 
+    // :: error: (declaration.inconsistent.supertype.arguments)
     static class Conflict<V, @KeyForBottom K> extends HashMap<K, V> implements Real<K, V> {}
 
     static class ConflictSub<V, @KeyForBottom K> extends Conflict<V, K> implements Map<K, V> {}
 
+    // :: error: (declaration.inconsistent.supertype.arguments)
     static class ConflictIntermediate<V, @KeyForBottom K> extends HashMap<K, V>
             implements RealSub<V, K> {}
 
+    // :: error: (declaration.inconsistent.supertype.arguments)
     abstract static class RealFirst<V, @KeyForBottom K> implements Real<K, V>, Plain<K, V> {}
 
+    // :: error: (declaration.inconsistent.supertype.arguments)
     abstract static class RealLast<V, @KeyForBottom K> implements Plain<K, V>, Real<K, V> {}
 
     static class Agree<V, @KeyForBottom K> extends HashMap<K, V>
             implements Plain<K, V>, PlainSub<V, K>, Map<K, V> {}
 
+    // :: error: (declaration.inconsistent.supertype.arguments)
     static class OtherHierarchy<V, @KeyForBottom K> extends HashMap<K, V>
             implements NonNullKeys<K, V> {}
 
@@ -379,6 +384,7 @@ class EisopIssue3015Paths {
     interface RealElements<@KeyForBottom E> extends Set<@KeyFor("EisopIssue3015Paths.real") E> {}
 
     // The tag need not be an element.
+    // :: error: (declaration.inconsistent.supertype.arguments)
     static class ConflictSet<@KeyForBottom E> extends HashSet<E> implements RealElements<E> {
         E tag;
 
