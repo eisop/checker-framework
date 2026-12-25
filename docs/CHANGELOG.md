@@ -690,8 +690,9 @@ accessed through another class or an instance.  For a static field `f` of a gene
 a class `Sub extends C<String>`, the Nullness Checker accepted `if (f != null) { Sub.f = null;
 f.toString(); }`.  After `if (!a.queue.isEmpty())`, an assignment to the field `queue` through
 another expression, such as `b.queue = other`, now also makes the result of `a.queue.peek()`
-nullable again.  So does any assignment to a field or an array element for a queue that a pure
-method returns, as for `getQueue().peek()`.
+nullable again.  So does an assignment to an element of any array of references for a queue in an
+array, as for `queues[0].peek()`, and any assignment to a field or an array element for a queue that
+a pure method returns, as for `getQueue().peek()`.
 
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds

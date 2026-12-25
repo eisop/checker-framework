@@ -4,6 +4,8 @@
 import org.checkerframework.dataflow.qual.Pure;
 
 import java.util.ArrayDeque;
+import java.util.LinkedList;
+import java.util.List;
 import java.util.Queue;
 
 class NonEmptyQueueAliases<T> {
@@ -65,6 +67,44 @@ class NonEmptyQueueAliases<T> {
             this.queue = newQueue;
             // :: error: (dereference.of.nullable)
             getQueue().peek().toString();
+        }
+    }
+
+    static class Both extends LinkedList<String> {}
+
+    // The two arrays can be the same array of type Both[].
+    static void unrelatedArrayTypes(Queue<String>[] a, List<String>[] b, Both empty) {
+        if (!a[0].isEmpty()) {
+            b[0] = empty;
+            // :: error: (dereference.of.nullable)
+            a[0].peek().toString();
+        }
+    }
+
+    static <A extends Queue<String>, B extends Queue<String>> void typeVariables(
+            A[] a, B[] b, B empty) {
+        if (!a[0].isEmpty()) {
+            b[0] = empty;
+            // :: error: (dereference.of.nullable)
+            a[0].peek().toString();
+        }
+    }
+
+    static void multidimensional(Queue<String>[][] a, List<String>[][] b, Both[] empty) {
+        if (!a[0][0].isEmpty()) {
+            b[0] = empty;
+            // :: error: (dereference.of.nullable)
+            a[0][0].peek().toString();
+        }
+    }
+
+    static void indexInArray(Queue<String>[] a, int[] i, int[] j, long[] k) {
+        if (!a[i[0]].isEmpty()) {
+            k[0] = 1;
+            a[i[0]].peek().toString();
+            j[0] = 1;
+            // :: error: (dereference.of.nullable)
+            a[i[0]].peek().toString();
         }
     }
 
