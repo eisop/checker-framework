@@ -1,7 +1,5 @@
 package org.checkerframework.framework.type;
 
-import com.sun.tools.javac.code.Type.UnionClassType;
-
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.framework.qual.AnnotatedFor;
@@ -31,8 +29,6 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -1438,39 +1434,14 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
         if (!isPrimarySubtype(subtype, supertype)) {
             return false;
         }
-        TypeMirror javaLub = ((UnionClassType) supertype.getUnderlyingType()).getLub();
-        if (!hasTypeArguments(javaLub)) {
+        if (!TypesUtils.hasTypeArguments(supertype.getUnderlyingType())) {
             // The primary annotations are the only ones.
             return true;
         }
-        AnnotatedTypeFactory typeFactory = supertype.atypeFactory;
-        AnnotatedTypeMirror lub = null;
-        for (AnnotatedDeclaredType alternative : supertype.getAlternatives()) {
-            // The Java type of the least upper bound of all alternatives is a supertype of each.
-            lub =
-                    AnnotatedTypes.leastUpperBound(
-                            typeFactory, lub == null ? alternative : lub, alternative, javaLub);
-        }
-        return isSubtype(subtype, lub, currentTop);
-    }
-
-    /**
-     * Returns true if {@code type}, or a bound of it if it is an intersection type, has type
-     * arguments.
-     *
-     * @param type a declared type or an intersection type
-     * @return true if {@code type} or a bound of it has type arguments
-     */
-    private static boolean hasTypeArguments(TypeMirror type) {
-        if (type.getKind() == TypeKind.INTERSECTION) {
-            for (TypeMirror bound : ((IntersectionType) type).getBounds()) {
-                if (hasTypeArguments(bound)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        return !((DeclaredType) type).getTypeArguments().isEmpty();
+        return isSubtype(
+                subtype,
+                AnnotatedTypes.leastUpperBound(supertype.atypeFactory, supertype),
+                currentTop);
     }
 
     /**

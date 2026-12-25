@@ -24,6 +24,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.AsSuperVisitor;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -1621,6 +1622,28 @@ public class AnnotatedTypes {
             AnnotatedTypeMirror type2,
             TypeMirror lubTypeMirror) {
         return new AtmLubVisitor(atypeFactory).lub(type1, type2, lubTypeMirror);
+    }
+
+    /**
+     * Returns the least upper bound of the alternatives of a union type. javac treats a union type
+     * in a type argument as that type. It is an intersection type if the alternatives have several
+     * supertypes in common, such as {@code RuntimeException & Iterable<String>}.
+     *
+     * @param atypeFactory a type factory
+     * @param unionType a union type
+     * @return the least upper bound of the alternatives of {@code unionType}
+     */
+    public static AnnotatedTypeMirror leastUpperBound(
+            AnnotatedTypeFactory atypeFactory, AnnotatedUnionType unionType) {
+        TypeMirror javaLub = ((Type.UnionClassType) unionType.getUnderlyingType()).getLub();
+        AnnotatedTypeMirror lub = null;
+        for (AnnotatedDeclaredType alternative : unionType.getAlternatives()) {
+            // The Java type of the least upper bound of all alternatives is a supertype of each.
+            lub =
+                    leastUpperBound(
+                            atypeFactory, lub == null ? alternative : lub, alternative, javaLub);
+        }
+        return lub;
     }
 
     /**

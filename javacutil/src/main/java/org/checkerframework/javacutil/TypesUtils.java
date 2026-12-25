@@ -1585,6 +1585,29 @@ public final class TypesUtils {
     }
 
     /**
+     * Returns true if {@code type} has type arguments. An intersection type has type arguments if
+     * one of its bounds does, and a union type if the least upper bound of its alternatives does.
+     *
+     * @param type a declared, intersection, or union type
+     * @return true if {@code type} has type arguments
+     */
+    public static boolean hasTypeArguments(TypeMirror type) {
+        switch (type.getKind()) {
+            case UNION:
+                return hasTypeArguments(((Type.UnionClassType) type).getLub());
+            case INTERSECTION:
+                for (TypeMirror bound : ((IntersectionType) type).getBounds()) {
+                    if (hasTypeArguments(bound)) {
+                        return true;
+                    }
+                }
+                return false;
+            default:
+                return !((DeclaredType) type).getTypeArguments().isEmpty();
+        }
+    }
+
+    /**
      * Returns true if {@code type} is raw.
      *
      * @param type the type to check

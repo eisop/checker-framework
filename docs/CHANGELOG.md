@@ -857,6 +857,14 @@ class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
 
+The checkers no longer crash on an enhanced `for` loop over a multi-catch exception parameter whose
+alternatives implement `Iterable`.
+
+Two type arguments that are union types are only the same type if the qualifiers on the type
+arguments of the supertypes of their alternatives are the same.  Previously, a list of exceptions
+that implement `Source<@Nullable String>` could be assigned to one of exceptions that implement
+`Source<String>`.
+
 The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
 a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch
 exception parameter `e`.
@@ -1015,6 +1023,10 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+New method `AnnotatedTypes.leastUpperBound(AnnotatedTypeFactory, AnnotatedUnionType)` returns the
+least upper bound of the alternatives of a union type.  New method `TypesUtils.hasTypeArguments`
+returns true if a declared, intersection, or union type has type arguments.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
@@ -1257,6 +1269,8 @@ eisop#3073
 eisop#3074
 eisop#3081
 eisop#3119
+eisop#3123
+eisop#3124
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
