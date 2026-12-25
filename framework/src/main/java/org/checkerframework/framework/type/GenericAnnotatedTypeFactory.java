@@ -3301,8 +3301,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * record component, in every hierarchy in which the declaration of the variable does not write
      * a qualifier. The variable is bound without a test, as by an assignment, so its type is that
      * of the component rather than the default for a pattern variable. A dependent type qualifier
-     * is not used, because its expression is only valid in the record. {@code type} may already
-     * contain default annotations, which this method replaces.
+     * is not used, because its expression is only valid in the record, and neither is a qualifier
+     * that is not permitted on a local variable. {@code type} may already contain default
+     * annotations, which this method replaces.
      *
      * <p>If the variable is declared with a type variable as its type and the record component is
      * an unannotated use of that type variable, or is bounded by one, as a captured type variable
@@ -3347,7 +3348,9 @@ public abstract class GenericAnnotatedTypeFactory<
                 continue;
             }
             AnnotationMirror componentAnno = valueType.getEffectiveAnnotationInHierarchy(top);
-            if (componentAnno == null) {
+            if (componentAnno == null
+                    || !defaults.permittedAtLocation(
+                            componentAnno, TypeUseLocation.LOCAL_VARIABLE)) {
                 continue;
             }
             // The bottom qualifier is more precise than the type variable.

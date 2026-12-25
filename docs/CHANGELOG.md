@@ -985,13 +985,13 @@ primary qualifier.
 
 A pattern variable in a record pattern whose pattern matches every value of the record component,
 such as `Object o` or `var o` for a component of type `@Unsigned Integer`, has the qualifiers of
-the component in every checker, unless a qualifier is written on the pattern. Previously only the
-Nullness Checker did this; in the other checkers such a variable had the default qualifier, so the
-Signedness, Lock, Fenum, and Must Call Checkers reported `assignment.type.incompatible` at the
-pattern, for example for `o instanceof Pair<?, ?>(var a, var b)`, and a use of the variable did not
-have the qualifier of the component. An assignment to such a variable, including `n--`, is
-checked against the qualifier of the component; writing the top qualifier on the pattern avoids
-that.
+the component in every checker, unless a qualifier is written on the pattern.  Previously, only the
+Nullness Checker did this; in the other checkers, such a variable had the default qualifier.  The
+Signedness and Fenum Checkers therefore reported `assignment.type.incompatible` for `o instanceof
+Pair<?, ?>(var a, var b)`, as did other checkers for a component with a written qualifier, such as
+`@UnknownInitialization`.  Now, only an incompatible use of the variable is an error.  An
+assignment to such a variable, including `n--`, is checked against the qualifier of the component;
+writing the top qualifier on the pattern avoids that.
 
 A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
