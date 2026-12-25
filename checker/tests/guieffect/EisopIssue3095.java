@@ -13,20 +13,8 @@ class EisopIssue3095 {
         void run();
     }
 
-    // The scan for an enclosing assignment stops in an initializer block of an enum.
-    enum InitializerBlock {
-        A;
-
-        static {
-            if (((Runnable) () -> safeMethod()) != null) {}
-            if (((PolyRunnable) () -> uiMethod()) != null) {}
-        }
-    }
-
     @UIEffect
     static void uiMethod() {}
-
-    static void safeMethod() {}
 
     static PolyRunnable[] array = new PolyRunnable[1];
 
@@ -47,6 +35,11 @@ class EisopIssue3095 {
         array[index(() -> uiMethod())] = () -> uiMethod();
     }
 
+    void conditionOnLeftHandSide() {
+        // :: error: (assignment.type.incompatible)
+        array[((PolyRunnable) () -> uiMethod()) != null ? 0 : 1] = () -> uiMethod();
+    }
+
     void onlyCondition() {
         PolyRunnable r = (((PolyRunnable) () -> uiMethod()) != null) ? (() -> {}) : (() -> {});
     }
@@ -61,5 +54,33 @@ class EisopIssue3095 {
                 () -> {
                     @UI PolyRunnable inner = () -> uiMethod();
                 };
+    }
+
+    void anonymousClassInLambdaBody() {
+        PolyRunnable r =
+                // :: error: (assignment.type.incompatible)
+                () -> {
+                    new PolyRunnable() {
+                        @Override
+                        public void run() {
+                            uiMethod();
+                        }
+                    };
+                    uiMethod();
+                };
+    }
+
+    PolyRunnable returned() {
+        // :: error: (return.type.incompatible)
+        return ((PolyRunnable) () -> uiMethod()) != null ? () -> uiMethod() : null;
+    }
+}
+
+// The scan for an enclosing assignment stops in an initializer block of a top-level enum.
+enum EisopIssue3095TopLevelEnum {
+    A;
+
+    static {
+        if (((EisopIssue3095.PolyRunnable) () -> EisopIssue3095.uiMethod()) != null) {}
     }
 }

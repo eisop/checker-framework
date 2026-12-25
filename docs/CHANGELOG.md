@@ -374,7 +374,8 @@ constructor or that is the body of an expression lambda, and reports each such v
 longer crashes when one is passed as a variable-arity argument or created in an initializer block,
 also of an enum or a record.
 
-Using an ajava file for a record that has an initializer block no longer crashes.
+An ajava file for a record that has an initializer block is no longer ignored with a `Parse problem`
+warning.
 
 A parenthesized literal is treated like the plain literal in these places:
 

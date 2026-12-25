@@ -13,12 +13,6 @@ class EisopIssue3095Switch {
         void run();
     }
 
-    record InitializerBlock() {
-        static {
-            if (((PolyRunnable) () -> uiMethod()) != null) {}
-        }
-    }
-
     @UIEffect
     static void uiMethod() {}
 
@@ -43,5 +37,12 @@ class EisopIssue3095Switch {
                     }
                     default -> () -> {};
                 };
+    }
+}
+
+// The scan for an enclosing assignment stops in an initializer block of a top-level record.
+record EisopIssue3095TopLevelRecord() {
+    static {
+        if (((EisopIssue3095Switch.PolyRunnable) () -> EisopIssue3095Switch.uiMethod()) != null) {}
     }
 }
