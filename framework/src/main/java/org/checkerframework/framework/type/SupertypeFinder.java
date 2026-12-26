@@ -90,6 +90,26 @@ final class SupertypeFinder {
         return supertypes;
     }
 
+    /**
+     * Returns the type tree without the annotations and type arguments of the class it names, as
+     * {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
+     *
+     * @param tree a type tree
+     * @return {@code tree} without the annotations and type arguments of the class it names
+     */
+    /*package-private*/ static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
+        if (tree instanceof AnnotatedTypeTree) {
+            tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+        }
+        if (tree instanceof ParameterizedTypeTree) {
+            tree = ((ParameterizedTypeTree) tree).getType();
+        }
+        if (tree instanceof AnnotatedTypeTree) {
+            tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+        }
+        return tree;
+    }
+
     /** Computes the direct supertypes of annotated types. */
     private static class SupertypeFindingVisitor
             extends SimpleAnnotatedTypeVisitor<List<? extends AnnotatedTypeMirror>, Void> {
@@ -430,26 +450,6 @@ final class SupertypeFinder {
                 tree = qualifier;
             }
             return false;
-        }
-
-        /**
-         * Returns the type tree without the annotations and type arguments of the class it names,
-         * as {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
-         *
-         * @param tree a type tree
-         * @return {@code tree} without the annotations and type arguments of the class it names
-         */
-        private static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
-            if (tree instanceof AnnotatedTypeTree) {
-                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
-            }
-            if (tree instanceof ParameterizedTypeTree) {
-                tree = ((ParameterizedTypeTree) tree).getType();
-            }
-            if (tree instanceof AnnotatedTypeTree) {
-                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
-            }
-            return tree;
         }
 
         /**

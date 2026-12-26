@@ -504,26 +504,14 @@ public class LockAnnotatedTypeFactory
             return weaker;
         }
 
-        /** The weakest side effect annotation. */
-        static SideEffectAnnotation weakest = null;
-
         /**
-         * Returns the weakest side effect annotation.
+         * Returns the weakest side effect annotation. It guarantees nothing, whereas each of the
+         * others guarantees at least that the method releases no locks; see {@link #isWeakerThan}.
          *
          * @return the weakest side effect annotation
          */
         public static SideEffectAnnotation weakest() {
-            if (weakest == null) {
-                for (SideEffectAnnotation sea : values()) {
-                    if (weakest == null) {
-                        weakest = sea;
-                    }
-                    if (sea.isWeakerThan(weakest)) {
-                        weakest = sea;
-                    }
-                }
-            }
-            return weakest;
+            return MAYRELEASELOCKS;
         }
     }
 

@@ -1,5 +1,7 @@
 package org.checkerframework.framework.type;
 
+import com.sun.tools.javac.code.Type.UnionClassType;
+
 import org.checkerframework.checker.interning.qual.EqualsMethod;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
@@ -372,6 +374,8 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
      *   <li>Their alternatives of the same class are equal
      *   <li>The primary annotations of any other alternative are equal to those of the other union
      *       type
+     *   <li>The least upper bounds of their alternatives are equal. That only matters if they have
+     *       type arguments, such as {@code RuntimeException & Iterable<String>}.
      * </ul>
      *
      * The alternatives are not compared in order, and neither are their classes: in a type
@@ -384,7 +388,8 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
         boolean result =
                 arePrimaryAnnosEqual(type1, type2)
                         && areAlternativesEqual(type1, type2)
-                        && areAlternativesEqual(type2, type1);
+                        && areAlternativesEqual(type2, type1)
+                        && areLubsEqual(type1, type2);
         visitHistory.put(type1, type2, currentTop, result);
         return result;
     }
@@ -415,6 +420,26 @@ public class StructuralEqualityComparer extends AbstractAtmComboVisitor<Boolean,
             }
         }
         return true;
+    }
+
+    /**
+     * Returns true if the least upper bounds of the alternatives of the two types are equal, or if
+     * their Java types are different or have no type arguments.
+     *
+     * @param type1 a union type
+     * @param type2 a union type
+     * @return false if the least upper bounds of the alternatives have the same Java type, but
+     *     different qualifiers on their type arguments
+     */
+    private boolean areLubsEqual(AnnotatedUnionType type1, AnnotatedUnionType type2) {
+        TypeMirror javaLub1 = ((UnionClassType) type1.getUnderlyingType()).getLub();
+        TypeMirror javaLub2 = ((UnionClassType) type2.getUnderlyingType()).getLub();
+        AnnotatedTypeFactory typeFactory = type1.atypeFactory;
+        return !TypesUtils.hasTypeArguments(javaLub1)
+                || !typeFactory.types.isSameType(javaLub1, javaLub2)
+                || areEqual(
+                        AnnotatedTypes.leastUpperBound(typeFactory, type1),
+                        AnnotatedTypes.leastUpperBound(typeFactory, type2));
     }
 
     /**

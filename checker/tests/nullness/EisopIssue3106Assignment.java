@@ -1,6 +1,5 @@
 // The type of a field that names a hidden member cannot be expressed in the subclass. Two such
-// types
-// are not known to be the same, so a value of one must not be assigned to the other.
+// fields are not known to have the same type, so a value of one must not be assigned to the other.
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 

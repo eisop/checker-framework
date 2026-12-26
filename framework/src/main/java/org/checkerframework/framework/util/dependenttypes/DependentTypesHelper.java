@@ -28,7 +28,6 @@ import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
-import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -36,6 +35,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
+import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -716,11 +716,9 @@ public class DependentTypesHelper {
                     stringToJavaExprField =
                             writableAt(
                                     stringExpr ->
-                                            ViewpointAdaptJavaExpression.viewpointAdapt(
-                                                    atDeclaration.toJavaExpression(stringExpr),
-                                                    receiver,
-                                                    null,
-                                                    ElementUtils.enclosingTypeElement(variableElt)),
+                                            atDeclaration
+                                                    .toJavaExpression(stringExpr)
+                                                    .atFieldAccess(receiver, variableElt),
                                     useSite);
                 }
                 convertAnnotatedTypeMirror(stringToJavaExprField, type);
@@ -1435,7 +1433,7 @@ public class DependentTypesHelper {
      * @param am an annotation
      * @return true if {@code am} is an expression annotation
      */
-    private boolean isExpressionAnno(AnnotationMirror am) {
+    public boolean isExpressionAnno(AnnotationMirror am) {
         if (!hasDependentAnnotations()) {
             return false;
         }
@@ -1645,7 +1643,13 @@ public class DependentTypesHelper {
      * none. An annotation that comes from type variable substitution is reported where it was
      * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
      *
-     * @param methodType the type of the invoked method
+     * <p>A primary annotation of a parameter type is not reported if the corresponding argument has
+     * the bottom qualifier in the hierarchy of the annotation, as {@code null} does in most
+     * hierarchies: such an argument satisfies every requirement. An annotation on a component of a
+     * parameter type, such as a type argument or an array component type, is reported whatever the
+     * argument is.
+     *
+     * @param methodType the type of the invoked method; not modified
      * @param tree a method invocation
      */
     public void checkMethodInvocationForInexpressibleExpressions(
@@ -1656,6 +1660,25 @@ public class DependentTypesHelper {
         Element element = TreeUtils.elementFromUse(tree);
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
+        }
+        if (inexpressibleErrors(methodType).isEmpty()) {
+            return;
+        }
+        // An argument with the bottom qualifier satisfies every requirement.
+        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+        methodType = methodType.deepCopy();
+        List<AnnotatedTypeMirror> parameterTypes = methodType.getParameterTypes();
+        List<? extends ExpressionTree> arguments = tree.getArguments();
+        for (int i = 0; i < Math.min(parameterTypes.size(), arguments.size()); i++) {
+            ExpressionTree argument = arguments.get(i);
+            replaceAnnotationsWithTop(
+                    parameterTypes.get(i),
+                    am ->
+                            hasInexpressibleElement(am)
+                                    && atypeFactory
+                                            .getAnnotatedType(argument)
+                                            .hasEffectiveAnnotation(
+                                                    qualHierarchy.getBottomAnnotation(am)));
         }
         reportInexpressibleExpressions(methodType, tree);
     }
@@ -1705,13 +1728,24 @@ public class DependentTypesHelper {
      * @param tree the tree at which to report
      */
     private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
+        reportErrors(tree, inexpressibleErrors(type));
+    }
+
+    /**
+     * Returns the errors for the dependent type annotations in {@code type} with an expression that
+     * cannot be expressed here, without duplicates.
+     *
+     * @param type a type
+     * @return the errors for expressions in {@code type} that cannot be expressed here
+     */
+    private List<DependentTypesError> inexpressibleErrors(AnnotatedTypeMirror type) {
         List<DependentTypesError> inexpressible = new ArrayList<>();
         for (DependentTypesError error : expressionErrorCollector.visit(type)) {
             if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {
                 inexpressible.add(error);
             }
         }
-        reportErrors(tree, inexpressible);
+        return inexpressible;
     }
 
     /**
