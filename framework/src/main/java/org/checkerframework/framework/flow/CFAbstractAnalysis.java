@@ -11,6 +11,7 @@ import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -197,6 +198,10 @@ public abstract class CFAbstractAnalysis<
      * @return an abstract value containing the given annotated {@code type}
      */
     public @Nullable V createAbstractValue(AnnotatedTypeMirror type) {
+        AnnotatedTypeMirror typeVarBound = typeVariableBoundOfIntersection(type);
+        if (typeVarBound != null) {
+            type = typeVarBound;
+        }
         AnnotationMirrorSet annos;
         if (type.getKind() == TypeKind.WILDCARD) {
             annos = ((AnnotatedWildcardType) type).getExtendsBound().getAnnotations();
@@ -206,6 +211,47 @@ public abstract class CFAbstractAnalysis<
             annos = type.getAnnotations();
         }
         return createAbstractValue(annos, type.getUnderlyingType());
+    }
+
+    /**
+     * If {@code type} is an intersection type such as {@code B & Named}, or a captured type
+     * variable with such an upper bound, where {@code B} is a type variable without a primary
+     * annotation, returns {@code B}. A value of {@code type} is a value of {@code B}, whose
+     * qualifiers depend on the type argument for {@code B}. The primary annotation of the
+     * intersection type, which is only an upper bound of them, would lose that. In a hierarchy in
+     * which the other bounds are more restrictive than the declared bound of {@code B}, the result
+     * has the primary annotation of the intersection type.
+     *
+     * @param type a type
+     * @return the type variable that is a bound of {@code type}, or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror typeVariableBoundOfIntersection(
+            AnnotatedTypeMirror type) {
+        if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
+            type = ((AnnotatedTypeVariable) type).getUpperBound();
+        }
+        if (type.getKind() != TypeKind.INTERSECTION) {
+            return null;
+        }
+        for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) type).getBounds()) {
+            if (bound.getKind() != TypeKind.TYPEVAR
+                    || TypesUtils.isCapturedTypeVariable(bound.getUnderlyingType())) {
+                continue;
+            }
+            AnnotatedTypeMirror declared =
+                    atypeFactory.getFrozenAnnotatedType(
+                            ((AnnotatedTypeVariable) bound).getUnderlyingType().asElement());
+            AnnotatedTypeMirror result = bound.deepCopy();
+            for (AnnotationMirror anno : type.getAnnotations()) {
+                AnnotationMirror declaredAnno = declared.getEffectiveAnnotationInHierarchy(anno);
+                if (declaredAnno == null
+                        || !qualHierarchy.isSubtypeQualifiersOnly(declaredAnno, anno)) {
+                    result.replaceAnnotation(anno);
+                }
+            }
+            return result;
+        }
+        return null;
     }
 
     /**

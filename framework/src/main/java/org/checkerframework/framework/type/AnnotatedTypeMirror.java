@@ -21,6 +21,7 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -2927,7 +2928,27 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         @Override
         public void addAnnotation(AnnotationMirror annotation) {
             super.addAnnotation(annotation);
-            fixupBoundAnnotations();
+            if (bounds != null) {
+                for (AnnotatedTypeMirror bound : bounds) {
+                    bound.replaceAnnotation(annotation);
+                }
+            }
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>Also, copies {@code annotation} to all the bounds, unless it is already the annotation
+         * of this type. Then the bounds are within it, and a type variable among them must not get
+         * a primary annotation, see {@link #restrictBounds}.
+         */
+        @Override
+        public void replaceAnnotation(AnnotationMirror annotation) {
+            AnnotationMirror current = getAnnotationInHierarchy(annotation);
+            if (current != null && AnnotationUtils.areSame(current, annotation)) {
+                return;
+            }
+            super.replaceAnnotation(annotation);
         }
 
         @Override
@@ -3124,16 +3145,68 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                         }
                     }
                 }
+                if (summary == null) {
+                    // Every bound is a type variable without a primary annotation.
+                    summary = getAnnotationInHierarchy(top);
+                }
                 if (summary != null) {
                     annos.add(summary);
                 }
             }
-            // Clear first, then replaceAnnotations rather than addAnnotations: summarizeBounds is a
-            // full recomputation, so a hierarchy with no contributing bound must be dropped from
-            // both the intersection and its homogenized bound copies, not preserved from an earlier
-            // summary. clearAnnotations() also clears every bound (see the override above).
-            clearAnnotations();
-            replaceAnnotations(annos);
+            // Clear first: summarizeBounds is a full recomputation, so a hierarchy with no
+            // contributing bound must be dropped from both the intersection and its bounds, not
+            // preserved from an earlier summary. Do not clear a type variable, because that would
+            // clear its bounds, too.
+            super.clearAnnotations();
+            for (AnnotatedTypeMirror bound : theBounds) {
+                if (bound.getKind() != TypeKind.TYPEVAR) {
+                    bound.clearAnnotations();
+                }
+            }
+            restrictBounds(annos);
+        }
+
+        /**
+         * Replaces the primary annotations of this intersection in the hierarchies of {@code
+         * annos}, and restricts the bounds to them.
+         *
+         * <p>A bound that is not a type variable gets {@code annos} as its primary annotations. The
+         * bounds of a declared intersection are never type variables, but those of the greatest
+         * lower bound of two types can be, as in the upper bound {@code B & Named} of the capture
+         * of {@code ? extends B} for a type parameter {@code T extends Named}. A type variable
+         * without a primary annotation keeps none, because one would also change its lower bound:
+         * {@code @Nullable B} is not a subtype of {@code B}. Only the upper bound of the type
+         * variable is restricted, if it is not within {@code annos}.
+         *
+         * @param annos the annotations for this type
+         */
+        public void restrictBounds(Collection<? extends AnnotationMirror> annos) {
+            QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+            for (AnnotationMirror anno : annos) {
+                // Do not call the overriding methods of this class, which change every bound.
+                AnnotationMirror old = getAnnotationInHierarchy(anno);
+                if (old != null) {
+                    super.removeAnnotation(old);
+                }
+                super.addAnnotation(anno);
+            }
+            for (AnnotatedTypeMirror bound : getBounds()) {
+                if (bound.getKind() != TypeKind.TYPEVAR) {
+                    bound.replaceAnnotations(annos);
+                    continue;
+                }
+                for (AnnotationMirror anno : annos) {
+                    if (bound.hasAnnotationInHierarchy(anno)) {
+                        bound.replaceAnnotation(anno);
+                        continue;
+                    }
+                    AnnotationMirror upperAnno = bound.getEffectiveAnnotationInHierarchy(anno);
+                    if (upperAnno == null
+                            || !qualHierarchy.isSubtypeQualifiersOnly(upperAnno, anno)) {
+                        ((AnnotatedTypeVariable) bound).getUpperBound().replaceAnnotation(anno);
+                    }
+                }
+            }
         }
 
         @Override

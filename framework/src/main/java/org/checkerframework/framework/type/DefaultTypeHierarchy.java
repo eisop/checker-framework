@@ -855,10 +855,20 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     public Boolean visitIntersection_Intersection(
             AnnotatedIntersectionType subtype, AnnotatedIntersectionType supertype, Void p) {
         Types types = checker.getTypeUtils();
+        for (AnnotatedTypeMirror superBound : supertype.getBounds()) {
+            // The erasure of a type variable, such as Object, does not tell which bounds of the
+            // subtype have to be a subtype of it.
+            if (superBound.getKind() == TypeKind.TYPEVAR
+                    && !visitIntersection_Type(subtype, superBound)) {
+                return false;
+            }
+        }
         for (AnnotatedTypeMirror subBound : subtype.getBounds()) {
             TypeMirror subBoundTM = subBound.getUnderlyingType();
             for (AnnotatedTypeMirror superBound : supertype.getBounds()) {
-                if (TypesUtils.isErasedSubtype(subBoundTM, superBound.getUnderlyingType(), types)
+                if (superBound.getKind() != TypeKind.TYPEVAR
+                        && TypesUtils.isErasedSubtype(
+                                subBoundTM, superBound.getUnderlyingType(), types)
                         && !isSubtype(subBound, superBound, currentTop)) {
                     return false;
                 }

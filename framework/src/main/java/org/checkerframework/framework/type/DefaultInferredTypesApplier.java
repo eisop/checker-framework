@@ -1,6 +1,7 @@
 package org.checkerframework.framework.type;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -141,6 +142,16 @@ public class DefaultInferredTypesApplier {
                 || hierarchy.isSubtypeShallow(
                         upperBound, typeVar, notInferred, type.getUnderlyingType())) {
             type.replaceAnnotation(upperBound);
+        }
+        if (type.getKind() == TypeKind.INTERSECTION) {
+            // For `var x`, where the type of the initializer is `B & Named`: the value is one of
+            // the type variable B, which has no primary annotation.
+            for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) type).getBounds()) {
+                if (bound.getKind() == TypeKind.TYPEVAR
+                        && atypeFactory.types.isSameType(bound.getUnderlyingType(), typeVar)) {
+                    apply(bound, null, typeVar, top);
+                }
+            }
         }
     }
 

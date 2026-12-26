@@ -1807,7 +1807,9 @@ public class AnnotatedTypes {
      *       lower bound of the primary annotations on {@code type1} and {@code type2}.
      *   <li>If the underlying type of {@code type1} and {@code type2} are not in a subtyping
      *       relationship, then return an annotated intersection type whose bounds are {@code type1}
-     *       and {@code type2}.
+     *       and {@code type2}. Its primary annotations are the greatest lower bound of the
+     *       effective annotations of {@code type1} and {@code type2}. See {@link
+     *       AnnotatedIntersectionType#restrictBounds} for the annotations of the bounds.
      * </ol>
      *
      * @param atypeFactory the AnnotatedTypeFactory
@@ -1855,10 +1857,8 @@ public class AnnotatedTypes {
                             + "type1: %s, type2: %s",
                     glbJava.getKind(), glbJava, type1, type2);
         }
-        AnnotationMirrorSet set1 =
-                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, type1);
-        AnnotationMirrorSet set2 =
-                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, type2);
+        AnnotationMirrorSet set1 = type1.getEffectiveAnnotations();
+        AnnotationMirrorSet set2 = type2.getEffectiveAnnotations();
         Set<? extends AnnotationMirror> glbAnnos =
                 qualHierarchy.greatestLowerBoundsShallow(set1, tm1, set2, tm2);
 
@@ -1896,7 +1896,7 @@ public class AnnotatedTypes {
         }
 
         glb.setBounds(newBounds);
-        glb.addAnnotations(glbAnnos);
+        glb.restrictBounds(glbAnnos);
         return glb;
     }
 

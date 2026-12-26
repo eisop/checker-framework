@@ -1071,6 +1071,12 @@ A qualifier that is not permitted on a local variable and is written on a patter
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
 
+The capture of `? extends B` for a type variable `B` has the qualifier of the upper bound of `B`, if
+the type parameter has a bound that `B` is not a subtype of. For
+`interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and `Box<? extends B> b`,
+the value of `b.get()` is nullable. Previously, it had the bottom qualifier, so
+`b.get().toString()` was accepted.
+
 The type arguments written in a record pattern get their qualifiers from the matched value, as those
 that javac infers do: javac does not permit annotations in the type of a record pattern, so they
 cannot be written.  This includes the bounds of wildcards.  For a value of type
@@ -1201,6 +1207,11 @@ every JDK version N, not just for a fixed list of versions.
 
 Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
 `SystemUtil.jreVersion` with N instead.
+
+New method `AnnotatedIntersectionType#restrictBounds` sets the primary annotations of an intersection
+type and restricts its bounds to them, without adding a primary annotation to a type variable among
+the bounds. `AnnotatedTypes#annotatedGLB` uses it for the greatest lower bound of a type variable and
+another type.
 
 Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
@@ -1387,8 +1398,10 @@ eisop#3119
 eisop#3123
 eisop#3124
 eisop#3126
+eisop#3135
 eisop#3138
 eisop#3144
+eisop#3161
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
