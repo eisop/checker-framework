@@ -886,15 +886,17 @@ The checkers no longer crash when comparing two union types, such as a type argu
 multi-catch exception parameter.
 
 The checkers no longer crash on an enhanced `for` loop over a multi-catch exception parameter whose
-alternatives implement `Iterable`.  A call of a method of such a parameter no longer crashes if the
-alternatives implement an interface with type arguments of different classes, such as
-`Iterable<String>` and `Iterable<List<String>>`.  Such a call is now always a
-`method.invocation.invalid` error; previously, some of them were accepted, which was unsound.
+alternatives implement `Iterable`, or on a call of a method of such a parameter whose alternatives
+implement an interface with type arguments of different classes, such as `Iterable<String>` and
+`Iterable<List<String>>`.  A call such as `e.iterator()`, whose receiver type `Iterable<String>` is
+incompatible with another alternative, is now a `method.invocation.invalid` error.  Previously, some
+of these calls were accepted, which was unsound.  Calls of methods that the alternatives inherit from
+a common superclass, such as `e.getMessage()`, are not affected.
 
-Two type arguments that are union types are only the same type if the qualifiers on the type
-arguments of the supertypes of their alternatives are the same.  Previously, a list of exceptions
-that implement `Source<@Nullable String>` could be assigned to one of exceptions that implement
-`Source<String>`.
+A comparison of two type arguments that are union types with the same Java least upper bound now
+takes the qualifiers on the type arguments of that bound into account.  Previously, a list of
+exceptions that implement `Source<@Nullable String>` could be assigned to one of exceptions that
+implement `Source<String>`.
 
 The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
 a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch

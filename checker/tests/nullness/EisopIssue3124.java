@@ -4,6 +4,7 @@
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.Iterator;
+import java.util.List;
 
 class EisopIssue3124 {
     interface Strings extends Iterable<String> {}
@@ -124,6 +125,44 @@ class EisopIssue3124 {
                 // :: error: (dereference.of.nullable)
                 o.toString();
             }
+        }
+    }
+
+    static class L1 extends RuntimeException implements Iterable<List<String>> {
+        @Override
+        public Iterator<List<String>> iterator() {
+            throw new Error();
+        }
+    }
+
+    // String has no type arguments, but List<String> has one. A comparison of the type arguments of
+    // these two types must not assume that there are equally many.
+    void differentNumbersOfTypeArguments() {
+        try {
+            differentNumbersOfTypeArguments();
+        } catch (A | L1 e) {
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            e.iterator();
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            for (Object o : e) {}
+            for (Object o : (Iterable<?>) e) {}
+            e.getMessage();
+        }
+        try {
+            differentNumbersOfTypeArguments();
+        } catch (L1 | A e) {
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            e.iterator();
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            for (Object o : e) {}
+            for (Object o : (Iterable<?>) e) {}
+            e.getMessage();
         }
     }
 
