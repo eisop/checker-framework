@@ -149,7 +149,9 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
      */
     private static boolean mayDependOn(JavaExpression expression, JavaExpression assigned) {
         if (assigned instanceof FieldAccess || assigned instanceof ArrayAccess) {
-            return new HeapDependencyScanner().mayDependOn(expression, assigned);
+            HeapDependencyScanner scanner = new HeapDependencyScanner();
+            scanner.scan(expression, assigned);
+            return scanner.found;
         }
         return expression.containsSyntacticEqualJavaExpression(assigned);
     }
@@ -162,30 +164,16 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
      * <ul>
      *   <li>each access to the same field, such as {@code C.f} and {@code Sub.f} for a static field
      *       or {@code a.f} and {@code b.f} for an instance field,
-     *   <li>each array element that can be the same one; see {@link #canBeSameElement}, and
+     *   <li>each array element that may be the same one; see {@link #canBeSameElement}, and
      *   <li>the result of each method call.
      * </ul>
      *
      * The parameter of the visit methods is the assigned field access or array access.
      */
-    private static class HeapDependencyScanner extends JavaExpressionScanner<JavaExpression> {
+    private static final class HeapDependencyScanner extends JavaExpressionScanner<JavaExpression> {
 
         /** True if a part of the expression that the assignment may change has been found. */
         private boolean found = false;
-
-        /**
-         * Returns true if an assignment to {@code assigned} may change the value of {@code
-         * expression}.
-         *
-         * @param expression an expression
-         * @param assigned a field access or an array access
-         * @return true if an assignment to {@code assigned} may change the value of {@code
-         *     expression}
-         */
-        boolean mayDependOn(JavaExpression expression, JavaExpression assigned) {
-            scan(expression, assigned);
-            return found;
-        }
 
         @Override
         protected Void visitFieldAccess(FieldAccess fieldAccess, JavaExpression assigned) {
@@ -214,14 +202,15 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
         }
 
         /**
-         * Returns true if elements of two arrays can be the same element, given their types. Two
-         * arrays of references can always be the same array: for example, {@code Queue[]} and
-         * {@code List[]} can both denote an array of type {@code LinkedList[]}, although neither
-         * type is a subtype of the other. So {@link #canAlias} is not sufficient.
+         * Returns true if elements of two arrays may be the same element, given their types. This
+         * conservatively treats all arrays of references as potentially aliased. A subtype check,
+         * as in {@link CFAbstractStore#canAlias}, is not sufficient: {@code Queue[]} and {@code
+         * List[]} can both denote an array of type {@code LinkedList[]}, although neither type is a
+         * subtype of the other.
          *
          * @param type1 the type of an array element
          * @param type2 the type of an array element
-         * @return true if the two elements can be the same element
+         * @return true if the two elements may be the same element
          */
         private static boolean canBeSameElement(TypeMirror type1, TypeMirror type2) {
             TypeKind kind1 = type1.getKind();

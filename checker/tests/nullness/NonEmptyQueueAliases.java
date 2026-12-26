@@ -70,6 +70,20 @@ class NonEmptyQueueAliases<T> {
         }
     }
 
+    // A pure method can depend on array contents, even for an array of primitives.
+    @Pure
+    Queue<String> select(int[] index) {
+        return index[0] == 0 ? queue : next.queue;
+    }
+
+    void getterAfterArrayWrite(int[] index) {
+        if (!select(index).isEmpty()) {
+            index[0] = 1;
+            // :: error: (dereference.of.nullable)
+            select(index).poll().toString();
+        }
+    }
+
     static class Both extends LinkedList<String> {}
 
     // The two arrays can be the same array of type Both[].
