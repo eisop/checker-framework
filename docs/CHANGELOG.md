@@ -1071,6 +1071,14 @@ A qualifier that is not permitted on a local variable and is written on a patter
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
 
+The type arguments written in a record pattern get their qualifiers from the matched value, as those
+that javac infers do: javac does not permit annotations in the type of a record pattern, so they
+cannot be written.  This includes the bounds of wildcards.  For a value of type
+`Box<@Nullable String>`, the variable `s` in `case Box<String>(String s)` is `@Nullable`.
+Previously, the type arguments had the default qualifiers, which missed errors and gave false
+errors.  They still have them where the checker cannot determine the qualifiers from the type of the
+matched value.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
