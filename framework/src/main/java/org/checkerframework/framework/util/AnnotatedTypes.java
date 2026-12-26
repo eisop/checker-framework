@@ -64,7 +64,6 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
@@ -914,18 +913,13 @@ public class AnnotatedTypes {
         if (index >= components.size()) {
             return null;
         }
-        Name componentName = components.get(index).getSimpleName();
-        for (ExecutableElement method : ElementFilter.methodsIn(recordElt.getEnclosedElements())) {
-            if (method.getParameters().isEmpty() && method.getSimpleName() == componentName) {
-                return method;
-            }
-        }
-        return null;
+        return ElementUtils.getRecordAccessor(recordElt, components.get(index).getSimpleName());
     }
 
     /**
      * Returns the type of the record component, whose accessor is {@code accessor}, that the
-     * pattern at {@code nestedPatternPath} is matched against.
+     * pattern at {@code nestedPatternPath} is matched against. Its dependent type annotations are
+     * viewpoint-adapted to the pattern.
      *
      * @param atypeFactory the type factory
      * @param nestedPatternPath the path to a pattern that is nested in a record pattern
@@ -941,7 +935,14 @@ public class AnnotatedTypes {
             @Nullable AnnotatedTypeMirror operandType) {
         AnnotatedTypeMirror recordType =
                 recordPatternType(atypeFactory, nestedPatternPath.getParentPath(), operandType);
-        return asMemberOf(atypeFactory.types, atypeFactory, recordType, accessor).getReturnType();
+        AnnotatedTypeMirror componentType =
+                asMemberOf(atypeFactory.types, atypeFactory, recordType, accessor).getReturnType();
+        if (atypeFactory instanceof GenericAnnotatedTypeFactory) {
+            ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
+                    .getDependentTypesHelper()
+                    .atRecordPattern(componentType, accessor, nestedPatternPath.getParentPath());
+        }
+        return componentType;
     }
 
     /**
