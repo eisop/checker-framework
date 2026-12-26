@@ -885,6 +885,19 @@ class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
 
+The checkers no longer crash on an enhanced `for` loop over a multi-catch exception parameter whose
+alternatives implement `Iterable`, or on a call of a method of such a parameter whose alternatives
+implement an interface with type arguments of different classes, such as `Iterable<String>` and
+`Iterable<List<String>>`.  A call such as `e.iterator()`, whose receiver type `Iterable<String>` is
+incompatible with another alternative, is now a `method.invocation.invalid` error.  Previously, some
+of these calls were accepted, which was unsound.  Calls of methods that the alternatives inherit from
+a common superclass, such as `e.getMessage()`, are not affected.
+
+A comparison of two type arguments that are union types with the same Java least upper bound now
+takes the qualifiers on the type arguments of that bound into account.  Previously, a list of
+exceptions that implement `Source<@Nullable String>` could be assigned to one of exceptions that
+implement `Source<String>`.
+
 The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
 a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch
 exception parameter `e`.
@@ -1063,6 +1076,10 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+New method `AnnotatedTypes.leastUpperBound(AnnotatedTypeFactory, AnnotatedUnionType)` returns the
+least upper bound of the alternatives of a union type.  New method `TypesUtils.hasTypeArguments`
+returns true if a declared, intersection, or union type has type arguments.
 
 `JavaExpression.atFieldAccess` takes the accessed field as an additional argument.
 
@@ -1320,6 +1337,8 @@ eisop#3100
 eisop#3102
 eisop#3114
 eisop#3119
+eisop#3123
+eisop#3124
 eisop#3126
 
 ## Version 3.55.1-eisop1 (November 24, 2026)

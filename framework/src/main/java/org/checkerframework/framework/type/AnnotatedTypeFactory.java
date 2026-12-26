@@ -69,6 +69,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeCombiner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -5015,6 +5016,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case TYPEVAR:
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
+            case UNION:
+                return getIterableElementType(
+                        expression,
+                        AnnotatedTypes.leastUpperBound(this, (AnnotatedUnionType) iterableType));
             case DECLARED:
             case INTERSECTION:
                 AnnotatedDeclaredType dt =
