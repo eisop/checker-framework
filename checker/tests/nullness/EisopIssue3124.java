@@ -1,5 +1,6 @@
-// Tests an enhanced for loop over a multi-catch parameter whose alternatives are Iterable. The
-// elements can be those of any alternative.
+// Tests an enhanced for loop over a multi-catch parameter whose alternatives are Iterable, and
+// other
+// calls of its methods. The elements can be those of any alternative.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -89,6 +90,97 @@ class EisopIssue3124 {
                 // :: error: (dereference.of.nullable)
                 s.length();
             }
+        }
+    }
+
+    static class I1 extends RuntimeException implements Iterable<Integer> {
+        @Override
+        public Iterator<Integer> iterator() {
+            throw new Error();
+        }
+    }
+
+    // The alternatives are different types of Iterable, so iterator() cannot be called, as above.
+    void unrelatedElements() {
+        try {
+            unrelatedElements();
+        } catch (A | I1 e) {
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            for (Object o : e) {
+                o.toString();
+            }
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            e.iterator();
+            for (Object o : (Iterable<?>) e) {}
+        }
+        try {
+            unrelatedElements();
+        } catch (I1 | N1 e) {
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            for (Object o : e) {
+                // :: error: (dereference.of.nullable)
+                o.toString();
+            }
+        }
+    }
+
+    interface Sink<T extends @Nullable Object> {
+        void put(T t);
+    }
+
+    static class S1 implements Sink<String> {
+        @Override
+        public void put(String s) {
+            s.length();
+        }
+    }
+
+    static class S2 implements Sink<@Nullable String> {
+        @Override
+        public void put(@Nullable String s) {}
+    }
+
+    interface Source<T> {
+        T get();
+    }
+
+    static class G1 extends RuntimeException implements Source<S1> {
+        @Override
+        public S1 get() {
+            return new S1();
+        }
+    }
+
+    static class G2 extends RuntimeException implements Source<S2> {
+        @Override
+        public S2 get() {
+            return new S2();
+        }
+    }
+
+    // Source<S1> and Source<S2> are different types.
+    void differentClasses() {
+        try {
+            throw new G1();
+        } catch (G1 | G2 e) {
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (argument.type.incompatible)
+            e.get().put(null);
+        }
+        try {
+            throw new G1();
+        } catch (G2 | G1 e) {
+            // At run time, this is a NullPointerException in S1.put.
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            // :: error: (method.invocation.invalid)
+            e.get().put(null);
         }
     }
 }

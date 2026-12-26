@@ -1025,6 +1025,17 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitUnion_Declared(
             AnnotatedUnionType subtype, AnnotatedDeclaredType supertype, Void p) {
+        // The type of a method that is called on a union type, including the type of its receiver,
+        // is computed from the first alternative. The type arguments of another alternative can be
+        // of different classes: for A | B, where A implements Iterable<String> and B implements
+        // Iterable<Integer>, the receiver type of iterator() is Iterable<String>.
+        Types types = checker.getTypeUtils();
+        for (AnnotatedDeclaredType alternative : subtype.getAlternatives()) {
+            if (!types.isAssignable(
+                    alternative.getUnderlyingType(), supertype.getUnderlyingType())) {
+                return false;
+            }
+        }
         return visitUnion_Type(subtype, supertype);
     }
 
