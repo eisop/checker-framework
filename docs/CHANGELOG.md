@@ -1204,6 +1204,10 @@ Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`
 
 Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
+Removed `AnnotatedTypeFactory#getEnclosingSubType`, which is no longer used. For the type of
+`Outer.super`, use `AnnotatedTypeFactory#getEnclosingType` with the class `Outer`; for the innermost
+enclosing type that is a subtype of a class, use `AnnotatedTypes#innermostEnclosingSubtype`.
+
 New method `ElementUtils.findClassWithMember` returns the class in which a simple name of a member
 class is found.
 
