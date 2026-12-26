@@ -4219,27 +4219,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is a subtype of {@code typeElement}: the innermost of the type of {@code this} at {@code
-     * tree}, which is the class that contains {@code tree} itself, and its enclosing types.
-     *
-     * @param typeElement super type of the enclosing type to return
-     * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
-     *     typeElement}
-     * @throws BugInCF if no such enclosing type exists
-     */
-    public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType result =
-                AnnotatedTypes.innermostEnclosingSubtype(
-                        getSelfType(tree), typeElement.asType(), types);
-        if (result == null) {
-            throw new BugInCF("No enclosing type of %s is a subtype of %s", tree, typeElement);
-        }
-        return result;
-    }
-
-    /**
      * Returns the receiver type of the expression tree, which might be the type of an implicit
      * {@code this}. Returns null if the expression has no explicit or implicit receiver.
      *
