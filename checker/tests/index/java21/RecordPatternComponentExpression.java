@@ -4,6 +4,7 @@
 // the record. At a record pattern, they are the variables that the pattern binds to them.
 
 import org.checkerframework.checker.index.qual.IndexFor;
+import org.checkerframework.checker.index.qual.LTLengthOf;
 
 public class RecordPatternComponentExpression {
     record ArrayIndex(int[] array, @IndexFor("array") int index) {}
@@ -18,6 +19,18 @@ public class RecordPatternComponentExpression {
         if (o instanceof ArrayIndex(var a, var i)) {
             // :: error: (array.access.unsafe.high)
             array[i] = 0;
+        }
+    }
+
+    record Offset(int[] array, int offset, @LTLengthOf(value = "array", offset = "offset") int i) {}
+
+    static void offset(Object o, int[] array, int offset) {
+        if (o instanceof Offset(var a, var n, var i)) {
+            @LTLengthOf(value = "a", offset = "n") int j = i;
+            // :: error: (assignment.type.incompatible)
+            @LTLengthOf(value = "array", offset = "n") int k = i;
+            // :: error: (assignment.type.incompatible)
+            @LTLengthOf(value = "a", offset = "offset") int l = i;
         }
     }
 }

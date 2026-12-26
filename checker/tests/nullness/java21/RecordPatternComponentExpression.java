@@ -105,4 +105,61 @@ public class RecordPatternComponentExpression {
             m.get(k).toString();
         }
     }
+
+    record KeyFirst(@KeyFor("map") String key, Map<String, Integer> map) {}
+
+    record AccessorCall(Map<String, Integer> map, @KeyFor("map()") String key) {}
+
+    record GenericKR<T>(Map<T, Integer> map, @KeyFor("map") T key) {}
+
+    record AccessorKeys(Map<String, Integer> map, List<@KeyFor("map") String> keys) {
+        @Pure
+        public Map<String, Integer> map() {
+            return STATIC;
+        }
+    }
+
+    static void keyFirst(Object o, Map<String, Integer> map) {
+        if (o instanceof KeyFirst(String k, Map<String, Integer> m)) {
+            m.get(k).toString();
+            // :: error: (dereference.of.nullable)
+            map.get(k).toString();
+        }
+    }
+
+    static void accessorCall(Object o, Map<String, Integer> map) {
+        if (o instanceof AccessorCall(var m, var k)) {
+            m.get(k).toString();
+            // :: error: (dereference.of.nullable)
+            map.get(k).toString();
+        }
+    }
+
+    static void generic(GenericKR<String> r, Map<String, Integer> map) {
+        if (r instanceof GenericKR<String>(var m, var k)) {
+            m.get(k).toString();
+            // :: error: (dereference.of.nullable)
+            map.get(k).toString();
+        }
+    }
+
+    static void explicitAccessorTypeArgument(Object o) {
+        // :: error: (expression.unparsable.type.invalid)
+        if (o instanceof AccessorKeys(var m, var keys)) {}
+        // A wildcard does not depend on the annotation.
+        if (o instanceof AccessorKeys(var m, List<?> keys)) {}
+    }
+
+    static void caseLabel(Object o, Map<String, Integer> map) {
+        switch (o) {
+            case Keys(var m, var keys) -> {
+                for (String k : keys) {
+                    m.get(k).toString();
+                    // :: error: (dereference.of.nullable)
+                    map.get(k).toString();
+                }
+            }
+            default -> {}
+        }
+    }
 }

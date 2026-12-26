@@ -2210,8 +2210,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
 
         AnnotatedTypeMirror variableType = atypeFactory.getAnnotatedTypeLhs(tree);
 
-        atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(variableType, tree);
         Element varElt = TreeUtils.elementFromDeclaration(tree);
+        if (varElt.getSimpleName().length() != 0
+                || !TreeUtils.isVariableTreeDeclaredUsingVar(tree)) {
+            // An unnamed variable `var _` cannot be used, and the programmer did not write its
+            // type.
+            atypeFactory.getDependentTypesHelper().checkTypeForErrorExpressions(variableType, tree);
+        }
         atypeFactory.getQualifierDefaults().checkDefaultQualifiers(varElt, tree);
         if (varElt.getKind() == ElementKind.ENUM_CONSTANT) {
             commonAssignmentCheck(

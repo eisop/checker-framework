@@ -743,9 +743,9 @@ public class DependentTypesHelper {
                             || TreeUtils.isVariableTreeDeclaredUsingVar(
                                     (VariableTree) declarationTree))
                     && ((VariableTree) declarationTree).getModifiers().getAnnotations().isEmpty()) {
-                // The type is that of the record component, which atRecordPattern has adapted. Its
-                // expressions can contain variables of the same record pattern, which are not in
-                // scope at the declaration.
+                // The programmer did not write the type. It is that of the record component, which
+                // atRecordPattern has adapted. Its expressions can contain variables of the same
+                // record pattern, which are not in scope at the declaration.
                 return;
             }
             // Treat binding variables the same as local variables.
