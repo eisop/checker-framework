@@ -1136,13 +1136,14 @@ public class AnnotatedTypes {
      *   <li>If {@code javacArg} is a wildcard without a lower bound, every constraint must be such
      *       a wildcard, the capture of one, or a type, which is its own upper bound. The upper
      *       bounds of the constraints, viewed as the class of the upper bound of {@code javacArg},
-     *       must have its Java type. The result is {@code javacArg} with the upper bound of the
-     *       constraints. If that bound is a declared or array type, the upper bounds may differ in
-     *       their primary qualifiers (see {@link #haveEqualComponents}), and the result has their
-     *       greatest lower bound: the type argument of the record is within all of them,
-     *       independently of the order of the constraints. Otherwise, as for a type variable {@code
-     *       U} in {@code ? extends U}, the upper bounds must be equal. Capture conversion of the
-     *       result applies the bound of the type parameter.
+     *       must have its Java type, except for their type arguments; see {@link #withJavaTypeOf}.
+     *       The result is {@code javacArg} with the upper bound of the constraints. If that bound
+     *       is a declared or array type, the upper bounds may differ in their primary qualifiers
+     *       (see {@link #haveEqualComponents}), and the result has their greatest lower bound: the
+     *       type argument of the record is within all of them, independently of the order of the
+     *       constraints. Otherwise, as for a type variable {@code U} in {@code ? extends U}, the
+     *       upper bounds must be equal. Capture conversion of the result applies the bound of the
+     *       type parameter.
      * </ul>
      *
      * In any other case, as for a wildcard {@code ? extends CharSequence} and a type parameter with
@@ -1151,7 +1152,7 @@ public class AnnotatedTypes {
      * its defaulted qualifiers.
      *
      * @param atypeFactory the type factory
-     * @param javacArg the type argument that javac inferred
+     * @param javacArg the type argument that is written or that javac inferred
      * @param constraints the type arguments of the matched type that correspond to the type
      *     parameter; not empty
      * @param paramBound the upper bound of the type parameter of the record
@@ -1217,7 +1218,8 @@ public class AnnotatedTypes {
                     && TypesUtils.isErasedSubtype(bound.getUnderlyingType(), javacBoundTM, types)) {
                 bound = asSuper(atypeFactory, bound, javacBound);
             }
-            if (!types.isSameType(bound.getUnderlyingType(), javacBoundTM)) {
+            bound = withJavaTypeOf(atypeFactory, bound, javacBound);
+            if (bound == null) {
                 return null;
             }
             bounds.add(bound);
@@ -1261,6 +1263,64 @@ public class AnnotatedTypes {
             }
         }
         result.setExtendsBound(resultBound);
+        return result;
+    }
+
+    /**
+     * Returns {@code type} if it has the Java type of {@code javacType}. If both are declared types
+     * of the same class, returns a type with the Java type of {@code javacType}, the primary
+     * qualifiers of {@code type}, and the qualifiers of those type arguments of {@code type} that
+     * {@link #qualifiedTypeArgument} can use. For {@code @Nullable List<@Nullable String>} and
+     * {@code List<? extends CharSequence>}, that is {@code @Nullable List<? extends @Nullable
+     * CharSequence>}.
+     *
+     * @param atypeFactory the type factory
+     * @param type the type of a matched value, or a part of it
+     * @param javacType the corresponding written or inferred type, with defaulted qualifiers
+     * @return a type with the Java type of {@code javacType} and qualifiers of {@code type}, or
+     *     null
+     */
+    private static @Nullable AnnotatedTypeMirror withJavaTypeOf(
+            AnnotatedTypeFactory atypeFactory,
+            AnnotatedTypeMirror type,
+            AnnotatedTypeMirror javacType) {
+        Types types = atypeFactory.types;
+        if (types.isSameType(type.getUnderlyingType(), javacType.getUnderlyingType())) {
+            return type;
+        }
+        if (type.getKind() != TypeKind.DECLARED || javacType.getKind() != TypeKind.DECLARED) {
+            return null;
+        }
+        AnnotatedDeclaredType declaredType = (AnnotatedDeclaredType) type;
+        AnnotatedDeclaredType result = (AnnotatedDeclaredType) javacType.deepCopy();
+        List<AnnotatedTypeMirror> typeArgs = declaredType.getTypeArguments();
+        List<AnnotatedTypeMirror> javacArgs = result.getTypeArguments();
+        if (!declaredType
+                        .getUnderlyingType()
+                        .asElement()
+                        .equals(result.getUnderlyingType().asElement())
+                || typeArgs.size() != javacArgs.size()) {
+            return null;
+        }
+        List<AnnotatedTypeMirror> newArgs = new ArrayList<>(javacArgs.size());
+        for (int i = 0; i < javacArgs.size(); i++) {
+            AnnotatedTypeMirror javacArg = javacArgs.get(i);
+            // The bound of the type parameter is only used for a type argument that is not a
+            // wildcard.  Such a type argument is that of `type`, which is within its bound.
+            AnnotatedTypeMirror newArg =
+                    types.isSameType(
+                                    typeArgs.get(i).getUnderlyingType(),
+                                    javacArg.getUnderlyingType())
+                            ? typeArgs.get(i).deepCopy()
+                            : qualifiedTypeArgument(
+                                    atypeFactory,
+                                    javacArg,
+                                    Collections.singletonList(typeArgs.get(i)),
+                                    javacArg);
+            newArgs.add(newArg == null ? javacArg : newArg);
+        }
+        result.setTypeArguments(newArgs);
+        result.replaceAnnotations(type.getAnnotations());
         return result;
     }
 

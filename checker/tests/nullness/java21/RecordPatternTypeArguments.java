@@ -5,6 +5,7 @@
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class RecordPatternTypeArguments {
@@ -92,5 +93,27 @@ public class RecordPatternTypeArguments {
             return x;
         }
         throw new AssertionError();
+    }
+
+    // The bound of the written wildcard has other type arguments than the matched value.
+    static void nestedWildcard(
+            Box<@Nullable ArrayList<String>> list, Box<Box<@Nullable String>> box, Box<List<String>> ok) {
+        if (list instanceof Box<? extends List<?>>(var x)) {
+            // :: error: (dereference.of.nullable)
+            x.size();
+        }
+        if (box instanceof Box<? extends Box<? extends CharSequence>>(var inner)) {
+            // :: error: (dereference.of.nullable)
+            inner.value().length();
+        }
+        if (box
+                instanceof
+                Box<? extends Box<? extends CharSequence>>(Box<? extends CharSequence>(var x))) {
+            // :: error: (dereference.of.nullable)
+            x.length();
+        }
+        if (ok instanceof Box<? extends List<? extends CharSequence>>(var x)) {
+            x.get(0).length();
+        }
     }
 }
