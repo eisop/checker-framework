@@ -1590,8 +1590,9 @@ public final class TypesUtils {
      * Returns true if {@code type} has type arguments. An intersection type has type arguments if
      * one of its bounds does, and a union type if the least upper bound of its alternatives does.
      *
-     * @param type a declared, intersection, or union type; no other kind of type is allowed
-     * @return true if {@code type} has type arguments
+     * @param type a type
+     * @return true if {@code type} is a declared, intersection, or union type that has type
+     *     arguments
      */
     public static boolean hasTypeArguments(TypeMirror type) {
         switch (type.getKind()) {
@@ -1604,8 +1605,10 @@ public final class TypesUtils {
                     }
                 }
                 return false;
-            default:
+            case DECLARED:
                 return !((DeclaredType) type).getTypeArguments().isEmpty();
+            default:
+                return false;
         }
     }
 

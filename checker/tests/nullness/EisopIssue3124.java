@@ -1,6 +1,5 @@
-// Tests an enhanced for loop over a multi-catch parameter whose alternatives are Iterable, and
-// other
-// calls of its methods. The elements can be those of any alternative.
+// Tests enhanced for loops over a multi-catch parameter whose alternatives are Iterable, and calls
+// of its methods. The elements can be those of any alternative.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 

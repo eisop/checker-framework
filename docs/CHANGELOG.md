@@ -888,7 +888,8 @@ multi-catch exception parameter.
 The checkers no longer crash on an enhanced `for` loop over a multi-catch exception parameter whose
 alternatives implement `Iterable`.  A call of a method of such a parameter no longer crashes if the
 alternatives implement an interface with type arguments of different classes, such as
-`Iterable<String>` and `Iterable<List<String>>`; it is a `method.invocation.invalid` error.
+`Iterable<String>` and `Iterable<List<String>>`.  Such a call is now always a
+`method.invocation.invalid` error; previously, some of them were accepted, which was unsound.
 
 Two type arguments that are union types are only the same type if the qualifiers on the type
 arguments of the supertypes of their alternatives are the same.  Previously, a list of exceptions
