@@ -150,4 +150,42 @@ public class RecordPatternTypeArgumentExpression {
             }
         }
     }
+
+    // Written type arguments get the annotations of the matched value, which are not adapted.
+    void written(Pair<List<@KeyFor("this.map") String>> pair) {
+        if (pair instanceof Pair<List<String>>(var m, var keys)) {
+            for (String k : keys) {
+                this.map.get(k).toString();
+                // :: error: (dereference.of.nullable)
+                m.get(k).toString();
+            }
+        }
+    }
+
+    void writtenWildcard(Pair<List<@KeyFor("this.map") String>> pair) {
+        if (pair instanceof Pair<? extends List<? extends String>>(var m, var keys)) {
+            for (String k : keys) {
+                this.map.get(k).toString();
+                // :: error: (dereference.of.nullable)
+                m.get(k).toString();
+            }
+        }
+    }
+
+    void writtenBoth(Both<@KeyFor("this.map") String> b) {
+        if (b instanceof Both<String>(var m, var both)) {
+            for (String declared : both.keySet()) {
+                m.get(declared).toString();
+                // :: error: (dereference.of.nullable)
+                this.map.get(declared).toString();
+            }
+            for (var list : both.values()) {
+                for (String substituted : list) {
+                    this.map.get(substituted).toString();
+                    // :: error: (dereference.of.nullable)
+                    m.get(substituted).toString();
+                }
+            }
+        }
+    }
 }
