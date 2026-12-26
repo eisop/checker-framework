@@ -1872,6 +1872,18 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
+     * Returns a message if the JVM spent much of the last minute on garbage collection.
+     *
+     * <p>This method is synchronized because {@link SystemPlume} keeps the history of garbage
+     * collections in a static queue, which all compilations in the JVM use.
+     *
+     * @return a message about garbage collection, or null
+     */
+    private static synchronized @Nullable String gcUsageMessage() {
+        return SystemPlume.gcUsageMessage(.25, 60);
+    }
+
+    /**
      * Runs the visitor over the declaration that {@code p} leads to, with the bookkeeping that both
      * {@link #typeProcess} and {@link #packageProcess} need: the one-time environment warnings, the
      * guard against an unattributable compilation unit, {@link #setRoot}, and the reporting of
@@ -1892,7 +1904,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         Log log = Log.instance(context);
 
         if (!warnedAboutGarbageCollection) {
-            String gcUsageMessage = SystemPlume.gcUsageMessage(.25, 60);
+            String gcUsageMessage = gcUsageMessage();
             if (gcUsageMessage != null) {
                 boolean noWarnMemoryConstraints = hasOption("noWarnMemoryConstraints");
                 Diagnostic.Kind kind =

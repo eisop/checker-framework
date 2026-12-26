@@ -271,7 +271,7 @@ so does a constructor of `Inner`, also for an anonymous class.
 
 A member of a raw type is now also erased for a receiver of an intersection type with a raw bound,
 as `u.pick("")` for `<U extends Box & Runnable>`, and for an enclosing instance of a type variable
-type whose bound is raw or a subclass of a raw type, as `u.new Inner().get()` for
+type whose bound is raw, a member of a raw type, or a subclass of one, as `u.new Inner().get()` for
 `<U extends Outer>`. The constructor of a qualified superclass constructor invocation `o.super(...)`
 is now that of the superclass, independent of the type of `o`: it is erased if the superclass is a
 member of a raw type, and an `o` with other type arguments than the enclosing type of the superclass
@@ -371,8 +371,11 @@ The GUI Effect Checker reports an anonymous inner class or lambda expression tha
 be `@UI` also if it is a result expression of a conditional or switch expression, or
 parenthesized, that is returned or passed as an argument. It also reports one that is passed to a
 constructor or that is the body of an expression lambda, and reports each such value once. It no
-longer crashes when one is passed as a variable-arity argument or created in an instance
-initializer block.
+longer crashes when one is passed as a variable-arity argument or created in an initializer block,
+also of an enum or a record.
+
+An ajava file for a record that has an initializer block is no longer ignored with a `Parse problem`
+warning.
 
 A parenthesized literal is treated like the plain literal in these places:
 
@@ -677,6 +680,20 @@ The explicit type arguments of a method reference with a raw type before `::`, a
 `C::<@Nullable String>m`, are checked against the bounds of the method's type parameters that refer
 to no type parameter of the class.
 
+A dependent type annotation for a static field or method of a generic class, such as
+`@KeyFor("C.m")` for the keys of a `static Map<String, Integer> m` in a `class C<K>`, names the
+class without its type parameters.  Previously, it could be `C<K>.m`, which cannot be parsed and
+does not equal `C.m`, so a lambda such as `m.keySet().forEach(s -> ...)` was rejected.
+
+An assignment to a static field now also affects a flow refinement of the same field that is
+accessed through another class or an instance.  For a static field `f` of a generic class `C<T>` and
+a class `Sub extends C<String>`, the Nullness Checker accepted `if (f != null) { Sub.f = null;
+f.toString(); }`.  After `if (!a.queue.isEmpty())`, an assignment to the field `queue` through
+another expression, such as `b.queue = other`, now also makes the result of `a.queue.peek()`
+nullable again.  So does an assignment to an element of any array of references for a queue in an
+array, as for `queues[0].peek()`, and any assignment to a field or an array element for a queue that
+a pure method returns, as for `getQueue().peek()`.
+
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,
@@ -818,6 +835,17 @@ lambda, and in expressions that use its result, were missed, such as `e.toString
 after `t = apply(single(s), e -> e)`. They could also keep types inferred before the method was
 analyzed again because the result type of a lambda changed.
 
+Concurrent compilations in one JVM, as in a Gradle daemon or a language server, no longer crash
+because they share type visitors, such as with a `NullPointerException` for `visitedNodes`, because
+they share the history of garbage collections, or because one of them closes a jar file that another
+one reads.  The static fields for the visitors also kept the types of the last compilation, and with
+them its type factory, in memory.
+
+An earlier compilation in the same JVM no longer affects a later one in two cases.  A warning about a
+stub file, such as `type not found`, is reported in each compilation; previously, only the first one
+reported it, so that with `-Werror` only the first one failed.  The Units Checker no longer uses
+units from the `-Aunits` or `-AunitsDirs` option of an earlier compilation.
+
 A checker that uses a viewpoint adapter no longer crashes with `Set vararg type before resetting
 parameter types` on a call of a varargs method or constructor with `-AatfDoNotCache`.
 
@@ -856,6 +884,19 @@ class hierarchy, as in `Collection<@KeyFor("m") String> c = new ArrayList<String
 
 The checkers no longer crash when comparing two union types, such as a type argument inferred from a
 multi-catch exception parameter.
+
+The checkers no longer crash on an enhanced `for` loop over a multi-catch exception parameter whose
+alternatives implement `Iterable`, or on a call of a method of such a parameter whose alternatives
+implement an interface with type arguments of different classes, such as `Iterable<String>` and
+`Iterable<List<String>>`.  A call such as `e.iterator()`, whose receiver type `Iterable<String>` is
+incompatible with another alternative, is now a `method.invocation.invalid` error.  Previously, some
+of these calls were accepted, which was unsound.  Calls of methods that the alternatives inherit from
+a common superclass, such as `e.getMessage()`, are not affected.
+
+A comparison of two type arguments that are union types with the same Java least upper bound now
+takes the qualifiers on the type arguments of that bound into account.  Previously, a list of
+exceptions that implement `Source<@Nullable String>` could be assigned to one of exceptions that
+implement `Source<String>`.
 
 The checkers no longer crash on an enhanced `for` loop over a list or an array whose element type is
 a union type, as in `for (RuntimeException x : Collections.singletonList(e))` for a multi-catch
@@ -945,7 +986,8 @@ enclosing instance is `o`.
 `Outer.this` in a dependent type annotation on a field of an inner class that extends its outer
 class denotes the enclosing instance of the receiver of a field access, not the receiver. For a
 field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
-`i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
+`i.map.get(i.key).toString()`, which can throw a `NullPointerException`. The same holds for
+`@HasSubsequence`, for which the Index Checker accepted an index for the wrong array.
 
 The expression in a dependent type annotation of a record component is viewpoint-adapted to a record
 pattern: a component that it names is replaced by the pattern variable that is bound to it.  For
@@ -992,6 +1034,25 @@ every value of the component.  Previously, a mismatch in the type arguments, as 
 type `List<@Nullable String>`, was missed, and only the Nullness Checker reported a mismatch in the
 primary qualifier.
 
+A pattern variable in a record pattern whose pattern matches every value of the record component,
+such as `Object o` or `var o` for a component of type `@Unsigned Integer`, has the qualifiers of
+the component in every checker, unless a qualifier is written on the pattern.  Previously, only the
+Nullness Checker did this; in the other checkers, such a variable had the default qualifier.  The
+Signedness and Fenum Checkers therefore reported `assignment.type.incompatible` for `o instanceof
+Pair<?, ?>(var a, var b)`, as did other checkers for a component with a written qualifier, such as
+`@UnknownInitialization`.  Now, only an incompatible use of the variable is an error.  An
+assignment to such a variable, including `n--`, is checked against the qualifier of the component;
+writing the top qualifier on the pattern avoids that.
+
+The type of `Outer.super`, as in `Outer.super.m()`, `Outer.super.f`, or `Outer.super::m`, is based on
+that of `Outer.this`.  Previously, in an inner class with the same superclass as `Outer`, it was
+based on that of `this`, which missed errors and gave false errors.  A method reference
+`Outer.super::m` used the qualifiers of `this` in every inner class.
+
+A qualifier that is not permitted on a local variable and is written on a pattern variable, such as
+`@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
+`type.invalid.annotations.on.location` instead of crashing the checker.
+
 ### Implementation details
 
 `AbstractAnalysis#updateNodeValues` calls the new method `AbstractAnalysis#postNodeValueChange`
@@ -1024,6 +1085,16 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+New method `AnnotatedTypes.leastUpperBound(AnnotatedTypeFactory, AnnotatedUnionType)` returns the
+least upper bound of the alternatives of a union type.  New method `TypesUtils.hasTypeArguments`
+returns true if a declared, intersection, or union type has type arguments.
+
+`JavaExpression.atFieldAccess` takes the accessed field as an additional argument.
+
+Removed the fields `AnnotatedTypeMirror.EQUALITY_COMPARER` and `AnnotatedTypeMirror.HASHCODE_VISITOR`,
+and the method `AsSuperVisitor#sameAnnotatedTypeFactory`.  Each type factory has its own visitors now.
+New method `AsSuperVisitor.of` returns the visitor of a type factory.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
 
@@ -1258,15 +1329,27 @@ eisop#3042
 eisop#3045
 eisop#3047
 eisop#3053
+eisop#3065
 eisop#3068
 eisop#3069
 eisop#3070
 eisop#3071
 eisop#3073
 eisop#3074
+eisop#3075
 eisop#3081
 eisop#3093
+eisop#3095
+eisop#3097
+eisop#3098
+eisop#3099
+eisop#3100
+eisop#3102
+eisop#3114
 eisop#3119
+eisop#3123
+eisop#3124
+eisop#3126
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

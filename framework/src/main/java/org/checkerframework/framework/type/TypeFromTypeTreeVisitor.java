@@ -36,11 +36,13 @@ import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -53,7 +55,8 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 
 /**
- * Converts type trees into AnnotatedTypeMirrors.
+ * Converts type trees into AnnotatedTypeMirrors. An instance belongs to one type factory, which
+ * must be the argument of each visit.
  *
  * @see org.checkerframework.framework.type.TypeFromTree
  */
@@ -80,11 +83,10 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
 
     /**
      * The classes that {@link #restoreWrittenEnclosingType} is viewing as the class that declares a
-     * member class, with the factories that do so. The visitor is shared by all factories, and a
-     * factory can visit the tree of another.
+     * member class.
      */
-    private final IdentityHashMap<TypeElement, List<AnnotatedTypeFactory>> viewingAsDeclaringClass =
-            new IdentityHashMap<>();
+    private final Set<TypeElement> viewingAsDeclaringClass =
+            Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** Creates a TypeFromTypeTreeVisitor. */
     public TypeFromTypeTreeVisitor() {}
@@ -553,23 +555,14 @@ class TypeFromTypeTreeVisitor extends TypeFromTreeVisitor {
                 // needs are those written in the header, not those of the nested occurrence.
                 TypeElement subclass =
                         (TypeElement) writtenEnclosing.getUnderlyingType().asElement();
-                List<AnnotatedTypeFactory> factories = viewingAsDeclaringClass.get(subclass);
-                if (factories != null && factories.contains(f)) {
+                if (!viewingAsDeclaringClass.add(subclass)) {
                     return;
                 }
-                if (factories == null) {
-                    factories = new ArrayList<>(1);
-                    viewingAsDeclaringClass.put(subclass, factories);
-                }
-                factories.add(f);
                 try {
                     writtenEnclosing =
                             AnnotatedTypes.asSuper(f, writtenEnclosing, declaringEnclosing);
                 } finally {
-                    factories.remove(factories.size() - 1);
-                    if (factories.isEmpty()) {
-                        viewingAsDeclaringClass.remove(subclass);
-                    }
+                    viewingAsDeclaringClass.remove(subclass);
                 }
             }
             declaredType.setEnclosingType(writtenEnclosing);
