@@ -1002,6 +1002,16 @@ holds for an access of a field of an inner class, such as `i.keys` for a field `
 The same already held for a call of a method with such a return type.  Previously, the Nullness
 Checker accepted `j.keys.addAll(i.keys)`, which can add the keys of another map.
 
+The expression in a dependent type annotation in the declaration of a record component is
+viewpoint-adapted to a record pattern: a component that it names is replaced by the pattern variable
+that is bound to it.  For `record R(Map<String, String> map, @KeyFor("map") String key)` and the
+pattern `R(var m, var k)`, the type of `k` is `@KeyFor("m") String`.  An annotation in a type
+argument of the matched value is not changed.  Previously, the Nullness Checker accepted
+`map.get(k).toString()` for any variable `map` that was in scope, and rejected
+`m.get(k).toString()`.  The annotation cannot be expressed if the pattern binds no variable to the
+component, if the variable is reassigned, or if the record declares the accessor of the component
+explicitly or comes from a class file; on a type argument, that is an error at the pattern.
+
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
 Inner()`. The new object cannot be named there.
@@ -1101,6 +1111,8 @@ and the method `AsSuperVisitor#sameAnnotatedTypeFactory`.  Each type factory has
 New method `AsSuperVisitor.of` returns the visitor of a type factory.
 
 New method `ElementUtils.isMemberOf` returns true if a class declares or inherits a member.
+
+New method `ElementUtils.getRecordAccessor` returns the accessor of a record component.
 
 `CFAbstractTransfer.visitMarker` gives a `MarkerNode` no value. For the marker at the start of a
 resource declaration in a `try`-with-resources statement, it computed the type of the resource
@@ -1342,6 +1354,7 @@ eisop#3073
 eisop#3074
 eisop#3075
 eisop#3081
+eisop#3093
 eisop#3095
 eisop#3097
 eisop#3098

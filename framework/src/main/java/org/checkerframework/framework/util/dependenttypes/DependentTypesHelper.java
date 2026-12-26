@@ -50,6 +50,8 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.BindingPatternUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.DeconstructionPatternUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.trees.DetachedVarSymbol;
 import org.plumelib.util.CollectionsPlume;
@@ -72,6 +74,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
@@ -523,6 +526,139 @@ public class DependentTypesHelper {
     }
 
     /**
+     * Viewpoint-adapts the Java expressions in annotations written on a record component to a
+     * record pattern: a component is replaced by the pattern variable that the pattern binds to it.
+     * For {@code record R(Map<String, String> map, @KeyFor("map") String key)}, the type of the
+     * component {@code key} at the pattern {@code R(var m, var k)} is {@code @KeyFor("m") String}.
+     *
+     * <p>{@code type} is the type after type variable substitution. As in {@link #atInvocation}, an
+     * annotation from a type argument of the record type is not viewpoint-adapted: it already
+     * refers to the context of the pattern. For {@code record P<T>(Map<String, String> map, T t)}
+     * and a value of type {@code P<@KeyFor("this.map") String>}, the type of the component {@code
+     * t} keeps {@code @KeyFor("this.map")}.
+     *
+     * <p>An annotation that contains any other expression that depends on the record cannot be
+     * expressed, because there is no expression for the record. In particular, that is the case if
+     * the pattern does not bind a variable to the component, or if the variable is reassigned. A
+     * primary annotation that cannot be expressed is replaced with the top qualifier.
+     *
+     * @param type the type of a component of the record, as a member of the type of the record
+     *     pattern; is side-effected by this method
+     * @param accessor the accessor of that component
+     * @param recordPatternPath the path to the record pattern
+     */
+    public void atRecordPattern(
+            AnnotatedTypeMirror type, ExecutableElement accessor, TreePath recordPatternPath) {
+        if (!hasDependentAnnotations()) {
+            return;
+        }
+        // Only the annotations on the declared type are viewpoint-adapted, and then copied to type.
+        AnnotatedTypeMirror declaredType =
+                atypeFactory.getFrozenAnnotatedType(accessor).getReturnType();
+        if (!hasDependentType(declaredType)) {
+            return;
+        }
+        // convertAnnotatedTypeMirror modifies the type.
+        declaredType = declaredType.deepCopy();
+
+        TypeElement recordElt = ElementUtils.enclosingTypeElement(accessor);
+        JavaExpressionConverter toPatternVariables =
+                new JavaExpressionConverter() {
+                    @Override
+                    protected JavaExpression visitFieldAccess(
+                            FieldAccess fieldAccess, Void unused) {
+                        VariableElement variable =
+                                fieldAccess.getReceiver() instanceof ThisReference
+                                        ? componentVariable(
+                                                fieldAccess.getField(),
+                                                recordElt,
+                                                recordPatternPath.getLeaf())
+                                        : null;
+                        return variable != null
+                                ? new LocalVariable(variable)
+                                : super.visitFieldAccess(fieldAccess, unused);
+                    }
+
+                    @Override
+                    protected JavaExpression visitMethodCall(MethodCall methodCall, Void unused) {
+                        VariableElement variable =
+                                methodCall.getReceiver() instanceof ThisReference
+                                                && methodCall.getArguments().isEmpty()
+                                        ? componentVariable(
+                                                methodCall.getElement(),
+                                                recordElt,
+                                                recordPatternPath.getLeaf())
+                                        : null;
+                        return variable != null
+                                ? new LocalVariable(variable)
+                                : super.visitMethodCall(methodCall, unused);
+                    }
+
+                    @Override
+                    protected JavaExpression visitThisReference(
+                            ThisReference thisReference, Void unused) {
+                        return new Unknown(thisReference.getType());
+                    }
+                };
+        convertAnnotatedTypeMirror(
+                writableAt(
+                        stringExpr ->
+                                toPatternVariables.convert(
+                                        StringToJavaExpression.atMethodDecl(
+                                                stringExpr, accessor, atypeFactory.getChecker())),
+                        recordPatternPath.getLeaf()),
+                declaredType);
+        viewpointAdaptedCopier.visit(declaredType, type);
+        replaceInexpressibleAnnotationsWithTop(type);
+    }
+
+    /**
+     * Returns the variable that a record pattern binds to the record component whose field or
+     * accessor is {@code member}. Returns null if {@code member} is not a field or an accessor of a
+     * component, if the pattern does not bind a variable to the component, or if the variable does
+     * not always have the value of the component, because it is reassigned or because the record
+     * declares the accessor, from which the variable gets its value, explicitly. A class file does
+     * not tell whether an accessor is declared explicitly, so the result is also null for a record
+     * from a class file.
+     *
+     * @param member a field or a method
+     * @param recordElt a record
+     * @param recordPattern a record pattern for {@code recordElt}
+     * @return the variable that is bound to the component of {@code member}, or null
+     */
+    private static @Nullable VariableElement componentVariable(
+            Element member, TypeElement recordElt, Tree recordPattern) {
+        if (!recordElt.equals(member.getEnclosingElement()) || ElementUtils.isStatic(member)) {
+            return null;
+        }
+        Name name = member.getSimpleName();
+        ExecutableElement accessor = ElementUtils.getRecordAccessor(recordElt, name);
+        if (accessor == null || !ElementUtils.isAutoGeneratedRecordMember(accessor)) {
+            return null;
+        }
+        List<? extends Element> components = ElementUtils.getRecordComponents(recordElt);
+        List<? extends Tree> nestedPatterns =
+                DeconstructionPatternUtils.getNestedPatterns(recordPattern);
+        for (int i = 0; i < components.size(); i++) {
+            if (components.get(i).getSimpleName() == name) {
+                Tree nestedPattern = nestedPatterns.get(i);
+                if (!TreeUtils.isBindingPatternTree(nestedPattern)) {
+                    return null;
+                }
+                VariableElement variable =
+                        TreeUtils.elementFromDeclaration(
+                                BindingPatternUtils.getVariable(nestedPattern));
+                return variable != null
+                                && variable.getSimpleName().length() != 0
+                                && ElementUtils.isEffectivelyFinal(variable)
+                        ? variable
+                        : null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Viewpoint-adapts the Java expressions in annotations written on the signature of the method
      * declaration (for example, a return type) to the body of the method. This means the parameter
      * syntax, e.g. "#2", is converted to the names of the parameter.
@@ -617,6 +753,16 @@ public class DependentTypesHelper {
         }
         ElementKind variableKind = variableElt.getKind();
         if (ElementUtils.isBindingVariable(variableElt)) {
+            if (declarationTree instanceof VariableTree
+                    && (((VariableTree) declarationTree).getType() == null
+                            || TreeUtils.isVariableTreeDeclaredUsingVar(
+                                    (VariableTree) declarationTree))
+                    && ((VariableTree) declarationTree).getModifiers().getAnnotations().isEmpty()) {
+                // The programmer did not write the type. It is that of the record component, which
+                // atRecordPattern has adapted. Its expressions can contain variables of the same
+                // record pattern, which are not in scope at the declaration.
+                return;
+            }
             // Treat binding variables the same as local variables.
             variableKind = ElementKind.LOCAL_VARIABLE;
         }
@@ -1521,12 +1667,12 @@ public class DependentTypesHelper {
      * else at {@code useSite}.
      *
      * @param stringToJavaExpr parses a string and viewpoint-adapts the result to {@code useSite}
-     * @param useSite an invocation or a field access
+     * @param useSite an invocation, a field access, or a record pattern
      * @return a view of {@code stringToJavaExpr} that returns only expressions that can be written
      *     at {@code useSite}
      */
     protected StringToJavaExpression writableAt(
-            StringToJavaExpression stringToJavaExpr, ExpressionTree useSite) {
+            StringToJavaExpression stringToJavaExpr, Tree useSite) {
         return stringExpr -> {
             JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
             if (!expr.containsOfClass(FieldAccess.class)
