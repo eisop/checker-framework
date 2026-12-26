@@ -263,13 +263,17 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
             // outer type.
             return f.getEnclosingType(TypesUtils.getTypeElement(TreeUtils.typeOf(tree)), tree);
         } else if (InternalUtils.isSuperName(tree.getIdentifier())) {
-            // Tree is "MyClass.super", where "MyClass" may be the innermost enclosing type or any
-            // outer type.
-            TypeMirror superTypeMirror = TreeUtils.typeOf(tree);
-            TypeElement superTypeElement = TypesUtils.getTypeElement(superTypeMirror);
-            AnnotatedDeclaredType thisType = f.getEnclosingSubType(superTypeElement, tree);
+            // Tree is "MyClass.super", which is "MyClass.this" as an instance of the superclass of
+            // MyClass, or "MyInterface.super", which is "this" as an instance of MyInterface. An
+            // inner class can have the same superclass as MyClass, so the superclass does not
+            // identify the enclosing type.
+            Element qualifier = TreeUtils.elementFromTree(tree.getExpression());
+            AnnotatedDeclaredType thisType =
+                    qualifier.getKind().isInterface()
+                            ? f.getSelfType(tree)
+                            : f.getEnclosingType((TypeElement) qualifier, tree);
             return AnnotatedTypes.asSuper(
-                    f, thisType, AnnotatedTypeMirror.createType(superTypeMirror, f, false));
+                    f, thisType, AnnotatedTypeMirror.createType(TreeUtils.typeOf(tree), f, false));
         } else {
             // tree must be a field access or an enum constant, so get the type of the (receiver)
             // expression, and then call asMemberOf.

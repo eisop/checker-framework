@@ -3,6 +3,8 @@ package org.checkerframework.framework.flow;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.EnhancedForLoopTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -11,6 +13,7 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreeScanner;
 
@@ -26,11 +29,14 @@ import org.checkerframework.framework.type.visitor.SimpleAnnotatedTypeScanner;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
+import org.checkerframework.javacutil.trees.TreeBuilder;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
@@ -39,6 +45,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 
@@ -69,6 +76,18 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
     /** The type factory. */
     private final GenericAnnotatedTypeFactory<V, ?, ?, ?> atypeFactory;
 
+    /**
+     * Finds the {@code iterator()} method that an enhanced for loop calls and the {@code close()}
+     * method that a try-with-resources statement calls.
+     */
+    private final TreeBuilder treeBuilder;
+
+    /** The {@code Iterator.hasNext()} method, which an enhanced for loop calls. */
+    private final ExecutableElement iteratorHasNext;
+
+    /** The {@code Iterator.next()} method, which an enhanced for loop calls. */
+    private final ExecutableElement iteratorNext;
+
     /** The name {@code this}. */
     private final Name thisName;
 
@@ -92,7 +111,7 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
     private final IdentityHashMap<ExecutableElement, Boolean> relevantConstructorUses =
             new IdentityHashMap<>();
 
-    /** Maps an element to whether it has a {@code @DefaultQualifier} annotation. */
+    /** Maps an element to the result of {@link #hasDefaultQualifier}. */
     private final IdentityHashMap<Element, Boolean> defaultQualifierElements =
             new IdentityHashMap<>();
 
@@ -148,6 +167,11 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
         this.atypeFactory = atypeFactory;
         this.conservativeSourceDefaults =
                 atypeFactory.getChecker().useConservativeDefault("source");
+        this.treeBuilder = new TreeBuilder(atypeFactory.getProcessingEnv());
+        this.iteratorHasNext =
+                TreeUtils.getMethod(Iterator.class, "hasNext", 0, atypeFactory.getProcessingEnv());
+        this.iteratorNext =
+                TreeUtils.getMethod(Iterator.class, "next", 0, atypeFactory.getProcessingEnv());
         this.thisName = atypeFactory.getElementUtils().getName("this");
         this.superName = atypeFactory.getElementUtils().getName("super");
         this.className = atypeFactory.getElementUtils().getName("class");
@@ -330,10 +354,12 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
     }
 
     /**
-     * Returns true if {@code elt} has a {@code @DefaultQualifier} annotation.
+     * Returns true if {@code elt} has a {@code @DefaultQualifier} annotation, or if it is a package
+     * and one of its ancestor packages has one, which can apply to subpackages.
      *
      * @param elt an element
-     * @return true if {@code elt} has a {@code @DefaultQualifier} annotation
+     * @return true if {@code elt} or, for a package, an ancestor package has a
+     *     {@code @DefaultQualifier} annotation
      */
     private boolean hasDefaultQualifier(Element elt) {
         Boolean known = defaultQualifierElements.get(elt);
@@ -342,6 +368,13 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
                     atypeFactory.getDeclAnnotation(elt, DefaultQualifier.class) != null
                             || atypeFactory.getDeclAnnotation(elt, DefaultQualifier.List.class)
                                     != null;
+            if (!known && elt.getKind() == ElementKind.PACKAGE) {
+                // The enclosing element of a package is not its parent package.
+                PackageElement parent =
+                        ElementUtils.parentPackage(
+                                (PackageElement) elt, atypeFactory.getElementUtils());
+                known = parent != null && hasDefaultQualifier(parent);
+            }
             defaultQualifierElements.put(elt, known);
         }
         return known;
@@ -564,6 +597,39 @@ public abstract class FlowRefinementSources<V extends CFAbstractValue<V>> {
                 return null;
             }
             return super.visitMethodInvocation(tree, p);
+        }
+
+        @Override
+        public Void visitEnhancedForLoop(EnhancedForLoopTree tree, Void p) {
+            ExpressionTree expression = tree.getExpression();
+            if (TypesUtils.upperBound(TreeUtils.typeOf(expression)).getKind() != TypeKind.ARRAY) {
+                // The loop uses the result of iterator() as an Iterator, whatever its type is.
+                if (isRelevantElement(
+                                TreeUtils.elementFromUse(
+                                        treeBuilder.buildIteratorMethodAccess(expression)))
+                        || isRelevantElement(iteratorHasNext)
+                        || isRelevantElement(iteratorNext)) {
+                    relevant = true;
+                    return null;
+                }
+            }
+            return super.visitEnhancedForLoop(tree, p);
+        }
+
+        @Override
+        public Void visitTry(TryTree tree, Void p) {
+            for (Tree resource : tree.getResources()) {
+                ExpressionTree receiver =
+                        resource instanceof VariableTree
+                                ? treeBuilder.buildVariableUse((VariableTree) resource)
+                                : (ExpressionTree) resource;
+                if (isRelevantElement(
+                        TreeUtils.elementFromUse(treeBuilder.buildCloseMethodAccess(receiver)))) {
+                    relevant = true;
+                    return null;
+                }
+            }
+            return super.visitTry(tree, p);
         }
 
         @Override

@@ -679,7 +679,7 @@ public class BinaryStubReader {
                 applyTypeAnnos(
                         compType, comp.typeAnnos, className, data, atypeFactory, elementTypes);
             }
-            BOUND_PROPAGATOR.visit(compType, target);
+            new BoundPropagator().visit(compType, target);
             // Store keyed by the field element in atypes, matching
             // AnnotationFileParser.processRecordField's putMerge(atypes, elt, fieldType).
             storeOrMerge(target, compElt, compType, atypeFactory, fromStubFileAnno);
@@ -806,7 +806,7 @@ public class BinaryStubReader {
                     AnnotatedTypeMirror atm =
                             AnnotatedTypeMirror.createType(ve.asType(), atypeFactory, false);
                     applyTypeAnnos(atm, fr.typeAnnos, className, data, atypeFactory, elementTypes);
-                    BOUND_PROPAGATOR.visit(atm, target);
+                    new BoundPropagator().visit(atm, target);
                     storeOrMerge(target, ve, atm, atypeFactory, fromStubFileAnno);
                 }
             }
@@ -1000,7 +1000,7 @@ public class BinaryStubReader {
                     fromStubFileAnno);
             // Propagate class type-parameter bound annotations to type variables in the method
             // type (e.g. K and V in put(K key, V value) of Hashtable).
-            BOUND_PROPAGATOR.visit(aet, target);
+            new BoundPropagator().visit(aet, target);
             // storeOrMerge's third case -- an entry exists and this is the lazily-loaded JDK --
             // is unreachable here: the loop already backed off above.
             storeOrMerge(target, ee, aet, atypeFactory, fromStubFileAnno);
@@ -1606,27 +1606,27 @@ public class BinaryStubReader {
      * V} in {@code put(K key, V value)} do not yet carry the bounds stored for their {@link
      * TypeParameterElement} keys (e.g. {@code @NonNull Object} for {@code V}).
      */
-    private static final AnnotatedTypeScanner<Void, AnnotationFileAnnotations> BOUND_PROPAGATOR =
-            new AnnotatedTypeScanner<Void, AnnotationFileAnnotations>() {
-                @Override
-                public Void visitTypeVariable(
-                        AnnotatedTypeVariable type, AnnotationFileAnnotations target) {
-                    Element tpeElt = type.getUnderlyingType().asElement();
-                    if (tpeElt != null) {
-                        AnnotatedTypeMirror stored = target.atypes.get(tpeElt);
-                        if (stored instanceof AnnotatedTypeVariable) {
-                            AnnotatedTypeVariable storedAtv = (AnnotatedTypeVariable) stored;
-                            for (AnnotationMirror am : storedAtv.getUpperBound().getAnnotations()) {
-                                type.getUpperBound().replaceAnnotation(am);
-                            }
-                            for (AnnotationMirror am : storedAtv.getLowerBound().getAnnotations()) {
-                                type.getLowerBound().replaceAnnotation(am);
-                            }
-                        }
+    private static class BoundPropagator
+            extends AnnotatedTypeScanner<Void, AnnotationFileAnnotations> {
+        @Override
+        public Void visitTypeVariable(
+                AnnotatedTypeVariable type, AnnotationFileAnnotations target) {
+            Element tpeElt = type.getUnderlyingType().asElement();
+            if (tpeElt != null) {
+                AnnotatedTypeMirror stored = target.atypes.get(tpeElt);
+                if (stored instanceof AnnotatedTypeVariable) {
+                    AnnotatedTypeVariable storedAtv = (AnnotatedTypeVariable) stored;
+                    for (AnnotationMirror am : storedAtv.getUpperBound().getAnnotations()) {
+                        type.getUpperBound().replaceAnnotation(am);
                     }
-                    return super.visitTypeVariable(type, target);
+                    for (AnnotationMirror am : storedAtv.getLowerBound().getAnnotations()) {
+                        type.getLowerBound().replaceAnnotation(am);
+                    }
                 }
-            };
+            }
+            return super.visitTypeVariable(type, target);
+        }
+    }
 
     /**
      * Resolves one annotation-pool index into an {@link AnnotationMirror}. Returns {@code null} for

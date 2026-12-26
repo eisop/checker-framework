@@ -69,6 +69,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeCombiner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -601,6 +602,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     /* NO-AFU
     public WholeProgramInference.OutputFormat wpiOutputFormat;
     */
+
+    // The following visitors have state, such as the types that they visited last.  They belong to
+    // the factory, rather than being static, so that they do not keep a finished compilation in
+    // memory and are not shared between concurrent compilations.
+
+    /** Implements {@link AnnotatedTypeMirror#equals}. */
+    /*package-private*/ final EqualityAtmComparer equalityComparer = new EqualityAtmComparer();
+
+    /** Implements {@link AnnotatedTypeMirror#hashCode}. */
+    /*package-private*/ final HashcodeAtmVisitor hashcodeVisitor = new HashcodeAtmVisitor();
+
+    /** Implements {@link TypeFromTree#fromTypeTree}. */
+    /*package-private*/ final TypeFromTypeTreeVisitor typeTreeVisitor =
+            new TypeFromTypeTreeVisitor();
+
+    /** The visitor that {@link AsSuperVisitor#of} returns. Null until it is first used. */
+    /*package-private*/ @Nullable AsSuperVisitor asSuperVisitor = null;
 
     /**
      * Should results be cached? This means that ATM.deepCopy() will be called. ATM.deepCopy() used
@@ -4998,6 +5016,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case TYPEVAR:
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
+            case UNION:
+                return getIterableElementType(
+                        expression,
+                        AnnotatedTypes.leastUpperBound(this, (AnnotatedUnionType) iterableType));
             case DECLARED:
             case INTERSECTION:
                 AnnotatedDeclaredType dt =

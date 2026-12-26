@@ -940,13 +940,16 @@ public abstract class JavaExpression {
     public abstract <R, P> R accept(JavaExpressionVisitor<R, P> visitor, P p);
 
     /**
-     * Viewpoint-adapts {@code this} to a field access with receiver {@code receiver}.
+     * Viewpoint-adapts {@code this}, an expression in the declaration of {@code field}, to an
+     * access of {@code field} with receiver {@code receiver}.
      *
      * @param receiver receiver of the field access
+     * @param field the accessed field
      * @return viewpoint-adapted version of this
      */
-    public JavaExpression atFieldAccess(JavaExpression receiver) {
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiver);
+    public JavaExpression atFieldAccess(JavaExpression receiver, VariableElement field) {
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiver, null, ElementUtils.enclosingTypeElement(field));
     }
 
     /**
