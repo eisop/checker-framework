@@ -75,4 +75,23 @@ public class NullableSwitchSelector {
             }
         }
     }
+
+    // The selector has the null type.
+
+    static int nullSelectorWithoutCaseNull() {
+        // :: error: (switching.nullable)
+        return switch (null) {
+            default -> 1;
+        };
+    }
+
+    static int nullSwitchSelectorWithoutCaseNull(int i) {
+        return
+        // :: error: (switching.nullable)
+        switch (switch (i) {
+            default -> null;
+        }) {
+            default -> 1;
+        };
+    }
 }
