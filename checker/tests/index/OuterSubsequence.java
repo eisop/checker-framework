@@ -4,6 +4,7 @@
 import org.checkerframework.checker.index.qual.HasSubsequence;
 import org.checkerframework.checker.index.qual.IndexFor;
 import org.checkerframework.checker.index.qual.IndexOrHigh;
+import org.checkerframework.checker.index.qual.LTLengthOf;
 import org.checkerframework.checker.index.qual.LessThan;
 
 public class OuterSubsequence {
@@ -57,6 +58,28 @@ public class OuterSubsequence {
             return i.data[y];
         }
         return 0;
+    }
+
+    class InnerSub extends Inner {
+        int superReceiver(@IndexFor("super.array") @LessThan("super.end") int x) {
+            int y = x - super.start;
+            if (y >= 0) {
+                // :: error: (array.access.unsafe.high)
+                return super.data[y];
+            }
+            return 0;
+        }
+    }
+
+    static void assignEnclosingInstance(
+            Inner i, @LTLengthOf(value = "#1.data", offset = "-#1.start") int x) {
+        // `x - i.start` is less than the length of the array of `i`, not of the enclosing instance.
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf("i.array") int y = x;
+    }
+
+    static void assignReceiver(Sub s, @LTLengthOf(value = "#1.data", offset = "-#1.start") int x) {
+        @LTLengthOf("s.array") int y = x;
     }
 
     static int receiver(Sub s, @IndexFor("#1.array") @LessThan("#1.end") int x) {
