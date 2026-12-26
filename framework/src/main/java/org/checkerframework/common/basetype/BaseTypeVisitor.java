@@ -7219,30 +7219,44 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     @Override
     public Void visitIdentifier(IdentifierTree tree, Void p) {
         checkAccess(tree, p);
+        checkFieldAccessIsExpressible(tree);
         return super.visitIdentifier(tree, p);
     }
 
     @Override
     public Void visitMemberSelect(MemberSelectTree tree, Void p) {
-        // Only viewpoint adaptation to the receiver `super` creates an expression that cannot be
-        // expressed, so only a field access with that receiver is checked.
-        ExpressionTree receiverTree = tree.getExpression();
-        if (atypeFactory.getDependentTypesHelper().hasDependentAnnotations()
-                && receiverTree instanceof IdentifierTree
-                && InternalUtils.isSuperName(((IdentifierTree) receiverTree).getName())
-                && TreeUtils.isFieldAccess(tree)) {
-            boolean isAssigned = isAssignedTo(tree);
-            atypeFactory
-                    .getDependentTypesHelper()
-                    .checkFieldAccessForInexpressibleExpressions(
-                            () ->
-                                    isAssigned
-                                            ? atypeFactory.getAnnotatedTypeLhs(tree)
-                                            : atypeFactory.getAnnotatedType(tree),
-                            tree,
-                            isAssigned);
-        }
+        checkFieldAccessIsExpressible(tree);
         return super.visitMemberSelect(tree, p);
+    }
+
+    /**
+     * If {@code tree} is an access of an instance field, reports an error for each dependent type
+     * annotation in its type that cannot be expressed at {@code tree}, for example because the
+     * class of the receiver hides the member that the annotation names. Two such annotations are
+     * not known to denote the same expression, but are equal.
+     *
+     * @param tree an expression; the leaf of the current path
+     */
+    private void checkFieldAccessIsExpressible(ExpressionTree tree) {
+        DependentTypesHelper dependentTypesHelper = atypeFactory.getDependentTypesHelper();
+        if (!dependentTypesHelper.hasDependentAnnotations()) {
+            return;
+        }
+        VariableElement field = TreeUtils.asFieldAccess(tree);
+        if (field == null
+                || ElementUtils.isStatic(field)
+                || InternalUtils.isThisName(field.getSimpleName())
+                || InternalUtils.isSuperName(field.getSimpleName())) {
+            return;
+        }
+        boolean isAssigned = isAssignedTo(tree);
+        dependentTypesHelper.checkFieldAccessForInexpressibleExpressions(
+                () ->
+                        isAssigned
+                                ? atypeFactory.getAnnotatedTypeLhs(tree)
+                                : atypeFactory.getAnnotatedType(tree),
+                tree,
+                isAssigned);
     }
 
     /**

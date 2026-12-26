@@ -989,6 +989,19 @@ field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker pre
 `i.map.get(i.key).toString()`, which can throw a `NullPointerException`. The same holds for
 `@HasSubsequence`, for which the Index Checker accepted an index for the wrong array.
 
+A dependent type annotation of an inherited field is only used for an unqualified access of the
+field if the member that it names is not hidden or overloaded in the subclass, as for a qualified
+access such as `this.key`.  For a field `key` of type `@KeyFor("this.map") String`, the Nullness
+Checker accepted `map.get(key).toString()` in a subclass that declares another field `map`.
+
+An assignment to a field whose dependent type annotation cannot be expressed at the access is now an
+`expression.unparsable.type.invalid` error, as for `this.key = other.key` in such a subclass.  So is
+any use of the field if the annotation is on a type argument or an array component type.  This also
+holds for an access of a field of an inner class, such as `i.keys` for a field `keys` of type
+`List<@KeyFor("Outer.this.map") String>`, because the enclosing instance of `i` cannot be named.
+The same already held for a call of a method with such a return type.  Previously, the Nullness
+Checker accepted `j.keys.addAll(i.keys)`, which can add the keys of another map.
+
 The expression in a dependent type annotation of a record component is viewpoint-adapted to a record
 pattern: a component that it names is replaced by the pattern variable that is bound to it.  For
 `record R(Map<String, String> map, @KeyFor("map") String key)` and the pattern `R(var m, var k)`,
@@ -1345,6 +1358,7 @@ eisop#3098
 eisop#3099
 eisop#3100
 eisop#3102
+eisop#3106
 eisop#3114
 eisop#3119
 eisop#3123
