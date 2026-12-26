@@ -2849,6 +2849,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 return;
             }
             TypeMirror switchExprType = TreeUtils.typeOf(switchTree);
+            if (switchExprType.getKind() == TypeKind.NULL) {
+                // Happens when all results of a standalone switch expression are null. A variable
+                // cannot be declared with the null type.
+                switchExprType = TypesUtils.getObjectTypeMirror(env);
+            }
             switchExprVarTree =
                     treeBuilder.buildVariableDecl(
                             switchExprType,
