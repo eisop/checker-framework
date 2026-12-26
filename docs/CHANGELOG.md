@@ -685,6 +685,15 @@ A dependent type annotation for a static field or method of a generic class, suc
 class without its type parameters.  Previously, it could be `C<K>.m`, which cannot be parsed and
 does not equal `C.m`, so a lambda such as `m.keySet().forEach(s -> ...)` was rejected.
 
+An assignment to a static field now also affects a flow refinement of the same field that is
+accessed through another class or an instance.  For a static field `f` of a generic class `C<T>` and
+a class `Sub extends C<String>`, the Nullness Checker accepted `if (f != null) { Sub.f = null;
+f.toString(); }`.  After `if (!a.queue.isEmpty())`, an assignment to the field `queue` through
+another expression, such as `b.queue = other`, now also makes the result of `a.queue.peek()`
+nullable again.  So does an assignment to an element of any array of references for a queue in an
+array, as for `queues[0].peek()`, and any assignment to a field or an array element for a queue that
+a pure method returns, as for `getQueue().peek()`.
+
 A flow refinement of a pure method call on `Outer.this` no longer applies to the same call on
 `this`, and vice versa: the two `this` references denote different objects.  The same now holds
 for a field access, and for an access through `super`: in an inner class that extends `Outer`,
@@ -1307,6 +1316,7 @@ eisop#3099
 eisop#3100
 eisop#3102
 eisop#3119
+eisop#3126
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
