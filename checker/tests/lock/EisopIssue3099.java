@@ -19,6 +19,25 @@ class EisopIssue3099 {
             return new Local().get();
         }
 
+        Runnable qualifiedThis(@GuardSatisfied Outer this) {
+            class Local extends Base {
+                Runnable get() {
+                    // :: error: (guardsatisfied.capture.disallowed)
+                    return Outer.this::m;
+                }
+            }
+            return new Local().get();
+        }
+
+        Runnable qualifiedThisLocalGuardSatisfied() {
+            class Local extends Base {
+                Runnable get(@GuardSatisfied Local this) {
+                    return Outer.this::m;
+                }
+            }
+            return new Local().get();
+        }
+
         Runnable unqualifiedSuper(@GuardSatisfied Outer this) {
             // :: error: (guardsatisfied.capture.disallowed)
             return super::m;

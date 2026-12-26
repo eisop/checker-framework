@@ -367,22 +367,10 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      */
     @Override
     public Void visitMemberReference(MemberReferenceTree tree, Void p) {
-        AnnotatedTypeMirror boundReceiver;
-        switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
-            case BOUND:
-            case SUPER:
-                // For `Outer.super::m`, the receiver is not the `this` at the method reference.
-                boundReceiver = atypeFactory.getAnnotatedType(tree.getQualifierExpression());
-                break;
-            default:
-                boundReceiver = null;
-                break;
-        }
-        if (isGuardSatisfied(boundReceiver)) {
-            checker.reportError(
-                    tree.getQualifierExpression(),
-                    "guardsatisfied.capture.disallowed",
-                    tree.getQualifierExpression());
+        ExpressionTree qualifier = tree.getQualifierExpression();
+        if (MemberReferenceKind.getMemberReferenceKind(tree).hasExpressionQualifier()
+                && isGuardSatisfied(atypeFactory.getAnnotatedType(qualifier))) {
+            checker.reportError(qualifier, "guardsatisfied.capture.disallowed", qualifier);
         }
 
         return super.visitMemberReference(tree, p);
@@ -391,15 +379,27 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
     /**
      * Returns true if the given type is {@code @GuardSatisfied}.
      *
-     * @param type a type, or null
+     * @param type a type
      * @return true if the given type is {@code @GuardSatisfied}
      */
-    private boolean isGuardSatisfied(@Nullable AnnotatedTypeMirror type) {
-        if (type == null) {
-            return false;
-        }
+    private boolean isGuardSatisfied(AnnotatedTypeMirror type) {
         AnnotationMirror gb = type.getEffectiveAnnotationInHierarchy(atypeFactory.GUARDEDBYUNKNOWN);
         return gb != null && atypeFactory.areSameByClass(gb, checkerGuardSatisfiedClass);
+    }
+
+    /**
+     * Returns true if {@code tree}, the leaf of the current path, is the expression before {@code
+     * ::} in a method reference. {@link #visitMemberReference} reports such an expression if it is
+     * {@code @GuardSatisfied}, also in a lambda expression.
+     *
+     * @param tree the leaf of the current path
+     * @return true if {@code tree} is the expression before {@code ::} in a method reference
+     */
+    @SuppressWarnings("interning:not.interned") // AST node comparison
+    private boolean isMethodReferenceQualifier(ExpressionTree tree) {
+        Tree parent = getCurrentPath().getParentPath().getLeaf();
+        return parent instanceof MemberReferenceTree
+                && ((MemberReferenceTree) parent).getQualifierExpression() == tree;
     }
 
     /**
@@ -413,13 +413,8 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      *
      * @param tree an identifier
      */
-    @SuppressWarnings("interning:not.interned") // AST node comparison
     private void checkGuardSatisfiedCapture(IdentifierTree tree) {
-        Tree parent = getCurrentPath().getParentPath().getLeaf();
-        if (parent instanceof MemberReferenceTree
-                && ((MemberReferenceTree) parent).getQualifierExpression() == tree) {
-            // visitMemberReference reports a @GuardSatisfied receiver that a method reference
-            // binds, also in a lambda expression.
+        if (isMethodReferenceQualifier(tree)) {
             return;
         }
         Element element = TreeUtils.elementFromUse(tree);
@@ -483,17 +478,12 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
      * @param tree a member select
      * @see #checkGuardSatisfiedCapture
      */
-    @SuppressWarnings("interning:not.interned") // AST node comparison
     private void checkGuardSatisfiedCaptureOfQualifiedThis(MemberSelectTree tree) {
         TypeElement thisClass = qualifiedThisClass(tree);
         if (thisClass == null) {
             return;
         }
-        Tree parent = getCurrentPath().getParentPath().getLeaf();
-        if (parent instanceof MemberReferenceTree
-                && ((MemberReferenceTree) parent).getQualifierExpression() == tree) {
-            // visitMemberReference reports a @GuardSatisfied receiver that a method reference
-            // binds.
+        if (isMethodReferenceQualifier(tree)) {
             return;
         }
         if (isGuardSatisfied(atypeFactory.getAnnotatedType(tree)) && isThisCaptured(thisClass)) {

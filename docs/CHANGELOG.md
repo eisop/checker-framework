@@ -1219,6 +1219,9 @@ those annotations.
 `UnsupportedOperationException` if the type is not numeric, and `NumberUtils.castRange` returns the
 given range for such a type.
 
+New method `TreeUtils.MemberReferenceKind.hasExpressionQualifier()` tells whether the tree before
+`::` in a method reference is an expression rather than a type.
+
 ### Closed issues
 
 eisop#2292

@@ -16,6 +16,9 @@ class QualifiedSuperReceiver {
                     Outer.super.m();
                     // :: error: (methodref.receiver.bound.invalid)
                     Runnable r = Outer.super::m;
+                    // :: error: (methodref.receiver.bound.invalid)
+                    Runnable s = Outer.this::m;
+                    Runnable t = this::m;
                 }
             }
             Object o =
@@ -37,6 +40,7 @@ class QualifiedSuperReceiver {
                 Local() {
                     Outer.super.m();
                     Runnable r = Outer.super::m;
+                    Runnable t = Outer.this::m;
                     // :: error: (initialization.method.invocation.invalid)
                     super.m();
                     // :: error: (methodref.receiver.bound.invalid)
