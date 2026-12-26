@@ -169,9 +169,7 @@ public class Java8InferenceContext {
      * for {@link #typeSize}. A shared or recursive component is descended into only once, so the
      * scan is linear in the type's structure even when that structure is a cycle or a shared graph.
      *
-     * <p>This scanner is stateful, so it is not reentrant; annotation processing is
-     * single-threaded, and the framework keeps static scanners elsewhere for the same reason (see
-     * {@code AnnotatedTypeMirror}'s hash-code visitor and equality comparer).
+     * <p>This scanner is stateful, so it is not reentrant.
      */
     private static final class TypeSizeScanner extends AnnotatedTypeScanner<Void, Void> {
 
@@ -203,7 +201,7 @@ public class Java8InferenceContext {
     }
 
     /** Counts the components of a type; see {@link #typeSize}. */
-    private static final TypeSizeScanner TYPE_SIZE_SCANNER = new TypeSizeScanner();
+    private final TypeSizeScanner typeSizeScanner = new TypeSizeScanner();
 
     /**
      * Returns the number of components of {@code type}, an estimate of the cost of copying or
@@ -213,7 +211,7 @@ public class Java8InferenceContext {
      * @return the number of components of {@code type}
      */
     public int typeSize(AnnotatedTypeMirror type) {
-        return TYPE_SIZE_SCANNER.measure(type);
+        return typeSizeScanner.measure(type);
     }
 
     /**

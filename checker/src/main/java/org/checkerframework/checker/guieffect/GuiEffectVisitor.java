@@ -489,28 +489,6 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
-     * Returns true if the type of {@code tree} may be inferred to be UI-affecting: if it is an
-     * anonymous inner class or a lambda expression, or a conditional or switch expression with such
-     * a result expression.
-     *
-     * @param tree an expression
-     * @return true if the type of {@code tree} may be inferred to be UI-affecting
-     */
-    private static boolean mayBeInferredUI(ExpressionTree tree) {
-        tree = TreeUtils.withoutParens(tree);
-        if ((tree instanceof NewClassTree && ((NewClassTree) tree).getClassBody() != null)
-                || tree instanceof LambdaExpressionTree) {
-            return true;
-        }
-        for (ExpressionTree result : TreeUtils.getResultExpressions(tree)) {
-            if (mayBeInferredUI(result)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Returns true the first time it is called for {@code valueTree}. A conditional or switch
      * expression can have several result expressions that are inferred to be UI-affecting, and each
      * of them would recheck it; the first recheck already sees the expression as UI-affecting.
@@ -523,15 +501,16 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
     }
 
     /**
-     * Rechecks the argument {@code child} of {@code invocation}, if its type may be inferred to be
-     * UI-affecting, against the corresponding parameter of {@code invokedMethod}. Does nothing if
-     * {@code child} is not an argument of {@code invocation}, such as its receiver.
+     * Rechecks the argument {@code child} of {@code invocation} against the corresponding parameter
+     * of {@code invokedMethod}. Does nothing if {@code child} is not in {@code args}, as for the
+     * enclosing instance of an object creation. (In Java 8, javac adds the enclosing instance of an
+     * anonymous class to the arguments.)
      *
      * @param invocation a method or constructor invocation
      * @param args the arguments of {@code invocation}
      * @param invokedMethod the type of the invoked method or constructor, as returned by {@code
      *     methodFromUse} or {@code constructorFromUse}
-     * @param child the child of {@code invocation} that contains a UI-affecting class or lambda
+     * @param child a child of {@code invocation} whose value can be a UI-affecting class or lambda
      */
     private void recheckArguments(
             ExpressionTree invocation,
@@ -552,7 +531,7 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
         for (int i = 0; i < args.size(); ++i) {
             @SuppressWarnings("interning:not.interned") // comparing AST nodes
             boolean isChild = args.get(i) == child;
-            if (isChild && mayBeInferredUI(args.get(i)) && firstRecheck(args.get(i))) {
+            if (isChild && firstRecheck(args.get(i))) {
                 commonAssignmentCheck(
                         paramTypes.get(i),
                         atypeFactory.getAnnotatedType(args.get(i)),
@@ -574,9 +553,15 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
      * returned as the body of an expression lambda; it may be the UI-affecting class or lambda
      * itself, parenthesized, or a result expression of a conditional or switch expression.
      *
+     * <p>The traversal continues only through trees whose value can be that of {@code child}. So
+     * {@code child} is the assigned, returned, or passed expression, or the enclosing instance of
+     * an object creation, but not, for example, an array index on the left-hand side of an
+     * assignment.
+     *
      * @param path the path to traverse up from a UI-affecting class or lambda, starting at its
      *     parent
-     * @param child the child of the leaf of {@code path} through which the path was reached
+     * @param child the child of the leaf of {@code path} through which the path was reached, whose
+     *     value can be the UI-affecting class or lambda
      */
     private void scanUp(TreePath path, Tree child) {
         Tree tree = path.getLeaf();
@@ -620,65 +605,58 @@ public class GuiEffectVisitor extends BaseTypeVisitor<GuiEffectTypeFactory> {
                         child);
                 break;
             case LAMBDA_EXPRESSION:
+                // The body of an expression lambda is returned, as by a return statement, unless
+                // the function type returns void.
                 LambdaExpressionTree lambdaTree = (LambdaExpressionTree) tree;
-                @SuppressWarnings("interning:not.interned") // comparing AST nodes
-                boolean isBody = lambdaTree.getBody() == child;
-                if (isBody
-                        && lambdaTree.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION
-                        && mayBeInferredUI((ExpressionTree) lambdaTree.getBody())) {
-                    // The body of an expression lambda is returned, as by a return statement,
-                    // unless the function type returns void.
-                    ExpressionTree body = (ExpressionTree) lambdaTree.getBody();
-                    AnnotatedTypeMirror ret =
-                            atypeFactory.getFunctionTypeFromTree(lambdaTree).getReturnType();
-                    if (ret.getKind() != TypeKind.VOID && firstRecheck(body)) {
-                        commonAssignmentCheck(
-                                ret,
-                                atypeFactory.getAnnotatedType(body),
-                                body,
-                                "return.type.incompatible");
-                    }
-                    break;
+                ExpressionTree body = (ExpressionTree) lambdaTree.getBody();
+                AnnotatedTypeMirror lambdaRet =
+                        atypeFactory.getFunctionTypeFromTree(lambdaTree).getReturnType();
+                if (lambdaRet.getKind() != TypeKind.VOID && firstRecheck(body)) {
+                    commonAssignmentCheck(
+                            lambdaRet,
+                            atypeFactory.getAnnotatedType(body),
+                            body,
+                            "return.type.incompatible");
                 }
-                scanUp(path.getParentPath(), tree);
                 break;
             case RETURN:
                 ReturnTree returnTree = (ReturnTree) tree;
-                if (returnTree.getExpression() != null
-                        && mayBeInferredUI(returnTree.getExpression())) {
-                    Tree enclosing = TreePathUtil.enclosingMethodOrLambda(path);
-                    AnnotatedTypeMirror ret = null;
-                    if (enclosing instanceof MethodTree) {
-                        MethodTree enclosingMethod = (MethodTree) enclosing;
-                        boolean valid = validateTypeOf(enclosing);
-                        if (valid) {
-                            ret = atypeFactory.getMethodReturnType(enclosingMethod, returnTree);
-                        }
-                    } else {
-                        ret =
-                                atypeFactory
-                                        .getFunctionTypeFromTree((LambdaExpressionTree) enclosing)
-                                        .getReturnType();
+                Tree enclosing = TreePathUtil.enclosingMethodOrLambda(path);
+                AnnotatedTypeMirror ret = null;
+                if (enclosing instanceof MethodTree) {
+                    MethodTree enclosingMethod = (MethodTree) enclosing;
+                    boolean valid = validateTypeOf(enclosing);
+                    if (valid) {
+                        ret = atypeFactory.getMethodReturnType(enclosingMethod, returnTree);
                     }
+                } else {
+                    ret =
+                            atypeFactory
+                                    .getFunctionTypeFromTree((LambdaExpressionTree) enclosing)
+                                    .getReturnType();
+                }
 
-                    if (ret != null && firstRecheck(returnTree.getExpression())) {
-                        commonAssignmentCheck(
-                                ret,
-                                atypeFactory.getAnnotatedType(returnTree.getExpression()),
-                                returnTree.getExpression(),
-                                "return.type.incompatible");
-                    }
+                if (ret != null && firstRecheck(returnTree.getExpression())) {
+                    commonAssignmentCheck(
+                            ret,
+                            atypeFactory.getAnnotatedType(returnTree.getExpression()),
+                            returnTree.getExpression(),
+                            "return.type.incompatible");
                 }
                 break;
-            case METHOD:
-                // Stop scanning at method boundaries, since the expression can't escape the method
-                // without either being assigned to a field or returned.
-                return;
-            case CLASS:
-                // An initializer block of a class: nothing is assigned, passed, or returned.
-                return;
-            default:
+            case PARENTHESIZED:
+            case CONDITIONAL_EXPRESSION:
+                // The value of a condition is a boolean, so `child` is a result expression.
                 scanUp(path.getParentPath(), tree);
+                break;
+            default:
+                // The value of `child` is the value of an enclosing switch expression, or it is
+                // not assigned, passed, or returned.
+                TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(child, path);
+                if (switchPath != null) {
+                    scanUp(switchPath.getParentPath(), switchPath.getLeaf());
+                }
+                break;
         }
     }
 
