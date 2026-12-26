@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -287,11 +288,16 @@ public class MustCallTransfer extends CFTransfer {
      *
      * @param node an expression node
      * @return a variable tree for the node, or null if an appropriate containing element cannot be
-     *     located
+     *     located or if the type of the node is the null type
      */
     protected @Nullable VariableTree createTemporaryVar(Node node) {
         ExpressionTree tree = (ExpressionTree) node.getTree();
         TypeMirror treeType = TreeUtils.typeOf(tree);
+        if (treeType.getKind() == TypeKind.NULL) {
+            // A variable cannot be declared with the null type, as for the operand of `s + null`.
+            // The value null has no must-call obligations.
+            return null;
+        }
         Element enclosingElement;
         TreePath path = atypeFactory.getPath(tree);
         if (path == null) {
