@@ -58,4 +58,38 @@ public class EisopIssue3096 {
         // :: error: (type.argument.type.incompatible)
         Object c = (Outer<Box<@Nullable String>>.SimpleInner) o;
     }
+
+    interface Interface<T> {}
+
+    static class NullableBox<T extends @Nullable Object> {}
+
+    // The type of the anonymous class does not write the type arguments of the enclosing type.
+    void anonymousClass(
+            Sub<NullableBox<@Nullable String>> sub,
+            Sub<@Nullable String> direct,
+            Outer<NullableBox<@Nullable String>> outer) {
+        Object o1 = sub.new SimpleInner() {};
+        Object o2 = sub.new Inner<String>() {};
+        Object o3 = direct.new SimpleInner() {};
+        Object o4 = outer.new SimpleInner() {};
+        // :: error: (type.argument.type.incompatible)
+        Object o5 = outer.new Inner<Box<@Nullable String>>() {};
+        // :: error: (type.argument.type.incompatible)
+        Object o6 = outer.new Inner<Box<@Nullable String>>();
+    }
+
+    // The type arguments of the superclass are written.
+    void anonymousClassTypeArgument() {
+        // :: error: (type.argument.type.incompatible)
+        Object o1 = new Sub<Outer<Box<@Nullable String>>.SimpleInner>() {};
+        // :: error: (type.argument.type.incompatible)
+        Object o2 = new Interface<Outer<Box<@Nullable String>>.SimpleInner>() {};
+    }
+
+    class Written extends Outer<Box<String>> {
+        // :: error: (type.argument.type.incompatible)
+        Object o1 = new Outer<Box<@Nullable String>>.SimpleInner() {};
+        // :: error: (type.argument.type.incompatible)
+        Object o2 = new Outer<Box<@Nullable String>>.SimpleInner();
+    }
 }

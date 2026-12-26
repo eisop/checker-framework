@@ -15,6 +15,7 @@ import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.TypeParameterTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WildcardTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.compilermsgs.qual.CompilerMessageKey;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -730,10 +731,11 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
      * same argument in the non-enclosing position {@code Outer<@NonNull String>} is rejected.
      *
      * <p>This method walks the enclosing-type/qualifier chain outward and runs {@link
-     * #visitParameterizedType} on each enclosing type that is written with explicit type arguments
-     * (a {@link ParameterizedTypeTree}). Enclosing types written without type arguments (raw types,
-     * or an inner type named by a simple identifier with the enclosing arguments left implicit)
-     * have no argument tree to check and are skipped, matching the direct-position behavior.
+     * #visitParameterizedType} and {@link #scanTypeArguments} on each enclosing type that is
+     * written with explicit type arguments (a {@link ParameterizedTypeTree}). Enclosing types
+     * written without type arguments (raw types, or an inner type named by a simple identifier with
+     * the enclosing arguments left implicit) have no argument tree to check and are skipped,
+     * matching the direct-position behavior.
      *
      * <p>For most tree shapes, each enclosing type checked is read off {@code type}'s own
      * enclosing-type chain ({@link AnnotatedDeclaredType#getEnclosingType()}), matching the
@@ -763,6 +765,19 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
     private void validateEnclosingTypeArgs(AnnotatedDeclaredType type, Tree tree) {
         if (type.getEnclosingType() == null) {
             return;
+        }
+
+        // For `outer.new Inner() {}`, javac creates the superclass tree `Outer<...>.Inner` of the
+        // anonymous class from the Java type of `outer`, without annotations. The enclosing types
+        // that are written in `new Outer<...>.Inner() {}` are validated with the NewClassTree.
+        TreePath path = visitor.getCurrentPath();
+        if (path.getLeaf() instanceof ClassTree
+                && path.getParentPath().getLeaf() instanceof NewClassTree) {
+            @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+            boolean isSuperclass = ((ClassTree) path.getLeaf()).getExtendsClause() == tree;
+            if (isSuperclass) {
+                return;
+            }
         }
 
         // An unqualified `new Outer<...>.Inner()` has no enclosing expression to supply a receiver
