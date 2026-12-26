@@ -720,6 +720,10 @@ public class LockAnnotatedTypeFactory
         if (selfType == null || selfType.getEnclosingType() == null) {
             return selfType;
         }
+        // The self type is changed below, and it can be a shared, frozen type from a cache.
+        if (selfType.isFrozen()) {
+            selfType = selfType.deepCopy();
+        }
         // Find the innermost local or anonymous class that the classes between it and `tree` are
         // member classes of. `type` is the type of `this` in the class that is looked for next.
         AnnotatedDeclaredType type = selfType;
@@ -746,7 +750,8 @@ public class LockAnnotatedTypeFactory
                 if (enclosingInstance != null
                         && !AnnotationUtils.containsSame(
                                 enclosingInstance.getAnnotations(), NEWOBJECT)) {
-                    type.setEnclosingType(enclosingInstance);
+                    // Copy a frozen type, so that no part of the result is frozen.
+                    type.setEnclosingType(enclosingInstance.deepCopy());
                 }
             }
             break;
