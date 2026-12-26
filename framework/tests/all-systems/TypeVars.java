@@ -3,8 +3,9 @@ public class TypeVars {
     class Test1<T> {
         void m() {
             // The cast is unsafe in a type system in which the qualifier of new Object() is not
-            // below the lower bound of T, such as the Units Checker.
-            @SuppressWarnings({"unchecked", "assignment.type.incompatible"})
+            // below the lower bound of T, such as the Units Checker, or in which a downcast to T
+            // is unsafe, such as the KeyFor Checker.
+            @SuppressWarnings({"unchecked", "assignment.type.incompatible", "cast.unsafe"})
             T x = (T) new Object();
 
             Object o = x;

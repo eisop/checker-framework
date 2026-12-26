@@ -15,6 +15,7 @@ public class Issue1315 {
         T test1(@Nullable Object p) {
             // The cast is typed @Nullable T, which is not a subtype of T.
             // :: error: (return.type.incompatible)
+            // :: warning: (cast.unsafe)
             return (T) p;
         }
 

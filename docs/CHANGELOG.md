@@ -751,6 +751,18 @@ only with a different qualifier, as `void poke(ListC<@NonNull X> this)` in
 `class ListC<X> extends Base<@NonNull X>`, gets `override.receiver.invalid`: a call through `Base`
 constrains only `@NonNull X`, not `X`.
 
+The Key For Checker, which runs as part of the Nullness Checker, does not compare a type argument
+with the lower bound of its type parameter when that lower bound is `@UnknownKeyFor`, the default.
+A captured wildcard of a JDK type, as when a `List<?>` is passed to `<U> void process(List<U> l)`,
+and an explicit `@KeyFor` type argument of a type parameter without `@KeyForBottom`, as in
+`MySet<@KeyFor("m") String>` for `class MySet<T>`, are no longer reported as
+`type.argument.type.incompatible`, and a method can override a generic JDK method, such as
+`<T> T[] toArray(T[] a)`, without `override.typaram.invalid`. A lower bound that is written as
+`@KeyFor` is still checked, and type argument inference still uses the lower bound. So that a
+generic class cannot convert any value to a `@KeyFor` type argument, a use that is written as
+`@UnknownKeyFor T` of a type variable whose lower bound is `@UnknownKeyFor` is the type argument
+itself for a client, and a downcast `(T) o` to such a type variable is reported as `cast.unsafe`.
+
 For a map whose key type is non-null, such as `HashMap<String, Integer>`, the Nullness Checker
 treats the result of `get` as non-null for a `@KeyFor` argument only if the argument is non-null.
 A null can have a `@KeyFor` type without being a key, so `hm.get(dq.poll())` for a
@@ -1197,6 +1209,7 @@ given range for such a type.
 
 ### Closed issues
 
+eisop#1972
 eisop#2292
 eisop#2310
 eisop#2318
@@ -1249,9 +1262,11 @@ eisop#2772
 eisop#2775
 eisop#2776
 eisop#2780
+eisop#2787
 eisop#2789
 eisop#2790
 eisop#2791
+eisop#2800
 eisop#2801
 eisop#2804
 eisop#2805

@@ -102,7 +102,8 @@ public class FormalParameter extends JavaExpression {
         // The cast type has the qualifiers of the operand, which T need not accept.
         "interning:return.type.incompatible",
         "rlccalledmethods:return.type.incompatible",
-        "signature:return.type.incompatible"
+        "signature:return.type.incompatible",
+        "keyfor:cast.unsafe" // the class of the operand is clazz, so the operand is a T
     })
     @Override
     public <T extends JavaExpression> @Nullable T containedOfClass(Class<T> clazz) {

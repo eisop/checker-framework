@@ -98,68 +98,47 @@ Lower bounds are defaulted to \code{@UnknownKeyFor}.
 However, in \<java.*> packages, the default for lower bounds is
 \<@KeyForBottom>.
 
-It is challenging to choose a default for lower bounds of type variables
-and wildcards.
+Because the lower bound of a type variable is \code{@UnknownKeyFor},
+\code{null} can be assigned to a variable whose type is the type variable,
+as in \code{class MyClass<T> \{ @Nullable T var = null; \}}.
 
-Here is a comparison of two choices for lower bounds:
+The Map Key Checker does not compare a lower bound that is
+\<@UnknownKeyFor> with a type argument; it checks only the upper bound.
+For example, given \code{class MySet<T> \{\}}, the type
+\code{MySet<@KeyFor("m") String>} is valid, and so is a captured wildcard
+of a \<java.*> type, such as the type argument for \<U> when a
+\code{List<?>} is passed to \code{<U> void process(List<U> l)}.
+Likewise, a method whose type parameter has the default lower bound can
+override a generic method of a \<java.*> type, such as
+\code{<T> T[] toArray(T[] a)}.
+A lower bound that is written as \<@KeyFor>, as in
+\code{class C<@KeyFor("m") T>}, is still checked.
 
-%BEGIN LATEX
-\medskip
-%END LATEX
+This lets a generic class or method store \code{null} into a collection
+whose element type has a \<@KeyFor> qualifier.  The Nullness Checker
+prevents that unless the element type is \<@Nullable>.
 
-\noindent
-\begin{tabular}{ll}
-\<@KeyForBottom> default                   & \<@UnknownKeyFor> default (current choice) \\
-\hline
-\code{class MyClass1<@UnknownKeyFor T> \{}  & \code{class MyClass1<T> \{} \\
-\code{~~T var = null; // OK}               & \code{~~T var = null; // OK} \\
-\hline
-\code{class MyClass2<T> \{}   & \\
-\code{~~@UnknownKeyFor T var = null; // OK} & \\
-\hline
-\code{class MyClass3<T> \{}    &  \\
-\code{~~T var = null; // ERROR}             &  \\
-\hline
-& \code{class MySet1<T> implements Set<T> \{ \}} \\
-& \code{MySet1<@KeyFor("m") String> s1; // ERROR} \\
-\hline
-\code{class Set<E> \{ \}} &
-                \code{class Set<@KeyForBottom E> \{ \}} \\
-\code{class MySet2<T> implements Set<T> \{ \}} &
-                \code{class MySet2<@KeyForBottom T> implements Set<T> \{ \}} \\
-\code{MySet2<@KeyFor("m") String> s2; // OK}
-%HEVEA~~~
- &
-                \code{MySet2<@KeyFor("m") String> s2; // OK} \\
-
-% List<@KeyFor("m")> // ERROR unless List's type argument has lower bound of @KeyForBottom.
-\end{tabular}
-
-%BEGIN LATEX
-\medskip
-%END LATEX
+So that a generic class or method cannot convert any other value to a
+\<@KeyFor> type argument, the Map Key Checker treats two constructs
+specially:
+\begin{itemize}
+\item
+  A use that is written as \<@UnknownKeyFor> of a type variable whose
+  lower bound is \<@UnknownKeyFor>, as in
+  \code{T weaken(@UnknownKeyFor T t) \{ return t; \}}, is the type argument
+  itself for a client.  For \code{Weaken<@KeyFor("m") String> w}, the call
+  \code{w.weaken("x")} is an error.
+\item
+  A downcast to a type variable whose lower bound is \<@UnknownKeyFor>,
+  as in \code{(T) o} for an \<Object o>, is reported as \<cast.unsafe>.
+\end{itemize}
 
 
-If lower bounds are defaulted to \code{@KeyForBottom} (which is not
-currently the case), then whenever \<null> is assigned to a variable whose
-type is a type variable, programmers must write an \<@UnknownKeyFor>
-annotation on either the type variable declaration or on variable
-declarations, as shown in \<MyClass1> and
-\<MyClass2>.
-A disadvantage of this default is that the Map Key checker may issue
-warnings in code that has nothing to do with map keys, and in which no map
-key annotations are used.
+\subsectionAndLabel{Inferring @KeyFor type arguments}{map-key-lowerbound-explicit}
 
-If lower bounds are defaulted to \code{@UnknownKeyFor} (which is currently
-the case), then whenever a client might use a \<@KeyFor> type argument,
-programmers must write a \<@KeyForBottom> annotation on the type parameter,
-as in \<MySet2> (and \<Set>).
-
-
-\subsectionAndLabel{Diagnosing the need for explicit @KeyFor on lower bounds}{map-key-lowerbound-explicit}
-
-Under the current defaulting (lower bounds default to
-\code{@UnknownKeyFor}), suppose you write this code:
+Type argument inference, for a method invocation or a diamond
+\code{new C<>()}, does use the lower bound of a type parameter.
+Suppose you write this code:
 
 \begin{Verbatim}
 public class Graph<N> {
@@ -167,7 +146,7 @@ public class Graph<N> {
 }
 
 class Client {
-  @Nullable Graph<@KeyFor("g.nodes") String> g;
+  Graph<@KeyFor("g.nodes") String> g = new Graph<>();
 }
 \end{Verbatim}
 
@@ -175,20 +154,18 @@ class Client {
 The Nullness Checker issues this error message:
 
 \begin{Verbatim}
-Graph.java:14: error: [type.argument.type.incompatible] incompatible type argument for type parameter N of Graph.
-  @Nullable Graph<@KeyFor("g.nodes") String> g;
-                  ^
-  found   : @KeyFor("this.g.nodes") String
-  required: N [ extends Object super NullType ]
+Client.java:6: error: [type.arguments.not.inferred] Could not infer type arguments for Graph constructor
+  Graph<@KeyFor("g.nodes") String> g = new Graph<>();
+                                       ^
+  unsatisfiable constraint: @org.checkerframework.checker.nullness.qual.UnknownKeyFor
+    <: @org.checkerframework.checker.nullness.qual.KeyFor({"this.g.nodes"})
 \end{Verbatim}
 
 \noindent
-The upper and lower bounds of \<N> are both \<@UnknownKeyFor>, which the
-message does not print by default; with \<-AprintAllQualifiers>, the
-required type is \<N [ extends @UnknownKeyFor Object super @UnknownKeyFor
-NullType ]>.  You can
-make the code type-check by writing a lower bound, which is written before
-the type variable name (Section~\ref{generics-instantiation}):
+You can make the code type-check by writing the type argument,
+as in \code{new Graph<@KeyFor("g.nodes") String>()}, or by writing a lower
+bound on the type parameter, which is written before the type variable name
+(Section~\ref{generics-instantiation}):
 
 \begin{Verbatim}
 public class Graph<@KeyForBottom N> {
