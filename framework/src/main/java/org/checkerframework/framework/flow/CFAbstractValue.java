@@ -305,6 +305,16 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
             } else {
                 mostSpecifTypeMirror = thisType;
             }
+            if (mostSpecifTypeMirror.getKind() == TypeKind.INTERSECTION) {
+                // One value is that of a type variable B, and the other one has the type
+                // `B & Named`. The result is a value of B, too, whose annotations can be missing,
+                // unlike those of an intersection type.
+                if (thisType.getKind() == TypeKind.TYPEVAR) {
+                    mostSpecifTypeMirror = thisType;
+                } else if (otherType.getKind() == TypeKind.TYPEVAR) {
+                    mostSpecifTypeMirror = otherType;
+                }
+            }
         }
 
         MostSpecificVisitor ms = new MostSpecificVisitor(backup);
@@ -499,6 +509,25 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
      * @return the least upper bound of two abstract values
      */
     public final V leastUpperBound(@Nullable V other, TypeMirror typeMirror) {
+        if (other != null
+                && (typeMirror.getKind() == TypeKind.INTERSECTION
+                        || TypesUtils.isCapturedTypeVariable(typeMirror))) {
+            // For example, for a conditional expression whose type is `B & Named`, or a captured
+            // type variable with that upper bound. If each operand
+            // is a value of the type variable B or null, the result is a value of B, too, whose
+            // annotations can be missing, unlike those of an intersection type.
+            TypeMirror otherType = other.getUnderlyingType();
+            if (underlyingType.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(underlyingType)
+                    && (otherType.getKind() == TypeKind.NULL
+                            || analysis.getTypes().isSameType(underlyingType, otherType))) {
+                typeMirror = underlyingType;
+            } else if (otherType.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(otherType)
+                    && underlyingType.getKind() == TypeKind.NULL) {
+                typeMirror = otherType;
+            }
+        }
         return upperBound(other, typeMirror, false);
     }
 

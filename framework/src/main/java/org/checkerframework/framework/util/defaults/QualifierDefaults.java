@@ -1963,7 +1963,15 @@ public class QualifierDefaults {
          */
         protected void addAnnotation(AnnotatedTypeMirror type, AnnotationMirror qual) {
             // Add the default annotation, but only if no other annotation is present.
-            if (type.getKind() != TypeKind.EXECUTABLE) {
+            if (type.getKind() == TypeKind.INTERSECTION
+                    && location != TypeUseLocation.LOCAL_VARIABLE) {
+                // A type variable among the bounds does not get the default annotation, as any
+                // other use of a type variable that is not the type of a local variable.
+                if (!type.hasAnnotationInHierarchy(qual)) {
+                    ((AnnotatedIntersectionType) type)
+                            .restrictBounds(Collections.singletonList(qual));
+                }
+            } else if (type.getKind() != TypeKind.EXECUTABLE) {
                 type.addMissingAnnotation(qual);
             }
         }

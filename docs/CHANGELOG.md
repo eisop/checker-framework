@@ -1077,6 +1077,9 @@ the type parameter has a bound that `B` is not a subtype of. For
 the value of `b.get()` is nullable. Previously, it had the bottom qualifier, so
 `b.get().toString()` was accepted.
 
+The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
+the annotation was lost if the type was inferred for a `var` variable.
+
 The type arguments written in a record pattern get their qualifiers from the matched value, as those
 that javac infers do: javac does not permit annotations in the type of a record pattern, so they
 cannot be written.  This includes the bounds of wildcards.  For a value of type
@@ -1403,6 +1406,7 @@ eisop#3138
 eisop#3144
 eisop#3161
 eisop#3167
+eisop#3173
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

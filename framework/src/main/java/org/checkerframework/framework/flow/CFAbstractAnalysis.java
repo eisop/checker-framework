@@ -215,11 +215,11 @@ public abstract class CFAbstractAnalysis<
 
     /**
      * If {@code type} is an intersection type such as {@code B & Named}, or a captured type
-     * variable with such an upper bound, where {@code B} is a type variable without a primary
-     * annotation, returns {@code B}. A value of {@code type} is a value of {@code B}, whose
-     * qualifiers depend on the type argument for {@code B}. The primary annotation of the
-     * intersection type, which is only an upper bound of them, would lose that. The result has it
-     * only if it is the bottom qualifier, because then it is a subtype of any type argument.
+     * variable with such an upper bound, where {@code B} is a type variable, returns {@code B}. A
+     * value of {@code type} is a value of {@code B}, whose qualifiers depend on the type argument
+     * for {@code B}. The primary annotation of the intersection type, which is only an upper bound
+     * of them, would lose that. The result has it only if it is the bottom qualifier, because then
+     * it is a subtype of any type argument.
      *
      * @param type a type
      * @return the type variable that is a bound of {@code type}, or null if there is none

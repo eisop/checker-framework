@@ -17,6 +17,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -108,6 +109,21 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
         TypeMirror otherTM = otherAsLub.getUnderlyingType();
 
         lub = otherAsLub.deepCopy();
+
+        if (otherAsLub.getKind() == TypeKind.INTERSECTION) {
+            // A type variable among the bounds is not simply annotated with the lub, see below.
+            AnnotatedIntersectionType lubIntersection = (AnnotatedIntersectionType) lub;
+            List<AnnotatedTypeMirror> bounds = new ArrayList<>();
+            for (AnnotatedTypeMirror bound : lubIntersection.getBounds()) {
+                bounds.add(
+                        bound.getKind() == TypeKind.TYPEVAR
+                                ? lubWithNull(nullType, bound, bound.deepCopy())
+                                : bound);
+            }
+            lubIntersection.setBounds(bounds);
+            lubIntersection.restrictBounds(lubOfPrimaryAnnotations(nullType, otherAsLub));
+            return lub;
+        }
 
         if (otherAsLub.getKind() != TypeKind.TYPEVAR && otherAsLub.getKind() != TypeKind.WILDCARD) {
             for (AnnotationMirror nullAnno : nullType.getAnnotations()) {
@@ -513,9 +529,10 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
-     * Sets the primary annotations of {@code lub}, the lub of two type variables or wildcards, in
-     * each hierarchy in which neither type is below the other: the lub of their effective upper
-     * bounds.
+     * Sets the primary annotations of {@code lub}, the lub of two type variables or wildcards. In
+     * each hierarchy in which one type is below the other, that is the primary annotation of the
+     * other type, as {@code @Nullable} for {@code T} and {@code @Nullable T}; if neither is, it is
+     * the lub of their effective upper bounds.
      *
      * @param type1 a type variable or wildcard
      * @param type2 a type variable or wildcard
@@ -551,11 +568,20 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
                 continue;
             }
 
-            if (!qualHierarchy.isSubtypeShallow(upper2, typeMirror2, lower1, typeMirror1)
-                    && !qualHierarchy.isSubtypeShallow(upper1, typeMirror1, lower2, typeMirror2)) {
-                lub.replaceAnnotation(
+            AnnotationMirror lubAnno;
+            if (qualHierarchy.isSubtypeShallow(upper2, typeMirror2, lower1, typeMirror1)) {
+                // type2 is below type1.
+                lubAnno = type1.getAnnotationInHierarchy(top);
+            } else if (qualHierarchy.isSubtypeShallow(upper1, typeMirror1, lower2, typeMirror2)) {
+                // type1 is below type2.
+                lubAnno = type2.getAnnotationInHierarchy(top);
+            } else {
+                lubAnno =
                         qualHierarchy.leastUpperBoundShallow(
-                                upper1, typeMirror1, upper2, typeMirror2));
+                                upper1, typeMirror1, upper2, typeMirror2);
+            }
+            if (lubAnno != null) {
+                lub.replaceAnnotation(lubAnno);
             }
         }
     }

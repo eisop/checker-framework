@@ -34,6 +34,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
 import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
@@ -1354,6 +1355,12 @@ public class DependentTypesHelper {
                 for (AnnotationMirror anno : new AnnotationMirrorSet(primary)) {
                     AnnotationMirror newAnno = func.apply(anno);
                     if (newAnno != null) {
+                        if (type.getKind() == TypeKind.INTERSECTION) {
+                            // Do not add an annotation to a type variable among the bounds.
+                            ((AnnotatedIntersectionType) type)
+                                    .restrictBounds(Collections.singletonList(newAnno));
+                            continue;
+                        }
                         // This code must remove and then add, rather than call `replace`, because
                         // a type may have multiple annotations with the same class, but different
                         // elements.  (This is a bug; see

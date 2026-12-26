@@ -1,7 +1,9 @@
-// The capture of `? extends B` has the upper bound `B & Named`, whose qualifier is that of B's
-// upper
-// bound. A value of that type is still a value of B.
+// @below-java10-jdk-skip-test
 
+// The upper bound of the capture of `? extends B` is `B & Named`. It has the qualifier of the upper
+// bound of B, and its values are values of B.
+
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.tainting.qual.Tainted;
 import org.checkerframework.checker.tainting.qual.Untainted;
 
@@ -52,5 +54,33 @@ class EisopIssue3161 {
     static <B> B explicit(Box<? extends B> b) {
         // :: error: (return.type.incompatible)
         return taint(b.get());
+    }
+
+    static <B> B conditional(Box<? extends B> b, boolean c) {
+        var v = c ? b.get() : null;
+        return v;
+    }
+
+    interface Sink<T> {
+        void accept(T t);
+    }
+
+    static <T extends Named> T make(Sink<? super T> s) {
+        throw new Error();
+    }
+
+    static <T extends Named> T makeFrom(Sink<? super T> s, T t) {
+        throw new Error();
+    }
+
+    // The inferred type argument is `B & Named`.
+    static <B> B inferred(Sink<B> s) {
+        s.accept(make(s));
+        return make(s);
+    }
+
+    // The annotation of another checker on the bound of the type variable does not matter.
+    static <B extends @Nullable Object> B inferredWithNull(Sink<B> s) {
+        return makeFrom(s, null);
     }
 }

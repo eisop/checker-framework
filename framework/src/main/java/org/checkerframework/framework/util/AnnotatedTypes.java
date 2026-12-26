@@ -1926,6 +1926,10 @@ public class AnnotatedTypes {
         AnnotatedTypeMirror glb;
         if (subtype.getKind() == TypeKind.TYPEVAR || subtype.getKind() == TypeKind.WILDCARD) {
             glb = subtype.shallowCopy(false);
+        } else if (subtype.getKind() == TypeKind.INTERSECTION) {
+            // Clearing the annotations would clear those of the bounds of a type variable among the
+            // bounds, too. They are replaced below.
+            glb = subtype.deepCopy();
         } else {
             glb = subtype.deepCopy();
             glb.clearAnnotations();
@@ -1937,7 +1941,8 @@ public class AnnotatedTypes {
             AnnotationMirror subAnno = subtype.getAnnotationInHierarchy(top);
             AnnotationMirror superAnno = supertype.getAnnotationInHierarchy(top);
             if (subAnno != null && superAnno != null) {
-                glb.addAnnotation(
+                addGlbAnnotation(
+                        glb,
                         qualHierarchy.greatestLowerBoundShallow(
                                 subAnno, subTM, superAnno, superTM));
             } else if (subAnno == null && superAnno == null) {
@@ -1973,13 +1978,29 @@ public class AnnotatedTypes {
                 if (ubAnno == null) {
                     ubAnno = top;
                 }
-                glb.addAnnotation(
+                addGlbAnnotation(
+                        glb,
                         qualHierarchy.greatestLowerBoundShallow(subAnno, subTM, ubAnno, superTM));
             } else {
                 throw new BugInCF("GLB: subtype: %s, supertype: %s", subtype, supertype);
             }
         }
         return glb;
+    }
+
+    /**
+     * Adds {@code anno} to {@code glb}. For an intersection type, restricts the bounds to it, which
+     * does not add a primary annotation to a type variable among them.
+     *
+     * @param glb the greatest lower bound that is being computed; is side-effected by this method
+     * @param anno the greatest lower bound of the annotations in one hierarchy
+     */
+    private static void addGlbAnnotation(AnnotatedTypeMirror glb, AnnotationMirror anno) {
+        if (glb.getKind() == TypeKind.INTERSECTION) {
+            ((AnnotatedIntersectionType) glb).restrictBounds(Collections.singletonList(anno));
+        } else {
+            glb.addAnnotation(anno);
+        }
     }
 
     /**

@@ -167,7 +167,7 @@ class EisopIssue3161 {
     }
 
     static <B extends @Nullable Object> void explicitGreatestLowerBound(Sink<B> s) {
-        // :: error: (argument.type.incompatible) :: error: (type.arguments.not.inferred)
+        // :: error: (argument.type.incompatible)
         s.accept(nullFor(s));
     }
 
