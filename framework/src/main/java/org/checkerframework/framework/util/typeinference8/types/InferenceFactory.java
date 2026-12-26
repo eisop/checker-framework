@@ -4,7 +4,6 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
-import com.sun.source.tree.MemberReferenceTree.ReferenceMode;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
@@ -1035,9 +1034,9 @@ public class InferenceFactory {
         final MemberReferenceKind memRefKind = MemberReferenceKind.getMemberReferenceKind(memRef);
         AnnotatedTypeMirror enclosingType;
 
-        if (memRef.getMode() == ReferenceMode.NEW
-                || memRefKind == MemberReferenceKind.UNBOUND
-                || memRefKind == MemberReferenceKind.STATIC) {
+        if (memRefKind.hasExpressionQualifier()) {
+            enclosingType = typeFactory.getAnnotatedType(preColonTree);
+        } else {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
             if (TreeUtils.isDiamondMemberReference(memRef)
@@ -1047,14 +1046,10 @@ public class InferenceFactory {
                 TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
                 enclosingType = typeFactory.getAnnotatedType(typeEle);
             }
-        } else { // memRefKind == MemberReferenceKind.BOUND
-            // The tree before :: is an expression.
-            enclosingType = typeFactory.getAnnotatedType(preColonTree);
         }
 
         // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
-        ExecutableElement compileTimeDeclaration =
-                (ExecutableElement) TreeUtils.elementFromTree(memRef);
+        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memRef);
 
         // For an unbound method reference, the first parameter of the function type is a subtype
         // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard

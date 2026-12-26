@@ -2348,6 +2348,23 @@ public final class TreeUtils {
         }
 
         /**
+         * Returns true if the tree before {@code ::} is an expression, including {@code this} and
+         * {@code super}, rather than a type. This holds for {@link #BOUND} and {@link #SUPER}, and
+         * for no other kind.
+         *
+         * <p>This is not the negation of {@link #isUnbound()}: the tree before {@code ::} is also a
+         * type for a static method and for a constructor. A reference to the constructor of an
+         * inner class ({@link #IMPLICIT_INNER}) captures an enclosing instance, but no expression
+         * denotes that instance.
+         *
+         * @return true if the tree before {@code ::} is an expression
+         */
+        @Pure
+        public boolean hasExpressionQualifier() {
+            return this == BOUND || this == SUPER;
+        }
+
+        /**
          * Returns the kind of member reference {@code tree} is.
          *
          * @param tree a member reference tree
