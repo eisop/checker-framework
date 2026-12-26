@@ -148,4 +148,25 @@ public class RecordPatternTypeArguments {
             l.add(u);
         }
     }
+
+    // The type variable of the written lower bound is a subtype of that of the matched value.
+    static <T extends @Nullable Object, U extends T> void otherTypeVariableLowerBound(
+            ListBox<T> type, ListBox<? super T> wildcard, U u) {
+        if (type instanceof ListBox<? super U>(var x, var l)) {
+            // :: error: (dereference.of.nullable)
+            x.toString();
+            l.add(u);
+        }
+        if (wildcard instanceof ListBox<? super U>(var x, var l)) {
+            l.add(u);
+        }
+    }
+
+    static <T extends @Nullable Object, U extends @Nullable T> void nullableTypeVariableLowerBound(
+            ListBox<T> b, U u) {
+        if (b instanceof ListBox<? super U>(var x, var l)) {
+            // :: error: (argument.type.incompatible)
+            l.add(u);
+        }
+    }
 }

@@ -106,4 +106,13 @@ public class RecordPatternTypeArguments {
             untainted(x.get(0));
         }
     }
+
+    record ListBox<T>(T value, List<T> list) {}
+
+    // The type variable of the written lower bound is a subtype of that of the matched value.
+    static <T, U extends T> void typeVariableLowerBound(ListBox<T> b, U u) {
+        if (b instanceof ListBox<? super U>(var x, var l)) {
+            l.add(u);
+        }
+    }
 }

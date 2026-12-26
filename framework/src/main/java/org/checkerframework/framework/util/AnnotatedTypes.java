@@ -1281,9 +1281,10 @@ public class AnnotatedTypes {
      * says something about the same bound of the result. In particular, the qualifiers of a lower
      * bound do not hold for a value that is read.
      *
-     * <p>If the lower bounds are parameterized types of different classes, as for {@code
-     * List<@Nullable String>} and {@code ? super ArrayList<String>}, only the primary qualifiers of
-     * the lower bound are transferred, and its type arguments keep their defaulted qualifiers.
+     * <p>If the lower bounds are different declared or array types, as for {@code List<@Nullable
+     * String>} and {@code ? super ArrayList<String>}, only the primary qualifiers of the lower
+     * bound are transferred, and its type arguments or array components keep their defaulted
+     * qualifiers.
      *
      * @param atypeFactory the type factory
      * @param javacArg a wildcard with a lower bound, with defaulted qualifiers
@@ -1320,8 +1321,10 @@ public class AnnotatedTypes {
             result.setSuperBound(lower.deepCopy());
         } else if (lower.getKind() == TypeKind.DECLARED || lower.getKind() == TypeKind.ARRAY) {
             superBound.replaceAnnotations(lower.getAnnotations());
-        } else {
-            // There is no lower bound, or it is a type variable, whose lower bound is not known.
+        } else if (lower.getKind() == TypeKind.NULL
+                || !atypeFactory.getTypeHierarchy().isSubtype(superBound, lower)) {
+            // For a type variable T and `? super U`, where `U extends T`, the defaulted qualifiers
+            // of U are correct unless they are not within T, as for `U extends @Nullable T`.
             superBound.replaceAnnotations(
                     atypeFactory.getQualifierHierarchy().getBottomAnnotations());
         }
