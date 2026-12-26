@@ -32,10 +32,22 @@ public class Subsequence {
     /** First index of the subsequence in the backing sequence. */
     public final String from;
 
-    /** Last index of the subsequence in the backing sequence. */
-    public final String to;
+    /**
+     * Index in the backing sequence immediately past the end of the subsequence. Null if {@link
+     * #getSubsequenceFromReceiver} cannot express it at the field access; never null for a result
+     * of {@link #getSubsequenceFromTree}.
+     */
+    public final @Nullable String to;
 
-    private Subsequence(String array, String from, String to) {
+    /**
+     * Creates a Subsequence.
+     *
+     * @param array the subsequence
+     * @param from first index of the subsequence in the backing sequence
+     * @param to index in the backing sequence immediately past the end of the subsequence, or null
+     *     if it cannot be expressed
+     */
+    private Subsequence(String array, String from, @Nullable String to) {
         this.array = array;
         this.from = from;
         this.to = to;
@@ -114,12 +126,13 @@ public class Subsequence {
     /**
      * Returns a Subsequence representing the {@link HasSubsequence} annotation on the declaration
      * of the field that {@code expr} accesses, viewpoint-adapted to that access. Returns null if
-     * there is no such annotation or if it cannot be expressed at {@code expr}.
+     * there is no such annotation or if its array or first index cannot be expressed at {@code
+     * expr}. If only its end cannot be expressed, {@link #to} is null.
      *
      * @param expr an expression
      * @param factory an AnnotatedTypeFactory
      * @return a new Subsequence from the declaration of the field that {@code expr} accesses, or
-     *     null if there is none or it cannot be expressed at {@code expr}
+     *     null if there is none or its array or first index cannot be expressed at {@code expr}
      */
     public static @Nullable Subsequence getSubsequenceFromReceiver(
             JavaExpression expr, BaseAnnotatedTypeFactoryForIndexChecker factory) {
@@ -144,8 +157,8 @@ public class Subsequence {
                 standardizeAndViewpointAdapt(
                         factory.hasSubsequenceToValue(hasSub), fa, factory.getChecker());
 
-        if (array == null || from == null || to == null) {
-            // The subsequence cannot be expressed at the field access, so nothing is known.
+        if (array == null || from == null) {
+            // Without them, nothing is known about the array.
             return null;
         }
         return new Subsequence(array, from, to);
