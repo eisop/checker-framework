@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.dependenttypes;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -34,6 +35,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayTyp
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
+import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -45,6 +47,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
@@ -571,10 +574,11 @@ public class DependentTypesHelper {
 
     /**
      * Standardize the Java expressions in annotations in a variable declaration. Converts the
-     * parameter syntax, e.g "#1", to the parameter name.
+     * parameter syntax, e.g "#1", to the parameter name. For an unqualified use of an instance
+     * field, also viewpoint-adapts them to the implicit receiver.
      *
      * @param type the type of the variable declaration; is side-effected by this method
-     * @param declarationTree the variable declaration
+     * @param declarationTree the variable declaration, or an identifier that is a use of a field
      * @param variableElt the element of the variable declaration
      */
     public void atVariableDeclaration(
@@ -693,6 +697,30 @@ public class DependentTypesHelper {
                             TreeUtils.toStringTruncated(declarationTree, 65),
                             variableElt,
                             stringToJavaExprField);
+                }
+                if (declarationTree instanceof IdentifierTree
+                        && !ElementUtils.isStatic(variableElt)
+                        && !TreeUtils.isExplicitThisDereference((IdentifierTree) declarationTree)
+                        && !InternalUtils.isSuperName(variableElt.getSimpleName())) {
+                    // A use of the field. Its receiver is the `this` of a class that can hide or
+                    // overload the member that the expression names.
+                    IdentifierTree useSite = (IdentifierTree) declarationTree;
+                    JavaExpression receiver =
+                            ((FieldAccess)
+                                            JavaExpression.fromTree(
+                                                    useSite,
+                                                    TreeUtils.typeOf(
+                                                            TreePathUtil.enclosingClass(
+                                                                    pathToVariableDecl))))
+                                    .getReceiver();
+                    StringToJavaExpression atDeclaration = stringToJavaExprField;
+                    stringToJavaExprField =
+                            writableAt(
+                                    stringExpr ->
+                                            atDeclaration
+                                                    .toJavaExpression(stringExpr)
+                                                    .atFieldAccess(receiver, variableElt),
+                                    useSite);
                 }
                 convertAnnotatedTypeMirror(stringToJavaExprField, type);
                 break;
@@ -1406,7 +1434,7 @@ public class DependentTypesHelper {
      * @param am an annotation
      * @return true if {@code am} is an expression annotation
      */
-    private boolean isExpressionAnno(AnnotationMirror am) {
+    public boolean isExpressionAnno(AnnotationMirror am) {
         if (!hasDependentAnnotations()) {
             return false;
         }
@@ -1616,7 +1644,13 @@ public class DependentTypesHelper {
      * none. An annotation that comes from type variable substitution is reported where it was
      * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
      *
-     * @param methodType the type of the invoked method
+     * <p>A primary annotation of a parameter type is not reported if the corresponding argument has
+     * the bottom qualifier in the hierarchy of the annotation, as {@code null} does in most
+     * hierarchies: such an argument satisfies every requirement. An annotation on a component of a
+     * parameter type, such as a type argument or an array component type, is reported whatever the
+     * argument is.
+     *
+     * @param methodType the type of the invoked method; not modified
      * @param tree a method invocation
      */
     public void checkMethodInvocationForInexpressibleExpressions(
@@ -1628,19 +1662,37 @@ public class DependentTypesHelper {
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
         }
+        if (inexpressibleErrors(methodType).isEmpty()) {
+            return;
+        }
+        // An argument with the bottom qualifier satisfies every requirement.
+        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+        methodType = methodType.deepCopy();
+        List<AnnotatedTypeMirror> parameterTypes = methodType.getParameterTypes();
+        List<? extends ExpressionTree> arguments = tree.getArguments();
+        for (int i = 0; i < Math.min(parameterTypes.size(), arguments.size()); i++) {
+            ExpressionTree argument = arguments.get(i);
+            replaceAnnotationsWithTop(
+                    parameterTypes.get(i),
+                    am ->
+                            hasInexpressibleElement(am)
+                                    && atypeFactory
+                                            .getAnnotatedType(argument)
+                                            .hasEffectiveAnnotation(
+                                                    qualHierarchy.getBottomAnnotation(am)));
+        }
         reportInexpressibleExpressions(methodType, tree);
     }
 
     /**
      * Reports an error at {@code tree} for each dependent type annotation in the type of the field
-     * access {@code tree}, whose receiver is {@code super}, with an expression that cannot be
-     * expressed at {@code tree}. The caller checks that {@link #hasDependentAnnotations()}. Each of
-     * its annotations, except the primary annotation if the field is only read, can be a
-     * requirement that no type is known to satisfy.
+     * access {@code tree} with an expression that cannot be expressed at {@code tree}. The caller
+     * checks that {@link #hasDependentAnnotations()}. Each of its annotations, except the primary
+     * annotation if the field is only read, can be a requirement that no type is known to satisfy.
      *
-     * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
-     * the field and those that replace a type variable in it, so this method reports nothing only
-     * if the declared type of the field has neither.
+     * <p>{@link #atFieldAccess} and {@link #atVariableDeclaration} viewpoint-adapt both the
+     * annotations written on the declaration of the field and those that replace a type variable in
+     * it, so this method reports nothing only if the declared type of the field has neither.
      *
      * @param typeSupplier supplies the type of {@code tree}; it is called only if there can be
      *     something to report
@@ -1650,12 +1702,24 @@ public class DependentTypesHelper {
      */
     public void checkFieldAccessForInexpressibleExpressions(
             Supplier<? extends AnnotatedTypeMirror> typeSupplier,
-            MemberSelectTree tree,
+            ExpressionTree tree,
             boolean isAssigned) {
-        AnnotatedTypeMirror declaredType =
-                atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
-        if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {
-            return;
+        Element field = TreeUtils.elementFromUse(tree);
+        AnnotatedTypeMirror declaredType = atypeFactory.getFrozenAnnotatedType(field);
+        if (!hasDependentType(declaredType)) {
+            // Only a type argument can contribute an annotation. In the class that declares the
+            // field, an unqualified access does not replace the type variables.
+            if (tree instanceof IdentifierTree
+                    && field.getEnclosingElement()
+                            .equals(
+                                    TreeUtils.elementFromDeclaration(
+                                            TreePathUtil.enclosingClass(
+                                                    atypeFactory.getPath(tree))))) {
+                return;
+            }
+            if (!typeVariableFinder.visit(declaredType)) {
+                return;
+            }
         }
         // Computing the type of the field access can create the first such error.
         AnnotatedTypeMirror type = typeSupplier.get();
@@ -1677,13 +1741,24 @@ public class DependentTypesHelper {
      * @param tree the tree at which to report
      */
     private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
+        reportErrors(tree, inexpressibleErrors(type));
+    }
+
+    /**
+     * Returns the errors for the dependent type annotations in {@code type} with an expression that
+     * cannot be expressed here, without duplicates.
+     *
+     * @param type a type
+     * @return the errors for expressions in {@code type} that cannot be expressed here
+     */
+    private List<DependentTypesError> inexpressibleErrors(AnnotatedTypeMirror type) {
         List<DependentTypesError> inexpressible = new ArrayList<>();
         for (DependentTypesError error : expressionErrorCollector.visit(type)) {
             if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {
                 inexpressible.add(error);
             }
         }
-        reportErrors(tree, inexpressible);
+        return inexpressible;
     }
 
     /**
