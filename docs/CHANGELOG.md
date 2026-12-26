@@ -992,9 +992,15 @@ field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker pre
 A dependent type annotation of an inherited field is only used for an unqualified access of the
 field if the member that it names is not hidden or overloaded in the subclass, as for a qualified
 access such as `this.key`.  For a field `key` of type `@KeyFor("this.map") String`, the Nullness
-Checker accepted `map.get(key).toString()` in a subclass that declares another field `map`.  An
-assignment to such a field, and any use of a field with such an annotation on a type argument, is
-an `expression.unparsable.type.invalid` error; the Nullness Checker accepted `this.key = other.key`.
+Checker accepted `map.get(key).toString()` in a subclass that declares another field `map`.
+
+An assignment to a field whose dependent type annotation cannot be expressed at the access is now an
+`expression.unparsable.type.invalid` error, as for `this.key = other.key` in such a subclass.  So is
+any use of the field if the annotation is on a type argument or an array component type.  This also
+holds for an access of a field of an inner class, such as `i.keys` for a field `keys` of type
+`List<@KeyFor("Outer.this.map") String>`, because the enclosing instance of `i` cannot be named.
+The same already held for a call of a method with such a return type.  Previously, the Nullness
+Checker accepted `j.keys.addAll(i.keys)`, which can add the keys of another map.
 
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new

@@ -574,10 +574,11 @@ public class DependentTypesHelper {
 
     /**
      * Standardize the Java expressions in annotations in a variable declaration. Converts the
-     * parameter syntax, e.g "#1", to the parameter name.
+     * parameter syntax, e.g "#1", to the parameter name. For an unqualified use of an instance
+     * field, also viewpoint-adapts them to the implicit receiver.
      *
      * @param type the type of the variable declaration; is side-effected by this method
-     * @param declarationTree the variable declaration
+     * @param declarationTree the variable declaration, or an identifier that is a use of a field
      * @param variableElt the element of the variable declaration
      */
     public void atVariableDeclaration(
@@ -1703,10 +1704,22 @@ public class DependentTypesHelper {
             Supplier<? extends AnnotatedTypeMirror> typeSupplier,
             ExpressionTree tree,
             boolean isAssigned) {
-        AnnotatedTypeMirror declaredType =
-                atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
-        if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {
-            return;
+        Element field = TreeUtils.elementFromUse(tree);
+        AnnotatedTypeMirror declaredType = atypeFactory.getFrozenAnnotatedType(field);
+        if (!hasDependentType(declaredType)) {
+            // Only a type argument can contribute an annotation. In the class that declares the
+            // field, an unqualified access does not replace the type variables.
+            if (tree instanceof IdentifierTree
+                    && field.getEnclosingElement()
+                            .equals(
+                                    TreeUtils.elementFromDeclaration(
+                                            TreePathUtil.enclosingClass(
+                                                    atypeFactory.getPath(tree))))) {
+                return;
+            }
+            if (!typeVariableFinder.visit(declaredType)) {
+                return;
+            }
         }
         // Computing the type of the field access can create the first such error.
         AnnotatedTypeMirror type = typeSupplier.get();
