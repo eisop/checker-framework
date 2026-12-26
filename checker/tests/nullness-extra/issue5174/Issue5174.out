@@ -16,7 +16,7 @@ Before: InitializationStore#3(
 
 0:
 Before: InitializationStore#4(
-  Issue5174Super<S>.sf > CFAV{@Initialized, String}
+  Issue5174Super.sf > CFAV{@Initialized, String}
   initialized fields = [sf])
 ~~~~~~~~~
 <exit>
@@ -27,7 +27,7 @@ Before: InitializationStore#4(
 Before: InitializationStore#8(
   in > CFAV{, S}
   this > CFAV{@Initialized, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   this.f > CFAV{, S}
   initialized fields = [f, sf])
 ~~~~~~~~~
@@ -37,7 +37,7 @@ Before: InitializationStore#8(
 Before: InitializationStore#8(
   in > CFAV{, S}
   this > CFAV{@Initialized, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   this.f > CFAV{, S}
   initialized fields = [f, sf])
 ~~~~~~~~~
@@ -48,7 +48,7 @@ return in   [ Return ]
 Before: InitializationStore#9(
   in > CFAV{, S}
   this > CFAV{@Initialized, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   this.f > CFAV{, S}
   initialized fields = [f, sf])
 ~~~~~~~~~
@@ -64,7 +64,7 @@ Before: InitializationStore#9(
 Before: InitializationStore#13(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   initialized fields = [sf])
 ~~~~~~~~~
 <entry>
@@ -73,7 +73,7 @@ Before: InitializationStore#13(
 Before: InitializationStore#13(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   initialized fields = [sf])
 ~~~~~~~~~
 (this)   [ ImplicitThis ]    > CFAV{@UnderInitialization, Issue5174Super}
@@ -83,7 +83,7 @@ Before: InitializationStore#13(
 Before: InitializationStore#14(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   initialized fields = [sf])
 ~~~~~~~~~
 (this).<init>()   [ MethodInvocation ]    > CFAV{@UnderInitialization, Object}
@@ -92,7 +92,7 @@ Before: InitializationStore#14(
 Before: InitializationStore#15(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   this.<init>() > CFAV{@UnderInitialization, Object}
   initialized fields = [sf])
 ~~~~~~~~~
@@ -107,7 +107,7 @@ expression statement this.f = f   [ ExpressionStatement ]
 Before: InitializationStore#16(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   initialized fields = [sf])
 ~~~~~~~~~
 <exceptional-exit>
@@ -116,7 +116,7 @@ Before: InitializationStore#16(
 Before: InitializationStore#19(
   f > CFAV{, S}
   this > CFAV{@UnderInitialization, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@Initialized, Object}
+  Issue5174Super.sf > CFAV{@Initialized, Object}
   this.f > CFAV{, S}
   initialized fields = [f, sf])
 ~~~~~~~~~
@@ -141,7 +141,7 @@ Before: NullnessNoInitStore#26(
 
 0:
 Before: NullnessNoInitStore#27(
-  Issue5174Super<S>.sf > CFAV{@NonNull, String}
+  Issue5174Super.sf > CFAV{@NonNull, String}
   isPolyNullNull = false)
 ~~~~~~~~~
 <exit>
@@ -152,7 +152,7 @@ Before: NullnessNoInitStore#27(
 Before: NullnessNoInitStore#31(
   in > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   this.f > CFAV{, S}
   isPolyNullNull = false)
 ~~~~~~~~~
@@ -162,7 +162,7 @@ Before: NullnessNoInitStore#31(
 Before: NullnessNoInitStore#31(
   in > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   this.f > CFAV{, S}
   isPolyNullNull = false)
 ~~~~~~~~~
@@ -173,7 +173,7 @@ return in   [ Return ]
 Before: NullnessNoInitStore#32(
   in > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   this.f > CFAV{, S}
   isPolyNullNull = false)
 ~~~~~~~~~
@@ -189,7 +189,7 @@ Before: NullnessNoInitStore#32(
 Before: NullnessNoInitStore#36(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   isPolyNullNull = false)
 ~~~~~~~~~
 <entry>
@@ -198,7 +198,7 @@ Before: NullnessNoInitStore#36(
 Before: NullnessNoInitStore#36(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   isPolyNullNull = false)
 ~~~~~~~~~
 (this)   [ ImplicitThis ]    > CFAV{@NonNull, Issue5174Super}
@@ -208,7 +208,7 @@ Before: NullnessNoInitStore#36(
 Before: NullnessNoInitStore#37(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   isPolyNullNull = false)
 ~~~~~~~~~
 (this).<init>()   [ MethodInvocation ]    > CFAV{@NonNull, Object}
@@ -217,7 +217,7 @@ Before: NullnessNoInitStore#37(
 Before: NullnessNoInitStore#38(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   this.<init>() > CFAV{@NonNull, Object}
   isPolyNullNull = false)
 ~~~~~~~~~
@@ -232,7 +232,7 @@ expression statement this.f = f   [ ExpressionStatement ]
 Before: NullnessNoInitStore#39(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   isPolyNullNull = false)
 ~~~~~~~~~
 <exceptional-exit>
@@ -241,7 +241,7 @@ Before: NullnessNoInitStore#39(
 Before: NullnessNoInitStore#42(
   f > CFAV{, S}
   this > CFAV{@NonNull, Issue5174Super}
-  Issue5174Super<S>.sf > CFAV{@NonNull, Object}
+  Issue5174Super.sf > CFAV{@NonNull, Object}
   this.f > CFAV{, S}
   isPolyNullNull = false)
 ~~~~~~~~~

@@ -113,9 +113,10 @@ public class Subsequence {
 
     /**
      * Returns a Subsequence representing the {@link HasSubsequence} annotation on the declaration
-     * of {@code rec} or null if there is not such annotation.
+     * of the field that {@code expr} accesses, viewpoint-adapted to that access. Returns null if
+     * there is no such annotation or if it cannot be expressed at {@code expr}.
      *
-     * @param expr some tree
+     * @param expr an expression
      * @param factory an AnnotatedTypeFactory
      * @return a new Subsequence from the declaration of the field that {@code expr} accesses, or
      *     null if there is none or it cannot be expressed at {@code expr}

@@ -1,6 +1,5 @@
 package org.checkerframework.framework.type;
 
-import org.checkerframework.checker.interning.qual.FindDistinct;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
@@ -56,6 +55,21 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         this.atypeFactory = atypeFactory;
         this.types = atypeFactory.types;
         this.qualHierarchy = atypeFactory.getQualifierHierarchy();
+    }
+
+    /**
+     * Returns the AsSuperVisitor of {@code atypeFactory}, creating it on the first call.
+     *
+     * @param atypeFactory the type factory
+     * @return the AsSuperVisitor of {@code atypeFactory}
+     */
+    public static AsSuperVisitor of(AnnotatedTypeFactory atypeFactory) {
+        AsSuperVisitor result = atypeFactory.asSuperVisitor;
+        if (result == null) {
+            result = new AsSuperVisitor(atypeFactory);
+            atypeFactory.asSuperVisitor = result;
+        }
+        return result;
     }
 
     /**
@@ -886,16 +900,6 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         atypeFactory.addDefaultAnnotations(superType);
 
         return copyPrimaryAnnos(type, superType);
-    }
-
-    /**
-     * Returns true if the atypeFactory for this is the given value.
-     *
-     * @param atypeFactory a factory to compare to that of this
-     * @return true if the atypeFactory for this is the given value
-     */
-    public boolean sameAnnotatedTypeFactory(@FindDistinct AnnotatedTypeFactory atypeFactory) {
-        return this.atypeFactory == atypeFactory;
     }
     // </editor-fold>
 }

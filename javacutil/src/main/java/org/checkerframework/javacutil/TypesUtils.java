@@ -1544,8 +1544,9 @@ public final class TypesUtils {
      * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
      * if it has no type parameters itself. An enclosing type that is a type variable is raw if its
      * upper bound, or the class bound of an intersection upper bound, or a superclass of that bound
-     * up to the class that declares the member type, is raw. A type variable is not raw itself, so
-     * this returns false if {@code type} is a type variable.
+     * up to the class that declares the member type, is raw or a member type of a raw type, whose
+     * superclass is erased, too. A type variable is not raw itself, so this returns false if {@code
+     * type} is a type variable.
      *
      * @param type the type to check
      * @return true if {@code type} or one of its enclosing types is raw
@@ -1574,7 +1575,8 @@ public final class TypesUtils {
                 // `SubRaw` in `class SubRaw extends Outer`, so climb to that class.
                 while (type.getKind() == TypeKind.DECLARED
                         && !((DeclaredType) type).asElement().equals(declaringClass)) {
-                    if (isRaw(type)) {
+                    // The supertypes of a member of a raw type are erased, too.
+                    if (isRawOrMemberOfRaw(type)) {
                         return true;
                     }
                     type = ((TypeElement) ((DeclaredType) type).asElement()).getSuperclass();

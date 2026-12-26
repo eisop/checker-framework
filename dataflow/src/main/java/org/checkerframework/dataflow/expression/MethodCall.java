@@ -285,7 +285,7 @@ public class MethodCall extends JavaExpression {
     public String toString() {
         StringBuilder preParen = new StringBuilder();
         if (receiver instanceof ClassName) {
-            preParen.append(receiver.getType());
+            preParen.append(((ClassName) receiver).getTypeString());
         } else {
             preParen.append(receiver);
         }
