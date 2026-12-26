@@ -965,7 +965,16 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
     @Override
     public Boolean visitNull_Intersection(
             AnnotatedNullType subtype, AnnotatedIntersectionType supertype, Void p) {
-        return isPrimarySubtype(subtype, supertype);
+        if (!isPrimarySubtype(subtype, supertype)) {
+            return false;
+        }
+        // The primary annotation is only an upper bound for a type variable without one.
+        for (AnnotatedTypeMirror bound : supertype.getBounds()) {
+            if (bound.getKind() == TypeKind.TYPEVAR && !isSubtype(subtype, bound, currentTop)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

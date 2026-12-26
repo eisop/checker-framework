@@ -1,7 +1,8 @@
-// The capture of `? extends B` has the upper bound `B & Named`, whose qualifier is that of the
+// The capture of `? extends B` has the upper bound `B & Named`, whose qualifier is that of B's
 // upper
-// bound of B. A value of that type is still a value of B.
+// bound. A value of that type is still a value of B.
 
+import org.checkerframework.checker.tainting.qual.Tainted;
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 class EisopIssue3161 {
@@ -41,5 +42,15 @@ class EisopIssue3161 {
     static <B> B local(Box<? extends B> b) {
         B local = b.get();
         return local;
+    }
+
+    static <T> @Tainted T taint(T t) {
+        return t;
+    }
+
+    // The annotation on the return type is not lost.
+    static <B> B explicit(Box<? extends B> b) {
+        // :: error: (return.type.incompatible)
+        return taint(b.get());
     }
 }

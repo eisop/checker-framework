@@ -396,11 +396,12 @@ public class MustCallConsistencyAnalyzer {
             // of a returns-receiver method on something with a MustCall type; for example,
             // see tests/socket/ZookeeperReport6.java. We should instead use a poly type if we can.
             TypeElement typeElt = TypesUtils.getTypeElement(reference.getType());
-            if (typeElt == null) {
+            if (typeElt == null || reference.getType().getKind() == TypeKind.INTERSECTION) {
                 // typeElt is null if reference.getType() was not a class, interface, annotation
                 // type, or enum -- that is, was not an annotatable type.
-                // That happens rarely, such as when it is a wildcard type. In these cases, fall
-                // back on a safe default: top.
+                // That happens rarely, such as when it is a wildcard type. An intersection type
+                // has no class of its own, either. In these cases, fall back on a safe default:
+                // top.
                 return mcAtf.TOP;
             }
             if (typeElt.asType().getKind() == TypeKind.VOID) {

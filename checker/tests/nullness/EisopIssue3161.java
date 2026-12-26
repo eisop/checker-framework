@@ -136,4 +136,44 @@ class EisopIssue3161 {
             NonNullBox<? extends B> b) {
         return b.get();
     }
+
+    // An annotation that is written on a use of a type parameter is not lost.
+
+    interface Sink<T extends @Nullable Object> {
+        void accept(T t);
+    }
+
+    static <T extends @Nullable Object> @Nullable T makeNull(T t) {
+        return null;
+    }
+
+    static <T extends @Nullable Named> @Nullable T nullFor(Sink<? super T> s) {
+        return null;
+    }
+
+    static <T extends @Nullable Named> void feed(Sink<? super T> s, T t) {
+        s.accept(t);
+    }
+
+    static <B extends @Nullable Object> B explicit(Box<? extends B> b) {
+        // :: error: (return.type.incompatible)
+        return makeNull(b.get());
+    }
+
+    static <B extends @Nullable Object> B explicitLocal(Box<? extends B> b) {
+        B local = makeNull(b.get());
+        // :: error: (return.type.incompatible)
+        return local;
+    }
+
+    static <B extends @Nullable Object> void explicitGreatestLowerBound(Sink<B> s) {
+        // :: error: (argument.type.incompatible) :: error: (type.arguments.not.inferred)
+        s.accept(nullFor(s));
+    }
+
+    // null is not a value of `B & Named`.
+    static <B extends @Nullable Object> void nullArgument(Sink<B> s) {
+        // :: error: (argument.type.incompatible)
+        feed(s, null);
+    }
 }

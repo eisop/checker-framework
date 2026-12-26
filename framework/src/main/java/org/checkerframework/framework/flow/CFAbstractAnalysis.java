@@ -218,9 +218,8 @@ public abstract class CFAbstractAnalysis<
      * variable with such an upper bound, where {@code B} is a type variable without a primary
      * annotation, returns {@code B}. A value of {@code type} is a value of {@code B}, whose
      * qualifiers depend on the type argument for {@code B}. The primary annotation of the
-     * intersection type, which is only an upper bound of them, would lose that. In a hierarchy in
-     * which the other bounds are more restrictive than the declared bound of {@code B}, the result
-     * has the primary annotation of the intersection type.
+     * intersection type, which is only an upper bound of them, would lose that. The result has it
+     * only if it is the bottom qualifier, because then it is a subtype of any type argument.
      *
      * @param type a type
      * @return the type variable that is a bound of {@code type}, or null if there is none
@@ -238,14 +237,9 @@ public abstract class CFAbstractAnalysis<
                     || TypesUtils.isCapturedTypeVariable(bound.getUnderlyingType())) {
                 continue;
             }
-            AnnotatedTypeMirror declared =
-                    atypeFactory.getFrozenAnnotatedType(
-                            ((AnnotatedTypeVariable) bound).getUnderlyingType().asElement());
             AnnotatedTypeMirror result = bound.deepCopy();
             for (AnnotationMirror anno : type.getAnnotations()) {
-                AnnotationMirror declaredAnno = declared.getEffectiveAnnotationInHierarchy(anno);
-                if (declaredAnno == null
-                        || !qualHierarchy.isSubtypeQualifiersOnly(declaredAnno, anno)) {
+                if (!result.hasAnnotationInHierarchy(anno) && qualHierarchy.isBottom(anno)) {
                     result.replaceAnnotation(anno);
                 }
             }

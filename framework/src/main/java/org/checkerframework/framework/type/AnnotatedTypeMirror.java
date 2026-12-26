@@ -2935,22 +2935,6 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
             }
         }
 
-        /**
-         * {@inheritDoc}
-         *
-         * <p>Also, copies {@code annotation} to all the bounds, unless it is already the annotation
-         * of this type. Then the bounds are within it, and a type variable among them must not get
-         * a primary annotation, see {@link #restrictBounds}.
-         */
-        @Override
-        public void replaceAnnotation(AnnotationMirror annotation) {
-            AnnotationMirror current = getAnnotationInHierarchy(annotation);
-            if (current != null && AnnotationUtils.areSame(current, annotation)) {
-                return;
-            }
-            super.replaceAnnotation(annotation);
-        }
-
         @Override
         public boolean removeAnnotation(AnnotationMirror a) {
             boolean ret = super.removeAnnotation(a);
@@ -3064,19 +3048,20 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          *
          * <p>This returns the same types as {@link #directSupertypes()}.
          *
-         * <p>The returned bounds are homogenized: {@link #summarizeBounds()} summarized the bounds'
-         * qualifiers into one qualifier per hierarchy and wrote that summary onto every bound (see
-         * {@link #addAnnotation}), so a bound's own qualifier is not recoverable from this method,
-         * only from the summary. This is not just a precision optimization: {@link
-         * DefaultTypeHierarchy}'s intersection subtyping methods (for example {@code
-         * visitIntersection_Type}) read only this method, never this intersection's own primary
-         * annotation directly, so a hierarchy left un-homogenized on a bound would not be seen by
-         * ordinary subtype checks at all. Homogenizing can also be strictly more precise than
-         * keeping each bound's own qualifier: a hierarchy that only one bound constrains is
-         * propagated to the others rather than defaulted away. For example, in {@code @Odd Number &
-         * Cloneable} the {@code @Odd} summary is written onto the {@code Cloneable} bound, so a
-         * value of the intersection is {@code @Odd} when viewed as {@code Cloneable}; per-bound
-         * qualifiers would instead default that view to top.
+         * <p>The returned bounds are homogenized, except for a type variable without a primary
+         * annotation, see {@link #restrictBounds}: {@link #summarizeBounds()} summarized the
+         * bounds' qualifiers into one qualifier per hierarchy and wrote that summary onto the
+         * bounds, so a bound's own qualifier is not recoverable from this method, only from the
+         * summary. This is not just a precision optimization: {@link DefaultTypeHierarchy}'s
+         * intersection subtyping methods (for example {@code visitIntersection_Type}) read only
+         * this method, never this intersection's own primary annotation directly, so a hierarchy
+         * left un-homogenized on a bound would not be seen by ordinary subtype checks at all.
+         * Homogenizing can also be strictly more precise than keeping each bound's own qualifier: a
+         * hierarchy that only one bound constrains is propagated to the others rather than
+         * defaulted away. For example, in {@code @Odd Number & Cloneable} the {@code @Odd} summary
+         * is written onto the {@code Cloneable} bound, so a value of the intersection is
+         * {@code @Odd} when viewed as {@code Cloneable}; per-bound qualifiers would instead default
+         * that view to top.
          *
          * @return the bounds of this, which are also the direct super types of this
          */
@@ -3100,7 +3085,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          * whatever {@link
          * AnnotatedTypeFactory#combineIntersectionBoundAnnotationsInHierarchy(AnnotationMirror,
          * AnnotationMirror, QualifierHierarchy)} returns. Adding the result as this intersection's
-         * own primary annotation homogenizes it onto every bound (see {@link #addAnnotation}); a
+         * own primary annotation homogenizes it onto the bounds (see {@link #restrictBounds}); a
          * bound whose own annotation differs from the summary does not keep it, so {@code
          * BaseTypeVisitor.checkExplicitAnnotationsOnIntersectionBounds} warns when that annotation
          * was explicit. See {@code framework/tests/lubglb/IntersectionBoundOrderA.java}.
