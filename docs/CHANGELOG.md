@@ -973,7 +973,8 @@ enclosing instance is `o`.
 `Outer.this` in a dependent type annotation on a field of an inner class that extends its outer
 class denotes the enclosing instance of the receiver of a field access, not the receiver. For a
 field `key` of type `@KeyFor("Outer.this.map") String`, the Nullness Checker previously accepted
-`i.map.get(i.key).toString()`, which can throw a `NullPointerException`.
+`i.map.get(i.key).toString()`, which can throw a `NullPointerException`. The same holds for
+`@HasSubsequence`, for which the Index Checker accepted an index for the wrong array.
 
 A constructor contract about the new object, such as `@EnsuresNonNull("this.f")`, is no longer
 applied to `this` or to the enclosing instance at an invocation such as `new C()` or `i.new
@@ -1062,6 +1063,8 @@ invocation that contains that error by the top qualifier.  New methods
 `checkFieldAccessForInexpressibleExpressions`, which `BaseTypeVisitor` calls for each method
 invocation and for each field access through `super`, report every other annotation that contains
 that error.  `ErrorAnnoReplacer` no longer replaces such an annotation.
+
+`JavaExpression.atFieldAccess` takes the accessed field as an additional argument.
 
 Removed the fields `AnnotatedTypeMirror.EQUALITY_COMPARER` and `AnnotatedTypeMirror.HASHCODE_VISITOR`,
 and the method `AsSuperVisitor#sameAnnotatedTypeFactory`.  Each type factory has its own visitors now.
@@ -1315,6 +1318,7 @@ eisop#3098
 eisop#3099
 eisop#3100
 eisop#3102
+eisop#3114
 eisop#3119
 eisop#3126
 
