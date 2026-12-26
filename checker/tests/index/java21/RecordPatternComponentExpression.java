@@ -33,4 +33,17 @@ public class RecordPatternComponentExpression {
             @LTLengthOf(value = "a", offset = "offset") int l = i;
         }
     }
+
+    record Generic<T>(int[] array, T value) {}
+
+    final int[] array = new int[10];
+
+    // The annotation is on the type argument, so it does not refer to the component `array`.
+    void typeArgument(Generic<@IndexFor("this.array") Integer> g) {
+        if (g instanceof Generic(var a, var i)) {
+            this.array[i] = 0;
+            // :: error: (array.access.unsafe.high)
+            a[i] = 0;
+        }
+    }
 }

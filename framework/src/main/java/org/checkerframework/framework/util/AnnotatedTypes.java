@@ -64,7 +64,6 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
@@ -914,13 +913,7 @@ public class AnnotatedTypes {
         if (index >= components.size()) {
             return null;
         }
-        Name componentName = components.get(index).getSimpleName();
-        for (ExecutableElement method : ElementFilter.methodsIn(recordElt.getEnclosedElements())) {
-            if (method.getParameters().isEmpty() && method.getSimpleName() == componentName) {
-                return method;
-            }
-        }
-        return null;
+        return ElementUtils.getRecordAccessor(recordElt, components.get(index).getSimpleName());
     }
 
     /**
