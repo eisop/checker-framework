@@ -1073,9 +1073,11 @@ A qualifier that is not permitted on a local variable and is written on a patter
 
 The type arguments written in a record pattern get their qualifiers from the matched value, as those
 that javac infers do: javac does not permit annotations in the type of a record pattern, so they
-cannot be written.  For a value of type `Box<@Nullable String>`, the variable `s` in
-`case Box<String>(String s)` is `@Nullable`.  Previously, the type arguments had the default
-qualifiers, which missed errors and gave false errors.
+cannot be written.  This includes the bounds of wildcards.  For a value of type
+`Box<@Nullable String>`, the variable `s` in `case Box<String>(String s)` is `@Nullable`.
+Previously, the type arguments had the default qualifiers, which missed errors and gave false
+errors.  They still have them where the checker cannot determine the qualifiers from the type of the
+matched value.
 
 ### Implementation details
 

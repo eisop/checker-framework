@@ -950,9 +950,10 @@ public class AnnotatedTypes {
      * deconstructs. If the pattern does not write the type arguments of a generic record, they are
      * taken from the type of the value that the pattern is matched against, from which javac infers
      * them (JLS 18.5.5). If the pattern writes them, only their qualifiers are taken from that
-     * type: javac does not permit annotations in the type of a record pattern, so the written type
-     * arguments say nothing about qualifiers. The type of the value may be a subtype of the record
-     * or, as described at {@link #recordTypeFromSupertype}, a supertype.
+     * type, as far as {@link #qualifiedTypeArgument} can determine them; otherwise, they are the
+     * default qualifiers. The written type arguments say nothing about qualifiers, because javac
+     * does not permit annotations in the type of a record pattern. The type of the value may be a
+     * subtype of the record or, as described at {@link #recordTypeFromSupertype}, a supertype.
      *
      * @param atypeFactory the type factory
      * @param recordPatternPath the path to a record pattern
@@ -1145,6 +1146,8 @@ public class AnnotatedTypes {
      *       constraints. Otherwise, as for a type variable {@code U} in {@code ? extends U}, the
      *       upper bounds must be equal. Capture conversion of the result applies the bound of the
      *       type parameter.
+     *   <li>If {@code javacArg} is a wildcard with a lower bound, see {@link
+     *       #qualifiedLowerBoundedWildcard}.
      * </ul>
      *
      * In any other case, as for a wildcard {@code ? extends CharSequence} and a type parameter with
@@ -1201,7 +1204,8 @@ public class AnnotatedTypes {
         }
         AnnotatedTypeMirror javacBound = wildcardUpperBound(javacArg);
         if (javacBound == null) {
-            return null;
+            return qualifiedLowerBoundedWildcard(
+                    atypeFactory, (AnnotatedWildcardType) javacArg, constraints);
         }
         TypeMirror javacBoundTM = javacBound.getUnderlyingType();
         List<AnnotatedTypeMirror> bounds = new ArrayList<>(constraints.size());
@@ -1264,6 +1268,63 @@ public class AnnotatedTypes {
             }
         }
         result.setExtendsBound(resultBound);
+        return result;
+    }
+
+    /**
+     * Implements {@link #qualifiedTypeArgument} for a wildcard with a lower bound.
+     *
+     * <p>The constraints must all be equal. If the constraint is a type, it is the type argument of
+     * the record, so its qualifiers hold for both bounds: for {@code @Untainted String} and {@code
+     * ? super String}, a value that is read is {@code @Untainted}, and only an {@code @Untainted}
+     * value can be written. If the constraint is a wildcard or the capture of one, each bound only
+     * says something about the same bound of the result. In particular, the qualifiers of a lower
+     * bound do not hold for a value that is read.
+     *
+     * <p>If the lower bounds are parameterized types of different classes, as for {@code
+     * List<@Nullable String>} and {@code ? super ArrayList<String>}, only the primary qualifiers of
+     * the lower bound are transferred, and its type arguments keep their defaulted qualifiers.
+     *
+     * @param atypeFactory the type factory
+     * @param javacArg a wildcard with a lower bound, with defaulted qualifiers
+     * @param constraints the type arguments of the matched type that correspond to the type
+     *     parameter; not empty
+     * @return {@code javacArg} with the qualifiers of {@code constraints}, or null if they are not
+     *     all equal
+     */
+    private static @Nullable AnnotatedTypeMirror qualifiedLowerBoundedWildcard(
+            AnnotatedTypeFactory atypeFactory,
+            AnnotatedWildcardType javacArg,
+            List<AnnotatedTypeMirror> constraints) {
+        AnnotatedTypeMirror first = constraints.get(0);
+        for (AnnotatedTypeMirror constraint : constraints) {
+            if (!constraint.equals(first)) {
+                return null;
+            }
+        }
+        AnnotatedTypeMirror upper = first;
+        AnnotatedTypeMirror lower = first;
+        if (first.getKind() == TypeKind.WILDCARD) {
+            upper = ((AnnotatedWildcardType) first).getExtendsBound();
+            lower = ((AnnotatedWildcardType) first).getSuperBound();
+        } else if (TypesUtils.isCapturedTypeVariable(first.getUnderlyingType())) {
+            upper = ((AnnotatedTypeVariable) first).getUpperBound();
+            lower = ((AnnotatedTypeVariable) first).getLowerBound();
+        }
+
+        AnnotatedWildcardType result = javacArg.deepCopy();
+        result.getExtendsBound().replaceAnnotations(upper.getEffectiveAnnotations());
+        AnnotatedTypeMirror superBound = result.getSuperBound();
+        if (atypeFactory.types.isSameType(
+                lower.getUnderlyingType(), superBound.getUnderlyingType())) {
+            result.setSuperBound(lower.deepCopy());
+        } else if (lower.getKind() == TypeKind.DECLARED || lower.getKind() == TypeKind.ARRAY) {
+            superBound.replaceAnnotations(lower.getAnnotations());
+        } else {
+            // There is no lower bound, or it is a type variable, whose lower bound is not known.
+            superBound.replaceAnnotations(
+                    atypeFactory.getQualifierHierarchy().getBottomAnnotations());
+        }
         return result;
     }
 

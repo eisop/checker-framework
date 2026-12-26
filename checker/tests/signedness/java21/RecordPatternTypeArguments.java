@@ -108,4 +108,62 @@ public class RecordPatternTypeArguments {
             signed(x);
         }
     }
+
+    sealed interface ListSup<T> permits ListBox {}
+
+    record ListBox<T>(T value, List<T> list) implements ListSup<T> {}
+
+    // A lower bound determines which values can be written.
+    static void lowerBound(ListBox<@Unsigned Integer> b, @Unsigned Integer u, @Signed Integer s) {
+        if (b instanceof ListBox<? super Integer>(var x, var l)) {
+            unsigned(x);
+            // :: error: (argument.type.incompatible)
+            signed(x);
+            l.add(u);
+            // :: error: (argument.type.incompatible)
+            l.add(s);
+        }
+    }
+
+    static void otherLowerBound(
+            ListBox<@Unsigned Number> b, @Unsigned Integer u, @Signed Integer s) {
+        if (b instanceof ListBox<? super Integer>(var x, var l)) {
+            unsigned(x);
+            l.add(u);
+            // :: error: (argument.type.incompatible)
+            l.add(s);
+        }
+    }
+
+    static void matchedLowerBound(
+            ListBox<? super @Unsigned Integer> b, @Unsigned Integer u, @Signed Integer s) {
+        if (b instanceof ListBox<? super Integer>(var x, var l)) {
+            // :: error: (argument.type.incompatible)
+            unsigned(x);
+            l.add(u);
+            // :: error: (argument.type.incompatible)
+            l.add(s);
+        }
+    }
+
+    // The type argument of the record is inferred.
+    static void supertypeLowerBound(
+            ListSup<? super @Unsigned Integer> b, @Unsigned Integer u, @Signed Integer s) {
+        if (b instanceof ListBox(var x, var l)) {
+            // :: error: (argument.type.incompatible)
+            unsigned(x);
+            l.add(u);
+            // :: error: (argument.type.incompatible)
+            l.add(s);
+        }
+    }
+
+    static <V extends @Unsigned Integer> void typeVariableLowerBound(ListBox<V> b, V v) {
+        if (b instanceof ListBox<? super V>(var x, var l)) {
+            unsigned(x);
+            // :: error: (argument.type.incompatible)
+            signed(x);
+            l.add(v);
+        }
+    }
 }

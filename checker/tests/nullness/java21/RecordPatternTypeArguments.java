@@ -116,4 +116,36 @@ public class RecordPatternTypeArguments {
             x.get(0).length();
         }
     }
+
+    record ListBox<T extends @Nullable Object>(T value, List<T> list) {}
+
+    static void lowerBound(ListBox<@Nullable String> n, ListBox<String> nonNull) {
+        if (n instanceof ListBox<? super String>(var x, var l)) {
+            // :: error: (dereference.of.nullable)
+            x.toString();
+            l.add(null);
+        }
+        if (nonNull instanceof ListBox<? super String>(var x, var l)) {
+            x.toString();
+            // :: error: (argument.type.incompatible)
+            l.add(null);
+        }
+    }
+
+    static void lowerBoundTypeArgument(
+            ListBox<List<@Nullable String>> b, List<String> nonNull, List<@Nullable String> n) {
+        if (b instanceof ListBox<? super List<String>>(var x, var l)) {
+            l.add(n);
+            // :: error: (argument.type.incompatible)
+            l.add(nonNull);
+        }
+    }
+
+    static <U extends @Nullable Object> void typeVariableLowerBound(ListBox<U> b, U u) {
+        if (b instanceof ListBox<? super U>(var x, var l)) {
+            // :: error: (dereference.of.nullable)
+            x.toString();
+            l.add(u);
+        }
+    }
 }

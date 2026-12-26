@@ -5,6 +5,8 @@
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
+import java.util.List;
+
 public class RecordPatternTypeArguments {
     sealed interface Sup<T> permits Box {}
 
@@ -68,6 +70,40 @@ public class RecordPatternTypeArguments {
         if (tainted instanceof Box<? extends CharSequence[]>(var x)) {
             // :: error: (argument.type.incompatible)
             untainted(x[0]);
+        }
+    }
+
+    // The matched value determines the type argument of the record, so its qualifier also holds for
+    // a value that is read.
+    static void lowerBound(Box<@Untainted String> b, Box<String> tainted) {
+        if (b instanceof Box<? super String>(var x)) {
+            untainted(x);
+        }
+        if (tainted instanceof Box<? super String>(var x)) {
+            // :: error: (argument.type.incompatible)
+            untainted(x);
+        }
+    }
+
+    // The qualifier of a lower bound does not hold for a value that is read.
+    static void matchedLowerBound(Box<? super @Untainted String> b) {
+        if (b instanceof Box<? super String>(var x)) {
+            // :: error: (argument.type.incompatible)
+            untainted(x);
+        }
+        if (b instanceof Box(var x)) {
+            // :: error: (argument.type.incompatible)
+            untainted(x);
+        }
+    }
+
+    static void nestedLowerBound(Box<List<@Untainted String>> b, Box<List<String>> tainted) {
+        if (b instanceof Box<? extends List<? super String>>(var x)) {
+            untainted(x.get(0));
+        }
+        if (tainted instanceof Box<? extends List<? super String>>(var x)) {
+            // :: error: (argument.type.incompatible)
+            untainted(x.get(0));
         }
     }
 }
