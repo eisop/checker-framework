@@ -573,6 +573,10 @@ explicit type argument, before `::`, and in `instanceof`. For a constructor refe
 `@Tainted C::new`, the annotations written on the constructed type now instantiate the polymorphic
 qualifiers of the constructor, as for a `new` expression.
 
+The type arguments of an enclosing type are validated recursively, as those of the type itself. For
+`class Box<T extends @NonNull Object>`, the type `Outer<Box<@Nullable String>>.Inner` is now a
+`type.argument.type.incompatible` error.
+
 The type of `this` in a field initializer or initializer block, and of `Outer.this` in an inner,
 anonymous or local class, keeps the annotations written on the uses of type variables in the bounds
 of the type parameters of the class, as `@Nullable E` in `F extends @Nullable E`. It lost them, so
@@ -1356,6 +1360,7 @@ eisop#3075
 eisop#3081
 eisop#3093
 eisop#3095
+eisop#3096
 eisop#3097
 eisop#3098
 eisop#3099
