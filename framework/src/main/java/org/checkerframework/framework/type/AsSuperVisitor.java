@@ -459,9 +459,14 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
             AnnotatedIntersectionType type, AnnotatedDeclaredType superType, Void p) {
         for (AnnotatedTypeMirror bound : type.getBounds()) {
             // Find the directSuperType that is a subtype of superType, then recur on that type so
-            // that type arguments in superType are annotated correctly.
+            // that type arguments in superType are annotated correctly. A bound can be a type
+            // variable: the upper bound of the capture of `? extends B` can be `B & Named`.
             if (bound.getKind() == TypeKind.DECLARED
-                    && isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType)) {
+                    ? isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType)
+                    : bound.getKind() == TypeKind.TYPEVAR
+                            && types.isSubtype(
+                                    bound.getUnderlyingType(),
+                                    types.erasure(superType.getUnderlyingType()))) {
                 AnnotatedTypeMirror asSuper = visit(bound, superType, p);
 
                 // The directSuperType might have a primary annotation that is a supertype of
