@@ -1097,8 +1097,14 @@ The Signedness Checker no longer crashes for a shift that is cast to a floating-
 a cast to `char` or a mask of type `long` does not discard all bits that depend on it.  Examples are
 `(char) (i >> 20)` and `(i >> 4) | 0xF0000000L` for an `@Unsigned int i`, and
 `(x >> 32) | 0xFFFFFFFFL` for an `@Unsigned long x`.  Previously, it assumed that a `char` has 8 bits,
-and handled such masks as if they had 32 bits.  It no longer gives a false error if an `int` is
-shifted by 32 or more and then masked, as in `(i >> 36) & 0xFF`.
+and handled such masks as if they had 32 bits.  It no longer gives false errors for some masked
+shifts by 32 or more, as in `(i >> 36) & 0xFF` and `(x >> 32) | 0xF0000000`.
+
+The Signedness Checker no longer assumes that the result of a shift that is cast or masked is
+nonnegative.  A shift by zero, as in `(i >> 0) | 1` or `(i >> 32) | 1` for an `int i`, and a left
+shift have the qualifier of the left operand.  Other right shifts for which the cast or mask makes the
+choice between `>>` and `>>>` irrelevant are `@SignednessGlb`.  Therefore, it reports
+`@SignedPositive byte b = (byte) (i >> 8)` and `@Unsigned byte b = (byte) (i << 3)` for a signed `i`.
 
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
