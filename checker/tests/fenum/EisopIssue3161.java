@@ -47,11 +47,13 @@ public class EisopIssue3161 {
         return b.get();
     }
 
-    // A dataflow value cannot express both that a value is one of B and that it is a `@Fenum("A")`
-    // value, so the first error in each of the following two methods is a false positive.
+    // A dataflow value cannot express both that a value is one of B and that it has the qualifier
+    // of `Named`, see https://github.com/eisop/checker-framework/issues/3176.
 
     static <B extends @FenumTop Object> void localOfOtherBound(Box<? extends B> b) {
         Named x = b.get();
+        // TODO: This is a false positive, see
+        // https://github.com/eisop/checker-framework/issues/3176.
         // :: error: (argument.type.incompatible)
         useA(x);
         // :: error: (argument.type.incompatible)
@@ -61,6 +63,8 @@ public class EisopIssue3161 {
     static <B> void withoutAnnotations(UnannotatedBox<? extends B> b) {
         b.get().name();
         Named x = b.get();
+        // TODO: This is a false positive, see
+        // https://github.com/eisop/checker-framework/issues/3176.
         // :: error: (method.invocation.invalid)
         x.name();
     }
