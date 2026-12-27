@@ -2795,6 +2795,20 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         }
 
         /**
+         * Returns the type of a synthetic variable that holds the value of {@code tree}: the type
+         * of {@code tree}, or {@code Object} if that is the null type, because a variable cannot be
+         * declared with the null type. The selector {@code null} has that type, and so does a
+         * standalone switch expression whose results are all {@code null}.
+         *
+         * @param tree the selector of the switch, or the switch expression
+         * @return the type of a synthetic variable for the value of {@code tree}
+         */
+        private TypeMirror syntheticVariableType(Tree tree) {
+            TypeMirror type = TreeUtils.typeOf(tree);
+            return type.getKind() == TypeKind.NULL ? TypesUtils.getObjectTypeMirror(env) : type;
+        }
+
+        /**
          * Builds the CFG for the selector expression. It also creates a synthetic variable and
          * assigns the selector expression to the variable. This assignment node is stored in {@link
          * #selectorExprAssignment}. It can later be used to refine the selector expression in case
@@ -2802,10 +2816,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          */
         private void buildSelector() {
             // Create a synthetic variable to which the switch selector expression will be assigned
-            TypeMirror selectorExprType = TreeUtils.typeOf(selectorExprTree);
             VariableTree selectorVarTree =
                     treeBuilder.buildVariableDecl(
-                            selectorExprType,
+                            syntheticVariableType(selectorExprTree),
                             uniqueName("switch"),
                             TreePathUtil.findNearestEnclosingElement(getCurrentPath()),
                             null);
@@ -2848,15 +2861,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 // A switch statement does not have a value, so do nothing.
                 return;
             }
-            TypeMirror switchExprType = TreeUtils.typeOf(switchTree);
-            if (switchExprType.getKind() == TypeKind.NULL) {
-                // Happens when all results of a standalone switch expression are null. A variable
-                // cannot be declared with the null type.
-                switchExprType = TypesUtils.getObjectTypeMirror(env);
-            }
             switchExprVarTree =
                     treeBuilder.buildVariableDecl(
-                            switchExprType,
+                            syntheticVariableType(switchTree),
                             uniqueName("switchExpr"),
                             TreePathUtil.findNearestEnclosingElement(getCurrentPath()),
                             null);
