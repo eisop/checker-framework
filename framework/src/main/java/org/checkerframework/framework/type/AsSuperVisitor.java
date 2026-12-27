@@ -1,5 +1,6 @@
 package org.checkerframework.framework.type;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
@@ -479,6 +480,14 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         for (AnnotatedTypeMirror superBound : superType.getBounds()) {
             AnnotatedTypeMirror found = null;
             TypeMirror javaSupertype = types.erasure(superBound.getUnderlyingType());
+            if (superBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeMirror typeVarBound =
+                        typeVariableBound(type, (AnnotatedTypeVariable) superBound);
+                if (typeVarBound != null) {
+                    newDirectSupertypes.add(visit(typeVarBound, superBound, p));
+                    continue;
+                }
+            }
             for (AnnotatedTypeMirror bound : type.getBounds()) {
                 TypeMirror javaSubtype = types.erasure(bound.getUnderlyingType());
                 if (types.isSubtype(javaSubtype, javaSupertype)) {
@@ -494,7 +503,29 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
             }
         }
         superType.setBounds(newDirectSupertypes);
-        return copyPrimaryAnnos(type, superType);
+        superType.restrictBounds(type.getAnnotations());
+        return superType;
+    }
+
+    /**
+     * Returns the bound of {@code type} that is a type variable and a subtype of {@code superType}.
+     * The bounds of a declared intersection type are not type variables, but those of the upper
+     * bound of a captured type variable can be.
+     *
+     * @param type an intersection type
+     * @param superType a type variable
+     * @return the bound of {@code type} that is a type variable and a subtype of {@code superType},
+     *     or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror typeVariableBound(
+            AnnotatedIntersectionType type, AnnotatedTypeVariable superType) {
+        for (AnnotatedTypeMirror bound : type.getBounds()) {
+            if (bound.getKind() == TypeKind.TYPEVAR
+                    && types.isSubtype(bound.getUnderlyingType(), superType.getUnderlyingType())) {
+                return bound;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -521,6 +552,10 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
     @Override
     public AnnotatedTypeMirror visitIntersection_Typevar(
             AnnotatedIntersectionType type, AnnotatedTypeVariable superType, Void p) {
+        AnnotatedTypeMirror typeVarBound = typeVariableBound(type, superType);
+        if (typeVarBound != null) {
+            return visit(typeVarBound, superType, p);
+        }
         AnnotatedTypeMirror upperBound = visit(type, superType.getUpperBound(), p);
         superType.setUpperBound(upperBound);
 

@@ -21,6 +21,7 @@ import org.plumelib.util.CollectionsPlume;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -2927,7 +2928,11 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         @Override
         public void addAnnotation(AnnotationMirror annotation) {
             super.addAnnotation(annotation);
-            fixupBoundAnnotations();
+            if (bounds != null) {
+                for (AnnotatedTypeMirror bound : bounds) {
+                    bound.replaceAnnotation(annotation);
+                }
+            }
         }
 
         @Override
@@ -2962,7 +2967,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
 
         /**
          * Copies {@link #primaryAnnotations} to all the bounds, replacing any existing annotations
-         * in the same hierarchy.
+         * in the same hierarchy. Is called only when the bounds were just created. The primary
+         * annotations of this type were then added by {@link #addAnnotation}, so the result is the
+         * same as if the bounds had been created before that.
          */
         private void fixupBoundAnnotations() {
             if (!this.getAnnotationsField().isEmpty()) {
@@ -3043,19 +3050,20 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          *
          * <p>This returns the same types as {@link #directSupertypes()}.
          *
-         * <p>The returned bounds are homogenized: {@link #summarizeBounds()} summarized the bounds'
-         * qualifiers into one qualifier per hierarchy and wrote that summary onto every bound (see
-         * {@link #addAnnotation}), so a bound's own qualifier is not recoverable from this method,
-         * only from the summary. This is not just a precision optimization: {@link
-         * DefaultTypeHierarchy}'s intersection subtyping methods (for example {@code
-         * visitIntersection_Type}) read only this method, never this intersection's own primary
-         * annotation directly, so a hierarchy left un-homogenized on a bound would not be seen by
-         * ordinary subtype checks at all. Homogenizing can also be strictly more precise than
-         * keeping each bound's own qualifier: a hierarchy that only one bound constrains is
-         * propagated to the others rather than defaulted away. For example, in {@code @Odd Number &
-         * Cloneable} the {@code @Odd} summary is written onto the {@code Cloneable} bound, so a
-         * value of the intersection is {@code @Odd} when viewed as {@code Cloneable}; per-bound
-         * qualifiers would instead default that view to top.
+         * <p>The returned bounds are homogenized, except for a type variable without a primary
+         * annotation, see {@link #restrictBounds}: {@link #summarizeBounds()} summarized the
+         * bounds' qualifiers into one qualifier per hierarchy and wrote that summary onto the
+         * bounds, so a bound's own qualifier is not recoverable from this method, only from the
+         * summary. This is not just a precision optimization: {@link DefaultTypeHierarchy}'s
+         * intersection subtyping methods (for example {@code visitIntersection_Type}) read only
+         * this method, never this intersection's own primary annotation directly, so a hierarchy
+         * left un-homogenized on a bound would not be seen by ordinary subtype checks at all.
+         * Homogenizing can also be strictly more precise than keeping each bound's own qualifier: a
+         * hierarchy that only one bound constrains is propagated to the others rather than
+         * defaulted away. For example, in {@code @Odd Number & Cloneable} the {@code @Odd} summary
+         * is written onto the {@code Cloneable} bound, so a value of the intersection is
+         * {@code @Odd} when viewed as {@code Cloneable}; per-bound qualifiers would instead default
+         * that view to top.
          *
          * @return the bounds of this, which are also the direct super types of this
          */
@@ -3079,7 +3087,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          * whatever {@link
          * AnnotatedTypeFactory#combineIntersectionBoundAnnotationsInHierarchy(AnnotationMirror,
          * AnnotationMirror, QualifierHierarchy)} returns. Adding the result as this intersection's
-         * own primary annotation homogenizes it onto every bound (see {@link #addAnnotation}); a
+         * own primary annotation homogenizes it onto the bounds (see {@link #restrictBounds}); a
          * bound whose own annotation differs from the summary does not keep it, so {@code
          * BaseTypeVisitor.checkExplicitAnnotationsOnIntersectionBounds} warns when that annotation
          * was explicit. See {@code framework/tests/lubglb/IntersectionBoundOrderA.java}.
@@ -3124,16 +3132,95 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                         }
                     }
                 }
+                if (summary == null) {
+                    // Every bound is a type variable without a primary annotation.
+                    summary = getAnnotationInHierarchy(top);
+                }
                 if (summary != null) {
                     annos.add(summary);
                 }
             }
-            // Clear first, then replaceAnnotations rather than addAnnotations: summarizeBounds is a
-            // full recomputation, so a hierarchy with no contributing bound must be dropped from
-            // both the intersection and its homogenized bound copies, not preserved from an earlier
-            // summary. clearAnnotations() also clears every bound (see the override above).
-            clearAnnotations();
-            replaceAnnotations(annos);
+            // Clear first: summarizeBounds is a full recomputation, so a hierarchy with no
+            // contributing bound must be dropped from both the intersection and its bounds, not
+            // preserved from an earlier summary. Do not clear a type variable, because that would
+            // clear its bounds, too.
+            super.clearAnnotations();
+            for (AnnotatedTypeMirror bound : theBounds) {
+                if (bound.getKind() != TypeKind.TYPEVAR) {
+                    bound.clearAnnotations();
+                }
+            }
+            restrictBounds(annos);
+        }
+
+        /**
+         * Replaces the primary annotations of this intersection in the hierarchies of {@code
+         * annos}, and restricts the bounds to them.
+         *
+         * <p>A bound that is not a type variable gets {@code annos} as its primary annotations. The
+         * bounds of a declared intersection are never type variables, but those of the greatest
+         * lower bound of two types can be, as in the upper bound {@code B & Named} of the capture
+         * of {@code ? extends B} for a type parameter {@code T extends Named}. A type variable
+         * without a primary annotation keeps none, because one would also change its lower bound:
+         * {@code @Nullable B} is not a subtype of {@code B}. Only the upper bound of the type
+         * variable is restricted, if it is not within {@code annos}. The same holds for a type
+         * variable that is itself that upper bound, as {@code B} for {@code C extends B}.
+         *
+         * @param annos the annotations for this type
+         */
+        public void restrictBounds(Collection<? extends AnnotationMirror> annos) {
+            QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+            // Create the bounds before changing the primary annotations, because `getBounds` adds
+            // those to every bound that it creates, including the type variables.
+            List<AnnotatedTypeMirror> theBounds = getBounds();
+            for (AnnotationMirror anno : annos) {
+                // Do not call the overriding methods of this class, which change every bound.
+                AnnotationMirror old = getAnnotationInHierarchy(anno);
+                if (old != null) {
+                    super.removeAnnotation(old);
+                }
+                super.addAnnotation(anno);
+            }
+            for (AnnotatedTypeMirror bound : theBounds) {
+                if (bound.getKind() != TypeKind.TYPEVAR) {
+                    bound.replaceAnnotations(annos);
+                    continue;
+                }
+                for (AnnotationMirror anno : annos) {
+                    if (bound.hasAnnotationInHierarchy(anno)) {
+                        bound.replaceAnnotation(anno);
+                        continue;
+                    }
+                    AnnotationMirror upperAnno = bound.getEffectiveAnnotationInHierarchy(anno);
+                    if (upperAnno == null
+                            || !qualHierarchy.isSubtypeQualifiersOnly(upperAnno, anno)) {
+                        restrictUpperBound((AnnotatedTypeVariable) bound, anno);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Restricts the upper bound of {@code typeVar} to {@code anno}. If the upper bound is a
+         * type variable without a primary annotation in the hierarchy, as for {@code C extends B},
+         * then it keeps none and its upper bound is restricted instead.
+         *
+         * @param typeVar a type variable without a primary annotation in the hierarchy of {@code
+         *     anno}; its upper bound is side-effected by this method
+         * @param anno the annotation for the upper bound
+         */
+        private static void restrictUpperBound(
+                AnnotatedTypeVariable typeVar, AnnotationMirror anno) {
+            AnnotatedTypeMirror upperBound = typeVar.getUpperBound();
+            if (upperBound.getKind() == TypeKind.TYPEVAR
+                    && !upperBound.hasAnnotationInHierarchy(anno)) {
+                restrictUpperBound((AnnotatedTypeVariable) upperBound, anno);
+            } else if (upperBound.getKind() == TypeKind.INTERSECTION) {
+                ((AnnotatedIntersectionType) upperBound)
+                        .restrictBounds(Collections.singletonList(anno));
+            } else {
+                upperBound.replaceAnnotation(anno);
+            }
         }
 
         @Override
@@ -3142,7 +3229,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         }
 
         /**
-         * Sets the bounds.
+         * Sets the bounds. Does not change their annotations: a caller that changes the primary
+         * annotations of this type does so after this call.
          *
          * @param bounds a list of bounds to be captured by this method
          */

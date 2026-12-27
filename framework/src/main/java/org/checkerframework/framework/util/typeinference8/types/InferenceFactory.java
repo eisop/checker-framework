@@ -25,6 +25,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -1315,10 +1316,11 @@ public class InferenceFactory {
         AnnotatedTypeMirror bAtm = b.getAnnotatedType();
         AnnotatedTypeMirror glbATM = AnnotatedTypes.annotatedGLB(typeFactory, aAtm, bAtm);
         if (a.ignoreAnnotations != b.ignoreAnnotations) {
-            if (a.ignoreAnnotations) {
-                glbATM.replaceAnnotations(bAtm.getAnnotations());
+            AnnotationMirrorSet annos = (a.ignoreAnnotations ? bAtm : aAtm).getAnnotations();
+            if (glbATM.getKind() == TypeKind.INTERSECTION) {
+                ((AnnotatedIntersectionType) glbATM).restrictBounds(annos);
             } else {
-                glbATM.replaceAnnotations(aAtm.getAnnotations());
+                glbATM.replaceAnnotations(annos);
             }
         }
         // annotatedGLB need not return a subtype of a type variable without a primary annotation.

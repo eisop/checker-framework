@@ -1077,6 +1077,17 @@ that of `@Fenum("A")` and `@FenumTop` is `@Fenum("A")`, and so is that of `@Fenu
 `interface Box<T extends @Fenum("A") Named>` and `Box<? extends @Fenum("A") Named> b`, `b.get()` was
 accepted where a `@Fenum("B")` value is required, and other uses of wildcards gave false errors.
 
+The capture of `? extends B` for a type variable `B` has the greatest lower bound of the qualifiers of
+the upper bound of `B` and of the bound of the type parameter, if `B` is not a subtype of that bound.
+For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and
+`Box<? extends B> b`, the value of `b.get()` is nullable. Previously, it had the bottom qualifier, so
+`b.get().toString()` was accepted. If the qualifier is neither the top nor the bottom qualifier, as
+can happen in the Fenum and Signedness Checkers, a local variable to which `b.get()` is assigned
+loses it, which can give false errors.
+
+The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
+the annotation was lost if the type was inferred for a `var` variable.
+
 The type arguments written in a record pattern get their qualifiers from the matched value, as those
 that javac infers do: javac does not permit annotations in the type of a record pattern, so they
 cannot be written.  This includes the bounds of wildcards.  For a value of type
@@ -1207,6 +1218,11 @@ every JDK version N, not just for a fixed list of versions.
 
 Removed the `TestUtilities` constants `IS_AT_LEAST_N_JVM` and `IS_AT_MOST_N_JVM`; compare
 `SystemUtil.jreVersion` with N instead.
+
+New method `AnnotatedIntersectionType#restrictBounds` sets the primary annotations of an intersection
+type and restricts its bounds to them, without adding a primary annotation to a type variable among
+the bounds. `AnnotatedTypes#annotatedGLB` uses it for the greatest lower bound of a type variable and
+another type.
 
 Removed `AnnotatedTypeFactory#order`, which capture conversion no longer uses.
 
@@ -1393,10 +1409,13 @@ eisop#3119
 eisop#3123
 eisop#3124
 eisop#3126
+eisop#3135
 eisop#3138
 eisop#3144
+eisop#3161
 eisop#3167
 eisop#3171
+eisop#3173
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

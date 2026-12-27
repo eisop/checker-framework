@@ -11,6 +11,7 @@ import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -197,6 +198,19 @@ public abstract class CFAbstractAnalysis<
      * @return an abstract value containing the given annotated {@code type}
      */
     public @Nullable V createAbstractValue(AnnotatedTypeMirror type) {
+        AnnotatedTypeMirror upperBound =
+                TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())
+                        ? ((AnnotatedTypeVariable) type).getUpperBound()
+                        : type;
+        if (upperBound.getKind() == TypeKind.INTERSECTION) {
+            AnnotatedIntersectionType intersection = (AnnotatedIntersectionType) upperBound;
+            AnnotatedTypeVariable typeVar = typeVariableBound(intersection);
+            if (typeVar != null) {
+                return createAbstractValue(
+                        annotationsOfTypeVariableBound(typeVar, intersection),
+                        typeVar.getUnderlyingType());
+            }
+        }
         AnnotationMirrorSet annos;
         if (type.getKind() == TypeKind.WILDCARD) {
             annos = ((AnnotatedWildcardType) type).getExtendsBound().getAnnotations();
@@ -206,6 +220,53 @@ public abstract class CFAbstractAnalysis<
             annos = type.getAnnotations();
         }
         return createAbstractValue(annos, type.getUnderlyingType());
+    }
+
+    /**
+     * Returns the bound of an intersection type such as {@code B & Named} that is a type variable
+     * {@code B}. A value of {@code intersection}, or of a captured type variable with that upper
+     * bound, is recorded as a value of {@code B}, whose qualifiers depend on the type argument for
+     * {@code B}. The primary annotation of the intersection type is only an upper bound of them.
+     *
+     * @param intersection an intersection type
+     * @return the bound that is a type variable but not a captured one, or null if there is none
+     */
+    private static @Nullable AnnotatedTypeVariable typeVariableBound(
+            AnnotatedIntersectionType intersection) {
+        for (AnnotatedTypeMirror bound : intersection.getBounds()) {
+            if (bound.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(bound.getUnderlyingType())) {
+                return (AnnotatedTypeVariable) bound;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the annotations of a value of {@code intersection} that is recorded as a value of
+     * {@code typeVar}: the primary annotations of {@code typeVar}, and those of {@code
+     * intersection} that are bottom qualifiers, because they are subtypes of any type argument. Any
+     * other annotation of {@code intersection} is lost: an annotation of the value would mean that
+     * the value is not one of the unannotated type variable.
+     *
+     * @param typeVar the bound of {@code intersection} that is a type variable
+     * @param intersection an intersection type
+     * @return the annotations of the value
+     */
+    private AnnotationMirrorSet annotationsOfTypeVariableBound(
+            AnnotatedTypeVariable typeVar, AnnotatedIntersectionType intersection) {
+        AnnotationMirrorSet result = typeVar.getAnnotations();
+        boolean copied = false;
+        for (AnnotationMirror anno : intersection.getAnnotations()) {
+            if (qualHierarchy.isBottom(anno) && !typeVar.hasAnnotationInHierarchy(anno)) {
+                if (!copied) {
+                    result = new AnnotationMirrorSet(result);
+                    copied = true;
+                }
+                result.add(anno);
+            }
+        }
+        return result;
     }
 
     /**
