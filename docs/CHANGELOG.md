@@ -1086,10 +1086,12 @@ can happen in the Fenum and Signedness Checkers, a local variable to which `b.ge
 loses it, which can give false errors.
 
 The Signedness Checker no longer crashes for a shift that is cast to a floating-point type, as in
-`(double) (x >>> 32)`.  It reports a signed shift of an unsigned value that is cast to `char` if the
-cast does not discard all sign bits, as in `(char) (i >> 20)` for an `@Unsigned int i`.  Previously,
-it assumed that a `char` has 8 bits.  It also reports `(x >> 32) | 0xFFFFFFFFL` for an
-`@Unsigned long x`, because the mask does not hide the sign bits.
+`(double) (x >>> 32)`.  It reports a shift that does not match the signedness of the shifted value if
+a cast to `char` or a mask of type `long` does not discard all bits that depend on it.  Examples are
+`(char) (i >> 20)` and `(i >> 4) | 0xF0000000L` for an `@Unsigned int i`, and
+`(x >> 32) | 0xFFFFFFFFL` for an `@Unsigned long x`.  Previously, it assumed that a `char` has 8 bits,
+and handled such masks as if they had 32 bits.  It no longer gives a false error if an `int` is
+shifted by 32 or more and then masked, as in `(i >> 36) & 0xFF`.
 
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.

@@ -115,27 +115,30 @@ public class SignednessShifts {
             LiteralTree shiftAmountLit,
             LiteralTree maskLit,
             TypeKind shiftedTypeKind) {
-        long shiftAmount = getLong(shiftAmountLit.getValue());
+        boolean isIntShift = shiftedTypeKind == TypeKind.INT;
+        // A shift of an int uses the 5 lower order bits of the shift amount, one of a long uses 6.
+        long shiftAmount = (isIntShift ? 0x1F : 0x3F) & getLong(shiftAmountLit.getValue());
 
         // Shift of zero is a nop
         if (shiftAmount == 0) {
             return true;
         }
 
+        // The number of most significant bits, of 64, that depend on the kind of shift. If the
+        // mask is a long, the result of an int shift is sign-extended, so its upper 32 bits depend
+        // on it, too. If the mask is an int, those bits of mask are copies of its sign bit.
+        long numBits = isIntShift ? 32 + shiftAmount : shiftAmount;
         long mask = getLong(maskLit.getValue());
-        // Shift the shiftAmount most significant bits to become the shiftAmount least significant
-        // bits, zeroing out the rest.
-        if (shiftedTypeKind == TypeKind.INT) {
-            mask <<= 32;
-        }
-        mask >>>= (64 - shiftAmount);
+        // Shift the numBits most significant bits to become the numBits least significant bits,
+        // zeroing out the rest.
+        mask >>>= (64 - numBits);
 
         if (maskKind == Tree.Kind.AND) {
-            // Check that the shiftAmount most significant bits of the mask were 0.
+            // Check that the numBits most significant bits of the mask were 0.
             return mask == 0;
         } else if (maskKind == Tree.Kind.OR) {
-            // Check that the shiftAmount most significant bits of the mask were 1.
-            return mask == (1L << shiftAmount) - 1;
+            // Check that the numBits most significant bits of the mask were 1.
+            return mask == (1L << numBits) - 1;
         } else {
             throw new TypeSystemError("Invalid Masking Operation");
         }
