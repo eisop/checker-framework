@@ -135,7 +135,7 @@ public class SignednessShifts {
             return mask == 0;
         } else if (maskKind == Tree.Kind.OR) {
             // Check that the shiftAmount most significant bits of the mask were 1.
-            return mask == (1 << shiftAmount) - 1;
+            return mask == (1L << shiftAmount) - 1;
         } else {
             throw new TypeSystemError("Invalid Masking Operation");
         }
@@ -158,9 +158,9 @@ public class SignednessShifts {
      *
      * because these two expressions are guaranteed to have the same result.
      *
-     * @param shiftTypeKind the kind of the type of the shift literal (BYTE, CHAR, SHORT, INT, or
-     *     LONG)
-     * @param castTypeKind the kind of the cast target type (BYTE, CHAR, SHORT, INT, or LONG)
+     * @param shiftTypeKind the kind of the type of the shift (INT or LONG)
+     * @param castTypeKind the kind of the cast target type (BYTE, CHAR, SHORT, INT, LONG, FLOAT, or
+     *     DOUBLE)
      * @param shiftAmountLit the LiteralTree whose value is shiftAmount
      * @return true iff introduced bits are discarded
      */
@@ -193,8 +193,6 @@ public class SignednessShifts {
                 castBits = 8;
                 break;
             case CHAR:
-                castBits = 8;
-                break;
             case SHORT:
                 castBits = 16;
                 break;
@@ -203,6 +201,11 @@ public class SignednessShifts {
                 break;
             case LONG:
                 castBits = 64;
+                break;
+            case FLOAT:
+            case DOUBLE:
+                // The value is converted, so no bits are discarded.
+                castBits = shiftBits;
                 break;
             default:
                 throw new TypeSystemError("Invalid cast target");

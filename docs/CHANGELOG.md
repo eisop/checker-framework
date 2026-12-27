@@ -1085,6 +1085,12 @@ For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, an
 can happen in the Fenum and Signedness Checkers, a local variable to which `b.get()` is assigned
 loses it, which can give false errors.
 
+The Signedness Checker no longer crashes for a shift that is cast to a floating-point type, as in
+`(double) (x >>> 32)`.  It reports a signed shift of an unsigned value that is cast to `char` if the
+cast does not discard all sign bits, as in `(char) (i >> 20)` for an `@Unsigned int i`.  Previously,
+it assumed that a `char` has 8 bits.  It also reports `(x >> 32) | 0xFFFFFFFFL` for an
+`@Unsigned long x`, because the mask does not hide the sign bits.
+
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
 
@@ -1416,6 +1422,7 @@ eisop#3161
 eisop#3167
 eisop#3171
 eisop#3173
+eisop#3186
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
