@@ -27,6 +27,8 @@ import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -203,7 +205,8 @@ public class NullnessNoInitTransfer
      *   <li>If the value type has another primary annotation, such as @PolyNull, the result has it
      *       too.
      *   <li>If the value type is a type variable or wildcard without a primary annotation, the
-     *       result has none either: its nullness is that of the instantiation.
+     *       result has none either: its nullness is that of the instantiation. The result is not
+     *       refined for a wildcard whose upper bound has a primary annotation.
      * </ul>
      *
      * Except in the first case, this only replaces a @Nullable result, which is what the
@@ -233,6 +236,11 @@ public class NullnessNoInitTransfer
                 || (valueAnno != null && AnnotationUtils.areSame(valueAnno, NULLABLE))) {
             return;
         }
+        if (hasAnnotatedWildcardBound(valueType)) {
+            // The Java type of the result does not contain the annotation of the bound, so a result
+            // without an annotation would lose it.
+            return;
+        }
         AnnotationMirrorSet annos = new AnnotationMirrorSet();
         if (valueAnno != null) {
             annos.add(valueAnno);
@@ -244,6 +252,29 @@ public class NullnessNoInitTransfer
             return;
         }
         result.setResultValue(analysis.createAbstractValue(annos, oldValue.getUnderlyingType()));
+    }
+
+    /**
+     * Returns true if {@code type} is a wildcard, or the capture of one, whose upper bound has a
+     * primary nullness annotation, such as {@code ? extends @Nullable CharSequence}, but not {@code
+     * ? extends V} for a type variable {@code V}. If the upper bound is itself a wildcard or a
+     * captured type variable, uses the upper bound of that one.
+     *
+     * @param type a type
+     * @return true if {@code type} is a wildcard or its capture, and its upper bound is annotated
+     */
+    private boolean hasAnnotatedWildcardBound(AnnotatedTypeMirror type) {
+        AnnotatedTypeMirror upperBound = type;
+        while (true) {
+            if (upperBound.getKind() == TypeKind.WILDCARD) {
+                upperBound = ((AnnotatedWildcardType) upperBound).getExtendsBound();
+            } else if (TypesUtils.isCapturedTypeVariable(upperBound.getUnderlyingType())) {
+                upperBound = ((AnnotatedTypeVariable) upperBound).getUpperBound();
+            } else {
+                break;
+            }
+        }
+        return upperBound != type && upperBound.hasAnnotationInHierarchy(NONNULL);
     }
 
     /**
