@@ -264,6 +264,7 @@ public class NullnessNoInitTransfer
      * @return true if {@code type} is a wildcard or its capture, and its upper bound is annotated
      */
     private boolean hasAnnotatedWildcardBound(AnnotatedTypeMirror type) {
+        boolean isWildcard = false;
         AnnotatedTypeMirror upperBound = type;
         while (true) {
             if (upperBound.getKind() == TypeKind.WILDCARD) {
@@ -271,10 +272,10 @@ public class NullnessNoInitTransfer
             } else if (TypesUtils.isCapturedTypeVariable(upperBound.getUnderlyingType())) {
                 upperBound = ((AnnotatedTypeVariable) upperBound).getUpperBound();
             } else {
-                break;
+                return isWildcard && upperBound.hasAnnotationInHierarchy(NONNULL);
             }
+            isWildcard = true;
         }
-        return upperBound != type && upperBound.hasAnnotationInHierarchy(NONNULL);
     }
 
     /**
