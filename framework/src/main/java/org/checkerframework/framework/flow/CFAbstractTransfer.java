@@ -230,6 +230,8 @@ public abstract class CFAbstractTransfer<
      * Returns the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      * AnnotatedTypeFactory}.
      *
+     * @param tree a non-leaf tree
+     * @param node the node for {@code tree}
      * @return the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      *     AnnotatedTypeFactory}
      */
@@ -269,9 +271,9 @@ public abstract class CFAbstractTransfer<
         }
         if ((at.getKind() == TypeKind.TYPEVAR || at.getKind() == TypeKind.WILDCARD)
                 && TypesUtils.isPrimitive(node.getType())) {
-            // For `for (int i : es)`, where `es` contains elements of type `E extends Integer`,
-            // `node` unboxes an element. A primitive value always has annotations, but the type
-            // `E` of the element may have none.
+            // In `for (int i : es)`, where the elements of `es` have type `E extends Integer`,
+            // `node` unboxes an element, but `at` is the type `E` of the element. A primitive value
+            // must have annotations, but `E` may have none, so use those of its upper bound.
             return analysis.createAbstractValue(at.getEffectiveAnnotations(), node.getType());
         }
         return analysis.createAbstractValue(at);
