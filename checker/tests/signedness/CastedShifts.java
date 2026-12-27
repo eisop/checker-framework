@@ -35,6 +35,19 @@ public class CastedShifts {
         byteRes = (@Signed byte) (signed >>> 0);
         byteRes = (@Signed byte) (signed >> 0);
 
+        // Cast to char.
+        char charRes;
+
+        // Shifting right by 16, the introduced bits are still cast away.
+        charRes = (char) (unsigned >>> 16);
+        charRes = (char) (unsigned >> 16);
+
+        // Shifting right by 17, now the MSB matters.
+        charRes = (char) (unsigned >>> 17);
+
+        // :: error: (shift.signed)
+        charRes = (char) (unsigned >> 17);
+
         // Cast to short.
         @UnknownSignedness short shortRes;
 
@@ -206,19 +219,19 @@ public class CastedShifts {
         // Cast to char.
         char charRes;
 
-        // Shifting right by 55, the introduced bits are cast away
-        charRes = (char) (unsigned >>> 55);
-        charRes = (char) (unsigned >> 55);
+        // Shifting right by 47, the introduced bits are cast away
+        charRes = (char) (unsigned >>> 47);
+        charRes = (char) (unsigned >> 47);
 
-        // Shifting right by 56, the introduced bits are still cast away.
-        charRes = (char) (unsigned >>> 56);
-        charRes = (char) (unsigned >> 56);
+        // Shifting right by 48, the introduced bits are still cast away.
+        charRes = (char) (unsigned >>> 48);
+        charRes = (char) (unsigned >> 48);
 
-        // Shifting right by 57, now the MSB matters.
-        charRes = (char) (unsigned >>> 57);
+        // Shifting right by 49, now the MSB matters.
+        charRes = (char) (unsigned >>> 49);
 
         // :: error: (shift.signed)
-        charRes = (char) (unsigned >> 57);
+        charRes = (char) (unsigned >> 49);
 
         // Shifting right by zero should behave as assignment
         charRes = (char) (unsigned >>> 0);

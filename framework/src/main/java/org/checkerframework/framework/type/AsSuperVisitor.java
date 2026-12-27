@@ -460,8 +460,7 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         for (AnnotatedTypeMirror bound : type.getBounds()) {
             // Find the directSuperType that is a subtype of superType, then recur on that type so
             // that type arguments in superType are annotated correctly.
-            if (bound.getKind() == TypeKind.DECLARED
-                    && isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType)) {
+            if (isBoundSubtype(bound, superType)) {
                 AnnotatedTypeMirror asSuper = visit(bound, superType, p);
 
                 // The directSuperType might have a primary annotation that is a supertype of
@@ -471,6 +470,25 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
             }
         }
         return errorTypeNotErasedSubtypeOfSuperType(type, superType, p);
+    }
+
+    /**
+     * Returns true if a bound of an intersection type is a subtype of the erasure of {@code
+     * superType}.
+     *
+     * @param bound a bound of an intersection type; it can be a type variable, because the upper
+     *     bound of the capture of {@code ? extends B} can be {@code B & Named}
+     * @param superType a declared type
+     * @return true if {@code bound} is a subtype of the erasure of {@code superType}
+     */
+    private boolean isBoundSubtype(AnnotatedTypeMirror bound, AnnotatedDeclaredType superType) {
+        if (bound.getKind() == TypeKind.DECLARED) {
+            return isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType);
+        }
+        // Do not erase a type variable: its erasure is only that of its first bound.
+        return bound.getKind() == TypeKind.TYPEVAR
+                && types.isSubtype(
+                        bound.getUnderlyingType(), types.erasure(superType.getUnderlyingType()));
     }
 
     @Override
