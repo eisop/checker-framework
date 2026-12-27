@@ -1023,6 +1023,13 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                 return operand;
             case UNARY_MINUS:
                 if (operand instanceof ValueLiteral) {
+                    Object value = ((ValueLiteral) operand).getValue();
+                    if (value instanceof Character) {
+                        // Unary numeric promotion: the negation of a char is an int.
+                        return new ValueLiteral(
+                                env.getTypeUtils().getPrimitiveType(TypeKind.INT),
+                                -(Character) value);
+                    }
                     return ((ValueLiteral) operand).negate();
                 }
                 break;
