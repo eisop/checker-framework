@@ -218,10 +218,11 @@ same value whether the argument is interpreted as signed or unsigned, so
 the Signedness Checker permits both \verb|(byte) (myInt >> 8)| and
 \verb|(byte) (myInt >>> 8)|, regardless of the type of \<myInt>.
 
-%% TODO: This is not yet implemented.  Should it be?
-% These masked/casted shift expressions have type
-% \refqualclass{checker/signedness/qual}{SignednessGlb}.  They are bit
-% patterns that can be interpreted as either signed or unsigned values.
+These masked or casted right shifts have type
+\refqualclass{checker/signedness/qual}{SignednessGlb}.  They are bit
+patterns that can be interpreted as either signed or unsigned values.
+If such a shift does not move any bits, as in \verb/(myInt >> 32) | 1/,
+it has the type of its left operand instead.
 
 
 % There are two distinct reasons to use \verb|>>>|, the unsigned right shift operator:
