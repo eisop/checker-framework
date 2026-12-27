@@ -137,7 +137,7 @@ public class LessThanVisitor extends BaseTypeVisitor<LessThanAnnotatedTypeFactor
 
     /**
      * Returns the given annotation with its expressions in the format of {@link OffsetEquation}, so
-     * that equal sums are equal strings.
+     * that equal sums are equal strings. Does not change an expression that has no offset equation.
      *
      * @param lessThanAnno an annotation in the less than hierarchy
      * @return the annotation with its expressions in the format of {@link OffsetEquation}
@@ -149,9 +149,11 @@ public class LessThanVisitor extends BaseTypeVisitor<LessThanAnnotatedTypeFactor
         }
         return atypeFactory.createLessThanQualifier(
                 CollectionsPlume.mapList(
-                        expression ->
-                                OffsetEquation.createOffsetFromJavaExpression(expression)
-                                        .toString(),
+                        expression -> {
+                            OffsetEquation equation =
+                                    OffsetEquation.createOffsetFromJavaExpression(expression);
+                            return equation.hasError() ? expression : equation.toString();
+                        },
                         expressions));
     }
 }

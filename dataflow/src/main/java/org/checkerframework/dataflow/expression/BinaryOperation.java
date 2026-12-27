@@ -8,6 +8,7 @@ import org.checkerframework.dataflow.cfg.node.BinaryOperationNode;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.BugInCF;
 
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /** JavaExpression for binary operations. */
@@ -199,11 +200,78 @@ public class BinaryOperation extends JavaExpression {
 
     @Override
     public String toString() {
-        return left.toString()
+        // All binary operators are left-associative.
+        int precedence = precedence(operationKind);
+        // `a + (b + c)` is the same int as `a + b + c`.
+        boolean isAssociative =
+                getType().getKind() == TypeKind.INT
+                        && isCommutative()
+                        && right instanceof BinaryOperation
+                        && ((BinaryOperation) right).operationKind == operationKind;
+        return operandToString(left, precedence)
                 + " "
                 + operationKindToString(operationKind)
                 + " "
-                + right.toString();
+                + operandToString(right, isAssociative ? precedence : precedence + 1);
+    }
+
+    /**
+     * Returns the Java source code representation of an operand, in parentheses if it is a binary
+     * operation with a lower precedence than the given one.
+     *
+     * @param operand an operand of this operation
+     * @param minPrecedence the lowest precedence of an operand without parentheses
+     * @return the Java source code representation of the operand
+     */
+    private static String operandToString(JavaExpression operand, int minPrecedence) {
+        if (operand instanceof BinaryOperation
+                && precedence(((BinaryOperation) operand).operationKind) < minPrecedence) {
+            return "(" + operand + ")";
+        }
+        return operand.toString();
+    }
+
+    /**
+     * Returns the precedence of a binary operator. An operator with a higher precedence binds more
+     * tightly.
+     *
+     * @param operationKind a binary operation kind
+     * @return the precedence of the operator
+     */
+    private static int precedence(Tree.Kind operationKind) {
+        switch (operationKind) {
+            case CONDITIONAL_OR:
+                return 1;
+            case CONDITIONAL_AND:
+                return 2;
+            case OR:
+                return 3;
+            case XOR:
+                return 4;
+            case AND:
+                return 5;
+            case EQUAL_TO:
+            case NOT_EQUAL_TO:
+                return 6;
+            case LESS_THAN:
+            case LESS_THAN_EQUAL:
+            case GREATER_THAN:
+            case GREATER_THAN_EQUAL:
+                return 7;
+            case LEFT_SHIFT:
+            case RIGHT_SHIFT:
+            case UNSIGNED_RIGHT_SHIFT:
+                return 8;
+            case PLUS:
+            case MINUS:
+                return 9;
+            case MULTIPLY:
+            case DIVIDE:
+            case REMAINDER:
+                return 10;
+            default:
+                throw new BugInCF("unhandled " + operationKind);
+        }
     }
 
     /**

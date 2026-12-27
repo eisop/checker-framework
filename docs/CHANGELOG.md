@@ -1115,9 +1115,11 @@ in `(char) ('a' + (i % 26))` and `(int) (i + 0.5)`.  For an index `i` of the arr
 `a[i + '+']`.  Previously, it ignored the literal `'+'` in some sums.  For an `@LessThan("0") int n`,
 it no longer assumes that a difference such as `(b ? -100 : -200) - n` is positive.
 
-The Index Checker distinguishes unary and binary signs in the expressions of `@LessThan` and in
-offsets.  For example, `"5 - -5"` is the same as `"10"`, and `"5 - -'a'"` is the same as `"102"`.
-Previously, the offset `"1 - -1"` was accepted where `"5 - -5"` is required.
+The Index Checker respects parentheses, operator precedence, and unary signs in the offset of an index
+and in the expressions of `@LessThan`.  For example, `a[i + (x + 5)]` is an error if only
+`i + x < a.length + 5` is known, and `"5 - -5"` is the same as `"10"`.  Previously, it treated
+`a - (b - c)` as `a - b - c`, and `a << 1 + 1` as `(a << 1) + 1`, which missed errors and gave false
+errors.  For all checkers, a Java expression in an error message has the parentheses that it needs.
 
 The checkers no longer crash for a negated literal in an expression in an annotation, such as
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
@@ -1459,6 +1461,7 @@ eisop#3179
 eisop#3183
 eisop#3186
 eisop#3189
+eisop#3196
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

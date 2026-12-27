@@ -1,0 +1,75 @@
+// The parentheses of a nested sum matter for the offset of an index.
+
+import org.checkerframework.checker.index.qual.IndexFor;
+import org.checkerframework.checker.index.qual.LTLengthOf;
+import org.checkerframework.checker.index.qual.LessThan;
+import org.checkerframework.checker.index.qual.NonNegative;
+
+public class EisopIssue3196 {
+    static void sum(int[] a, @NonNegative int i, @NonNegative int x) {
+        if (i + x < a.length + 5) {
+            // :: error: (array.access.unsafe.high)
+            a[i + (x + 5)] = 1;
+        }
+        if (i + (x + 5) < a.length) {
+            a[i + (x + 5)] = 1;
+        }
+    }
+
+    static void product(int[] a, @NonNegative int i, int w, int h) {
+        if (i + w * (h + 1) < a.length) {
+            @LTLengthOf("a") int same = i + w * (h + 1);
+            // :: error: (assignment.type.incompatible)
+            @LTLengthOf("a") int other = i + w * h + 1;
+        }
+    }
+
+    static void shift(int[] a, @IndexFor("#1") int i, int x) {
+        int shifted = i + (x << 2);
+        @LTLengthOf("a") int same = shifted - (x << 2);
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf("a") int other = shifted - (x << 1);
+    }
+
+    static void written(int a, int b, int c, @LessThan("#1 - (#2 - #3)") int n) {
+        int same = (@LessThan("a - b + c") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("a - b - c") int) n;
+    }
+
+    static void writtenProduct(int a, int b, @LessThan("#1 * (#2 + 1)") int n) {
+        int same = (@LessThan("a * (b + 1)") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("a * b + 1") int) n;
+    }
+
+    // Parentheses around the operand of a sum do not matter.
+    static void lessThanSum(int a, int b, @LessThan("#1 + (#2 + 1)") int n) {}
+
+    static void callLessThanSum(int a, int b, int n) {
+        if (n < a + b + 1) {
+            lessThanSum(a, b, n);
+        }
+    }
+
+    static void lessThanOrEqual(int a, int n) {
+        if (n <= a << 1) {
+            @LessThan("(a << 1) + 1") int same = n;
+            // :: error: (assignment.type.incompatible)
+            @LessThan("a << 1 + 1") int other = n;
+            @NonNegative int difference = (a << 1) - n;
+        }
+    }
+
+    static void lessThanShift(int a, @LessThan("#1 << 1 + 1") int n) {
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int difference = (a << 1) - n;
+    }
+
+    // The name of a variable can contain the internal name of a formal parameter.
+    static void name(int[] a, @NonNegative int n_param_1, @NonNegative int i) {
+        if (i + n_param_1 < a.length) {
+            @LTLengthOf(value = "a", offset = "n_param_1") int j = i;
+        }
+    }
+}

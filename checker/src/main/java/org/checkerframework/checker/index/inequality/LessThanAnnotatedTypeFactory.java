@@ -196,6 +196,9 @@ public class LessThanAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForInd
         }
 
         OffsetEquation offsetEquation = OffsetEquation.createOffsetFromJavaExpression(bigger);
+        if (offsetEquation.hasError()) {
+            return false;
+        }
         if (offsetEquation.isInt()) {
             // bigger is an int literal
             return smallerValue < offsetEquation.getInt();
@@ -295,9 +298,14 @@ public class LessThanAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForInd
         if (expressions.contains(right)) {
             return true;
         }
+        OffsetEquation rightPlusOne =
+                OffsetEquation.createOffsetFromJavaExpression(right)
+                        .copyAdd('+', OffsetEquation.ONE);
+        if (rightPlusOne.hasError()) {
+            return false;
+        }
         for (String expression : expressions) {
-            if (expression.endsWith(" + 1")
-                    && expression.substring(0, expression.length() - 4).equals(right)) {
+            if (OffsetEquation.createOffsetFromJavaExpression(expression).equals(rightPlusOne)) {
                 return true;
             }
         }

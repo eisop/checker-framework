@@ -1,5 +1,14 @@
 package org.checkerframework.checker.index.upperbound;
 
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.InstanceOfTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
+
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.value.ValueAnnotatedTypeFactory;
 import org.checkerframework.common.value.ValueCheckerUtils;
@@ -7,15 +16,12 @@ import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.NumericalAdditionNode;
 import org.checkerframework.dataflow.cfg.node.NumericalMinusNode;
 import org.checkerframework.dataflow.cfg.node.NumericalSubtractionNode;
-import org.checkerframework.dataflow.expression.BinaryOperation;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.Unknown;
-import org.checkerframework.dataflow.expression.ValueLiteral;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesError;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TreeUtils;
-import org.checkerframework.javacutil.TypesUtils;
-import org.plumelib.util.StringsPlume;
+import org.checkerframework.javacutil.javacparse.JavacParse;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -124,23 +130,22 @@ public class OffsetEquation {
         List<String> sortedSubs = new ArrayList<>(subtractedTerms);
         sortedSubs.sort(Comparator.naturalOrder());
 
-        String adds = String.join(" + ", sortedAdds);
-        String minus = String.join(" - ", sortedSubs);
-        if (sortedSubs.size() == 1 && sortedAdds.isEmpty()) {
-            minus = "-" + minus;
-        } else if (!sortedSubs.isEmpty()) {
-            minus = " - " + minus;
-        }
-        String terms = (adds + minus).trim();
-        if (intValue != 0) {
-            char op = intValue > 0 ? '+' : '-';
-            if (terms.isEmpty()) {
-                terms += intValue;
+        StringBuilder sb = new StringBuilder(String.join(" + ", sortedAdds));
+        for (String term : sortedSubs) {
+            boolean isFirst = sb.length() == 0;
+            sb.append(isFirst ? "-" : " - ");
+            // `--x / y` is not the negation of `-x / y`. `-x / y` is not that of `x / y` if x is
+            // Integer.MIN_VALUE.
+            if (term.startsWith("-") || (isFirst && (term.contains("/") || term.contains("%")))) {
+                sb.append('(').append(term).append(')');
             } else {
-                terms += " " + op + " " + Math.abs(intValue);
+                sb.append(term);
             }
         }
-        return terms;
+        if (intValue != 0) {
+            sb.append(intValue > 0 ? " + " : " - ").append(Math.abs(intValue));
+        }
+        return sb.toString();
     }
 
     /**
@@ -269,25 +274,14 @@ public class OffsetEquation {
     }
 
     /**
-     * Adds the term to this equation. If string is an integer, then it is added or subtracted,
-     * depending on operator, from the int value of this equation. Otherwise, the term is placed in
-     * the added or subtracted terms set, depending on operator.
+     * Adds the term to the added or subtracted terms of this equation, depending on operator, or
+     * cancels the same term with the other operator.
      *
      * @param operator '+' or '-'
-     * @param term an int value or Java expression to add to this equation
+     * @param term a Java expression to add to this equation; it is not an int literal, an addition,
+     *     or a subtraction
      */
     private void addTerm(char operator, String term) {
-        term = term.trim();
-        if (term.equals("2147483648")) {
-            // This is the literal -2147483648 without its sign. Its negation is the same int.
-            addInt(-2147483648);
-            return;
-        }
-        if (isInt(term)) {
-            int literal = parseInt(term);
-            addInt(operator == '-' ? -1 * literal : literal);
-            return;
-        }
         if (operator == '-') {
             if (addedTerms.contains(term)) {
                 addedTerms.remove(term);
@@ -337,133 +331,172 @@ public class OffsetEquation {
     }
 
     /**
-     * Creates an offset equation from the expressionEquation. The expressionEquation may be several
-     * Java expressions added or subtracted from each other, and each of them may have unary signs.
-     * If the expressionEquation is the empty string, then the offset equation returned is zero.
+     * Creates an offset equation from the expressionEquation. Its int and char literals that are
+     * added or subtracted are combined to one int value. Other operands of additions and
+     * subtractions are terms of the equation. If the expressionEquation is the empty string, then
+     * the offset equation returned is zero. If it cannot be parsed, or if an operand is a
+     * floating-point literal or an increment or decrement, then the offset equation returned has an
+     * error.
      *
-     * @param expressionEquation a Java expression made up of sums and differences
+     * @param expressionEquation a Java expression
      * @return an offset equation created from expressionEquation
      */
     public static OffsetEquation createOffsetFromJavaExpression(String expressionEquation) {
         expressionEquation = expressionEquation.trim();
         OffsetEquation equation = new OffsetEquation();
         if (expressionEquation.isEmpty()) {
-            equation.addTerm('+', "0");
             return equation;
         }
-
         if (DependentTypesError.isExpressionError(expressionEquation)) {
             equation.error = expressionEquation;
             return equation;
         }
-        // The operator before the current term, combined with the unary signs of the term.
-        char operator = '+';
-        int termStart = 0;
-        // The last character of the current term that is not whitespace, or 0 if there is none.
-        char previous = 0;
-        // The delimiter of the literal that contains the current character, or 0.
-        char quote = 0;
-        // The number of parentheses and brackets around the current character.
-        int depth = 0;
-        for (int i = 0; i < expressionEquation.length(); i++) {
-            char c = expressionEquation.charAt(i);
-            if (quote != 0) {
-                if (c == '\\') {
-                    // Skip the escaped character, which can be a quote.
-                    i++;
-                } else if (c == quote) {
-                    quote = 0;
-                }
-            } else if (Character.isWhitespace(c)) {
-                continue;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '(' || c == '[') {
-                depth++;
-            } else if (c == ')' || c == ']') {
-                depth--;
-            } else if ((c == '+' || c == '-') && depth == 0) {
-                if (previous == 0) {
-                    // A unary sign of the whole term.
-                    if (c == '-') {
-                        operator = operator == '-' ? '+' : '-';
-                    }
-                    termStart = i + 1;
-                    continue;
-                }
-                String term = expressionEquation.substring(termStart, i);
-                if (isEndOfOperand(previous) && !exponentPattern.matcher(term).matches()) {
-                    // A binary operator.
-                    equation.addTerm(operator, charLiteralToInt(term));
-                    operator = c;
-                    termStart = i + 1;
-                    previous = 0;
-                    continue;
-                }
-                // Otherwise, the sign is within the term, as in `x * -1` and `1.0E-5`.
-            }
-            previous = c;
+        // The two most frequent kinds of expressions need no parser.
+        if (intPattern.matcher(expressionEquation).matches()) {
+            equation.addInt(Integer.parseInt(expressionEquation));
+            return equation;
         }
-        equation.addTerm(operator, charLiteralToInt(expressionEquation.substring(termStart)));
+        if (namePattern.matcher(expressionEquation).matches()) {
+            equation.addTerm('+', expressionEquation);
+            return equation;
+        }
+        ExpressionTree tree = parse(expressionEquation);
+        if (tree == null) {
+            equation.error = expressionEquation;
+        } else {
+            equation.addTree('+', tree);
+        }
         return equation;
     }
 
-    /** A regular expression that matches the part of a floating-point literal before its sign. */
-    private static final Pattern exponentPattern = Pattern.compile("\\s*[0-9.]+[eE]");
+    /** A regular expression that matches a decimal int value that has at most 9 digits. */
+    private static final Pattern intPattern = Pattern.compile("-?(0|[1-9][0-9]{0,8})");
+
+    /** A regular expression that matches a variable, a field access, or a formal parameter. */
+    private static final Pattern namePattern = Pattern.compile("#[0-9]+|[a-zA-Z_$][\\w$.]*");
+
+    /** A regular expression that matches a formal parameter such as "#1". */
+    private static final Pattern parameterPattern = Pattern.compile("#([0-9]+)");
+
+    /** A regular expression that matches the identifier that replaces a formal parameter. */
+    private static final Pattern parameterIdentifierPattern =
+            Pattern.compile("(?<![\\w$])_param_([0-9]+)(?![\\w$])");
 
     /**
-     * Returns true if the given character can be the last one of an operand of a Java expression. A
-     * sign after it is a binary operator. A sign after another character, such as {@code *}, is a
-     * unary operator.
+     * Parses a Java expression, which can contain formal parameters such as "#1".
      *
-     * @param c a character that is not whitespace
-     * @return true if the given character can be the last one of an operand
+     * @param expression a Java expression
+     * @return the expression, or null if it cannot be parsed
      */
-    private static boolean isEndOfOperand(char c) {
-        return Character.isJavaIdentifierPart(c)
-                || c == ')'
-                || c == ']'
-                || c == '\''
-                || c == '"'
-                || c == '.';
-    }
-
-    /**
-     * If the given term is a character literal, returns its value as an integer literal. Otherwise,
-     * returns the term.
-     *
-     * @param term a term of an offset equation
-     * @return the term, with a character literal replaced by an integer literal
-     */
-    private static String charLiteralToInt(String term) {
-        term = term.trim();
-        if (term.length() >= 3 && term.startsWith("'") && term.endsWith("'")) {
-            String value = StringsPlume.unescapeJava(term.substring(1, term.length() - 1));
-            if (value.length() == 1) {
-                return String.valueOf((int) value.charAt(0));
-            }
+    private static @Nullable ExpressionTree parse(String expression) {
+        // "#1" is not a Java expression, so replace it by an identifier.
+        String javaExpression = parameterPattern.matcher(expression).replaceAll("_param_$1");
+        try {
+            return JavacParse.parseExpression(javaExpression).getTree();
+        } catch (IllegalArgumentException e) {
+            return null;
         }
-        return term;
     }
-
-    /** A regular expression that matches an integer literal. */
-    private static Pattern intPattern = Pattern.compile("[-+]?[0-9]+");
 
     /**
-     * Returns true if the given string is an integer literal.
+     * Adds or subtracts an expression.
      *
-     * @param string a string
-     * @return true if the given string is an integer literal
+     * @param operator '+' or '-'
+     * @param tree the expression to add to or subtract from this equation
      */
-    private static boolean isInt(String string) {
-        return intPattern.matcher(string).matches();
+    private void addTree(char operator, ExpressionTree tree) {
+        switch (tree.getKind()) {
+            case PARENTHESIZED:
+                addTree(operator, ((ParenthesizedTree) tree).getExpression());
+                break;
+            case PLUS:
+                addTree(operator, ((BinaryTree) tree).getLeftOperand());
+                addTree(operator, ((BinaryTree) tree).getRightOperand());
+                break;
+            case MINUS:
+                addTree(operator, ((BinaryTree) tree).getLeftOperand());
+                addTree(negate(operator), ((BinaryTree) tree).getRightOperand());
+                break;
+            case UNARY_PLUS:
+                addTree(operator, ((UnaryTree) tree).getExpression());
+                break;
+            case UNARY_MINUS:
+                addTree(negate(operator), ((UnaryTree) tree).getExpression());
+                break;
+            case INT_LITERAL:
+                int intLiteral = (Integer) ((LiteralTree) tree).getValue();
+                addInt(operator == '-' ? -intLiteral : intLiteral);
+                break;
+            case CHAR_LITERAL:
+                char charLiteral = (Character) ((LiteralTree) tree).getValue();
+                addInt(operator == '-' ? -charLiteral : charLiteral);
+                break;
+            case FLOAT_LITERAL:
+            case DOUBLE_LITERAL:
+            // An offset is an integer.
+            case PREFIX_DECREMENT:
+            case PREFIX_INCREMENT:
+                // An offset has no side effects.
+                error = tree.toString();
+                break;
+            default:
+                String term = parameterIdentifierPattern.matcher(tree.toString()).replaceAll("#$1");
+                if (!bindsTighterThanAddition(tree)) {
+                    term = "(" + term + ")";
+                } else if (term.startsWith("-") && isProduct(tree)) {
+                    // `-x * y` is the negation of `x * y`. For a quotient or a remainder, this does
+                    // not hold if x is Integer.MIN_VALUE.
+                    operator = negate(operator);
+                    term = term.substring(1);
+                }
+                addTerm(operator, term);
+                break;
+        }
     }
 
-    private static int parseInt(String intLiteral) {
-        if (intLiteral.isEmpty()) {
-            return 0;
+    /**
+     * Returns true if an expression can be an operand of an addition without parentheses.
+     *
+     * @param tree an expression that is not an addition or subtraction
+     * @return true if the expression can be an operand of an addition without parentheses
+     */
+    private static boolean bindsTighterThanAddition(ExpressionTree tree) {
+        switch (tree.getKind()) {
+            case MULTIPLY:
+            case DIVIDE:
+            case REMAINDER:
+                return true;
+            default:
+                return !(tree instanceof BinaryTree
+                        || tree instanceof ConditionalExpressionTree
+                        || tree instanceof InstanceOfTree);
         }
-        return Integer.valueOf(intLiteral);
+    }
+
+    /**
+     * Returns true if an expression is a multiplication whose first operand is not a quotient or a
+     * remainder.
+     *
+     * @param tree an expression
+     * @return true if the expression is a multiplication without a leading quotient or remainder
+     */
+    private static boolean isProduct(ExpressionTree tree) {
+        boolean result = false;
+        while (tree.getKind() == Tree.Kind.MULTIPLY) {
+            result = true;
+            tree = ((BinaryTree) tree).getLeftOperand();
+        }
+        return result && !(tree instanceof BinaryTree);
+    }
+
+    /**
+     * Returns the other operator.
+     *
+     * @param operator '+' or '-'
+     * @return '-' for '+', and '+' for '-'
+     */
+    private static char negate(char operator) {
+        return operator == '+' ? '-' : '+';
     }
 
     /**
@@ -497,9 +530,8 @@ public class OffsetEquation {
     /**
      * Creates an offset equation from the Node.
      *
-     * <p>If node is an addition or subtracted node, then this method is called recursively on the
-     * left and right-hand nodes and the two equations are added/subtracted to each other depending
-     * on the value of op.
+     * <p>If node is an addition, subtraction, or negation, then this method is called recursively
+     * on its operands, which are added or subtracted depending on the value of op.
      *
      * <p>Otherwise the return equation is created by converting the node to a {@link
      * org.checkerframework.dataflow.expression.JavaExpression} and then added as a term to the
@@ -528,39 +560,29 @@ public class OffsetEquation {
      */
     private static void createOffsetFromNode(
             Node node, AnnotationProvider factory, OffsetEquation eq, char op) {
-        if (node instanceof NumericalMinusNode) {
-            createOffsetFromNode(
-                    ((NumericalMinusNode) node).getOperand(), factory, eq, op == '+' ? '-' : '+');
+        if (node instanceof NumericalAdditionNode) {
+            NumericalAdditionNode addition = (NumericalAdditionNode) node;
+            createOffsetFromNode(addition.getLeftOperand(), factory, eq, op);
+            createOffsetFromNode(addition.getRightOperand(), factory, eq, op);
             return;
         }
+        if (node instanceof NumericalSubtractionNode) {
+            NumericalSubtractionNode subtraction = (NumericalSubtractionNode) node;
+            createOffsetFromNode(subtraction.getLeftOperand(), factory, eq, op);
+            createOffsetFromNode(subtraction.getRightOperand(), factory, eq, negate(op));
+            return;
+        }
+        if (node instanceof NumericalMinusNode) {
+            createOffsetFromNode(((NumericalMinusNode) node).getOperand(), factory, eq, negate(op));
+            return;
+        }
+
         JavaExpression je = JavaExpression.fromNode(node);
-        if (je instanceof Unknown || je == null) {
-            if (node instanceof NumericalAdditionNode) {
-                createOffsetFromNode(
-                        ((NumericalAdditionNode) node).getLeftOperand(), factory, eq, op);
-                createOffsetFromNode(
-                        ((NumericalAdditionNode) node).getRightOperand(), factory, eq, op);
-            } else if (node instanceof NumericalSubtractionNode) {
-                createOffsetFromNode(
-                        ((NumericalSubtractionNode) node).getLeftOperand(), factory, eq, op);
-                char other = op == '+' ? '-' : '+';
-                createOffsetFromNode(
-                        ((NumericalSubtractionNode) node).getRightOperand(), factory, eq, other);
-            } else {
-                eq.error = node.toString();
-            }
-        } else if (je instanceof ValueLiteral && TypesUtils.isFloatingPrimitive(je.getType())) {
-            // An offset is an integer.
+        ExpressionTree tree = je == null || je instanceof Unknown ? null : parse(je.toString());
+        if (tree == null) {
             eq.error = node.toString();
         } else {
-            String term = je.toString();
-            if (op == '-' && je instanceof BinaryOperation && term.startsWith("-")) {
-                // The string has no parentheses, so the subtraction of `-x + 5` would look like
-                // `--x + 5`, which is a different expression.
-                eq.error = node.toString();
-            } else {
-                eq.addTerm(op, term);
-            }
+            eq.addTree(op, tree);
         }
     }
 }

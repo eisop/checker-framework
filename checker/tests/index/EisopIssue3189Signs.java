@@ -1,4 +1,4 @@
-// Unary and binary signs in the expressions of @LessThan and in the offsets of @LTLengthOf.
+// Signs and operator precedence in the expressions of @LessThan and in the offsets of @LTLengthOf.
 
 import org.checkerframework.checker.index.qual.IndexFor;
 import org.checkerframework.checker.index.qual.LTLengthOf;
@@ -59,9 +59,43 @@ public class EisopIssue3189Signs {
         int other = (@LessThan("f(a + a) + 5") int) n;
     }
 
-    static void exponent(@LessThan("1.0E-6 + 1") int n) {
+    static void exponent(@LessThan("1.0E-6 + 1") int n, @LessThan("2 * 1.0E-5 + 1") int m) {
         // :: warning: (cast.unsafe)
         int other = (@LessThan("1.0E-5") int) n;
+        // :: warning: (cast.unsafe)
+        int otherProduct = (@LessThan("2 * 1.0E-4") int) m;
+        int sameProduct = (@LessThan("1 + 2 * 1.0E-5") int) m;
+    }
+
+    // An addition binds more tightly than a shift or a bitwise operator.
+    static void shift(int a, @LessThan("#1 << 1 + 1") int n, @LessThan("#1 >>> 1 + 1") int m) {
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("1 + a << 1") int) n;
+        // :: warning: (cast.unsafe)
+        int otherUnsigned = (@LessThan("1 + a >>> 1") int) m;
+        // :: warning: (cast.unsafe)
+        int otherSum = (@LessThan("(a << 1) + 1") int) n;
+    }
+
+    static void bitwise(int a, @LessThan("#1 & 3 + 1") int n) {
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("1 + a & 3") int) n;
+    }
+
+    static void sumOfShift(int a, @LessThan("(#1 << 1) + 1") int n) {
+        int same = (@LessThan("1 + (a << 1)") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("a << 1 + 1") int) n;
+    }
+
+    static void negatedProduct(
+            int a, int b, @LessThan("-#1 * #2 + 1") int n, @LessThan("-#1 / #2 + 1") int m) {
+        int sameProduct = (@LessThan("1 - a * b") int) n;
+        // :: warning: (cast.unsafe)
+        int otherProduct = (@LessThan("1 + a * b") int) n;
+        int sameQuotient = (@LessThan("1 + -a / b") int) m;
+        // :: warning: (cast.unsafe)
+        int otherQuotient = (@LessThan("1 + a / b") int) m;
     }
 
     static void byValue() {
@@ -78,6 +112,12 @@ public class EisopIssue3189Signs {
         @LTLengthOf(value = "a", offset = "5 - -5") int j = i;
     }
 
+    static void offsetShift(
+            int[] a, int x, @LTLengthOf(value = "#1", offset = "#2 << 1 + 1") int i) {
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf(value = "a", offset = "1 + x << 1") int j = i;
+    }
+
     static void negatedVariable(int[] a, @IndexFor("#1") int i, int x) {
         @LTLengthOf(value = "a", offset = "x") int j = i + -x;
         // :: error: (assignment.type.incompatible)
@@ -85,8 +125,8 @@ public class EisopIssue3189Signs {
     }
 
     static void negatedInSum(int[] a, @IndexFor("#1") int i, int x) {
-        // The value is only less than `a.length - x + 5`.
+        @LTLengthOf(value = "a", offset = "x - 5") int j = i + (-x + 5);
         // :: error: (assignment.type.incompatible)
-        @LTLengthOf(value = "a", offset = "x + 5") int j = i + (-x + 5);
+        @LTLengthOf(value = "a", offset = "x + 5") int k = i + (-x + 5);
     }
 }
