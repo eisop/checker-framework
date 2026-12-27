@@ -92,4 +92,7 @@ public class EisopIssue3189 {
     static void writtenString(
             // :: error: (expression.unparsable.type.invalid)
             int[] a, @LTLengthOf(value = "#1", offset = "-\"x\"") int i) {}
+
+    // :: error: (expression.unparsable.type.invalid)
+    static void writtenNull(int[] a, @LTLengthOf(value = "#1", offset = "-null") int i) {}
 }

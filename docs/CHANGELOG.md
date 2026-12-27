@@ -1112,9 +1112,12 @@ an enhanced for loop over elements whose type is a type variable, such as `for (
 
 The Index Checker no longer crashes for the sum of an index and a `char` or floating-point literal, as
 in `(char) ('a' + (i % 26))` and `(int) (i + 0.5)`.  For an index `i` of the array `a`, it reports
-`a[i + '+']`.  Previously, it ignored the literals `'+'` and `'-'` in some sums.  For an
-`@LessThan("0") int n`, it no longer assumes that a difference such as `(b ? -100 : -200) - n` is
-positive.
+`a[i + '+']`.  Previously, it ignored the literal `'+'` in some sums.  For an `@LessThan("0") int n`,
+it no longer assumes that a difference such as `(b ? -100 : -200) - n` is positive.
+
+The Index Checker distinguishes unary and binary signs in the expressions of `@LessThan` and in
+offsets.  For example, `"5 - -5"` is the same as `"10"`, and `"5 - -'a'"` is the same as `"102"`.
+Previously, the offset `"1 - -1"` was accepted where `"5 - -5"` is required.
 
 The checkers no longer crash for a negated literal in an expression in an annotation, such as
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
