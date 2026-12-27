@@ -1092,6 +1092,20 @@ loses it, which can give false errors.
 The checkers no longer crash for a value of such a captured type, for example in the method call
 `b.get().compareTo(s)`, in an enhanced for loop, or in a try-with-resources statement.
 
+The Signedness Checker no longer crashes for a shift that is cast to a floating-point type, as in
+`(double) (x >>> 32)`.  It reports a shift that does not match the signedness of the shifted value if
+a cast to `char` or a mask of type `long` does not discard all bits that depend on it.  Examples are
+`(char) (i >> 20)` and `(i >> 4) | 0xF0000000L` for an `@Unsigned int i`, and
+`(x >> 32) | 0xFFFFFFFFL` for an `@Unsigned long x`.  Previously, it assumed that a `char` has 8 bits,
+and handled such masks as if they had 32 bits.  It no longer gives false errors for some masked
+shifts by 32 or more, as in `(i >> 36) & 0xFF` and `(x >> 32) | 0xF0000000`.
+
+The Signedness Checker no longer assumes that the result of a shift that is cast or masked is
+nonnegative.  A shift by zero, as in `(i >> 0) | 1` or `(i >> 32) | 1` for an `int i`, and a left
+shift have the qualifier of the left operand.  Other right shifts for which the cast or mask makes the
+choice between `>>` and `>>>` irrelevant are `@SignednessGlb`.  Therefore, it reports
+`@SignedPositive byte b = (byte) (i >> 8)` and `@Unsigned byte b = (byte) (i << 3)` for a signed `i`.
+
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
 
@@ -1425,6 +1439,7 @@ eisop#3171
 eisop#3173
 eisop#3177
 eisop#3179
+eisop#3186
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
