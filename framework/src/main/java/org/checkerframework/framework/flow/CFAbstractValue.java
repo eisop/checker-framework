@@ -498,14 +498,18 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
     /**
      * Compute the least upper bound of two abstract values. The returned value has a Java type of
      * {@code typeMirror}. {@code typeMirror} should be an upper bound of the Java types of {@code
-     * this} an {@code other}, but it does not have be to the least upper bound.
+     * this} and {@code other}, but it does not have to be the least upper bound.
+     *
+     * <p>If {@code typeMirror} is an intersection type or a captured type variable, and both values
+     * are values of the same type variable, or one is and the other is null, then the returned
+     * value has the type variable as its Java type.
      *
      * <p>Subclasses should override {@link #upperBound(CFAbstractValue, TypeMirror, boolean)}
      * instead of this method.
      *
      * @param other another value
-     * @param typeMirror the underlying Java type of the returned value, which may or may not be the
-     *     least upper bound
+     * @param typeMirror an upper bound of the Java types of the two values, which may or may not be
+     *     the least upper bound
      * @return the least upper bound of two abstract values
      */
     public final V leastUpperBound(@Nullable V other, TypeMirror typeMirror) {

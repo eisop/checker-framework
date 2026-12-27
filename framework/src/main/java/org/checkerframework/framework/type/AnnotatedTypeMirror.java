@@ -2967,9 +2967,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
 
         /**
          * Copies {@link #primaryAnnotations} to all the bounds, replacing any existing annotations
-         * in the same hierarchy. Is called only for bounds that were just created, whose primary
-         * annotations were added by {@link #addAnnotation}: the result is the same as if the bounds
-         * had been created first.
+         * in the same hierarchy. Is called only when the bounds were just created. The primary
+         * annotations of this type were then added by {@link #addAnnotation}, so the result is the
+         * same as if the bounds had been created before that.
          */
         private void fixupBoundAnnotations() {
             if (!this.getAnnotationsField().isEmpty()) {
@@ -3163,7 +3163,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          * of {@code ? extends B} for a type parameter {@code T extends Named}. A type variable
          * without a primary annotation keeps none, because one would also change its lower bound:
          * {@code @Nullable B} is not a subtype of {@code B}. Only the upper bound of the type
-         * variable is restricted, if it is not within {@code annos}.
+         * variable is restricted, if it is not within {@code annos}. The same holds for a type
+         * variable that is itself that upper bound, as {@code B} for {@code C extends B}.
          *
          * @param annos the annotations for this type
          */
