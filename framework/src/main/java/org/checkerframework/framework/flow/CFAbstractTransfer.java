@@ -91,6 +91,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -265,6 +266,13 @@ public abstract class CFAbstractTransfer<
             // the one javac inferred with the enclosing invocation.
             return analysis.createAbstractValue(
                     standalone.getAnnotations(), TreeUtils.typeOf((ExpressionTree) tree));
+        }
+        if ((at.getKind() == TypeKind.TYPEVAR || at.getKind() == TypeKind.WILDCARD)
+                && TypesUtils.isPrimitive(node.getType())) {
+            // For `for (int i : es)`, where `es` contains elements of type `E extends Integer`,
+            // `node` unboxes an element. A primitive value always has annotations, but the type
+            // `E` of the element may have none.
+            return analysis.createAbstractValue(at.getEffectiveAnnotations(), node.getType());
         }
         return analysis.createAbstractValue(at);
     }

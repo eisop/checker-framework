@@ -1085,6 +1085,10 @@ For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, an
 can happen in the Fenum and Signedness Checkers, a local variable to which `b.get()` is assigned
 loses it, which can give false errors.
 
+The Index, Value, and Signedness Checkers no longer crash for arithmetic with the primitive variable of
+an enhanced for loop over elements whose type is a type variable, such as `for (int i : es)` for an
+`E[] es` with `E extends Integer`.
+
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
 
@@ -1416,6 +1420,7 @@ eisop#3161
 eisop#3167
 eisop#3171
 eisop#3173
+eisop#3183
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
