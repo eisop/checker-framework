@@ -1071,6 +1071,12 @@ A qualifier that is not permitted on a local variable and is written on a patter
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
 
+The Fenum Checker computes the correct greatest lower bound of `@Fenum("A")` and another qualifier:
+that of `@Fenum("A")` and `@FenumTop` is `@Fenum("A")`, and so is that of `@Fenum("A")` and
+`@Fenum("A")`.  Previously, they were `@FenumTop` and `@FenumBottom`.  Therefore, for
+`interface Box<T extends @Fenum("A") Named>` and `Box<? extends @Fenum("A") Named> b`, `b.get()` was
+accepted where a `@Fenum("B")` value is required, and other uses of wildcards gave false errors.
+
 The capture of `? extends B` for a type variable `B` has the greatest lower bound of the qualifiers of
 the upper bound of `B` and of the bound of the type parameter, if `B` is not a subtype of that bound.
 For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and
