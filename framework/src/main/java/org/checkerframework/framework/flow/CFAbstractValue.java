@@ -513,9 +513,9 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
                 && (typeMirror.getKind() == TypeKind.INTERSECTION
                         || TypesUtils.isCapturedTypeVariable(typeMirror))) {
             // For example, for a conditional expression whose type is `B & Named`, or a captured
-            // type variable with that upper bound. If each operand
-            // is a value of the type variable B or null, the result is a value of B, too, whose
-            // annotations can be missing, unlike those of an intersection type.
+            // type variable with that upper bound. If each operand is a value of the type variable
+            // B or null, the result is a value of B, too, whose annotations can be missing, unlike
+            // those of an intersection type.
             TypeMirror otherType = other.getUnderlyingType();
             if (underlyingType.getKind() == TypeKind.TYPEVAR
                     && !TypesUtils.isCapturedTypeVariable(underlyingType)

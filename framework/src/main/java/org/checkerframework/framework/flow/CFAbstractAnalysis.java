@@ -198,9 +198,18 @@ public abstract class CFAbstractAnalysis<
      * @return an abstract value containing the given annotated {@code type}
      */
     public @Nullable V createAbstractValue(AnnotatedTypeMirror type) {
-        AnnotatedTypeMirror typeVarBound = typeVariableBoundOfIntersection(type);
-        if (typeVarBound != null) {
-            type = typeVarBound;
+        AnnotatedTypeMirror upperBound =
+                TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())
+                        ? ((AnnotatedTypeVariable) type).getUpperBound()
+                        : type;
+        if (upperBound.getKind() == TypeKind.INTERSECTION) {
+            AnnotatedIntersectionType intersection = (AnnotatedIntersectionType) upperBound;
+            AnnotatedTypeVariable typeVar = typeVariableBound(intersection);
+            if (typeVar != null) {
+                return createAbstractValue(
+                        annotationsOfTypeVariableBound(typeVar, intersection),
+                        typeVar.getUnderlyingType());
+            }
         }
         AnnotationMirrorSet annos;
         if (type.getKind() == TypeKind.WILDCARD) {
@@ -214,38 +223,50 @@ public abstract class CFAbstractAnalysis<
     }
 
     /**
-     * If {@code type} is an intersection type such as {@code B & Named}, or a captured type
-     * variable with such an upper bound, where {@code B} is a type variable, returns {@code B}. A
-     * value of {@code type} is a value of {@code B}, whose qualifiers depend on the type argument
-     * for {@code B}. The primary annotation of the intersection type, which is only an upper bound
-     * of them, would lose that. The result has it only if it is the bottom qualifier, because then
-     * it is a subtype of any type argument.
+     * Returns the bound of an intersection type such as {@code B & Named} that is a type variable
+     * {@code B}. A value of {@code intersection}, or of a captured type variable with that upper
+     * bound, is recorded as a value of {@code B}, whose qualifiers depend on the type argument for
+     * {@code B}. The primary annotation of the intersection type is only an upper bound of them.
      *
-     * @param type a type
-     * @return the type variable that is a bound of {@code type}, or null if there is none
+     * @param intersection an intersection type
+     * @return the bound that is a type variable but not a captured one, or null if there is none
      */
-    private @Nullable AnnotatedTypeMirror typeVariableBoundOfIntersection(
-            AnnotatedTypeMirror type) {
-        if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
-            type = ((AnnotatedTypeVariable) type).getUpperBound();
-        }
-        if (type.getKind() != TypeKind.INTERSECTION) {
-            return null;
-        }
-        for (AnnotatedTypeMirror bound : ((AnnotatedIntersectionType) type).getBounds()) {
-            if (bound.getKind() != TypeKind.TYPEVAR
-                    || TypesUtils.isCapturedTypeVariable(bound.getUnderlyingType())) {
-                continue;
+    private static @Nullable AnnotatedTypeVariable typeVariableBound(
+            AnnotatedIntersectionType intersection) {
+        for (AnnotatedTypeMirror bound : intersection.getBounds()) {
+            if (bound.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(bound.getUnderlyingType())) {
+                return (AnnotatedTypeVariable) bound;
             }
-            AnnotatedTypeMirror result = bound.deepCopy();
-            for (AnnotationMirror anno : type.getAnnotations()) {
-                if (!result.hasAnnotationInHierarchy(anno) && qualHierarchy.isBottom(anno)) {
-                    result.replaceAnnotation(anno);
-                }
-            }
-            return result;
         }
         return null;
+    }
+
+    /**
+     * Returns the annotations of a value of {@code intersection} that is recorded as a value of
+     * {@code typeVar}: the primary annotations of {@code typeVar}, and those of {@code
+     * intersection} that are bottom qualifiers, because they are subtypes of any type argument. Any
+     * other annotation of {@code intersection} is lost: an annotation of the value would mean that
+     * the value is not one of the unannotated type variable.
+     *
+     * @param typeVar the bound of {@code intersection} that is a type variable
+     * @param intersection an intersection type
+     * @return the annotations of the value
+     */
+    private AnnotationMirrorSet annotationsOfTypeVariableBound(
+            AnnotatedTypeVariable typeVar, AnnotatedIntersectionType intersection) {
+        AnnotationMirrorSet result = typeVar.getAnnotations();
+        boolean copied = false;
+        for (AnnotationMirror anno : intersection.getAnnotations()) {
+            if (qualHierarchy.isBottom(anno) && !typeVar.hasAnnotationInHierarchy(anno)) {
+                if (!copied) {
+                    result = new AnnotationMirrorSet(result);
+                    copied = true;
+                }
+                result.add(anno);
+            }
+        }
+        return result;
     }
 
     /**

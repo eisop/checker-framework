@@ -1071,11 +1071,13 @@ A qualifier that is not permitted on a local variable and is written on a patter
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
 
-The capture of `? extends B` for a type variable `B` has the qualifier of the upper bound of `B`, if
-the type parameter has a bound that `B` is not a subtype of. For
-`interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and `Box<? extends B> b`,
-the value of `b.get()` is nullable. Previously, it had the bottom qualifier, so
-`b.get().toString()` was accepted.
+The capture of `? extends B` for a type variable `B` has the greatest lower bound of the qualifiers of
+the upper bound of `B` and of the bound of the type parameter, if `B` is not a subtype of that bound.
+For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and
+`Box<? extends B> b`, the value of `b.get()` is nullable. Previously, it had the bottom qualifier, so
+`b.get().toString()` was accepted. If the qualifier is neither the top nor the bottom qualifier, as
+can happen in the Fenum and Signedness Checkers, a local variable to which `b.get()` is assigned
+loses it, which can give false errors.
 
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.

@@ -2967,7 +2967,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
 
         /**
          * Copies {@link #primaryAnnotations} to all the bounds, replacing any existing annotations
-         * in the same hierarchy.
+         * in the same hierarchy. Is called only for bounds that were just created, whose primary
+         * annotations were added by {@link #addAnnotation}: the result is the same as if the bounds
+         * had been created first.
          */
         private void fixupBoundAnnotations() {
             if (!this.getAnnotationsField().isEmpty()) {
@@ -3167,6 +3169,9 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
          */
         public void restrictBounds(Collection<? extends AnnotationMirror> annos) {
             QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+            // Create the bounds before changing the primary annotations, because `getBounds` adds
+            // those to every bound that it creates, including the type variables.
+            List<AnnotatedTypeMirror> theBounds = getBounds();
             for (AnnotationMirror anno : annos) {
                 // Do not call the overriding methods of this class, which change every bound.
                 AnnotationMirror old = getAnnotationInHierarchy(anno);
@@ -3175,7 +3180,7 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                 }
                 super.addAnnotation(anno);
             }
-            for (AnnotatedTypeMirror bound : getBounds()) {
+            for (AnnotatedTypeMirror bound : theBounds) {
                 if (bound.getKind() != TypeKind.TYPEVAR) {
                     bound.replaceAnnotations(annos);
                     continue;
@@ -3188,9 +3193,32 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
                     AnnotationMirror upperAnno = bound.getEffectiveAnnotationInHierarchy(anno);
                     if (upperAnno == null
                             || !qualHierarchy.isSubtypeQualifiersOnly(upperAnno, anno)) {
-                        ((AnnotatedTypeVariable) bound).getUpperBound().replaceAnnotation(anno);
+                        restrictUpperBound((AnnotatedTypeVariable) bound, anno);
                     }
                 }
+            }
+        }
+
+        /**
+         * Restricts the upper bound of {@code typeVar} to {@code anno}. If the upper bound is a
+         * type variable without a primary annotation in the hierarchy, as for {@code C extends B},
+         * then it keeps none and its upper bound is restricted instead.
+         *
+         * @param typeVar a type variable without a primary annotation in the hierarchy of {@code
+         *     anno}; its upper bound is side-effected by this method
+         * @param anno the annotation for the upper bound
+         */
+        private static void restrictUpperBound(
+                AnnotatedTypeVariable typeVar, AnnotationMirror anno) {
+            AnnotatedTypeMirror upperBound = typeVar.getUpperBound();
+            if (upperBound.getKind() == TypeKind.TYPEVAR
+                    && !upperBound.hasAnnotationInHierarchy(anno)) {
+                restrictUpperBound((AnnotatedTypeVariable) upperBound, anno);
+            } else if (upperBound.getKind() == TypeKind.INTERSECTION) {
+                ((AnnotatedIntersectionType) upperBound)
+                        .restrictBounds(Collections.singletonList(anno));
+            } else {
+                upperBound.replaceAnnotation(anno);
             }
         }
 
@@ -3200,7 +3228,8 @@ public abstract class AnnotatedTypeMirror implements DeepCopyable<AnnotatedTypeM
         }
 
         /**
-         * Sets the bounds.
+         * Sets the bounds. Does not change their annotations: a caller that changes the primary
+         * annotations of this type does so after this call.
          *
          * @param bounds a list of bounds to be captured by this method
          */
