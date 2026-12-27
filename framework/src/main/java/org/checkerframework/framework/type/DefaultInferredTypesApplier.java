@@ -12,6 +12,7 @@ import java.util.Collections;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -144,7 +145,8 @@ public class DefaultInferredTypesApplier {
      * the upper bound of the type variable, if it is more precise.
      *
      * @param type the type to refine; is side-effected by this method
-     * @param inferredTypeMirror the Java type of the value, a type variable
+     * @param inferredTypeMirror the Java type of the value, a type variable or an intersection type
+     *     that has one as a bound
      * @param top the top annotation of the hierarchy
      * @param notInferred the annotation of {@code type} in the hierarchy
      */
@@ -153,6 +155,16 @@ public class DefaultInferredTypesApplier {
             TypeMirror inferredTypeMirror,
             AnnotationMirror top,
             AnnotationMirror notInferred) {
+        if (inferredTypeMirror.getKind() == TypeKind.INTERSECTION) {
+            // The upper bound `B & Named` of a captured type variable: a value without annotations
+            // is one of the type variable B.
+            for (TypeMirror bound : ((IntersectionType) inferredTypeMirror).getBounds()) {
+                if (bound.getKind() == TypeKind.TYPEVAR) {
+                    inferredTypeMirror = bound;
+                    break;
+                }
+            }
+        }
         if (inferredTypeMirror.getKind() != TypeKind.TYPEVAR) {
             throw new BugInCF(
                     "Inferred value should not be missing annotations: " + inferredTypeMirror);
@@ -203,8 +215,8 @@ public class DefaultInferredTypesApplier {
         Element bareElement = bareCapturedTypeParameterElement(typeVar);
         if (bareElement != null) {
             // The captured wildcard's own bound is just a type-variable use, with no annotation
-            // of its own to lose, so the capture's upper bound is exactly that type variable's
-            // own bound (JLS 5.1.10's glb is a no-op here). Read that type variable's own,
+            // of its own to lose, so the capture's upper bound is that type variable, or an
+            // intersection type that contains it (JLS 5.1.10's glb). Read that type variable's own,
             // already-fully-defaulted declaration directly, instead of re-defaulting against the
             // capture's synthetic element below: that element has no source, so re-defaulting
             // against it applies whatever this checker defaults "no source" code to, which need
@@ -257,14 +269,14 @@ public class DefaultInferredTypesApplier {
 
     /**
      * If {@code typeVar} is a captured type variable whose captured wildcard is {@code ? extends V}
-     * for some unannotated, bare type-variable use {@code V} (so the captured upper bound is
-     * exactly {@code V}'s own upper bound, per JLS 5.1.10's glb), returns {@code V}'s element.
-     * Otherwise -- including for {@code ? super}, an annotated bound, a bound that isn't a bare
-     * type-variable use, or a {@code typeVar} that isn't a captured type variable at all -- returns
-     * {@code null}. A {@code ? super V} wildcard's captured upper bound is not {@code V}'s own
-     * bound, so it must not take this fast path; an annotated bound such as {@code ? extends @A V}
-     * must not either, since reading {@code V}'s own declaration would silently drop the explicit
-     * {@code @A}.
+     * for some unannotated, bare type-variable use {@code V} (so the captured upper bound is {@code
+     * V}, or an intersection type that contains it, per JLS 5.1.10's glb), returns {@code V}'s
+     * element. Otherwise -- including for {@code ? super}, an annotated bound, a bound that isn't a
+     * bare type-variable use, or a {@code typeVar} that isn't a captured type variable at all --
+     * returns {@code null}. A {@code ? super V} wildcard's captured upper bound is not {@code V}'s
+     * own bound, so it must not take this fast path; an annotated bound such as {@code ? extends @A
+     * V} must not either, since reading {@code V}'s own declaration would silently drop the
+     * explicit {@code @A}.
      *
      * @param typeVar the type variable to inspect
      * @return the element of the bare, unannotated {@code ? extends} type-variable bound, or {@code

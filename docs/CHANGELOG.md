@@ -1077,6 +1077,10 @@ that of `@Fenum("A")` and `@FenumTop` is `@Fenum("A")`, and so is that of `@Fenu
 `interface Box<T extends @Fenum("A") Named>` and `Box<? extends @Fenum("A") Named> b`, `b.get()` was
 accepted where a `@Fenum("B")` value is required, and other uses of wildcards gave false errors.
 
+The Units Checker computes the correct greatest lower bound of two unit qualifiers: for example, that
+of `@m` and `@UnknownUnits` is `@m`.  Previously, it was the bottom qualifier.  Therefore, for a
+`Box<? extends @m Integer> b`, `b.get()` was accepted where an `@s` value is required.
+
 The capture of `? extends B` for a type variable `B` has the greatest lower bound of the qualifiers of
 the upper bound of `B` and of the bound of the type parameter, if `B` is not a subtype of that bound.
 For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and
@@ -1084,6 +1088,9 @@ For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, an
 `b.get().toString()` was accepted. If the qualifier is neither the top nor the bottom qualifier, as
 can happen in the Fenum and Signedness Checkers, a local variable to which `b.get()` is assigned
 loses it, which can give false errors.
+
+The checkers no longer crash for a value of such a captured type, for example in the method call
+`b.get().compareTo(s)`, in an enhanced for loop, or in a try-with-resources statement.
 
 The Signedness Checker no longer crashes for a shift that is cast to a floating-point type, as in
 `(double) (x >>> 32)`.  It reports a shift that does not match the signedness of the shifted value if
@@ -1424,6 +1431,8 @@ eisop#3161
 eisop#3167
 eisop#3171
 eisop#3173
+eisop#3177
+eisop#3179
 eisop#3186
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
