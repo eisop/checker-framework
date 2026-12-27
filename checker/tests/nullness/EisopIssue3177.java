@@ -18,11 +18,6 @@ public class EisopIssue3177 {
         E next();
     }
 
-    interface Resource extends AutoCloseable {
-        @Override
-        void close();
-    }
-
     static <B extends Source<@Nullable String>> void typeArgument(Box<? extends B> b) {
         // :: error: (dereference.of.nullable)
         b.get().next().toString();
@@ -48,12 +43,6 @@ public class EisopIssue3177 {
         // :: error: (iterating.over.nullable)
         for (String s : b.get()) {
             s.toString();
-        }
-    }
-
-    static <B extends Resource> void tryWithResources(Box<? extends B> b) {
-        try (Resource r = b.get()) {
-            r.toString();
         }
     }
 

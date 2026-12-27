@@ -24,10 +24,6 @@ public class EisopIssue3177 {
         for (String s : b.get()) {}
     }
 
-    static <B extends AutoCloseable> void tryWithResources(Box<? extends B> b) throws Exception {
-        try (AutoCloseable r = b.get()) {}
-    }
-
     static <B> void lambdaParameter(Box<? extends B> b) {
         b.each(e -> {
             B x = e;

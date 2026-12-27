@@ -263,7 +263,7 @@ public class TreeBuilder {
      *
      * @param element the element whose closure should be searched
      * @param methodName the method name to search for
-     * @return the matching method, or null if none is found
+     * @return the matching method
      */
     private Symbol.MethodSymbol findMethodByName(Element element, Name methodName) {
         for (Type supertype : javacTypes.closure(((Symbol) element).type)) {
