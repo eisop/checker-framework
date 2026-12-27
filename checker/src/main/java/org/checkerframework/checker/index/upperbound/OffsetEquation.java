@@ -8,9 +8,12 @@ import org.checkerframework.dataflow.cfg.node.NumericalAdditionNode;
 import org.checkerframework.dataflow.cfg.node.NumericalSubtractionNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.Unknown;
+import org.checkerframework.dataflow.expression.ValueLiteral;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesError;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TypesUtils;
+import org.plumelib.util.StringsPlume;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -352,7 +355,7 @@ public class OffsetEquation {
             return equation;
         }
         if (indexOf(expressionEquation, '-', '+', 0) == -1) {
-            equation.addTerm('+', expressionEquation);
+            equation.addTerm('+', charLiteralToInt(expressionEquation));
             return equation;
         }
 
@@ -374,10 +377,28 @@ public class OffsetEquation {
                 subexpression = expressionEquation.substring(index, endIndex);
             }
 
-            equation.addTerm(operator, subexpression);
+            equation.addTerm(operator, charLiteralToInt(subexpression));
             index = endIndex;
         }
         return equation;
+    }
+
+    /**
+     * If the given term is a character literal, returns its value as an integer literal. Otherwise,
+     * returns the term.
+     *
+     * @param term a term of an offset equation
+     * @return the term, with a character literal replaced by an integer literal
+     */
+    private static String charLiteralToInt(String term) {
+        term = term.trim();
+        if (term.length() >= 3 && term.startsWith("'") && term.endsWith("'")) {
+            String value = StringsPlume.unescapeJava(term.substring(1, term.length() - 1));
+            if (value.length() == 1) {
+                return String.valueOf((int) value.charAt(0));
+            }
+        }
+        return term;
     }
 
     /** A regular expression that matches an integer literal. */
@@ -400,17 +421,35 @@ public class OffsetEquation {
         return Integer.valueOf(intLiteral);
     }
 
-    /** Returns the first index of a or b in string, or -1 if neither char is in string. */
+    /**
+     * Returns the first index of a or b in a Java expression, or -1 if neither char is in it.
+     * Ignores the contents of character and string literals.
+     *
+     * @param string a Java expression
+     * @param a a character to search for
+     * @param b another character to search for
+     * @param index the index at which to start the search; it is not within a literal
+     * @return the first index of a or b outside of literals, or -1 if there is none
+     */
     private static int indexOf(String string, char a, char b, int index) {
-        int aIndex = string.indexOf(a, index);
-        int bIndex = string.indexOf(b, index);
-        if (aIndex == -1) {
-            return bIndex;
-        } else if (bIndex == -1) {
-            return aIndex;
-        } else {
-            return Math.min(aIndex, bIndex);
+        // The delimiter of the literal that contains the current character, or 0.
+        char quote = 0;
+        for (int i = index; i < string.length(); i++) {
+            char c = string.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    // Skip the escaped character, which can be a quote.
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == a || c == b) {
+                return i;
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+            }
         }
+        return -1;
     }
 
     /**
@@ -491,6 +530,9 @@ public class OffsetEquation {
             } else {
                 eq.error = node.toString();
             }
+        } else if (je instanceof ValueLiteral && TypesUtils.isFloatingPrimitive(je.getType())) {
+            // An offset is an integer.
+            eq.error = node.toString();
         } else {
             eq.addTerm(op, je.toString());
         }

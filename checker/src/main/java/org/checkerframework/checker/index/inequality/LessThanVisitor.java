@@ -121,27 +121,37 @@ public class LessThanVisitor extends BaseTypeVisitor<LessThanAnnotatedTypeFactor
 
     @Override
     protected boolean isTypeCastSafe(AnnotatedTypeMirror castType, AnnotatedTypeMirror exprType) {
-
         AnnotationMirror exprLTAnno =
                 exprType.getEffectiveAnnotationInHierarchy(atypeFactory.LESS_THAN_UNKNOWN);
-
         if (exprLTAnno != null) {
-            LessThanAnnotatedTypeFactory factory = getTypeFactory();
-            List<String> initialAnnotations = factory.getLessThanExpressions(exprLTAnno);
-
-            if (initialAnnotations != null) {
-                List<String> updatedAnnotations =
-                        CollectionsPlume.mapList(
-                                annotation ->
-                                        OffsetEquation.createOffsetFromJavaExpression(annotation)
-                                                .toString(),
-                                initialAnnotations);
-
-                exprType.replaceAnnotation(
-                        atypeFactory.createLessThanQualifier(updatedAnnotations));
-            }
+            exprType.replaceAnnotation(normalizeExpressions(exprLTAnno));
+        }
+        AnnotationMirror castLTAnno =
+                castType.getAnnotationInHierarchy(atypeFactory.LESS_THAN_UNKNOWN);
+        if (castLTAnno != null) {
+            castType.replaceAnnotation(normalizeExpressions(castLTAnno));
         }
 
         return super.isTypeCastSafe(castType, exprType);
+    }
+
+    /**
+     * Returns the given annotation with its expressions in the format of {@link OffsetEquation}, so
+     * that equal sums are equal strings.
+     *
+     * @param lessThanAnno an annotation in the less than hierarchy
+     * @return the annotation with its expressions in the format of {@link OffsetEquation}
+     */
+    private AnnotationMirror normalizeExpressions(AnnotationMirror lessThanAnno) {
+        List<String> expressions = atypeFactory.getLessThanExpressions(lessThanAnno);
+        if (expressions == null) {
+            return lessThanAnno;
+        }
+        return atypeFactory.createLessThanQualifier(
+                CollectionsPlume.mapList(
+                        expression ->
+                                OffsetEquation.createOffsetFromJavaExpression(expression)
+                                        .toString(),
+                        expressions));
     }
 }

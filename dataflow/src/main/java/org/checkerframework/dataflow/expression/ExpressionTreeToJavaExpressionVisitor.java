@@ -1027,8 +1027,12 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                     if (value instanceof Character) {
                         // Unary numeric promotion: the negation of a char is an int.
                         return new ValueLiteral(
-                                env.getTypeUtils().getPrimitiveType(TypeKind.INT),
-                                -(Character) value);
+                                types.getPrimitiveType(TypeKind.INT), -(Character) value);
+                    }
+                    if (!TypesUtils.isNumeric(operand.getType())) {
+                        throw new JavaExpressionParseExceptionUnchecked(
+                                JavaExpressionParseException.construct(
+                                        exprTree.toString(), "cannot negate " + operand));
                     }
                     return ((ValueLiteral) operand).negate();
                 }
