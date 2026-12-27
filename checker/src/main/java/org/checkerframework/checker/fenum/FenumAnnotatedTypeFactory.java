@@ -158,11 +158,14 @@ public class FenumAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 QualifierKind qualifierKind2,
                 QualifierKind glbKind) {
             if (qualifierKind1 == FENUM_KIND && qualifierKind2 == FENUM_KIND) {
+                if (AnnotationUtils.areSame(a1, a2)) {
+                    return a1;
+                }
                 return FENUM_BOTTOM;
             } else if (qualifierKind1 == FENUM_KIND) {
-                return a2;
-            } else if (qualifierKind2 == FENUM_KIND) {
                 return a1;
+            } else if (qualifierKind2 == FENUM_KIND) {
+                return a2;
             }
             throw new TypeSystemError(
                     "Unexpected QualifierKinds %s %s", qualifierKind1, qualifierKind2);

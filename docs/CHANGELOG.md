@@ -1071,6 +1071,12 @@ A qualifier that is not permitted on a local variable and is written on a patter
 `@UnitsBottom` in `o instanceof @UnitsBottom Integer i`, is reported as
 `type.invalid.annotations.on.location` instead of crashing the checker.
 
+The Fenum Checker computes the correct greatest lower bound of `@Fenum("A")` and another qualifier:
+that of `@Fenum("A")` and `@FenumTop` is `@Fenum("A")`, and so is that of `@Fenum("A")` and
+`@Fenum("A")`.  Previously, they were `@FenumTop` and `@FenumBottom`.  Therefore, for
+`interface Box<T extends @Fenum("A") Named>` and `Box<? extends @Fenum("A") Named> b`, `b.get()` was
+accepted where a `@Fenum("B")` value is required, and other uses of wildcards gave false errors.
+
 The type arguments written in a record pattern get their qualifiers from the matched value, as those
 that javac infers do: javac does not permit annotations in the type of a record pattern, so they
 cannot be written.  This includes the bounds of wildcards.  For a value of type
