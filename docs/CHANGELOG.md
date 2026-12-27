@@ -1077,6 +1077,10 @@ that of `@Fenum("A")` and `@FenumTop` is `@Fenum("A")`, and so is that of `@Fenu
 `interface Box<T extends @Fenum("A") Named>` and `Box<? extends @Fenum("A") Named> b`, `b.get()` was
 accepted where a `@Fenum("B")` value is required, and other uses of wildcards gave false errors.
 
+The Units Checker computes the correct greatest lower bound of two unit qualifiers: for example, that
+of `@m` and `@UnknownUnits` is `@m`.  Previously, it was the bottom qualifier.  Therefore, for a
+`Box<? extends @m Integer> b`, `b.get()` was accepted where an `@s` value is required.
+
 The capture of `? extends B` for a type variable `B` has the greatest lower bound of the qualifiers of
 the upper bound of `B` and of the bound of the type parameter, if `B` is not a subtype of that bound.
 For `interface Box<T extends @Nullable Named>`, `B extends @Nullable Object`, and
@@ -1420,6 +1424,7 @@ eisop#3167
 eisop#3171
 eisop#3173
 eisop#3177
+eisop#3179
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

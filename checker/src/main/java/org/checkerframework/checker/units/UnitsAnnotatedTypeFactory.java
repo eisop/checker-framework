@@ -675,6 +675,15 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 AnnotationMirror a2,
                 QualifierKind qualifierKind2,
                 QualifierKind glbKind) {
+            if (qualifierKind1 == qualifierKind2) {
+                return AnnotationUtils.areSame(a1, a2) ? a1 : UnitsAnnotatedTypeFactory.this.BOTTOM;
+            } else if (glbKind == qualifierKind1 && !qualifierKind2.hasElements()) {
+                return a1;
+            } else if (glbKind == qualifierKind2 && !qualifierKind1.hasElements()) {
+                return a2;
+            }
+            // This is possible only for user-defined units: both qualifiers have elements, or a
+            // qualifier that has elements is below two incomparable ones.
             return UnitsAnnotatedTypeFactory.this.BOTTOM;
         }
     }
