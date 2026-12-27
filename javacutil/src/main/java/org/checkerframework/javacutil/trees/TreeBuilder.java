@@ -13,6 +13,7 @@ import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.tools.javac.code.Scope;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
@@ -262,11 +263,18 @@ public class TreeBuilder {
      *
      * @param element the element whose closure should be searched
      * @param methodName the method name to search for
-     * @return the matching method, or null if none is found
+     * @return the matching method
      */
     private Symbol.MethodSymbol findMethodByName(Element element, Name methodName) {
         for (Type supertype : javacTypes.closure(((Symbol) element).type)) {
-            for (Symbol symbol : supertype.tsym.members().getSymbolsByName(methodName)) {
+            Scope members = supertype.tsym.members();
+            if (members == null) {
+                // The supertype is a type variable, as B for the intersection type `B & Named`,
+                // which is the upper bound of the capture of `? extends B`. The members of its
+                // bound are searched later.
+                continue;
+            }
+            for (Symbol symbol : members.getSymbolsByName(methodName)) {
                 if (symbol instanceof Symbol.MethodSymbol) {
                     Symbol.MethodSymbol methodSymbol = (Symbol.MethodSymbol) symbol;
                     if (!methodSymbol.isStatic() && methodSymbol.getParameters().isEmpty()) {
