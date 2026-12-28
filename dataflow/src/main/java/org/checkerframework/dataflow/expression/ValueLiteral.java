@@ -52,9 +52,9 @@ public class ValueLiteral extends JavaExpression {
      * @return the negation of this literal
      */
     public ValueLiteral negate() {
-        if (TypesUtils.isIntegralPrimitive(type)) {
+        if (TypesUtils.isNumeric(type)) {
             if (value == null) {
-                throw new BugInCF("null value of integral type " + type);
+                throw new BugInCF("null value of numeric type " + type);
             }
             return new ValueLiteral(type, negateBoxedPrimitive(value));
         }

@@ -190,34 +190,6 @@ public class Subsequence {
         return adapted.containsUnknown() ? null : adapted.toString();
     }
 
-    /**
-     * Returns the additive inverse of the given String. That is, if the result of this method is
-     * some String s', then s + s' == 0 will evaluate to true. Note that this relies on the fact
-     * that the JavaExpression parser cannot parse multiplication, so it naively just changes '-' to
-     * '+' and vice-versa.
-     *
-     * @param s a Java expression string
-     * @return the negated string
-     */
-    public static String negateString(String s) {
-        String original = s;
-        String result = "";
-        if (!original.startsWith("-")) {
-            result += '-';
-        }
-        for (int i = 0; i < original.length(); i++) {
-            char c = original.charAt(i);
-            if (c == '-') {
-                result += '+';
-            } else if (c == '+') {
-                result += '-';
-            } else {
-                result += c;
-            }
-        }
-        return result;
-    }
-
     @Override
     public String toString() {
         return "Subsequence(array=" + this.array + ", from=" + this.from + ", to=" + this.to + ")";
