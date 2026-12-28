@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.constraint;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.util.typeinference8.types.AbstractQualifier;
 import org.checkerframework.framework.util.typeinference8.types.AbstractType;
 import org.checkerframework.framework.util.typeinference8.types.Qualifier;
@@ -43,6 +44,12 @@ public class QualifierTyping implements Constraint {
     private final Kind kind;
 
     /**
+     * The inference variable whose bounds imply this constraint, or null. Used only in error
+     * messages.
+     */
+    private final @Nullable Variable variable;
+
+    /**
      * Creates a qualifier typing constraint.
      *
      * @param Q the qualifiers on the left-hand side of the constraint
@@ -50,6 +57,19 @@ public class QualifierTyping implements Constraint {
      * @param kind the kind of qualifier constraint
      */
     public QualifierTyping(AbstractQualifier Q, AbstractQualifier R, Kind kind) {
+        this(Q, R, kind, null);
+    }
+
+    /**
+     * Creates a qualifier typing constraint that is implied by the bounds of an inference variable.
+     *
+     * @param Q the qualifiers on the left-hand side of the constraint
+     * @param R the qualifiers on the right-hand side of the constraint
+     * @param kind the kind of qualifier constraint
+     * @param variable the inference variable whose bounds imply the constraint, or null
+     */
+    public QualifierTyping(
+            AbstractQualifier Q, AbstractQualifier R, Kind kind, @Nullable Variable variable) {
         assert Q != null && R != null;
         switch (kind) {
             case QUALIFIER_SUBTYPE:
@@ -61,6 +81,7 @@ public class QualifierTyping implements Constraint {
         this.R = R;
         this.Q = Q;
         this.kind = kind;
+        this.variable = variable;
     }
 
     @Override
@@ -159,12 +180,13 @@ public class QualifierTyping implements Constraint {
 
     @Override
     public String toString() {
+        String origin = variable == null ? "" : ", from the bounds of " + variable;
         switch (kind) {
             case QUALIFIER_SUBTYPE:
-                return Q + " <: " + R;
+                return Q + " <: " + R + origin;
 
             case QUALIFIER_EQUALITY:
-                return Q + " = " + R;
+                return Q + " = " + R + origin;
             default:
                 assert false;
                 return super.toString();

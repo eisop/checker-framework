@@ -90,6 +90,12 @@ public class VariableBounds {
     public final EnumMap<BoundKind, Set<AbstractType>> bounds = new EnumMap<>(BoundKind.class);
 
     /**
+     * The upper bounds in {@link #bounds} that are the declared bounds of the type parameter. Used
+     * only in error messages.
+     */
+    private final List<AbstractType> declaredBounds = new ArrayList<>(1);
+
+    /**
      * Qualifier bounds on this variable. Stored as a map from kind of bound (upper, lower, equal)
      * to a set of {@link AnnotationMirror}s. A qualifier bound is a bound on the primary annotation
      * of this variable.
@@ -222,6 +228,9 @@ public class VariableBounds {
             markDependentsDirty();
         }
         if (bounds.get(kind).add(otherType)) {
+            if (parent == null && kind == BoundKind.UPPER) {
+                declaredBounds.add(otherType);
+            }
             // This variable's own bounds just changed, so it must be (re-)scanned.
             dirty = true;
             if (!otherType.isProper()) {
@@ -245,6 +254,22 @@ public class VariableBounds {
                 }
             }
             return true;
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if {@code bound} is a declared bound of the type parameter.
+     *
+     * @param bound an upper bound of this variable
+     * @return true if {@code bound} is a declared bound of the type parameter
+     */
+    @SuppressWarnings("interning:not.interned") // Checking for exact object.
+    private boolean isDeclaredBound(AbstractType bound) {
+        for (AbstractType declaredBound : declaredBounds) {
+            if (declaredBound == bound) {
+                return true;
+            }
         }
         return false;
     }
@@ -333,7 +358,7 @@ public class VariableBounds {
         for (AbstractQualifier t : setT) {
             for (AbstractQualifier s : setS) {
                 if (s != t && s.sameHierarchy(t)) {
-                    constraints.add(new QualifierTyping(t, s, kind));
+                    constraints.add(new QualifierTyping(t, s, kind, variable));
                 }
             }
         }
@@ -350,7 +375,7 @@ public class VariableBounds {
     public void addConstraintsFromComplementaryBounds(
             Constraint parent, BoundKind kind, AbstractType boundType) {
         if (parent instanceof TypeConstraint) {
-            ((TypeConstraint) parent).source = "From complementary bound.";
+            ((TypeConstraint) parent).source = "complementary bound";
         }
         switch (kind) {
             case EQUAL:
@@ -366,7 +391,11 @@ public class VariableBounds {
                 }
                 for (AbstractType t : bounds.get(BoundKind.UPPER)) {
                     if (boundType != t) {
-                        constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
+                        Typing constraint = new Typing(parent, boundType, t, Kind.SUBTYPE);
+                        if (isDeclaredBound(t)) {
+                            constraint.declaredBoundOf = variable;
+                        }
+                        constraints.add(constraint);
                     }
                 }
                 break;
@@ -378,7 +407,11 @@ public class VariableBounds {
                 }
                 for (AbstractType t : bounds.get(BoundKind.UPPER)) {
                     if (boundType != t) {
-                        constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
+                        Typing constraint = new Typing(parent, boundType, t, Kind.SUBTYPE);
+                        if (isDeclaredBound(t)) {
+                            constraint.declaredBoundOf = variable;
+                        }
+                        constraints.add(constraint);
                     }
                 }
                 break;

@@ -1,0 +1,21 @@
+InferenceMessage.java:23:14: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.first
+unsatisfiable constraint: @Nullable String <: @NonNull Object
+@NonNull Object is the declared bound of T from first(nullable)
+@Nullable String = use of T from first(nullable)
+From complementary bound: @Nullable String <= use of T from first(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:24:13: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.sort
+unsatisfiable constraint: @Nullable String <: @NonNull Comparable<@Nullable String>
+@NonNull Comparable<@Nullable String> is the declared bound of T from sort(nullable)
+@Nullable String = use of T from sort(nullable)
+From complementary bound: @Nullable String <= use of T from sort(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:28:42: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for Arrays.asList
+unsatisfiable constraint: @Nullable <: @NonNull, from the bounds of T from Arrays.asList("a", null)
+3 errors

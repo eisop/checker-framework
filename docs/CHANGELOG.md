@@ -209,6 +209,9 @@ argument that it comes from, must be the qualified use, such as `@Nullable T`.
 With `-AprintVerboseGenerics`, a qualified type variable use prints with its qualifier and its
 bounds, as in `@Nullable T [ extends @Nullable Object super @Nullable NullType ]`.
 
+An error in type argument inference states the declared bound of a type parameter, if that is why the
+constraints cannot be satisfied, and the type parameter whose qualifiers conflict.
+
 With `-Adetailedmsgtext`, each argument of a message is printed on one line, with ` / ` between
 its lines, and such a note is part of the human-readable message only.
 
