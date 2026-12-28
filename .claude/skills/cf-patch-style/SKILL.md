@@ -350,8 +350,9 @@ one example). Before opening an import PR:
 
 Every user-visible or perf-relevant change adds a bullet to the next
 release section in [`docs/CHANGELOG.md`](../../../docs/CHANGELOG.md).
-Match the existing style: one line, ends with the PR number once it's
-opened.
+Add it under the topic heading that fits, not at the end, and match the existing
+style: one to three sentences for users, at most one example. See
+[`docs/developer/README-eisop.md`](../../../docs/developer/README-eisop.md#changelog).
 
 **The "Closed issues:" list is one issue per line** while a release section is
 unreleased:
