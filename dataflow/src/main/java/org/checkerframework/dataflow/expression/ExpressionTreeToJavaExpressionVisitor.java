@@ -896,11 +896,18 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             return element;
         }
 
+        TypeElement accessingClass = TypesUtils.getTypeElement(enclosingType);
+
         // Search for method in each enclosing class.
         while (receiverType.getKind() == TypeKind.DECLARED) {
             ExecutableElement element =
                     resolver.findMethod(
-                            methodName, receiverType, pathToCompilationUnit, argumentTypes, true);
+                            methodName,
+                            receiverType,
+                            pathToCompilationUnit,
+                            accessingClass,
+                            argumentTypes,
+                            true);
             if (element != null) {
                 return element;
             }

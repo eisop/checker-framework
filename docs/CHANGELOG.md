@@ -1129,6 +1129,13 @@ The checkers no longer crash for a negated literal in an expression in an annota
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
 negated, as in `"-true"`.
 
+Method calls in annotation expressions now account for the accessibility of overloads in the class
+containing the annotation.  Previously, the checkers could reject calls to overloaded private methods
+or select a different overload, potentially leading to unsound results.  This also affected inferred
+annotations, as in `for (var entry : privateMethod(x).entrySet())`.  Previously accepted code may now
+produce errors: in another package, `@EnsuresNonNull("find(#1)")` for a package-private `find(String)`
+no longer refines a call of the public overload `find(Object)`.
+
 For a `Map<String, ? extends @Nullable CharSequence> map` and a key `k`, `map.get(k)` is nullable.
 Previously, `map.get(k).length()` was accepted.
 
@@ -1218,7 +1225,8 @@ errors when validating a type should override the new method
 override must not depend on the visitor's current path.
 
 `Resolver#findMethod` has an overload that can also find a method that is applicable by
-variable-arity invocation.
+variable-arity invocation, and one with an additional parameter for the accessing class, which
+determines the accessible methods.
 
 `DiagMessage#withNote` adds a note that explains a diagnostic: the note is appended to the message
 text on a line of its own, and it is not an argument of the message.
@@ -1471,6 +1479,7 @@ eisop#3186
 eisop#3189
 eisop#3191
 eisop#3196
+eisop#3203
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
