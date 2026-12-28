@@ -1,7 +1,9 @@
 /*
  * @test
  * @summary The warnings about the position of a type annotation do not depend on the checker, so the
- *     Nullness Checker reports each of them once, not also from each of its subcheckers.
+ *     Nullness Checker reports each of them once, not also from each of its subcheckers. Older
+ *     versions of javac print parentheses after the name of the annotation.
+ * @requires jdk.version.major >= 17
  *
  * @compile/ref=AnnoBeforeModifierOnce.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker AnnoBeforeModifierOnce.java
  */
