@@ -262,10 +262,13 @@ using a built-in checker (Section~\ref{running}):
 simply pass the fully-qualified name of your \<BaseTypeChecker>
 subclass to the \<-processor> command-line option:
 \begin{alltt}
-  javac -processor \textit{mypackage.MyPropChecker} -processorpath \textit{mychecker.jar}:\textit{framework-all.jar} SourceFile.java
+  javac -processor \textit{mypackage.MyPropChecker} \ttbs
+    -processorpath \textit{mychecker.jar}:\textit{framework-all.jar}:\textit{checker-qual.jar} \ttbs
+    SourceFile.java
 \end{alltt}
 Note that your custom checker's \<.class> files must be on the processorpath
-along with \<framework-all.jar> (or \<checker.jar>).
+along with \<framework-all.jar> and \<checker-qual.jar>, or along with the
+self-contained \<checker/dist/checker.jar> of the release zip.
 Invoking a custom checker that builds on
 the Subtyping Checker is slightly different (Section~\ref{subtyping-using}).
 
