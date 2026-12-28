@@ -38,9 +38,8 @@ class EisopIssue2981 {
 
     // The lower bound of the type parameter of List is @KeyForBottom in the annotated JDK, and so
     // is the lower bound of the capture.  The lower bound of A defaults to @UnknownKeyFor, which
-    // the type argument check compares with the lower bound of the capture.
+    // the Key For Checker does not compare with a type argument.
     Object jdkWildcard() {
-        // :: error: (type.argument.type.incompatible)
         return first(gen());
     }
 
@@ -49,7 +48,6 @@ class EisopIssue2981 {
     }
 
     void jdkWildcardStatement() {
-        // :: error: (type.argument.type.incompatible)
         first(gen());
         firstBottom(gen());
     }
@@ -64,7 +62,6 @@ class EisopIssue2981 {
 
     // A diamond is checked as a generic method is.
     void jdkWildcardDiamond() {
-        // :: error: (type.argument.type.incompatible)
         new First<>(gen());
         new FirstBottom<>(gen());
     }

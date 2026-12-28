@@ -8,6 +8,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 class EisopIssue2330<T> {
     T f(@Nullable Object o) {
         // :: error: (return.type.incompatible)
+        // :: warning: (cast.unsafe)
         return (T) o;
     }
 
@@ -16,22 +17,26 @@ class EisopIssue2330<T> {
     }
 
     T h(@NonNull Object o) {
+        // :: warning: (cast.unsafe)
         return (T) o;
     }
 
     static <U> U i(@Nullable Object o) {
         // :: error: (return.type.incompatible)
+        // :: warning: (cast.unsafe)
         return (U) o;
     }
 
     T j(@Nullable Object o) {
         // The local variable is refined to the type of the cast, @Nullable T.
+        // :: warning: (cast.unsafe)
         T x = (T) o;
         // :: error: (return.type.incompatible)
         return x;
     }
 
     @Nullable T k(@Nullable Object o) {
+        // :: warning: (cast.unsafe)
         return (T) o;
     }
 

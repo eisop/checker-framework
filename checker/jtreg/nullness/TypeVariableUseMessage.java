@@ -25,7 +25,7 @@ public class TypeVariableUseMessage {
         this.map = map;
     }
 
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "keyfor:cast.unsafe"})
     <T extends @Nullable Object> T get(String key) {
         return (T) map.get(key);
     }

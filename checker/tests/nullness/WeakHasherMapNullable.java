@@ -11,6 +11,7 @@ public abstract class WeakHasherMapNullable<K, V> extends AbstractMap<K, V> impl
     @Pure
     public boolean containsKey(@Nullable Object key) {
         // :: warning: [unchecked] unchecked cast
+        // :: warning: (cast.unsafe)
         K kkey = (K) key;
         // :: error: (argument.type.incompatible)
         hash.containsKey(null);

@@ -73,6 +73,7 @@ public class MethodTypeVars5 {
         } else {
             // This won't work at runtime, but whatever.
             @SuppressWarnings("unchecked")
+            // :: warning: (cast.unsafe)
             T res = (T) new Object();
             return res;
         }

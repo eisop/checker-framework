@@ -4,6 +4,7 @@
 public class Issue741 {
     @SuppressWarnings("unchecked")
     public <T> T incompatibleTypes(Object o) {
+        // :: warning: (cast.unsafe)
         final T x = (T) o;
         if (x != null) {}
         // invaild error here
@@ -12,6 +13,7 @@ public class Issue741 {
 
     @SuppressWarnings("unchecked")
     public <T> T noIncompatibleTypes(Object o) {
+        // :: warning: (cast.unsafe)
         final T x = (T) o;
         // no error here
         return x;

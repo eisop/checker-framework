@@ -15,6 +15,7 @@ public interface Issue6671<E extends Exception> {
 
     @SuppressWarnings("unchecked")
     public static <T extends Throwable> void sneakyThrow(final Throwable x) throws T {
+        // :: warning: (cast.unsafe)
         throw (T) x;
     }
 }
