@@ -1134,7 +1134,8 @@ A method call in an annotation refers to the method that the same call would inv
 contains the annotation.  Previously, the checkers ignored overloads that are not public: a call of a
 private method with overloads was an error, also in an annotation that the checkers infer, as in
 `for (var entry : privateMethod(x).entrySet())`, and `@EnsuresNonNull("find(#1)")` could refer to
-another overload of `find` than its class does.
+another overload of `find` than its class does.  If the overload is not accessible in another class,
+where the same call selects a different one, a use of the annotation in that class can be a new error.
 
 For a `Map<String, ? extends @Nullable CharSequence> map` and a key `k`, `map.get(k)` is nullable.
 Previously, `map.get(k).length()` was accepted.
