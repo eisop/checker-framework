@@ -3104,7 +3104,7 @@ samples) showed three kinds of avoidable work.
   `ElementUtils.hides` created the list `getEnclosedElements()` of each supertype.
   `ElementUtils.getEnclosedElementsByName` looks the name up in javac's scope instead.
 - **`SourceChecker.shouldResolveReflection` at every method invocation (0.4%).** It parses all
-  options again. `methodFromUse` now tests whether there is a `ReflectionResolver`.
+  options again. The type factory now calls it once.
 
 Interleaved A/B of all three together on `key.core` (Nullness Checker, JDK 21, one compilation per
 run):

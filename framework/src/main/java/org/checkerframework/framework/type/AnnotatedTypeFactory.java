@@ -592,6 +592,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected ReflectionResolver reflectionResolver;
 
+    /** Whether {@link #checker} resolves reflection. Computing it parses all options. */
+    private final boolean shouldResolveReflection;
+
     /** This loads type annotation classes via reflective lookup. */
     protected AnnotationClassLoader loader;
 
@@ -834,6 +837,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         this.assumeDeterministic =
                 checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
         this.assumePureGetters = checker.hasOption("assumePureGetters");
+        this.shouldResolveReflection = checker.shouldResolveReflection();
 
         this.trees = Trees.instance(processingEnv);
         this.elements = processingEnv.getElementUtils();
@@ -4337,7 +4341,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         ParameterizedExecutableType result =
                 methodFromUse(tree, methodElt, receiverType, inferTypeArgs);
-        if (reflectionResolver != null && reflectionResolver.isReflectiveMethodInvocation(tree)) {
+        if (shouldResolveReflection && reflectionResolver.isReflectiveMethodInvocation(tree)) {
             result = reflectionResolver.resolveReflectiveCall(this, tree, result);
         }
 
