@@ -203,7 +203,8 @@ public class NullnessNoInitTransfer
      *   <li>If the value type has another primary annotation, such as @PolyNull, the result has it
      *       too.
      *   <li>If the value type is a type variable or wildcard without a primary annotation, the
-     *       result has none either: its nullness is that of the instantiation.
+     *       result has none either: its nullness is that of the instantiation. The result is not
+     *       refined for a wildcard whose upper bound has a primary annotation.
      * </ul>
      *
      * Except in the first case, this only replaces a @Nullable result, which is what the
@@ -231,6 +232,12 @@ public class NullnessNoInitTransfer
         if (oldValue == null
                 || !AnnotationUtils.containsSame(oldValue.getAnnotations(), NULLABLE)
                 || (valueAnno != null && AnnotationUtils.areSame(valueAnno, NULLABLE))) {
+            return;
+        }
+        AnnotatedTypeMirror bound = AnnotatedTypes.upperBoundOfWildcardOrCapture(valueType);
+        if (bound != null && bound.hasAnnotationInHierarchy(NONNULL)) {
+            // The Java type of the result does not contain the annotation of the bound, so a result
+            // without an annotation would lose it.
             return;
         }
         AnnotationMirrorSet annos = new AnnotationMirrorSet();

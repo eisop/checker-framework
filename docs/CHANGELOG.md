@@ -1130,6 +1130,9 @@ The checkers no longer crash for a negated literal in an expression in an annota
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
 negated, as in `"-true"`.
 
+For a `Map<String, ? extends @Nullable CharSequence> map` and a key `k`, `map.get(k)` is nullable.
+Previously, `map.get(k).length()` was accepted.
+
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
 
@@ -1466,6 +1469,7 @@ eisop#3179
 eisop#3183
 eisop#3186
 eisop#3189
+eisop#3191
 eisop#3196
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
