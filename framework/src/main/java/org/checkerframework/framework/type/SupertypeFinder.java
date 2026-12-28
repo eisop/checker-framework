@@ -7,8 +7,12 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
+import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.TargetType;
+import com.sun.tools.javac.code.TypeAnnotationPosition;
+import com.sun.tools.javac.code.TypeAnnotationPosition.TypePathEntryKind;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -252,9 +256,13 @@ final class SupertypeFinder {
                 // The superclass is an inner class.
                 AnnotatedDeclaredType superclass = superTypesNew.get(0);
                 if (classTree == null) {
-                    // The element does not record how the superclass was written; use the
-                    // enclosing instance.
-                    adaptSuperclassEnclosingType(type, superclass, null);
+                    // The element does not record how the superclass was written, except for its
+                    // annotations. Keep the types that are known to be written, and use the
+                    // enclosing instance for the types that enclose them.
+                    AnnotatedDeclaredType written =
+                            outermostTypeWithAnnotatedArgument(
+                                    (Symbol.ClassSymbol) typeElement, superclass);
+                    adaptSuperclassEnclosingType(type, written, null);
                 } else if (ElementUtils.isAnonymous(typeElement)) {
                     adaptSuperclassEnclosingType(
                             type, superclass, explicitEnclosingInstanceType(classTree));
@@ -292,7 +300,8 @@ final class SupertypeFinder {
          * outer} has type {@code Outer<@Nullable String>}.
          *
          * @param type the type of a class
-         * @param superclass the superclass of {@code type}; side-effected by this method
+         * @param superclass the superclass of {@code type}, or a type that encloses it;
+         *     side-effected by this method
          * @param memberOf the type that the superclass is a member of, if it is known from the
          *     source: the type of the explicit enclosing instance of an anonymous class instance
          *     creation, or the type of the qualifier {@code Q} of a superclass written as {@code
@@ -453,6 +462,53 @@ final class SupertypeFinder {
         }
 
         /**
+         * Returns the outermost type, among the superclass of a class and its enclosing types, that
+         * has a type argument with an annotation in the extends clause of the class, or the
+         * superclass if there is none. For {@code Outer<@Nullable String>.Inner}, that is {@code
+         * Outer<@Nullable String>}. The type arguments of the result are written in the clause, but
+         * those of the types that enclose it need not be, as in {@code Mid<@Nullable String>.Inner}
+         * for an inner class {@code Mid} of {@code Outer}.
+         *
+         * <p>This is the counterpart of {@link #writesEnclosingTypeArguments} for a class without a
+         * tree. It considers the annotations of all type systems.
+         *
+         * @param subclass a class
+         * @param superclass the superclass of {@code subclass}
+         * @return the outermost type with an annotated type argument, or {@code superclass}
+         */
+        private static AnnotatedDeclaredType outermostTypeWithAnnotatedArgument(
+                Symbol.ClassSymbol subclass, AnnotatedDeclaredType superclass) {
+            // The superclass and its enclosing types, from the innermost to the outermost.
+            List<AnnotatedDeclaredType> levels = new ArrayList<>();
+            for (AnnotatedDeclaredType level = superclass;
+                    level != null;
+                    level = level.getEnclosingType()) {
+                levels.add(level);
+            }
+            int result = 0;
+            for (Attribute.TypeCompound anno : subclass.getRawTypeAttributes()) {
+                TypeAnnotationPosition position = anno.getPosition();
+                // The index of the superclass is -1, which javac 8 reads from a class file as
+                // 0xffff (JDK-8164519).
+                if (position.type != TargetType.CLASS_EXTENDS
+                        || (position.type_index != -1 && position.type_index != 0xffff)) {
+                    continue;
+                }
+                // The path starts at the outermost type, and has one INNER_TYPE for each step to a
+                // more deeply nested type.
+                int level = levels.size() - 1;
+                for (TypeAnnotationPosition.TypePathEntry entry : position.location) {
+                    if (entry.tag != TypePathEntryKind.INNER_TYPE) {
+                        result = Math.max(result, level);
+                        break;
+                    }
+                    level--;
+                }
+            }
+            return levels.get(result);
+        }
+
+        /**
          * Creates a mapping from a type parameter to its corresponding annotated type argument for
          * all type parameters of {@code type}, its enclosing types, and all super types of all
          * {@code type}'s enclosing types.
@@ -536,32 +592,24 @@ final class SupertypeFinder {
                 skipFirst = true;
             }
 
+            int firstInterface = supertypes.size();
             for (TypeMirror st : typeElement.getInterfaces()) {
                 if (st.getKind() == TypeKind.ERROR) {
                     // This can happen while parsing the JDK.
                     continue;
                 }
-                if (type.isUnderlyingTypeRaw()) {
-                    st = types.erasure(st);
-                }
                 AnnotatedDeclaredType ast =
                         (AnnotatedDeclaredType) atypeFactory.toAnnotatedType(st, false);
                 supertypes.add(ast);
-                if (type.isUnderlyingTypeRaw()) {
-                    if (st.getKind() == TypeKind.DECLARED) {
-                        List<? extends TypeMirror> typeArgs =
-                                ((DeclaredType) st).getTypeArguments();
-                        List<AnnotatedTypeMirror> annotatedTypeArgs = ast.getTypeArguments();
-                        for (int i = 0; i < typeArgs.size(); i++) {
-                            atypeFactory.addComputedTypeAnnotations(
-                                    types.asElement(typeArgs.get(i)), annotatedTypeArgs.get(i));
-                        }
-                    }
-                }
             }
             ElementAnnotationApplier.annotateSupers(supertypes, typeElement);
 
             if (type.isUnderlyingTypeRaw()) {
+                // Erase the interfaces only now, because the positions of the annotations are those
+                // in the types as written.
+                supertypes
+                        .subList(firstInterface, supertypes.size())
+                        .replaceAll(AnnotatedDeclaredType::getErased);
                 for (AnnotatedDeclaredType adt : supertypes) {
                     adt.setIsUnderlyingTypeRaw();
                 }
