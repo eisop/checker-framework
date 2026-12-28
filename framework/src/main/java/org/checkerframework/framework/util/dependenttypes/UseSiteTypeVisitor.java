@@ -168,7 +168,13 @@ class UseSiteTypeVisitor extends JavaExpressionVisitor<@Nullable TypeMirror, Voi
         }
         String name = method.getSimpleName().toString();
         ExecutableElement selected =
-                resolver.findMethod(name, receiverType, useSite, argumentTypes, true);
+                resolver.findMethod(
+                        name,
+                        receiverType,
+                        useSite,
+                        /* accessingClass= */ null,
+                        argumentTypes,
+                        true);
         if (selected == null || !isSameMethod(selected, method, clazz, receiverType)) {
             return null;
         }

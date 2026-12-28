@@ -32,7 +32,10 @@ import com.sun.tools.javac.comp.Env;
 import com.sun.tools.javac.comp.Resolve;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.tree.JCTree.JCClassDecl;
+import com.sun.tools.javac.tree.JCTree.JCCompilationUnit;
 import com.sun.tools.javac.tree.TreeInfo;
+import com.sun.tools.javac.tree.TreeMaker;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.JCDiagnostic.DiagnosticPosition;
 import com.sun.tools.javac.util.List;
@@ -60,6 +63,7 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 
@@ -75,6 +79,9 @@ public class Resolver {
 
     /** Instance of {@link Names} for access to the compiler's name table. */
     private final Names names;
+
+    /** Used by {@link #envInClass}. */
+    private final TreeMaker treeMaker;
 
     /** Instance of {@link Trees}. */
     private final Trees trees;
@@ -374,6 +381,7 @@ public class Resolver {
         Context context = ((JavacProcessingEnvironment) env).getContext();
         this.resolve = Resolve.instance(context);
         this.names = Names.instance(context);
+        this.treeMaker = TreeMaker.instance(context);
         this.trees = Trees.instance(env);
         this.log = Log.instance(context);
         Map<Tree, Env<AttrContext>> cache = context.get(ENV_CACHE_KEY);
@@ -964,7 +972,7 @@ public class Resolver {
             TypeMirror receiverType,
             TreePath path,
             java.util.List<TypeMirror> argumentTypes) {
-        return findMethod(methodName, receiverType, path, argumentTypes, false);
+        return findMethod(methodName, receiverType, path, null, argumentTypes, false);
     }
 
     /**
@@ -975,6 +983,8 @@ public class Resolver {
      * @param methodName name of the method to find
      * @param receiverType type of the receiver of the method
      * @param path tree path
+     * @param accessingClass the class that contains the method call, which determines the methods
+     *     that are accessible, or null to use the class that contains {@code path}
      * @param argumentTypes types of arguments passed to the method call
      * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
      *     which also finds one that is applicable by strict or loose invocation
@@ -989,11 +999,15 @@ public class Resolver {
             String methodName,
             TypeMirror receiverType,
             TreePath path,
+            @Nullable TypeElement accessingClass,
             java.util.List<TypeMirror> argumentTypes,
             boolean useVarargs) {
         Log.DiagnosticHandler discardDiagnosticHandler = newDiagnosticHandler();
         try {
             Env<AttrContext> env = getEnvForPath(path);
+            if (accessingClass != null) {
+                env = envInClass(env, (ClassSymbol) accessingClass);
+            }
 
             Type site = (Type) receiverType;
             Name name = names.fromString(methodName);
@@ -1061,6 +1075,36 @@ public class Resolver {
         } finally {
             log.popDiagnosticHandler(discardDiagnosticHandler);
         }
+    }
+
+    /**
+     * Returns a copy of an environment whose enclosing class and package are those of the given
+     * class. javac uses them to determine whether a member is accessible. If no method is
+     * accessible, then javac finds an inaccessible method only if it has no overloads.
+     *
+     * @param env an environment
+     * @param enclosingClass a class, which need not have source code
+     * @return a copy of {@code env} whose enclosing class is {@code enclosingClass}
+     */
+    private Env<AttrContext> envInClass(Env<AttrContext> env, ClassSymbol enclosingClass) {
+        Env<AttrContext> result = env.dup(env.tree, env.info);
+        JCClassDecl classTree =
+                treeMaker.ClassDef(
+                        treeMaker.Modifiers(0),
+                        enclosingClass.name,
+                        List.nil(),
+                        null,
+                        List.nil(),
+                        List.nil());
+        classTree.sym = enclosingClass;
+        result.enclClass = classTree;
+        PackageSymbol enclosingPackage = enclosingClass.packge();
+        if (!env.toplevel.packge.equals(enclosingPackage)) {
+            JCCompilationUnit toplevel = (JCCompilationUnit) env.toplevel.clone();
+            toplevel.packge = enclosingPackage;
+            result.toplevel = toplevel;
+        }
+        return result;
     }
 
     /**

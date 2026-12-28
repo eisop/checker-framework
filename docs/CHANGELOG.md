@@ -1130,6 +1130,12 @@ The checkers no longer crash for a negated literal in an expression in an annota
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
 negated, as in `"-true"`.
 
+A method call in an annotation refers to the method that the same call would invoke in the class that
+contains the annotation.  Previously, the checkers ignored overloads that are not public: a call of a
+private method with overloads was an error, also in an annotation that the checkers infer, as in
+`for (var entry : privateMethod(x).entrySet())`, and `@EnsuresNonNull("find(#1)")` could refer to
+another overload of `find` than its class does.
+
 For a `Map<String, ? extends @Nullable CharSequence> map` and a key `k`, `map.get(k)` is nullable.
 Previously, `map.get(k).length()` was accepted.
 
@@ -1471,6 +1477,7 @@ eisop#3186
 eisop#3189
 eisop#3191
 eisop#3196
+eisop#3203
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
