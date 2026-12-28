@@ -972,7 +972,7 @@ public class Resolver {
             TypeMirror receiverType,
             TreePath path,
             java.util.List<TypeMirror> argumentTypes) {
-        return findMethod(methodName, receiverType, path, null, argumentTypes, false);
+        return findMethod(methodName, receiverType, path, argumentTypes, false);
     }
 
     /**
@@ -980,11 +980,40 @@ public class Resolver {
      * #findMethod(String, TypeMirror, TreePath, java.util.List)}, optionally as a variable-arity
      * invocation (JLS 15.12.2.4).
      *
+     * <p>The call is resolved as if it were written at {@code path}: a method that is not
+     * accessible there does not hide one that is. Use {@link #findMethod(String, TypeMirror,
+     * TreePath, TypeElement, java.util.List, boolean)} for a call that is written in another class.
+     *
      * @param methodName name of the method to find
      * @param receiverType type of the receiver of the method
      * @param path tree path
-     * @param accessingClass the class that contains the method call, which determines the methods
-     *     that are accessible, or null to use the class that contains {@code path}
+     * @param argumentTypes types of arguments passed to the method call
+     * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
+     *     which also finds one that is applicable by strict or loose invocation
+     * @return the method element (if found)
+     */
+    public @Nullable ExecutableElement findMethod(
+            String methodName,
+            TypeMirror receiverType,
+            TreePath path,
+            java.util.List<TypeMirror> argumentTypes,
+            boolean useVarargs) {
+        return findMethod(methodName, receiverType, path, null, argumentTypes, useVarargs);
+    }
+
+    /**
+     * Finds the method element for a given name and list of expected parameter types, as {@link
+     * #findMethod(String, TypeMirror, TreePath, java.util.List, boolean)}, but resolves the call as
+     * if it were written in {@code accessingClass}, which determines the methods that are
+     * accessible. This finds the method that an expression in an annotation of {@code
+     * accessingClass} calls, also if {@code path} is in another class or package, or if {@code
+     * accessingClass} is from a class file and has no path.
+     *
+     * @param methodName name of the method to find
+     * @param receiverType type of the receiver of the method
+     * @param path tree path
+     * @param accessingClass the class that contains the method call, or null to use the class that
+     *     contains {@code path}
      * @param argumentTypes types of arguments passed to the method call
      * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
      *     which also finds one that is applicable by strict or loose invocation
