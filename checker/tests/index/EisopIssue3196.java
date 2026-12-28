@@ -94,4 +94,25 @@ public class EisopIssue3196 {
         // :: warning: (cast.unsafe)
         int other = (@LessThan("a - b") int) n;
     }
+
+    // For a = 4, b = 3, c = 2, and d = 1, the bounds are 7 and 5.
+    static void mixedProduct(int a, int b, int c, int d, @LessThan("#1 * #2 / #3 * #4 + 1") int n) {
+        int same = (@LessThan("1 + a * b / c * d") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("1 + a * (b / c * d)") int) n;
+    }
+
+    static void groupedProduct(
+            int a, int b, int c, int d, @LessThan("#1 * (#2 % #3 * #4) + 1") int n) {
+        int same = (@LessThan("1 + b % c * d * a") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("1 + a * b % c * d") int) n;
+    }
+
+    static void productOffset(int[] array, @IndexFor("#1") int i, int a, int b, int c) {
+        int k = i + a * (b / c * 2);
+        @LTLengthOf("array") int same = k - a * (b / c * 2);
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf("array") int other = k - a * b / c * 2;
+    }
 }

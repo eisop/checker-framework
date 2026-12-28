@@ -205,17 +205,18 @@ public class BinaryOperation extends JavaExpression {
     public String toString() {
         // All binary operators are left-associative.
         int precedence = precedence(operationKind);
-        // `a + (b + c)` is the same int as `a + b + c`.
-        boolean isAssociative =
-                getType().getKind() == TypeKind.INT
-                        && isCommutative()
+        // For int additions, `a + (b + c)` is always `a + b + c`. That does not hold for other
+        // operations: `a * (b / c * d)` is not `a * b / c * d`.
+        boolean isIntSum =
+                operationKind == Tree.Kind.PLUS
+                        && getType().getKind() == TypeKind.INT
                         && right instanceof BinaryOperation
-                        && ((BinaryOperation) right).operationKind == operationKind;
+                        && ((BinaryOperation) right).operationKind == Tree.Kind.PLUS;
         return operandToString(left, precedence)
                 + " "
                 + operationKindToString(operationKind)
                 + " "
-                + operandToString(right, isAssociative ? precedence : precedence + 1);
+                + operandToString(right, isIntSum ? precedence : precedence + 1);
     }
 
     /**
