@@ -1118,8 +1118,13 @@ it no longer assumes that a difference such as `(b ? -100 : -200) - n` is positi
 The Index Checker respects parentheses, operator precedence, and unary signs in the offset of an index
 and in the expressions of `@LessThan`.  For example, `a[i + (x + 5)]` is an error if only
 `i + x < a.length + 5` is known, and `"5 - -5"` is the same as `"10"`.  Previously, it treated
-`a - (b - c)` as `a - b - c`, and `a << 1 + 1` as `(a << 1) + 1`, which missed errors and gave false
-errors.  For all checkers, a Java expression in an error message has the parentheses that it needs.
+`a - (b - c)` as `a - b - c`, `a << 1 + 1` as `(a << 1) + 1`, and `a + a + b` as `a + b + b`, which
+missed errors and gave false errors.  It no longer assumes that `i + d - d` is `i` for a `double d`.
+
+For all checkers, a Java expression in an error message has the parentheses that it needs, and an
+increment or decrement in an expression in an annotation is an error, as an assignment is.  The
+checkers no longer treat the string concatenations `s + t` and `t + s` as the same expression.  For
+example, after a test that `map.get(s + t)` is non-null, `map.get(t + s)` is nullable.
 
 The checkers no longer crash for a negated literal in an expression in an annotation, such as
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be

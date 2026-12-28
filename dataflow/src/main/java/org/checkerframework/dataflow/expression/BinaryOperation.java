@@ -7,6 +7,7 @@ import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.dataflow.cfg.node.BinaryOperationNode;
 import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.BugInCF;
+import org.checkerframework.javacutil.TypesUtils;
 
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -184,6 +185,8 @@ public class BinaryOperation extends JavaExpression {
     private boolean isCommutative() {
         switch (operationKind) {
             case PLUS:
+                // String concatenation is not commutative.
+                return !TypesUtils.isString(type);
             case MULTIPLY:
             case AND:
             case OR:

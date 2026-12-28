@@ -95,4 +95,12 @@ public class EisopIssue3189 {
 
     // :: error: (expression.unparsable.type.invalid)
     static void writtenNull(int[] a, @LTLengthOf(value = "#1", offset = "-null") int i) {}
+
+    // The value of an increment changes with each use.
+    static void writtenIncrement(
+            // :: error: (expression.unparsable.type.invalid)
+            int[] a, int x, @LTLengthOf(value = "#1", offset = "#2++ - #2++") int i) {
+        // :: error: (array.access.unsafe.high) :: error: (array.access.unsafe.low)
+        a[i] = 1;
+    }
 }

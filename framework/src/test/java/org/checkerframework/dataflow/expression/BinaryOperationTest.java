@@ -26,6 +26,9 @@ public class BinaryOperationTest {
     /** The {@code int} type, used as both the operand type and the result type below. */
     private TypeMirror intType;
 
+    /** The {@code String} type. */
+    private TypeMirror stringType;
+
     /** A {@code ValueLiteral} operand with value {@code 1}. */
     private JavaExpression one;
 
@@ -53,6 +56,7 @@ public class BinaryOperationTest {
         javac.enterDone();
 
         intType = env.getTypeUtils().getPrimitiveType(TypeKind.INT);
+        stringType = env.getElementUtils().getTypeElement("java.lang.String").asType();
         one = new ValueLiteral(intType, 1);
         two = new ValueLiteral(intType, 2);
     }
@@ -98,5 +102,48 @@ public class BinaryOperationTest {
         BinaryOperation oneTwo = new BinaryOperation(intType, Tree.Kind.MINUS, one, two);
         BinaryOperation twoOne = new BinaryOperation(intType, Tree.Kind.MINUS, two, one);
         Assert.assertNotEquals(oneTwo.hashCode(), twoOne.hashCode());
+    }
+
+    /** Checks that a string concatenation is not commutative. */
+    @Test
+    public void stringConcatenationIsNotCommutative() {
+        BinaryOperation oneTwo = new BinaryOperation(stringType, Tree.Kind.PLUS, one, two);
+        BinaryOperation twoOne = new BinaryOperation(stringType, Tree.Kind.PLUS, two, one);
+        Assert.assertNotEquals(oneTwo, twoOne);
+    }
+
+    /** Checks that {@code toString} writes the parentheses that Java needs. */
+    @Test
+    public void toStringHasParentheses() {
+        JavaExpression sum = new BinaryOperation(intType, Tree.Kind.PLUS, one, two);
+        JavaExpression difference = new BinaryOperation(intType, Tree.Kind.MINUS, one, two);
+        assertString("(1 + 2) * 1", Tree.Kind.MULTIPLY, sum, one);
+        assertString("1 * (1 + 2)", Tree.Kind.MULTIPLY, one, sum);
+        assertString("1 - 2 - 1", Tree.Kind.MINUS, difference, one);
+        assertString("1 - (1 - 2)", Tree.Kind.MINUS, one, difference);
+        assertString("1 + 1 + 2", Tree.Kind.PLUS, one, sum);
+        assertString("1 + (1 - 2)", Tree.Kind.PLUS, one, difference);
+        assertString("1 + 2 << 1", Tree.Kind.LEFT_SHIFT, sum, one);
+        Assert.assertEquals(
+                "1 + (1 + 2)",
+                new BinaryOperation(stringType, Tree.Kind.PLUS, one, sum).toString());
+        JavaExpression negation = new UnaryOperation(intType, Tree.Kind.UNARY_MINUS, sum);
+        Assert.assertEquals("-(1 + 2)", negation.toString());
+        Assert.assertEquals(
+                "-(-(1 + 2))",
+                new UnaryOperation(intType, Tree.Kind.UNARY_MINUS, negation).toString());
+    }
+
+    /**
+     * Checks the string of an int operation.
+     *
+     * @param expected the expected string
+     * @param kind the operator
+     * @param left the left operand
+     * @param right the right operand
+     */
+    private void assertString(
+            String expected, Tree.Kind kind, JavaExpression left, JavaExpression right) {
+        Assert.assertEquals(expected, new BinaryOperation(intType, kind, left, right).toString());
     }
 }

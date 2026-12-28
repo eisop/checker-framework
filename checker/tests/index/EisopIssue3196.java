@@ -72,4 +72,26 @@ public class EisopIssue3196 {
             @LTLengthOf(value = "a", offset = "n_param_1") int j = i;
         }
     }
+
+    static void repeatedTerms(int a, int b, @LessThan("#1 + #1 + #2 + 1") int n) {
+        @NonNegative int same = (a + a + b) - n;
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int other = (a + b + b) - n;
+    }
+
+    static void repeatedOffsets(
+            int[] array, int a, int b, @LTLengthOf(value = "#1", offset = "-#2 - #2 - #3") int i) {
+        @LTLengthOf(value = "array", offset = "-a - b - a") int same = i;
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf(value = "array", offset = "-a - b - b") int other = i;
+        @LTLengthOf(value = "array", offset = "-a") int cancelled = i - a - b;
+        // :: error: (assignment.type.incompatible)
+        @LTLengthOf(value = "array", offset = "-b") int notCancelled = i - a - b;
+    }
+
+    static void repeatedCast(int a, int b, @LessThan("#1 + #1 - #2") int n) {
+        int same = (@LessThan("a - b + a") int) n;
+        // :: warning: (cast.unsafe)
+        int other = (@LessThan("a - b") int) n;
+    }
 }

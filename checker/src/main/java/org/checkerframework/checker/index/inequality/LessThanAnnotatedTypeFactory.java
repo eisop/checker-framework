@@ -29,6 +29,7 @@ import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.javacparse.JavacParse;
 import org.plumelib.util.CollectionsPlume;
 
 import java.lang.annotation.Annotation;
@@ -298,18 +299,27 @@ public class LessThanAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForInd
         if (expressions.contains(right)) {
             return true;
         }
-        OffsetEquation rightPlusOne =
-                OffsetEquation.createOffsetFromJavaExpression(right)
-                        .copyAdd('+', OffsetEquation.ONE);
-        if (rightPlusOne.hasError()) {
+        // left < right + 1
+        if (expressions.contains("(" + right + ") + 1")) {
+            return true;
+        }
+        String rightPlusOne = right + " + 1";
+        return expressions.contains(rightPlusOne) && isAddition(rightPlusOne);
+    }
+
+    /**
+     * Returns true if the last operation of an expression is an addition. For example, that of
+     * {@code a << 1 + 1} is a shift.
+     *
+     * @param expression a Java expression
+     * @return true if the last operation of the expression is an addition
+     */
+    private static boolean isAddition(String expression) {
+        try {
+            return JavacParse.parseExpression(expression).getTree().getKind() == Tree.Kind.PLUS;
+        } catch (IllegalArgumentException e) {
             return false;
         }
-        for (String expression : expressions) {
-            if (OffsetEquation.createOffsetFromJavaExpression(expression).equals(rightPlusOne)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

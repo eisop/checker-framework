@@ -1037,6 +1037,14 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                     return ((ValueLiteral) operand).negate();
                 }
                 break;
+            case PREFIX_INCREMENT:
+            case PREFIX_DECREMENT:
+            case POSTFIX_INCREMENT:
+            case POSTFIX_DECREMENT:
+                // As for an assignment, the value of the expression would change with each use.
+                throw new JavaExpressionParseExceptionUnchecked(
+                        JavaExpressionParseException.construct(
+                                exprTree.toString(), "the expression has a side effect"));
             default:
                 // Not optimization for this operand
                 break;
