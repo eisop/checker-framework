@@ -1155,7 +1155,7 @@ public abstract class JavaExpression {
      * @param node an argument, array initializer, or operand
      * @return the internal representation of {@code node}, without boxing and unboxing
      */
-    private static JavaExpression fromNodeWithoutBoxing(Node node) {
+    public static JavaExpression fromNodeWithoutBoxing(Node node) {
         if (node instanceof MethodInvocationNode && !node.getInSource()) {
             MethodInvocationNode invocation = (MethodInvocationNode) node;
             ExecutableElement method = invocation.getTarget().getMethod();

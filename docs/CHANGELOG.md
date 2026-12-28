@@ -1130,6 +1130,14 @@ The checkers no longer crash for a negated literal in an expression in an annota
 `@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
 negated, as in `"-true"`.
 
+A postcondition about an argument or the receiver, such as `@EnsuresNonNull("#1")` or the
+`@EnsuresKeyFor` of `Map.put`, does not apply if its expression can have another value after the call.
+This is the case if a later argument assigns a variable or calls a method that can change the value,
+as in `map.put(i, i++)` and `map.put(this.f, changeF())`.  It is also the case if an argument contains
+a call that depends on the receiver or an argument that the postcondition also mentions, as in
+`map.put(map.size(), value)`.  The checkers do not detect a dependence that is hidden in the body of
+a method, as in `map.put(count(), value)` where `count()` returns `map.size()`.
+
 For a `Map<String, ? extends @Nullable CharSequence> map` and a key `k`, `map.get(k)` is nullable.
 Previously, `map.get(k).length()` was accepted.
 
@@ -1418,6 +1426,7 @@ eisop#2988
 eisop#3002
 eisop#3003
 eisop#3012
+eisop#3013
 eisop#3015
 eisop#3017
 eisop#3019
@@ -1471,6 +1480,7 @@ eisop#3186
 eisop#3189
 eisop#3191
 eisop#3196
+eisop#3201
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

@@ -1,14 +1,19 @@
 package org.checkerframework.framework.flow;
 
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreeScanner;
 
 import org.checkerframework.checker.interning.qual.InternedDistinct;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -51,10 +56,13 @@ import org.checkerframework.dataflow.cfg.node.TernaryExpressionNode;
 import org.checkerframework.dataflow.cfg.node.ThisNode;
 import org.checkerframework.dataflow.cfg.node.VariableDeclarationNode;
 import org.checkerframework.dataflow.cfg.node.WideningConversionNode;
+import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
+import org.checkerframework.dataflow.expression.SuperReference;
+import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 import org.checkerframework.dataflow.util.NodeUtils;
@@ -81,6 +89,8 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1521,8 +1531,18 @@ public abstract class CFAbstractTransfer<
         }
 
         List<JavaExpression> impureActuals = impureActuals(invocationNode);
+        Map<Integer, Set<Integer>> changedActuals = changedActuals(invocationNode, thenStore);
 
         for (Contract p : postconditions) {
+            if (!changedActuals.isEmpty()
+                    && mentionsChangedActual(
+                            formalsInContract(
+                                    p,
+                                    (ExecutableElement) TreeUtils.elementFromUse(invocationTree)),
+                            changedActuals)) {
+                continue;
+            }
+
             // Viewpoint-adapt to the method use (the call site).
             AnnotationMirror anno =
                     p.viewpointAdaptDependentTypeAnnotation(
@@ -1772,27 +1792,294 @@ public abstract class CFAbstractTransfer<
     }
 
     /**
+     * Returns the expressions of the actual receiver, if any, and the arguments of the given
+     * invocation, as they occur in a viewpoint-adapted contract.
+     *
+     * @param invocationNode a method call node or an object creation node
+     * @return the expressions of the actual receiver, if any, and the arguments of the invocation
+     */
+    private static List<JavaExpression> actuals(Node invocationNode) {
+        List<JavaExpression> actuals = new ArrayList<>();
+        List<Node> arguments;
+        if (invocationNode instanceof MethodInvocationNode) {
+            MethodInvocationNode call = (MethodInvocationNode) invocationNode;
+            actuals.add(JavaExpression.fromNode(call.getTarget().getReceiver()));
+            arguments = call.getArguments();
+        } else {
+            arguments = ((ObjectCreationNode) invocationNode).getArguments();
+        }
+        for (Node argument : arguments) {
+            actuals.add(JavaExpression.fromNodeWithoutBoxing(argument));
+        }
+        return actuals;
+    }
+
+    /**
      * Returns the actual receiver and arguments of the given invocation that are not pure.
      *
      * @param invocationNode a method call node or an object creation node
      * @return the actual receiver and arguments of the invocation that are not pure
      */
     private List<JavaExpression> impureActuals(Node invocationNode) {
-        List<Node> actuals = new ArrayList<>();
-        if (invocationNode instanceof MethodInvocationNode) {
-            MethodInvocationNode call = (MethodInvocationNode) invocationNode;
-            actuals.add(call.getTarget().getReceiver());
-            actuals.addAll(call.getArguments());
-        } else {
-            actuals.addAll(((ObjectCreationNode) invocationNode).getArguments());
-        }
         List<JavaExpression> result = new ArrayList<>();
-        for (Node actual : actuals) {
-            JavaExpression je = JavaExpression.fromNode(actual);
+        for (JavaExpression je : actuals(invocationNode)) {
             if (!je.isPure(analysis.atypeFactory)) {
                 result.add(je);
             }
         }
         return result;
+    }
+
+    /**
+     * Returns the actual receiver and arguments of the given invocation whose expressions can have
+     * another value after the invocation than the one that was passed. A postcondition is about the
+     * passed values, so it might not hold for such an expression. The value of an actual can change
+     * in two ways:
+     *
+     * <ul>
+     *   <li>The evaluation of a later argument changes it, as in {@code map.put(i, i++)}. No
+     *       postcondition that mentions the actual holds.
+     *   <li>The invoked method changes it, as in {@code map.put(map.size(), v)}. This is only
+     *       considered for an actual that contains a method call and depends on the receiver of the
+     *       invocation, or on an argument of a static method. A postcondition does not hold if it
+     *       mentions both, as {@code @EnsuresKeyFor(value = "#1", map = "this")} does. Otherwise,
+     *       as for {@code @EnsuresNonNull("#1")} and {@code map.check(map.get(k))}, the method is
+     *       assumed not to change the value. It is also assumed not to assign a field or an array
+     *       element that is an actual, as in {@code map.put(this.f, v)}.
+     * </ul>
+     *
+     * <p>An actual is represented by its index: 0 is the receiver and 1 is the first argument.
+     *
+     * @param invocationNode a method call node or an object creation node
+     * @param store the store after the invocation
+     * @return a map from each actual that can change to the actuals because of which it can change,
+     *     which contain the actual itself if a later argument changes it
+     * @see #mentionsChangedActual
+     */
+    protected final Map<Integer, Set<Integer>> changedActuals(Node invocationNode, S store) {
+        List<JavaExpression> actuals = actuals(invocationNode);
+        // The index of the first expression in `actuals`.
+        int firstIndex;
+        List<? extends ExpressionTree> argumentTrees;
+        // The method, if it is a method with side effects.
+        ExecutableElement method = null;
+        if (invocationNode instanceof MethodInvocationNode) {
+            MethodInvocationNode call = (MethodInvocationNode) invocationNode;
+            MethodInvocationTree tree = call.getTree();
+            firstIndex = 0;
+            argumentTrees = tree == null ? Collections.emptyList() : tree.getArguments();
+            ExecutableElement invoked = call.getTarget().getMethod();
+            if (!analysis.atypeFactory.isSideEffectFree(invoked)) {
+                method = invoked;
+            }
+        } else {
+            firstIndex = 1;
+            argumentTrees = ((ObjectCreationNode) invocationNode).getTree().getArguments();
+        }
+
+        Map<Integer, Set<Integer>> result = new HashMap<>();
+        for (int i = 0; i < actuals.size(); i++) {
+            JavaExpression actual = actuals.get(i);
+            int index = firstIndex + i;
+            int numEvaluated = Math.min(index, argumentTrees.size());
+            List<? extends ExpressionTree> laterArguments =
+                    argumentTrees.subList(numEvaluated, argumentTrees.size());
+            if (new ChangeScanner(actual).scan(laterArguments, null) != null) {
+                result.computeIfAbsent(index, k -> new HashSet<>()).add(index);
+            }
+            if (method != null && actual.containsOfClass(MethodCall.class)) {
+                int numCauses = ElementUtils.isStatic(method) ? actuals.size() : 1;
+                for (int j = 0; j < numCauses; j++) {
+                    JavaExpression cause = actuals.get(j);
+                    if (j != i
+                            && cause.isModifiableByOtherCode()
+                            && dependsOn(actual, cause, store)) {
+                        result.computeIfAbsent(index, k -> new HashSet<>()).add(j);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns true if {@code expression} contains {@code other} or an expression that might be an
+     * alias of it.
+     *
+     * @param expression an expression
+     * @param other an expression whose value is modifiable
+     * @param store the store in which to look for aliases
+     * @return true if {@code expression} contains {@code other} or a possible alias of it
+     */
+    private boolean dependsOn(JavaExpression expression, JavaExpression other, S store) {
+        if (expression.containsSyntacticEqualJavaExpression(other)
+                || expression.containsModifiableAliasOf(store, other)) {
+            return true;
+        }
+        // `this` and `super` are the same object.
+        return (other instanceof ThisReference && expression.containsOfClass(SuperReference.class))
+                || (other instanceof SuperReference
+                        && expression.containsOfClass(ThisReference.class));
+    }
+
+    /**
+     * Returns true if a fact that holds after an invocation mentions an actual that has changed,
+     * and the actual because of which it has changed.
+     *
+     * @param mentioned the indices of the actuals that the fact mentions
+     * @param changedActuals the result of {@link #changedActuals}
+     * @return true if the fact might not hold for the expressions of the actuals
+     */
+    protected final boolean mentionsChangedActual(
+            Set<Integer> mentioned, Map<Integer, Set<Integer>> changedActuals) {
+        for (Map.Entry<Integer, Set<Integer>> entry : changedActuals.entrySet()) {
+            if (mentioned.contains(entry.getKey())
+                    && !Collections.disjoint(mentioned, entry.getValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the indices of the formal parameters that a contract mentions, in its expression or
+     * in its annotation. The receiver has index 0 and the first parameter has index 1.
+     *
+     * @param contract a contract
+     * @param method the method or constructor that has the contract
+     * @return the indices of the formal parameters that the contract mentions
+     */
+    private Set<Integer> formalsInContract(Contract contract, ExecutableElement method) {
+        Set<Integer> result = new HashSet<>();
+        List<FormalParameter> parameters = JavaExpression.getFormalParameters(method);
+        StringToJavaExpression addFormals =
+                expression -> {
+                    JavaExpression je =
+                            StringToJavaExpression.atMethodDecl(
+                                    expression, method, analysis.checker);
+                    if (je.containsOfClass(ThisReference.class)
+                            || je.containsOfClass(SuperReference.class)) {
+                        result.add(0);
+                    }
+                    for (FormalParameter parameter : parameters) {
+                        if (je.containsSyntacticEqualJavaExpression(parameter)) {
+                            result.add(parameter.getIndex());
+                        }
+                    }
+                    return je;
+                };
+        contract.viewpointAdaptDependentTypeAnnotation(
+                analysis.atypeFactory, addFormals, /* errorTree= */ null);
+        try {
+            addFormals.toJavaExpression(contract.expressionString);
+        } catch (JavaExpressionParseException e) {
+            // The caller parses the expression again and reports the error.
+        }
+        return result;
+    }
+
+    /**
+     * Determines whether the evaluation of a tree can change the value of a Java expression:
+     * whether the tree assigns a local variable of the expression, or the expression depends on a
+     * field, an array element, or a method call and the tree assigns a field or an array element or
+     * calls a method with side effects. The result of a scan is true or null.
+     */
+    private final class ChangeScanner extends TreeScanner<@Nullable Boolean, Void> {
+
+        /** The expression whose value the scanned tree can change. */
+        private final JavaExpression expression;
+
+        /** True if the expression depends on a field, an array element, or a method call. */
+        private final boolean dependsOnHeap;
+
+        /**
+         * Creates a ChangeScanner.
+         *
+         * @param expression the expression whose value the scanned tree can change
+         */
+        ChangeScanner(JavaExpression expression) {
+            this.expression = expression;
+            this.dependsOnHeap =
+                    expression.isAssignableByOtherCode()
+                            || expression.containsOfClass(MethodCall.class);
+        }
+
+        /**
+         * Returns true if the assignment of {@code variable} can change the value of the
+         * expression.
+         *
+         * @param variable the left-hand side of an assignment
+         * @return true if the assignment of {@code variable} can change the value, or null
+         */
+        private @Nullable Boolean isChangedByAssignment(ExpressionTree variable) {
+            Element element = TreeUtils.elementFromTree(TreeUtils.withoutParens(variable));
+            // The element of an array access is null.
+            boolean isLocalVariable = element != null && !element.getKind().isField();
+            boolean changed =
+                    isLocalVariable
+                            ? expression.containsSyntacticEqualJavaExpression(
+                                    new LocalVariable((VariableElement) element))
+                            : dependsOnHeap;
+            return changed ? true : null;
+        }
+
+        @Override
+        public @Nullable Boolean reduce(@Nullable Boolean r1, @Nullable Boolean r2) {
+            return r1 != null ? r1 : r2;
+        }
+
+        @Override
+        public @Nullable Boolean visitAssignment(AssignmentTree tree, Void p) {
+            return reduce(
+                    isChangedByAssignment(tree.getVariable()), super.visitAssignment(tree, p));
+        }
+
+        @Override
+        public @Nullable Boolean visitCompoundAssignment(CompoundAssignmentTree tree, Void p) {
+            return reduce(
+                    isChangedByAssignment(tree.getVariable()),
+                    super.visitCompoundAssignment(tree, p));
+        }
+
+        @Override
+        public @Nullable Boolean visitUnary(UnaryTree tree, Void p) {
+            Boolean result = super.visitUnary(tree, p);
+            switch (tree.getKind()) {
+                case PREFIX_INCREMENT:
+                case PREFIX_DECREMENT:
+                case POSTFIX_INCREMENT:
+                case POSTFIX_DECREMENT:
+                    return reduce(isChangedByAssignment(tree.getExpression()), result);
+                default:
+                    return result;
+            }
+        }
+
+        @Override
+        public @Nullable Boolean visitMethodInvocation(MethodInvocationTree tree, Void p) {
+            if (dependsOnHeap
+                    && !analysis.atypeFactory.isSideEffectFree(TreeUtils.elementFromUse(tree))) {
+                return true;
+            }
+            return super.visitMethodInvocation(tree, p);
+        }
+
+        @Override
+        public @Nullable Boolean visitAnnotation(AnnotationTree tree, Void p) {
+            // The arguments of an annotation are assignment trees, but nothing is evaluated.
+            return null;
+        }
+
+        @Override
+        public @Nullable Boolean visitLambdaExpression(LambdaExpressionTree tree, Void p) {
+            // The body is not evaluated.
+            return null;
+        }
+
+        @Override
+        public @Nullable Boolean visitClass(ClassTree tree, Void p) {
+            // The bodies of the members are not evaluated.
+            return null;
+        }
     }
 }

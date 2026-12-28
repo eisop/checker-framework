@@ -10,7 +10,9 @@ import org.checkerframework.framework.flow.CFAbstractTransfer;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -73,6 +75,12 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
             }
 
             AnnotationMirror am = factory.createKeyForAnnotationMirrorWithValue(keyForMaps);
+
+            // The receiver and the first argument.
+            Set<Integer> mentioned = new HashSet<>(Arrays.asList(0, 1));
+            if (mentionsChangedActual(mentioned, changedActuals(node, result.getRegularStore()))) {
+                return result;
+            }
 
             if (factory.isMapContainsKey(node)) {
                 // method is Map.containsKey
