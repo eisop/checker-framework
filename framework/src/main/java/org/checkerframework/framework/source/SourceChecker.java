@@ -3397,9 +3397,15 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (messageStore == null || parentChecker != null) {
             return;
         }
+        // Some messages do not depend on the checker, such as a warning about the position of a
+        // type
+        // annotation. Print a message only once if several checkers issue it.
+        Set<List<Object>> printed = new HashSet<>();
         for (CheckerMessage msg : messageStore) {
-            printOrStoreMessage(
-                    msg.kind, msg.message, msg.source, unit, msg.path, msg.trace, msg.fixes);
+            if (printed.add(Arrays.asList(msg.kind, msg.source, msg.message))) {
+                printOrStoreMessage(
+                        msg.kind, msg.message, msg.source, unit, msg.path, msg.trace, msg.fixes);
+            }
         }
     }
 

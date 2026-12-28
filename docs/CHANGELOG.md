@@ -845,6 +845,10 @@ they share the history of garbage collections, or because one of them closes a j
 one reads.  The static fields for the visitors also kept the types of the last compilation, and with
 them its type factory, in memory.
 
+If several of the checkers that a checker consists of issue the same error or warning at the same
+position, it is reported once.  For example, the Nullness Checker reported each
+`type.anno.before.modifier` warning three times.
+
 An earlier compilation in the same JVM no longer affects a later one in two cases.  A warning about a
 stub file, such as `type not found`, is reported in each compilation; previously, only the first one
 reported it, so that with `-Werror` only the first one failed.  The Units Checker no longer uses
