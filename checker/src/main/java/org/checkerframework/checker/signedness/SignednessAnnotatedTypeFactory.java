@@ -262,7 +262,8 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
      * <ul>
      *   <li>boolean expressions are not given Unsigned or Signed annotations by {@link
      *       PropagationTreeAnnotator},
-     *   <li>shift results take on the type of their left operand,
+     *   <li>shift results take on the type of their left operand, except that a right shift is
+     *       {@code @SignednessGlb} if an enclosing mask or cast hides the bits it introduces,
      *   <li>the types of identifiers are refined based on the results of the Value Checker.
      *   <li>casts take types related to widening
      * </ul>
@@ -276,19 +277,26 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
         @Override
         public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
             switch (tree.getKind()) {
-                case LEFT_SHIFT:
                 case RIGHT_SHIFT:
                 case UNSIGNED_RIGHT_SHIFT:
                     TreePath path = getPath(tree);
                     if (path != null
                             && (SignednessShifts.isMaskedShiftEitherSignedness(tree, path)
-                                    || SignednessShifts.isCastedShiftEitherSignedness(
-                                            tree, path))) {
-                        type.replaceAnnotation(SIGNED_POSITIVE);
-                    } else {
-                        AnnotatedTypeMirror lht = getAnnotatedType(tree.getLeftOperand());
-                        type.replaceAnnotations(lht.getAnnotations());
+                                    || SignednessShifts.isCastedShiftEitherSignedness(tree, path))
+                            // Test this last: dataflow creates a shift for `myByte >>= 4` whose
+                            // type is not promoted.
+                            && !SignednessShifts.isShiftByZero(tree)) {
+                        // The bits that the enclosing mask or cast keeps are the same for both
+                        // right shifts, so they can be interpreted as signed or unsigned. They can
+                        // include the most significant bit of the enclosing expression, as in
+                        // `(byte) (i >> 8)`, so @SignedPositive would be unsound.
+                        type.replaceAnnotation(SIGNEDNESS_GLB);
+                        break;
                     }
+                // fall through
+                case LEFT_SHIFT:
+                    AnnotatedTypeMirror lht = getAnnotatedType(tree.getLeftOperand());
+                    type.replaceAnnotations(lht.getAnnotations());
                     break;
                 default:
                     // Do nothing
