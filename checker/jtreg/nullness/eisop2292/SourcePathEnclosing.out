@@ -1,5 +1,0 @@
-SourcePathEnclosing.java:28:25: compiler.err.proc.messager: (dereference.of.nullable)
-SourcePathEnclosing.java:41:25: compiler.err.proc.messager: (dereference.of.nullable)
-SourcePathEnclosing.java:50:27: compiler.err.proc.messager: (dereference.of.nullable)
-SourcePathEnclosing.java:55:25: compiler.err.proc.messager: (dereference.of.nullable)
-4 errors
