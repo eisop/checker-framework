@@ -27,8 +27,6 @@ import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
@@ -236,7 +234,8 @@ public class NullnessNoInitTransfer
                 || (valueAnno != null && AnnotationUtils.areSame(valueAnno, NULLABLE))) {
             return;
         }
-        if (hasAnnotatedWildcardBound(valueType)) {
+        AnnotatedTypeMirror bound = AnnotatedTypes.upperBoundOfWildcardOrCapture(valueType);
+        if (bound != null && bound.hasAnnotationInHierarchy(NONNULL)) {
             // The Java type of the result does not contain the annotation of the bound, so a result
             // without an annotation would lose it.
             return;
@@ -252,30 +251,6 @@ public class NullnessNoInitTransfer
             return;
         }
         result.setResultValue(analysis.createAbstractValue(annos, oldValue.getUnderlyingType()));
-    }
-
-    /**
-     * Returns true if {@code type} is a wildcard, or the capture of one, whose upper bound has a
-     * primary nullness annotation, such as {@code ? extends @Nullable CharSequence}, but not {@code
-     * ? extends V} for a type variable {@code V}. If the upper bound is itself a wildcard or a
-     * captured type variable, uses the upper bound of that one.
-     *
-     * @param type a type
-     * @return true if {@code type} is a wildcard or its capture, and its upper bound is annotated
-     */
-    private boolean hasAnnotatedWildcardBound(AnnotatedTypeMirror type) {
-        boolean isWildcard = false;
-        AnnotatedTypeMirror upperBound = type;
-        while (true) {
-            if (upperBound.getKind() == TypeKind.WILDCARD) {
-                upperBound = ((AnnotatedWildcardType) upperBound).getExtendsBound();
-            } else if (TypesUtils.isCapturedTypeVariable(upperBound.getUnderlyingType())) {
-                upperBound = ((AnnotatedTypeVariable) upperBound).getUpperBound();
-            } else {
-                return isWildcard && upperBound.hasAnnotationInHierarchy(NONNULL);
-            }
-            isWildcard = true;
-        }
     }
 
     /**

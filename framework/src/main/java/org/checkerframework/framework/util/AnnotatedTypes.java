@@ -1437,6 +1437,41 @@ public class AnnotatedTypes {
     }
 
     /**
+     * Returns the upper bound of {@code type} if it is a wildcard or a captured type variable, and
+     * null otherwise. If that bound is itself a wildcard or a captured type variable, returns the
+     * bound of that one, and so on. The result is any other type, such as a declared type, an array
+     * type, or a type variable that is not captured.
+     *
+     * <p>The primary annotations of the result differ from the effective annotations of {@code
+     * type}, because the declared bound of a type variable is not used. For {@code ? extends V},
+     * where {@code V extends @Nullable Object}, the result is {@code V} without a primary
+     * annotation, although the effective annotation is {@code @Nullable}. For {@code ?
+     * extends @Nullable V}, the result is {@code @Nullable V}.
+     *
+     * <p>A wildcard or captured type variable that is the component type of an array type is not
+     * replaced.
+     *
+     * @param type a type; not modified
+     * @return the upper bound of {@code type}, which is a part of {@code type} and not a copy, or
+     *     null if {@code type} is neither a wildcard nor a captured type variable
+     */
+    public static @Nullable AnnotatedTypeMirror upperBoundOfWildcardOrCapture(
+            AnnotatedTypeMirror type) {
+        AnnotatedTypeMirror result = null;
+        AnnotatedTypeMirror current = type;
+        while (true) {
+            if (current.getKind() == TypeKind.WILDCARD) {
+                current = ((AnnotatedWildcardType) current).getExtendsBound();
+            } else if (TypesUtils.isCapturedTypeVariable(current.getUnderlyingType())) {
+                current = ((AnnotatedTypeVariable) current).getUpperBound();
+            } else {
+                return result;
+            }
+            result = current;
+        }
+    }
+
+    /**
      * Returns the type of the value that the pattern at {@code patternPath} is matched against: the
      * operand of an {@code instanceof}, the selector of a {@code switch}, or a record component for
      * a pattern nested in a record pattern. Returns null for a pattern elsewhere.
