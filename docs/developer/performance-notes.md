@@ -3089,6 +3089,36 @@ each kind and one method per source of an initialization type; without the suppl
 the 22 `NullnessTest` runs fail, and with a rule that skips every method, the 3 expected errors of
 that test and 13 of other tests are missing and 6 unexpected errors appear.
 
+### Lookups in the elements of other compilation units (December 2026)
+
+A profile of the Nullness Checker on `key.core` of the KeY project (1,581 files, JDK 25, 15,901
+samples) showed three kinds of avoidable work.
+
+- **`declarationFromElement` for a parameter of another compilation unit (2.3%).** javac discards the
+  trees of a class after it has generated code for it, so the enclosing method of such a parameter
+  has no tree. The search went on to the tree of the package, and then scanned the whole current
+  compilation unit, which cannot contain the declaration. This happened about 27,000 times, mostly
+  from `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`. Now the compilation unit is
+  scanned only if it declares the outermost class of the element.
+- **Scans of all members of a class for one name (2.2%).** `AnnotatedTypes.overriddenMethods` and
+  `ElementUtils.hides` created the list `getEnclosedElements()` of each supertype.
+  `ElementUtils.getEnclosedElementsByName` looks the name up in javac's scope instead.
+- **`SourceChecker.shouldResolveReflection` at every method invocation (0.4%).** It parses all
+  options again. `methodFromUse` now tests whether there is a `ReflectionResolver`.
+
+Interleaved A/B of all three together on `key.core` (Nullness Checker, JDK 21, one compilation per
+run):
+
+| | master | changed | change |
+| --- | ---: | ---: | ---: |
+| Wall, median of 5 | 101.2 s | 97.5 s | -3.7% |
+| Allocation, 1 run | 38,222 MB | 36,574 MB | -4.3% |
+
+Four of the five pairs are faster; the last one ran while other processes were active and is 3%
+slower. The diagnostics are identical, also for four checkers on 5,402 files, most of them javac's
+tests. `ElementAnnotationApplier` still asks for the declaration of each annotated parameter, which
+is only necessary if its type names a member class.
+
 ## Tried and rejected
 
 Bring new evidence before revisiting any of these — a JFR trace on a

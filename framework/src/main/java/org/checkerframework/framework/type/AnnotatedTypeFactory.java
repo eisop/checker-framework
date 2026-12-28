@@ -4337,8 +4337,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         ParameterizedExecutableType result =
                 methodFromUse(tree, methodElt, receiverType, inferTypeArgs);
-        if (checker.shouldResolveReflection()
-                && reflectionResolver.isReflectiveMethodInvocation(tree)) {
+        if (reflectionResolver != null && reflectionResolver.isReflectiveMethodInvocation(tree)) {
             result = reflectionResolver.resolveReflectiveCall(this, tree, result);
         }
 
@@ -6499,7 +6498,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 // does not contain the declaration.
                 Element enclosing = elt.getEnclosingElement();
                 Tree enclosingTree = null;
-                while (enclosing != null) {
+                while (enclosing != null && enclosing.getKind() != ElementKind.PACKAGE) {
                     // Prefer the enclosing method/class tree from the current visitor path
                     // (cheap, just walking the path), since trees.getTree on a member scans the
                     // enclosing class for it.
@@ -6522,7 +6521,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     (com.sun.tools.javac.code.Symbol) elt,
                                     (com.sun.tools.javac.tree.JCTree) enclosingTree);
                 }
-                if (fromElt == null) {
+                // javac discards the trees of a class after it has generated code for it, so the
+                // enclosing tree of a parameter of another compilation unit is often unavailable.
+                if (fromElt == null && isDeclaredInRoot(elt)) {
                     fromElt =
                             com.sun.tools.javac.tree.TreeInfo.declarationFor(
                                     (com.sun.tools.javac.code.Symbol) elt,
@@ -6534,6 +6535,31 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             elementToTreeCache.put(elt, fromElt);
         }
         return fromElt;
+    }
+
+    /**
+     * Returns true if the outermost class that contains an element is declared in the current
+     * compilation unit.
+     *
+     * @param elt an element
+     * @return true if the outermost class that contains {@code elt} is declared in the current
+     *     compilation unit
+     */
+    private boolean isDeclaredInRoot(Element elt) {
+        Element outermostClass = elt;
+        for (Element enclosing = elt.getEnclosingElement();
+                enclosing != null && enclosing.getKind() != ElementKind.PACKAGE;
+                enclosing = enclosing.getEnclosingElement()) {
+            outermostClass = enclosing;
+        }
+        for (Tree typeDecl : root.getTypeDecls()) {
+            if (typeDecl instanceof ClassTree
+                    && TreeUtils.elementFromDeclaration((ClassTree) typeDecl)
+                            .equals(outermostClass)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

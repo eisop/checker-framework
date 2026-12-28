@@ -1371,14 +1371,38 @@ public class ElementUtils {
         if (!isField && !(member instanceof TypeElement)) {
             return false;
         }
-        Name name = member.getSimpleName();
-        for (Element enclosed : type.getEnclosedElements()) {
-            if ((isField ? enclosed.getKind().isField() : enclosed instanceof TypeElement)
-                    && enclosed.getSimpleName() == name) {
+        for (Element enclosed : getEnclosedElementsByName(type, member.getSimpleName())) {
+            if (isField ? enclosed.getKind().isField() : enclosed instanceof TypeElement) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the elements of {@code type.getEnclosedElements()} that have the given name, in the
+     * same order. This is faster than a search in {@code type.getEnclosedElements()}, which creates
+     * a list of all the enclosed elements.
+     *
+     * @param type a class or interface
+     * @param name the simple name of a member
+     * @return the fields, methods, constructors, and member types with name {@code name} that are
+     *     directly declared by {@code type}
+     */
+    public static List<Element> getEnclosedElementsByName(TypeElement type, Name name) {
+        List<Element> result = new ArrayList<>(2);
+        for (Symbol symbol :
+                ((ClassSymbol) type)
+                        .members()
+                        .getSymbolsByName((com.sun.tools.javac.util.Name) name)) {
+            // The same condition as in TypeSymbol#getEnclosedElements.
+            if ((symbol.flags() & Flags.SYNTHETIC) == 0 && symbol.owner.equals(type)) {
+                result.add(symbol);
+            }
+        }
+        // The scope returns the most recently declared member first.
+        Collections.reverse(result);
+        return result;
     }
 
     /**

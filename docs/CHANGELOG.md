@@ -21,6 +21,9 @@ initialization: on the Guava 33.5.0 sources, 9% less time and 12% less allocatio
 Subtype checks of two declared types copy fewer types: for the Nullness Checker on the Guava
 33.5.0 sources, 2% less time and 5% less allocation.
 
+The checkers search less for the declarations of elements in other files and for overridden methods:
+for the Nullness Checker on the 1,581 files of KeY's core module, about 4% less time and allocation.
+
 An override check under the permissive defaults for unchecked code
 (`-AusePermissiveDefaultsForUncheckedCode`, or `-Amode=jspecify` of the Nullness Checker) no longer
 crashes with a `StackOverflowError` if a type variable in the signature of the overridden method has
@@ -1256,6 +1259,8 @@ use `Types#isSameType`, or `TypesUtils.areSameRawDeclaredType` if type arguments
 
 New method `TreeUtils.getResultExpressions`, which returns the result expressions of a
 conditional or switch expression.
+
+New method `ElementUtils#getEnclosedElementsByName`: the members of a class with a given name.
 
 New method `SourceChecker#shouldReportMessages`: a checker that returns false drops the messages
 that it reports through `reportError`, `reportWarning`, or `report`.
