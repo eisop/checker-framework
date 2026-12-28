@@ -116,6 +116,25 @@ public class EisopIssue3013 {
         }
     }
 
+    static class Named {
+        @Pure
+        String name() {
+            return "";
+        }
+    }
+
+    static class Outer extends HashMap<String, Integer> {
+        // The `super` of the inner class is not the map.
+        class Inner extends Named {
+            void inner() {
+                put(super.name(), 1);
+                get(super.name()).toString();
+                put(name(), 1);
+                get(name()).toString();
+            }
+        }
+    }
+
     // The postcondition of `check` does not mention the other argument, so `check` is assumed not
     // to change the value.
 

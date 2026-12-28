@@ -59,6 +59,7 @@ import org.checkerframework.dataflow.cfg.node.WideningConversionNode;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
+import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.expression.SuperReference;
@@ -1916,10 +1917,25 @@ public abstract class CFAbstractTransfer<
                 || expression.containsModifiableAliasOf(store, other)) {
             return true;
         }
-        // `this` and `super` are the same object.
-        return (other instanceof ThisReference && expression.containsOfClass(SuperReference.class))
-                || (other instanceof SuperReference
-                        && expression.containsOfClass(ThisReference.class));
+        if (!(other instanceof ThisReference || other instanceof SuperReference)) {
+            return false;
+        }
+        // The `this` and the `super` of a class are the same object.
+        boolean[] result = new boolean[] {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitThisReference(ThisReference thisExpr, Void p) {
+                result[0] |= SuperReference.isSuperAndThisOfSameClass(thisExpr, other);
+                return null;
+            }
+
+            @Override
+            protected Void visitSuperReference(SuperReference superExpr, Void p) {
+                result[0] |= SuperReference.isSuperAndThisOfSameClass(superExpr, other);
+                return null;
+            }
+        }.scan(expression, null);
+        return result[0];
     }
 
     /**
