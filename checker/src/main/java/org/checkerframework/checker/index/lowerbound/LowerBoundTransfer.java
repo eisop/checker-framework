@@ -8,11 +8,11 @@ import com.sun.source.tree.VariableTree;
 
 import org.checkerframework.checker.index.IndexAbstractTransfer;
 import org.checkerframework.checker.index.IndexRefinementInfo;
+import org.checkerframework.checker.index.inequality.LessThanAnnotatedTypeFactory;
 import org.checkerframework.checker.index.qual.GTENegativeOne;
 import org.checkerframework.checker.index.qual.LowerBoundUnknown;
 import org.checkerframework.checker.index.qual.NonNegative;
 import org.checkerframework.checker.index.qual.Positive;
-import org.checkerframework.checker.index.upperbound.OffsetEquation;
 import org.checkerframework.common.value.ValueCheckerUtils;
 import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
@@ -28,6 +28,7 @@ import org.checkerframework.dataflow.cfg.node.NumericalSubtractionNode;
 import org.checkerframework.dataflow.cfg.node.SignedRightShiftNode;
 import org.checkerframework.dataflow.cfg.node.UnsignedRightShiftNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
+import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.framework.flow.CFAnalysis;
 import org.checkerframework.framework.flow.CFStore;
 import org.checkerframework.framework.flow.CFValue;
@@ -517,19 +518,17 @@ public class LowerBoundTransfer extends IndexAbstractTransfer {
             return result;
         }
 
-        OffsetEquation leftExpression =
-                OffsetEquation.createOffsetFromNode(minusNode.getLeftOperand(), atypeFactory, '+');
-        if (leftExpression != null) {
-            if (atypeFactory
-                    .getLessThanAnnotatedTypeFactory()
-                    .isLessThan(minusNode.getRightOperand().getTree(), leftExpression.toString())) {
+        JavaExpression leftJe = JavaExpression.fromNode(minusNode.getLeftOperand());
+        if (leftJe != null && !(leftJe instanceof Unknown)) {
+            // The Less Than Checker uses the same strings for expressions.
+            String leftExpression = leftJe.toString();
+            LessThanAnnotatedTypeFactory lessThanFactory =
+                    atypeFactory.getLessThanAnnotatedTypeFactory();
+            Tree rightTree = minusNode.getRightOperand().getTree();
+            if (lessThanFactory.isLessThan(rightTree, leftExpression)) {
                 return POS;
             }
-
-            if (atypeFactory
-                    .getLessThanAnnotatedTypeFactory()
-                    .isLessThanOrEqual(
-                            minusNode.getRightOperand().getTree(), leftExpression.toString())) {
+            if (lessThanFactory.isLessThanOrEqual(rightTree, leftExpression)) {
                 return NN;
             }
         }

@@ -1110,6 +1110,26 @@ The Index, Value, and Signedness Checkers no longer crash for arithmetic with th
 an enhanced for loop over elements whose type is a type variable, such as `for (int i : es)` for an
 `E[] es` with `E extends Integer`.
 
+The Index Checker no longer crashes for the sum of an index and a `char` or floating-point literal, as
+in `(char) ('a' + (i % 26))` and `(int) (i + 0.5)`.  For an index `i` of the array `a`, it reports
+`a[i + '+']`.  Previously, it ignored the literal `'+'` in some sums.  For an `@LessThan("0") int n`,
+it no longer assumes that a difference such as `(b ? -100 : -200) - n` is positive.
+
+The Index Checker respects parentheses, operator precedence, and unary signs in the offset of an index
+and in the expressions of `@LessThan`.  For example, `a[i + (x + 5)]` is an error if only
+`i + x < a.length + 5` is known, and `"5 - -5"` is the same as `"10"`.  Previously, it treated
+`a - (b - c)` as `a - b - c`, `a << 1 + 1` as `(a << 1) + 1`, and `a + a + b` as `a + b + b`, which
+missed errors and gave false errors.  It no longer assumes that `i + d - d` is `i` for a `double d`.
+
+For all checkers, a Java expression in an error message has the parentheses that it needs, and an
+increment or decrement in an expression in an annotation is an error, as an assignment is.  The
+checkers no longer treat the string concatenations `s + t` and `t + s` as the same expression.  For
+example, after a test that `map.get(s + t)` is non-null, `map.get(t + s)` is nullable.
+
+The checkers no longer crash for a negated literal in an expression in an annotation, such as
+`@LTLengthOf(value = "#1", offset = "-'a'")`.  They report an error for a literal that cannot be
+negated, as in `"-true"`.
+
 The least upper bound of `@Nullable T` and `T`, for a type variable `T`, is `@Nullable T`. Previously,
 the annotation was lost if the type was inferred for a `var` variable.
 
@@ -1445,6 +1465,8 @@ eisop#3177
 eisop#3179
 eisop#3183
 eisop#3186
+eisop#3189
+eisop#3196
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 

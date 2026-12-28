@@ -286,6 +286,9 @@ public class MethodCall extends JavaExpression {
         StringBuilder preParen = new StringBuilder();
         if (receiver instanceof ClassName) {
             preParen.append(((ClassName) receiver).getTypeString());
+        } else if (receiver instanceof BinaryOperation) {
+            // A string concatenation.
+            preParen.append("(").append(receiver).append(")");
         } else {
             preParen.append(receiver);
         }
