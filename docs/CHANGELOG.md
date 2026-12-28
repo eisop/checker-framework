@@ -285,11 +285,10 @@ method reference through a receiver whose class extends the raw type have. This 
 
 A refinement of a call to a pure method by an `instanceof` with an annotated type, or of the
 receiver of `Optional.ifPresent` in its lambda, now applies to the same call later on also if the
-method has a variable-arity parameter or an argument is boxed or unboxed.
+method has a variable-arity parameter or an argument is unboxed.
 
 A Java expression in an annotation, such as `@EnsuresNonNull("get(#1, #2)")`, can call a
-variable-arity method with its variable-arity arguments written separately, and a contract with a
-call to a method whose argument is boxed applies to the call.
+variable-arity method with its variable-arity arguments written separately.
 
 A method reference to a member of an inner class whose enclosing type has type arguments, such as
 `Outer<@Nullable String>.Inner::m` or `inner::m`, no longer gets a false
@@ -1452,6 +1451,7 @@ eisop#3099
 eisop#3100
 eisop#3102
 eisop#3106
+eisop#3109
 eisop#3114
 eisop#3119
 eisop#3123
