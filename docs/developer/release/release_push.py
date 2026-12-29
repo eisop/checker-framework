@@ -160,7 +160,8 @@ def announcement_email(cf_version: str) -> str:
 def create_github_release(tag: str, cf_version: str) -> bool:
     """Create the GitHub release for the given tag with gh, with both release files attached.
 
-    Its description is the changelog section of the release.
+    Its description is the changelog section of the release.  GitHub also announces it in a
+    discussion.
 
     Returns:
         true if gh created the release
@@ -181,6 +182,8 @@ def create_github_release(tag: str, cf_version: str) -> bool:
             f"Checker Framework {cf_version}",
             "--notes-file",
             str(notes),
+            "--discussion-category",
+            "Announcements",
             *(str(RELEASE_FILES_DIR / name) for name in release_file_names(cf_version)),
         ]
         return execute_status(command) == 0
@@ -601,8 +604,8 @@ def main(argv: list[str]) -> None:
     elif not (
         prompt_yes_no(
             f"Create the GitHub release for {tag} with gh, with the changelog section as its"
-            " description and both zip files attached?  It is public, and the web site shows it"
-            " by its next daily update.",
+            " description, both zip files attached, and a discussion that announces it?  It is"
+            " public, and the web site shows it by its next daily update.",
             False,
         )
         and create_github_release(tag, new_cf_version)
@@ -627,6 +630,7 @@ def main(argv: list[str]) -> None:
             'Click on "selecting them" and upload both files from your machine.\n'
             "  The Annotation File Utilities zip must be attached to this release: the web site"
             " takes it from here.\n"
+            '* Select "Create a discussion for this release", with the category "Announcements".\n'
             '* Click on the green "Publish release" button.\n'
         )
         continue_or_exit("Create the release, or fix it, by hand." + msg)

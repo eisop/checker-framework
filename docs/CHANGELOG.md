@@ -52,7 +52,7 @@ are gone. All crash fixes are in one list at the end.
   `@Initialized`: on Guava, 10% less time and 13% less allocation.
 - Subtype checks of two declared types copy fewer types: for the Nullness Checker on Guava, 2% less
   time and 5% less allocation.
-- The checkers search less for the declarations of elements in other files and for overridden methods:
+- The checkers search less for declarations of elements in other files and for overridden methods:
   for the Nullness Checker on the 1,581 files of KeY's core module, 4% less time and allocation.
 - The time to type a chain of generic calls with implicitly typed lambdas, such as
   `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link.
@@ -514,10 +514,10 @@ The checkers no longer crash for:
   annotations and restricts the bounds to them.
 - `AnnotatedTypeFactory#getFrozenAnnotatedType(Element)` returns the frozen type of an element,
   without a deep copy if it is cached.
-- `QualifierPolymorphism#resolve(MemberReferenceTree, AnnotatedExecutableType,
-  AnnotatedExecutableType)` uses the annotations written on the constructed type of a constructor
-  reference, which `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos` returns. By default,
-  it calls the existing two-argument overload.
+- The new overload of `QualifierPolymorphism#resolve` that takes a `MemberReferenceTree` uses the
+  annotations written on the constructed type of a constructor reference, which
+  `AnnotatedTypeFactory#getExplicitConstructorReferenceAnnos` returns. By default, it calls the
+  existing two-argument overload.
 - `BaseTypeVisitor#skipMethodReferenceReceiverSubtypeCheck` is the counterpart of
   `skipReceiverSubtypeCheck` for the receiver of a method reference.
 - `SourceChecker#shouldReportMessages`: a checker that returns false drops the messages that it
