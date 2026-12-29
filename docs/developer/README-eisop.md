@@ -14,9 +14,24 @@ the eisop-specific fixes.  Each typetools release is imported by itself, in rele
   `git commit --allow-empty -C <commit>`).  A skipped commit is never offered again by the next
   release's range, and every skipped file makes later imports harder.
 - Skip only what would break our CI in the first pull request: dependency downgrades where we are
-  newer, changes to JDK selection, and removal of our test-parallelism settings.  Name each skip and
-  the reason in the description of the pull request.
+  newer, changes to JDK selection, and removal of our test-parallelism settings.  Give the reason
+  for each skip in the record of the import (see below) and in the description of the pull request.
 - Adapt and clean up in the second pull request, not the first.
+- Compare every typetools change with our code, also if we already fixed the problem and typetools'
+  tests pass here.  If the two versions differ, study both and keep the better one, or combine them.
+  See [Comparing the two versions of a change](#comparing-the-two-versions-of-a-change).
+- Do not keep two implementations of the same logic.
+- Take typetools' tests even if we keep our version of the source change.
+- Do not add typetools' features to our sections of `docs/CHANGELOG.md`; typetools' own sections
+  describe them.  Our sections describe only what differs here.
+
+#### Typetools 4.x and the JDK
+
+Typetools requires JDK 17 since 4.0.0 and uses the Java 17 language in its code.  So do we from the
+import of 4.0.0 on: the Checker Framework runs on JDK 17 or later.  It still checks code that is
+compiled for older Java versions.  `checker-qual` and `checker-util`, which users' programs contain,
+stay at Java 8 bytecode, unlike typetools', which are Java 11 bytecode, so an import must not bring a
+newer API or syntax into them.
 
 ### Steps
 
@@ -27,16 +42,44 @@ the eisop-specific fixes.  Each typetools release is imported by itself, in rele
 1. Create a new branch, named e.g. `typetools-3.18.0-merge`.
 
 1. If necessary, change to consistent formatting:
-   - Remove `.aosp()` from `build.gradle`.
+   - Remove `.aosp()` from `buildSrc/src/main/groovy/cf-spotless.gradle`.
+   - Temporarily use the version of google-java-format that `gradle/libs.versions.toml` has in the
+     imported release.  Different versions format some code differently, which causes conflicts.
    - Run `./gradlew spotlessApply` and commit results as e.g. `Change to typetools formatting`.
 
 1. Look up the commit IDs for the range you want to include, e.g. previous and current releases
    (tags `checker-framework-X.Y.Z`).  Fetch them: `git fetch typetools --tags`.
 
-1. Do `git cherry-pick -Xignore-space-change fromID..toID`.
+1. Start the record of the import, which has a row for every commit:
+
+   ```bash
+   mkdir -p docs/developer/typetools-imports
+   checker/bin-devel/typetools-import-check.py --start-record fromID..toID \
+     > docs/developer/typetools-imports/X.Y.Z.tsv
+   ```
+
+   See [The record of an import](#the-record-of-an-import).
+
+1. Try the release's tests on our master, to know where the two forks differ before the first
+   conflict.  In a temporary worktree of master, check out the test files that the release adds or
+   changes, as they are in the imported release, and run them.  Do not commit anything; remove the
+   worktree afterwards.  A test that fails shows a problem to fix or an intended difference.  A test
+   that passes does not decide anything: the commit is still compared with our code.  Some tests
+   cannot run before the import, for example those of a new checker.
+
+1. Do `git cherry-pick -Xignore-space-change fromID..toID`.  `git config rerere.enabled true` first
+   lets git reuse a conflict resolution if you have to start over.
    Resolve conflicts toward typetools' text, but keep eisop's identity: eisop URLs and
-   organizations, `io.github.eisop` coordinates, and our release scripts.  Continue with
-   `git cherry-pick --continue`.
+   organizations, `io.github.eisop` coordinates, and our release scripts.  In code that we changed
+   a lot, above all type inference, do not resolve line by line: understand what the commit does,
+   and make that change in our code, as described in
+   [Comparing the two versions of a change](#comparing-the-two-versions-of-a-change).  Continue with
+   `git cherry-pick --continue`, and fill in the row of the commit.
+
+   A commit that makes one mechanical change in many files, such as a conversion to switch
+   expressions or a renaming, is easier to repeat than to merge: apply the same transformation to our
+   tree in that commit, also to files that typetools does not have, and then compare the result with
+   typetools' diff for the changes that are not mechanical.
 
 1. Check that nothing is missing.  The range is long and a script that treats a commit subject as
    "done" skips a second commit with the same subject, so compare authors and subjects:
@@ -48,7 +91,11 @@ the eisop-specific fixes.  Each typetools release is imported by itself, in rele
    ```
 
    Every line printed is a commit that still has to be imported or listed as a skip.  Also
-   search the tree for conflict markers.
+   search the tree for conflict markers, and check that the record is complete:
+
+   ```bash
+   checker/bin-devel/typetools-import-check.py --check-record docs/developer/typetools-imports/X.Y.Z.tsv
+   ```
 
 1. If necessary, undo formatting changes and commit `Change back to AOSP formatting`.
 
@@ -67,12 +114,53 @@ the eisop-specific fixes.  Each typetools release is imported by itself, in rele
      `eisop/jdk` in `docs/manual`).
    - CHANGELOG sections: take typetools' text if the words are identical apart from formatting, and
      keep sections with eisop edits.
+   - Rows of the record that are `open`: improvements to our code that come from comparing it with
+     typetools' version, each in a commit of its own.  No row may be `open` when this pull request is
+     merged.
    - Commits skipped in the first pull request, and anything that makes `make style-check`,
      `./gradlew spotlessCheck`, or `./gradlew requireJavadoc javadocDoclintAll` fail.
 
 1. Open a pull request (against eisop) merging `typetools-3.18.0-fixes` into `master` and
    merge **without** squashing, with a merge commit titled
    `typetools/checker-framework x.y.z release (#NNNN)` and an empty body.
+
+### Comparing the two versions of a change
+
+Both forks fix many of the same problems, often differently.  For a typetools commit whose code we
+have changed or whose problem we have fixed ourselves:
+
+1. Find our version: search for the method, the message key, the test, and the issue, also with
+   `git log -S` and `git log --grep`.
+1. Read both versions and find inputs that they treat differently.  Run them.
+1. Decide which is better: correct according to the JLS, sound, simple, and fast.  That a change is
+   already here, or that typetools' tests pass, does not make our version better.
+1. Keep the better version or combine them, and remove what it replaces.
+1. If typetools' tests expect other errors than we report, find out which is right.  Do not just
+   edit the expected errors.  An intended difference gets a comment in the test and a reason in the
+   record.
+1. Write the decision and the reason into the record.
+
+A small change belongs in the first pull request, as the resolution of the conflict.  Mark a larger
+improvement to our code as `open` in the record and make it in the second pull request.
+
+### The record of an import
+
+The first pull request is squashed, so its commits do not show later what happened to each typetools
+commit.  `docs/developer/typetools-imports/X.Y.Z.tsv` does.  Its columns, separated by tabs, are the
+typetools commit, the status, the reason, and the subject of the commit.  The statuses are:
+
+- `todo`: not decided yet.
+- `applied`: imported as it is, except for names and formatting.
+- `adapted`: its change was made differently here, or our version was combined with it.
+- `ours`: compared with our version, which is better and unchanged.
+- `repeated`: a mechanical change that was applied to our tree again.
+- `nothing`: it changes nothing here, for example because we have the same text or a newer version.
+- `skipped`: it would break our CI.
+- `open`: imported, with an improvement to our code still to be made in the second pull request.
+
+Every status except `todo`, `applied`, and `repeated` needs a reason.  `--check-record` fails for a
+commit without a row, a `todo` row, and a missing reason, and lists the `open` rows.
+`--check-record FILE --final`, for the second pull request, also fails for an `open` row.
 
 ### Naming divergences from typetools
 
@@ -132,7 +220,7 @@ fc3a55d3521b of 3.51.1 deleted a `shouldCache = false; ... shouldCache = oldShou
 which this fork split off, so the import of 3.51.1 brought the test change of that commit and not
 the source change.
 
-Before merging a typetools import, run on the import branch, with the previous and the imported
+Before opening a typetools import, run on the import branch, with the previous and the imported
 release,
 
 ```sh
@@ -159,9 +247,8 @@ short lines are ignored.  Build files, CI configuration, scripts, and documentat
 compared: they differ on purpose in too many places, and the import procedure above reviews them.
 
 The findings are prompts for review, not errors; the script exits with 0 unless the arguments are
-invalid.  Put its output into the description of the import pull request and mark each finding as
-handled (with the commit that handles it) or deliberately skipped (with the reason, or a new row of
-the table).
+invalid.  Handle each finding, or give the reason for not doing so in the record of the import or in
+a new row of the table.
 
 What it cannot detect: a hunk whose lines this fork has rewritten, so that neither the old nor the
 new lines occur here; a semantic change that needs code elsewhere to be adapted; a method renamed
