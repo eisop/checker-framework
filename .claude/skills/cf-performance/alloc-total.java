@@ -11,9 +11,9 @@ import java.util.Map;
  * <p>JFR's {@code jdk.ObjectAllocationSample} / TLAB events are *sampled*: on these workloads two
  * identical runs vary by ~2x in per-class allocation counts, which drowns any sub-2% allocation
  * change (see the {@code alloc} mode of jfr-analyze, which is for *attribution*, not magnitude).
- * {@code jdk.ThreadAllocationStatistics} instead reports each thread's *cumulative* bytes
- * allocated — it is not sampled, so for a deterministic single-process workload it reproduces to
- * ~0.15%. That makes it the right tool for an allocation A/B of a small change.
+ * {@code jdk.ThreadAllocationStatistics} instead reports each thread's *cumulative* bytes allocated
+ * — it is not sampled, so for a deterministic single-process workload it reproduces to ~0.15%. That
+ * makes it the right tool for an allocation A/B of a small change.
  *
  * <p>Capture (the forked compiler JVM, single source set so there is one compile thread):
  *
