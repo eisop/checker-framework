@@ -306,8 +306,11 @@ def check_release_commit(tag: str, pushed: bool) -> None:
             raise ReleaseError(msg)
         return
     execute(["git", "fetch", "--quiet", "origin", "master"], CHECKER_FRAMEWORK)
-    parent = execute_output(["git", "rev-parse", "HEAD~1"], CHECKER_FRAMEWORK).strip()
     master = execute_output(["git", "rev-parse", "origin/master"], CHECKER_FRAMEWORK).strip()
+    if head == master:
+        # release_build.py had nothing to commit: master already has the version and the date.
+        return
+    parent = execute_output(["git", "rev-parse", "HEAD~1"], CHECKER_FRAMEWORK).strip()
     if master != parent:
         msg = (
             "master on GitHub has moved since release_build.py, so the release commit cannot be"
