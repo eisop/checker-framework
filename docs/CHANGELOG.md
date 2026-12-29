@@ -380,8 +380,9 @@ No longer reported:
   the FAQ "Why do I need `@Nullable T` when the bound of `T` is already `@Nullable`?". With
   `-AprintVerboseGenerics`, a qualified type variable use prints with its qualifier and its bounds.
 - An error in type argument inference says if a type in the unsatisfiable constraint is the declared
-  bound of a type parameter, as in `@NonNull Object is the declared bound of T from first(list)`. If
-  two qualifiers of a type parameter conflict, the error names the type parameter.
+  bound of a type parameter or an instantiation of it, as in
+  `@NonNull String is an instantiation of K, the declared bound of V from m(keys, values)`. If two
+  qualifiers of a type parameter conflict, the error names the type parameter.
 - An invalid type is reported once instead of once per check that looks at it, and
   `interned.object.creation` once for an object creation that is the value of an assignment,
   argument, or `return`.

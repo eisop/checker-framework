@@ -40,8 +40,9 @@ public abstract class TypeConstraint implements Constraint {
     public @Nullable String source;
 
     /**
-     * If {@link #T} is the declared upper bound of a type parameter, the inference variable for
-     * that type parameter; otherwise null.
+     * If {@link #T} is a declared bound of a type parameter, possibly with instantiations applied
+     * to it, the inference variable for that type parameter; otherwise null. Used only in error
+     * messages.
      */
     public @Nullable Variable declaredBoundOf;
 
@@ -109,8 +110,7 @@ public abstract class TypeConstraint implements Constraint {
      */
     private static void addDeclaredBound(TypeConstraint constraint, StringJoiner constraintStack) {
         if (constraint.declaredBoundOf != null) {
-            constraintStack.add(
-                    constraint.T + " is the declared bound of " + constraint.declaredBoundOf);
+            constraintStack.add(constraint.declaredBoundOf.describeDeclaredBound(constraint.T));
         }
     }
 

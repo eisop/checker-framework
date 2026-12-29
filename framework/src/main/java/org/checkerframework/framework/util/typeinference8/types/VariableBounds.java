@@ -91,10 +91,13 @@ public class VariableBounds {
     public final EnumMap<BoundKind, Set<AbstractType>> bounds = new EnumMap<>(BoundKind.class);
 
     /**
-     * The upper bounds in {@link #bounds} that are the declared bounds of the type parameter. Used
-     * only in error messages.
+     * The number of declared bounds of the type parameter. They are the first upper bounds in
+     * {@link #bounds}: {@link Variable#initialBounds} adds them before any other bound, and
+     * everything that replaces the bounds keeps their order. Two of them never become equal,
+     * because the bounds of a type parameter are different classes or interfaces. Used only in
+     * error messages.
      */
-    private final List<AbstractType> declaredBounds = new ArrayList<>(1);
+    private int numDeclaredBounds = 0;
 
     /**
      * Qualifier bounds on this variable. Stored as a map from kind of bound (upper, lower, equal)
@@ -229,9 +232,6 @@ public class VariableBounds {
             markDependentsDirty();
         }
         if (bounds.get(kind).add(otherType)) {
-            if (parent == null && kind == BoundKind.UPPER) {
-                declaredBounds.add(otherType);
-            }
             // This variable's own bounds just changed, so it must be (re-)scanned.
             dirty = true;
             if (!otherType.isProper()) {
@@ -260,6 +260,20 @@ public class VariableBounds {
     }
 
     /**
+     * Adds a declared bound of the type parameter as an upper bound of this variable. All declared
+     * bounds must be added before any other upper bound.
+     *
+     * @param declaredBound a declared bound of the type parameter
+     */
+    /*package-private*/ void addDeclaredBound(AbstractType declaredBound) {
+        assert bounds.get(BoundKind.UPPER).size() == numDeclaredBounds
+                : "Declared bound added after another upper bound: " + declaredBound;
+        if (addBound(null, BoundKind.UPPER, declaredBound)) {
+            numDeclaredBounds++;
+        }
+    }
+
+    /**
      * Adds the constraint that {@code boundType}, an equal or lower bound of this variable, is a
      * subtype of each upper bound of this variable.
      *
@@ -267,30 +281,17 @@ public class VariableBounds {
      * @param boundType the type of an equal or lower bound
      */
     private void addUpperBoundConstraints(Constraint parent, @FindDistinct AbstractType boundType) {
+        int index = 0;
         for (AbstractType upperBound : bounds.get(BoundKind.UPPER)) {
             if (boundType != upperBound) {
                 Typing constraint = new Typing(parent, boundType, upperBound, Kind.SUBTYPE);
-                if (isDeclaredBound(upperBound)) {
+                if (index < numDeclaredBounds) {
                     constraint.declaredBoundOf = variable;
                 }
                 constraints.add(constraint);
             }
+            index++;
         }
-    }
-
-    /**
-     * Returns true if {@code bound} is a declared bound of the type parameter.
-     *
-     * @param bound an upper bound of this variable
-     * @return true if {@code bound} is a declared bound of the type parameter
-     */
-    private boolean isDeclaredBound(@FindDistinct AbstractType bound) {
-        for (AbstractType declaredBound : declaredBounds) {
-            if (declaredBound == bound) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
