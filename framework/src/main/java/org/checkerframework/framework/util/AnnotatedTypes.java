@@ -1591,10 +1591,12 @@ public class AnnotatedTypes {
         for (AnnotatedDeclaredType supertype : supertypes) {
             TypeElement superElement = (TypeElement) supertype.getUnderlyingType().asElement();
             assert superElement != null;
-            // For all method in the supertype, add it to the set if
-            // it overrides the given method.
+            // For all methods with the same name in the supertype, add it to the set if
+            // the given method overrides it.
             for (ExecutableElement supermethod :
-                    ElementFilter.methodsIn(superElement.getEnclosedElements())) {
+                    ElementFilter.methodsIn(
+                            ElementUtils.getEnclosedElementsByName(
+                                    superElement, method.getSimpleName()))) {
                 if (elements.overrides(method, supermethod, superElement)) {
                     overrides.put(supertype, supermethod);
                     break;

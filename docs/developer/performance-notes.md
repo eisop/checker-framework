@@ -3089,6 +3089,36 @@ each kind and one method per source of an initialization type; without the suppl
 the 22 `NullnessTest` runs fail, and with a rule that skips every method, the 3 expected errors of
 that test and 13 of other tests are missing and 6 unexpected errors appear.
 
+### Lookups in the elements of other compilation units (December 2026)
+
+A profile of the Nullness Checker on `key.core` of the KeY project (1,581 files, JDK 25, 15,901
+samples) showed three kinds of avoidable work.
+
+- **`declarationFromElement` for a parameter of another compilation unit (2.3%).** `Trees#getTree`
+  finds no tree for a class that javac has desugared, nor for its members, so the enclosing method of
+  such a parameter has no tree. The search went on to the tree of the package, and then scanned the
+  whole current compilation unit, which cannot contain the declaration. This happened about 27,000
+  times, mostly from `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`. Now the
+  compilation unit is not scanned if the element is in a class that it does not declare.
+- **Scans of all members of a class for one name (2.2%).** `AnnotatedTypes.overriddenMethods` and
+  `ElementUtils.hides` created the list `getEnclosedElements()` of each supertype.
+  `ElementUtils.getEnclosedElementsByName` looks the name up in javac's scope instead.
+- **`SourceChecker.shouldResolveReflection` at every method invocation (0.4%).** It parses all
+  options again. The type factory now calls it once.
+
+Interleaved A/B of all three together (Nullness Checker, JDK 21, one compilation per run):
+
+| | master | changed | change |
+| --- | ---: | ---: | ---: |
+| `key.core`, wall, median of 5 | 108.7 s | 104.6 s | -3.8% |
+| `key.core`, allocation, 1 run | 37,054 MB | 35,563 MB | -4.0% |
+| `key.ui`, wall, median of 3 | 31.5 s | 30.2 s | -4.3% |
+| `key.util`, wall, median of 3 | 10.5 s | 10.8 s | noise |
+
+All five pairs on `key.core` are faster. The diagnostics are identical. A build that computed each
+lookup in the old and the new way found no difference in the unit and jtreg tests, the self-checks,
+and seven compilations of KeY modules.
+
 ## Tried and rejected
 
 Bring new evidence before revisiting any of these — a JFR trace on a

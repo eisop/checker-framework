@@ -52,6 +52,8 @@ are gone. All crash fixes are in one list at the end.
   `@Initialized`: on Guava, 10% less time and 13% less allocation.
 - Subtype checks of two declared types copy fewer types: for the Nullness Checker on Guava, 2% less
   time and 5% less allocation.
+- The checkers search less for the declarations of elements in other files and for overridden methods:
+  for the Nullness Checker on the 1,581 files of KeY's core module, 4% less time and allocation.
 - The time to type a chain of generic calls with implicitly typed lambdas, such as
   `strings.stream().map(e -> e.trim()).map(e -> e.trim())`, no longer doubles with each link.
 - The control flow graph of a method is built with less work. With the `dataflow-nullaway` artifact,
@@ -522,7 +524,8 @@ The checkers no longer crash for:
 - `Resolver#findMethod` has an overload that can also find a method that is applicable by
   variable-arity invocation, and one with an additional parameter for the accessing class, which
   determines the accessible methods.
-- `ElementUtils`: `isMemberOf`, `getRecordAccessor`, and `findClassWithMember`.
+- `ElementUtils`: `isMemberOf`, `getRecordAccessor`, `findClassWithMember`, and
+  `getEnclosedElementsByName`.
 - `TreeUtils`: `getOutermostAnnotatedTypeTree`, `getEnclosingExpression`, `getResultExpressions`,
   `containsInnerClassNamedThroughSubclass`, and `MemberReferenceKind.hasExpressionQualifier`.
   `TreePathUtil`: `pathToSwitchExpressionOfResult`. `ElementAnnotationApplier`:
