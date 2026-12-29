@@ -1,7 +1,7 @@
 // Pre- and postconditions with a call to a variable-arity method, with no, one and several
 // variable-arity arguments, with a generic variable-arity parameter, with or without a bound, whose
-// inferred type argument is an intersection type, and of a static method, and with a boxed argument
-// and an unboxed and widened argument.
+// inferred type argument is an intersection type, and of a static method, and with an unboxed and
+// widened argument. A fact about a boxed argument does not apply to another call.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -94,6 +94,8 @@ public class EisopIssue2772 {
         ensureNone();
         get().length();
         ensureBoxed(i);
+        // Each call can box `i` to another object.
+        // :: error: (dereference.of.nullable)
         boxed(i).hashCode();
         ensureGen(a);
         gen(a).hashCode();

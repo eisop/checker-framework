@@ -3389,7 +3389,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     /**
      * Prints error messages for this checker and all subcheckers such that the errors are ordered
      * by line and column number and then by checker. (See {@link
-     * CheckerMessage#compareTo(CheckerMessage)} for more precise order.)
+     * CheckerMessage#compareTo(CheckerMessage)} for more precise order.) If several checkers issue
+     * the same message at the same position, it is printed once, except with {@code -Anomsgtext}.
      *
      * @param unit current compilation unit
      */
@@ -3398,12 +3399,24 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             return;
         }
         // Some messages do not depend on the checker, such as a warning about the position of an
-        // annotation. Print a message only once if several checkers issue it. With -Anomsgtext, the
-        // text is only the message key, which different messages can share, so print all of them.
-        boolean isTextComplete = !hasOption("nomsgtext");
-        Set<List<Object>> printed = new HashSet<>();
+        // annotation. If several checkers issue such a message, print it only once.
+        // With -Anomsgtext, a message is only its key, without the arguments. Then messages of
+        // several checkers can look the same although their arguments differ, so print all of them.
+        boolean printAll = hasOption("nomsgtext");
+        // The texts of the messages with the position and kind of `previous`. The messages are
+        // sorted by position and kind, so messages that differ only in the checker are in the same
+        // group.
+        Set<String> printedTexts = new HashSet<>();
+        CheckerMessage previous = null;
         for (CheckerMessage msg : messageStore) {
-            if (printed.add(Arrays.asList(msg.kind, msg.source, msg.message)) || !isTextComplete) {
+            if (previous != null
+                    && (msg.kind != previous.kind
+                            || InternalUtils.compareDiagnosticPosition(msg.source, previous.source)
+                                    != 0)) {
+                printedTexts.clear();
+            }
+            previous = msg;
+            if (printedTexts.add(msg.message) || printAll) {
                 printOrStoreMessage(
                         msg.kind, msg.message, msg.source, unit, msg.path, msg.trace, msg.fixes);
             }
