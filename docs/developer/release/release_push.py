@@ -450,7 +450,7 @@ def main(argv: list[str]) -> None:
         except ReleaseError as e:
             if not dry_run:
                 raise
-            print(f"Dry run: {e}")
+            print(f"This is ignored in a dry run: {e}")
     print(f"Latest release: {current_cf_version}    this release: {new_cf_version}")
     check_release_commit(tag, pushed)
 

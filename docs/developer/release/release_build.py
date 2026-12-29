@@ -242,7 +242,7 @@ def check_versions(old_cf_version: str, cf_version: str) -> None:
     except ReleaseError as e:
         if not dry_run:
             raise
-        print(f"Dry run: {e}")
+        print(f"This is ignored in a dry run: {e}")
     # The version comes from the clone that runs the scripts; the release is built from master.
     built_version = execute_output("./gradlew version -q -Prelease=true", CHECKER_FRAMEWORK).strip()
     if built_version != cf_version:
