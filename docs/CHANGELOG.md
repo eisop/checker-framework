@@ -330,9 +330,9 @@ No longer reported:
 - False errors for the members of an inner class that extends its own outer class.
 - A wildcard whose capture is within the bound of its type parameter is no longer reported as
   outside of it, for a type parameter that is bounded by another one.
-- False `invalid.annotation.location.bytecode` warnings for a raw use of a class that implements an
-  interface such as `Iterable<List<? extends @Nullable E>>`, if the class is read from a class file
-  or from the source path.
+- False `invalid.annotation.location.bytecode` warnings for a raw use of a type that has a
+  superinterface with an annotation in a wildcard bound, as in
+  `Iterable<List<? extends @Nullable E>>`.
 - A field type that is read from a class file is the declared type. Checkers that use a viewpoint
   adapter stored an adapted type, which could give false `type.invalid.conflicting.annos` errors.
 
