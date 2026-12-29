@@ -217,8 +217,8 @@ public class EisopIssue2863 {
         }
     }
 
-    // A store does not distinguish `this` from an enclosing instance, so a lock that is the
-    // enclosing instance is not known to be held in the class.
+    // A lock that is the enclosing instance is held in the class only if the enclosing instance
+    // is locked, not if the instance of the class is.
     void guardedByThis(@GuardedBy("this") EisopIssue2863 this) {
         synchronized (this) {
             satisfied();
@@ -232,7 +232,6 @@ public class EisopIssue2863 {
                             satisfied();
                         }
                         synchronized (EisopIssue2863.this) {
-                            // :: error: (lock.not.held)
                             satisfied();
                         }
                         synchronized (this) {

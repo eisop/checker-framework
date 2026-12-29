@@ -33,7 +33,7 @@ public class SuperReference extends JavaExpression {
      *
      * @return the {@code this} of the class in which {@code super} is used
      */
-    ThisReference toThisReference() {
+    public ThisReference toThisReference() {
         return new ThisReference(thisClass.asType());
     }
 

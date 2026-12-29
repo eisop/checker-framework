@@ -37,7 +37,6 @@ import org.checkerframework.common.basetype.BaseTypeVisitor;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
-import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractValue;
@@ -1562,12 +1561,7 @@ public class LockVisitor extends BaseTypeVisitor<LockAnnotatedTypeFactory> {
                 checker.reportError(
                         tree, "expression.unparsable.type.invalid", expression.expressionString);
                 result = false;
-            } else if ((enclosingInstancePath != null
-                            && expression.lockExpression.containsOfClass(ThisReference.class))
-                    || !isLockHeld(expression.lockExpression, store)) {
-                // A store does not distinguish `this` from an enclosing instance. So, in a local
-                // or anonymous class, a lock that is `this` of the enclosing method, or that is
-                // reached through it, is never known to be held.
+            } else if (!isLockHeld(expression.lockExpression, store)) {
                 checker.reportError(tree, "lock.not.held", expression.lockExpression.toString());
                 result = false;
             }

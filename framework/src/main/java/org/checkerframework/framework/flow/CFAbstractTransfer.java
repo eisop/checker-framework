@@ -324,8 +324,7 @@ public abstract class CFAbstractTransfer<
 
             AnnotatedTypeMirror implicitThis = atypeFactory.getSelfType(underlyingAST.getCode());
             if (implicitThis != null) {
-                V thisSelf = analysis.createAbstractValue(implicitThis);
-                store.thisValue = thisSelf.mostSpecific(store.thisValue, null);
+                store.insertThisValue(analysis.createAbstractValue(implicitThis));
             }
 
             // add properties known through precondition

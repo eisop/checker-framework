@@ -38,7 +38,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BinaryOperator;
@@ -55,7 +54,7 @@ import javax.lang.model.util.Types;
  * local variables and fields.
  *
  * <p>When adding a new field to track values for a code construct (similar to {@code
- * localVariableValues} and {@code thisValue}), it is important to review all constructors and
+ * localVariableValues} and {@code thisValues}), it is important to review all constructors and
  * methods in this class for locations where the new field must be handled (such as the copy
  * constructor and {@code clearValue}), as well as all constructors/methods in subclasses of {code
  * CFAbstractStore}. Note that this includes not only overridden methods in the subclasses, but new
@@ -74,8 +73,13 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     /** Information collected about local variables (including method parameters). */
     protected final CopyOnWriteMap<LocalVariable, V> localVariableValues;
 
-    /** Information collected about the current object. */
-    protected V thisValue;
+    /**
+     * Information collected about the current object and about its enclosing instances: {@code
+     * this} and {@code Outer.this} denote different objects, so each has its own value. The key of
+     * a value is the {@code this} of the class whose instance the value describes. A {@code super}
+     * denotes the {@code this} of the class in which it is used.
+     */
+    protected final CopyOnWriteMap<ThisReference, V> thisValues;
 
     /**
      * Information collected about fields, using the internal representation {@link FieldAccess}.
@@ -146,7 +150,7 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     protected CFAbstractStore(CFAbstractAnalysis<V, S, ?> analysis, boolean sequentialSemantics) {
         this.analysis = analysis;
         this.localVariableValues = new CopyOnWriteMap<>(new HashMap<>(), false);
-        this.thisValue = null;
+        this.thisValues = new CopyOnWriteMap<>(new HashMap<>(), false);
         this.fieldValues = new CopyOnWriteMap<>(new HashMap<>(), false);
         this.methodCallExpressions = new CopyOnWriteMap<>(new HashMap<>(), false);
         this.arrayValues = new CopyOnWriteMap<>(new HashMap<>(), false);
@@ -171,7 +175,7 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         this.methodCallExpressions = other.methodCallExpressions.copy();
         this.arrayValues = other.arrayValues.copy();
         this.classValues = other.classValues.copy();
-        this.thisValue = other.thisValue;
+        this.thisValues = other.thisValues.copy();
         this.assumeSideEffectFree = other.assumeSideEffectFree;
         this.assumePureGetters = other.assumePureGetters;
     }
@@ -188,13 +192,49 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     }
 
     /**
-     * Set the value of the current object. Any previous information is erased; this method should
-     * only be used to initialize the value.
+     * Set the value of the {@code this} of the given type. Any previous information about that
+     * {@code this} is erased; this method should only be used to initialize the value.
+     *
+     * @param a the annotation of the value
+     * @param underlyingType the type of the {@code this}, which determines the class whose {@code
+     *     this} it is
      */
     public void initializeThisValue(AnnotationMirror a, TypeMirror underlyingType) {
         if (a != null) {
-            thisValue = analysis.createSingleAnnotationValue(a, underlyingType);
+            thisValues.put(
+                    new ThisReference(underlyingType),
+                    analysis.createSingleAnnotationValue(a, underlyingType));
         }
+    }
+
+    /**
+     * Adds the given value to the information about the {@code this} of the type of the value.
+     * Does nothing if the value is null.
+     *
+     * @param value a value of a {@code this}, or null
+     */
+    /*package-private*/ void insertThisValue(@Nullable V value) {
+        if (value == null) {
+            return;
+        }
+        ThisReference thisRef = new ThisReference(value.getUnderlyingType());
+        V newValue = value.mostSpecific(thisValues.get(thisRef), null);
+        if (newValue != null) {
+            thisValues.put(thisRef, newValue);
+        }
+    }
+
+    /**
+     * Returns the key in {@link #thisValues} of the object that {@code expr} denotes.
+     *
+     * @param expr a {@link ThisReference} or a {@link SuperReference}
+     * @return the {@code this} that denotes the same object as {@code expr}
+     */
+    private static ThisReference thisReferenceOf(JavaExpression expr) {
+        if (expr instanceof SuperReference) {
+            return ((SuperReference) expr).toThisReference();
+        }
+        return (ThisReference) expr;
     }
 
     /* --------------------------------------------------------- */
@@ -272,9 +312,9 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
                 removeModifiableByOtherCode(localVariableValues);
             }
 
-            // update this value
+            // update this values
             if (sideEffectsUnrefineAliases) {
-                thisValue = null;
+                thisValues.clear();
             }
 
             // update field values
@@ -710,10 +750,11 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
             }
         } else if (expr instanceof ThisReference || expr instanceof SuperReference) {
             if (sequentialSemantics || !expr.isAssignableByOtherCode()) {
-                V oldValue = thisValue;
+                ThisReference thisRef = thisReferenceOf(expr);
+                V oldValue = thisValues.get(thisRef);
                 V newValue = merger.apply(oldValue, value);
                 if (newValue != null) {
-                    thisValue = newValue;
+                    thisValues.put(thisRef, newValue);
                 }
             }
         } else if (expr instanceof ClassName) {
@@ -769,18 +810,18 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         return isMonotonic;
     }
 
+    /**
+     * Adds the given annotation to the information about the {@code this} of the given type.
+     *
+     * @param a the annotation to add; if null, this method does nothing
+     * @param underlyingType the type of the {@code this}, which determines the class whose {@code
+     *     this} it is
+     */
     public void insertThisValue(AnnotationMirror a, TypeMirror underlyingType) {
         if (a == null) {
             return;
         }
-
-        V value = analysis.createSingleAnnotationValue(a, underlyingType);
-
-        V oldValue = thisValue;
-        V newValue = value.mostSpecific(oldValue, null);
-        if (newValue != null) {
-            thisValue = newValue;
-        }
+        insertThisValue(analysis.createSingleAnnotationValue(a, underlyingType));
     }
 
     /**
@@ -838,8 +879,8 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         } else if (expr instanceof ClassName) {
             ClassName c = (ClassName) expr;
             classValues.remove(c);
-        } else if (expr instanceof ThisReference) {
-            thisValue = null;
+        } else if (expr instanceof ThisReference || expr instanceof SuperReference) {
+            thisValues.remove(thisReferenceOf(expr));
         } else {
             // No other types of expressions are stored.
         }
@@ -857,7 +898,7 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
             LocalVariable localVar = (LocalVariable) expr;
             return localVariableValues.get(localVar);
         } else if (expr instanceof ThisReference || expr instanceof SuperReference) {
-            return thisValue;
+            return thisValues.get(thisReferenceOf(expr));
         } else if (expr instanceof FieldAccess) {
             FieldAccess fieldAcc = (FieldAccess) expr;
             return fieldValues.get(fieldAcc);
@@ -890,8 +931,8 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         } else if (je instanceof ClassName) {
             return classValues.get((ClassName) je);
         } else if (je instanceof ThisReference || je instanceof SuperReference) {
-            // "return thisValue" is wrong, because the node refers to an outer this.
-            // So, return null for now.  TODO: improve.
+            // The node is a qualified this, such as `Outer.this`. Its value is not looked up; the
+            // node has the type that the type factory gives it.
             return null;
         } else {
             throw new BugInCF(
@@ -1215,15 +1256,15 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     /* --------------------------------------------------------- */
 
     /**
-     * Returns the current abstract value of the current object, or {@code null} if no information
-     * is available.
+     * Returns the current abstract value of the object that {@code n} denotes, or {@code null} if
+     * no information is available.
      *
-     * @param n a reference to "this"
-     * @return the current abstract value of the current object, or {@code null} if no information
-     *     is available
+     * @param n a reference to "this"; its type determines the class whose {@code this} it is
+     * @return the current abstract value of the object that {@code n} denotes, or {@code null} if
+     *     no information is available
      */
     public @Nullable V getValue(ThisNode n) {
-        return thisValue;
+        return thisValues.get(new ThisReference(n.getType()));
     }
 
     /* --------------------------------------------------------- */
@@ -1276,17 +1317,7 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     private S upperBound(S other, boolean shouldWiden) {
         S newStore = analysis.createEmptyStore(sequentialSemantics);
 
-        // information about the current object
-        {
-            V otherVal = other.thisValue;
-            V myVal = thisValue;
-            if (myVal == null || otherVal == null) {
-                newStore.thisValue = null;
-            } else {
-                newStore.thisValue = upperBoundOfValues(otherVal, myVal, shouldWiden);
-            }
-        }
-
+        mergeMap(thisValues, other.thisValues, newStore.thisValues, shouldWiden);
         mergeMap(
                 localVariableValues,
                 other.localVariableValues,
@@ -1371,8 +1402,12 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
                 return false;
             }
         }
-        if (!Objects.equals(thisValue, other.thisValue)) {
-            return false;
+        for (Map.Entry<ThisReference, V> e : other.thisValues.entrySet()) {
+            ThisReference key = e.getKey();
+            V value = thisValues.get(key);
+            if (value == null || !value.equals(e.getValue())) {
+                return false;
+            }
         }
         for (Map.Entry<FieldAccess, V> e : other.fieldValues.entrySet()) {
             FieldAccess key = e.getKey();
@@ -1416,14 +1451,11 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         @SuppressWarnings("unchecked")
         CFAbstractStore<V, S> other = (CFAbstractStore<V, S>) o;
 
-        if (!Objects.equals(thisValue, other.thisValue)) {
-            return false;
-        }
-
         // Fast path: if any underlying map has a different size, the stores cannot be equal.
         // CopyOnWriteMap.equals checks delegate equality first, which is extremely fast for
         // unmodified stores.
-        return localVariableValues.equals(other.localVariableValues)
+        return thisValues.equals(other.thisValues)
+                && localVariableValues.equals(other.localVariableValues)
                 && fieldValues.equals(other.fieldValues)
                 && arrayValues.equals(other.arrayValues)
                 && methodCallExpressions.equals(other.methodCallExpressions)
@@ -1438,7 +1470,7 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         h = 31 * h + methodCallExpressions.size();
         h = 31 * h + arrayValues.size();
         h = 31 * h + classValues.size();
-        h = 31 * h + (thisValue == null ? 0 : 1);
+        h = 31 * h + thisValues.size();
         return h;
     }
 
@@ -1474,8 +1506,8 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         for (LocalVariable lv : ToStringComparator.sorted(localVariableValues.keySet())) {
             res.add(viz.visualizeStoreLocalVar(lv, localVariableValues.get(lv)));
         }
-        if (thisValue != null) {
-            res.add(viz.visualizeStoreThisVal(thisValue));
+        for (ThisReference thisRef : ToStringComparator.sorted(thisValues.keySet())) {
+            res.add(viz.visualizeStoreThisVal(thisValues.get(thisRef)));
         }
         for (FieldAccess fa : ToStringComparator.sorted(fieldValues.keySet())) {
             res.add(viz.visualizeStoreFieldVal(fa, fieldValues.get(fa)));
