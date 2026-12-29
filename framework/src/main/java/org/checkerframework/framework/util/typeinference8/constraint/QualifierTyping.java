@@ -180,7 +180,7 @@ public class QualifierTyping implements Constraint {
 
     @Override
     public String toString() {
-        String origin = variable == null ? "" : ", from the bounds of " + variable;
+        String origin = variable == null ? "" : ", in the bounds of " + variable;
         switch (kind) {
             case QUALIFIER_SUBTYPE:
                 return Q + " <: " + R + origin;

@@ -763,9 +763,9 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             returnType = ElementUtils.getType(methodElement);
         }
 
-        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
-        // are, and pass the arguments of a variable-arity invocation that correspond to the
-        // variable-arity parameter in an array.
+        // As JavaExpression.fromTree does, keep boxed and unboxed arguments as they are, and pass
+        // the arguments of a variable-arity invocation that correspond to the variable-arity
+        // parameter in an array.
         if (isVariableArityInvocation(methodElement, arguments)) {
             int varargsIndex = methodElement.getParameters().size() - 1;
             List<JavaExpression> varargs =
@@ -896,11 +896,18 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             return element;
         }
 
+        TypeElement accessingClass = TypesUtils.getTypeElement(enclosingType);
+
         // Search for method in each enclosing class.
         while (receiverType.getKind() == TypeKind.DECLARED) {
             ExecutableElement element =
                     resolver.findMethod(
-                            methodName, receiverType, pathToCompilationUnit, argumentTypes, true);
+                            methodName,
+                            receiverType,
+                            pathToCompilationUnit,
+                            accessingClass,
+                            argumentTypes,
+                            true);
             if (element != null) {
                 return element;
             }

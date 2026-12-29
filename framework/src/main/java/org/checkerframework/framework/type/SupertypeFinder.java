@@ -536,32 +536,24 @@ final class SupertypeFinder {
                 skipFirst = true;
             }
 
+            int firstInterface = supertypes.size();
             for (TypeMirror st : typeElement.getInterfaces()) {
                 if (st.getKind() == TypeKind.ERROR) {
                     // This can happen while parsing the JDK.
                     continue;
                 }
-                if (type.isUnderlyingTypeRaw()) {
-                    st = types.erasure(st);
-                }
                 AnnotatedDeclaredType ast =
                         (AnnotatedDeclaredType) atypeFactory.toAnnotatedType(st, false);
                 supertypes.add(ast);
-                if (type.isUnderlyingTypeRaw()) {
-                    if (st.getKind() == TypeKind.DECLARED) {
-                        List<? extends TypeMirror> typeArgs =
-                                ((DeclaredType) st).getTypeArguments();
-                        List<AnnotatedTypeMirror> annotatedTypeArgs = ast.getTypeArguments();
-                        for (int i = 0; i < typeArgs.size(); i++) {
-                            atypeFactory.addComputedTypeAnnotations(
-                                    types.asElement(typeArgs.get(i)), annotatedTypeArgs.get(i));
-                        }
-                    }
-                }
             }
             ElementAnnotationApplier.annotateSupers(supertypes, typeElement);
 
             if (type.isUnderlyingTypeRaw()) {
+                // Erase the interfaces only now, because the positions of the annotations are those
+                // in the types as written.
+                supertypes
+                        .subList(firstInterface, supertypes.size())
+                        .replaceAll(AnnotatedDeclaredType::getErased);
                 for (AnnotatedDeclaredType adt : supertypes) {
                     adt.setIsUnderlyingTypeRaw();
                 }

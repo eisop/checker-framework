@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
+import org.checkerframework.checker.interning.qual.FindDistinct;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.util.typeinference8.constraint.Constraint;
@@ -259,13 +260,31 @@ public class VariableBounds {
     }
 
     /**
+     * Adds the constraint that {@code boundType}, an equal or lower bound of this variable, is a
+     * subtype of each upper bound of this variable.
+     *
+     * @param parent the constraint whose reduction created the bound {@code boundType}
+     * @param boundType the type of an equal or lower bound
+     */
+    private void addUpperBoundConstraints(Constraint parent, @FindDistinct AbstractType boundType) {
+        for (AbstractType upperBound : bounds.get(BoundKind.UPPER)) {
+            if (boundType != upperBound) {
+                Typing constraint = new Typing(parent, boundType, upperBound, Kind.SUBTYPE);
+                if (isDeclaredBound(upperBound)) {
+                    constraint.declaredBoundOf = variable;
+                }
+                constraints.add(constraint);
+            }
+        }
+    }
+
+    /**
      * Returns true if {@code bound} is a declared bound of the type parameter.
      *
      * @param bound an upper bound of this variable
      * @return true if {@code bound} is a declared bound of the type parameter
      */
-    @SuppressWarnings("interning:not.interned") // Checking for exact object.
-    private boolean isDeclaredBound(AbstractType bound) {
+    private boolean isDeclaredBound(@FindDistinct AbstractType bound) {
         for (AbstractType declaredBound : declaredBounds) {
             if (declaredBound == bound) {
                 return true;
@@ -389,15 +408,7 @@ public class VariableBounds {
                         constraints.add(new Typing(parent, t, boundType, Kind.SUBTYPE));
                     }
                 }
-                for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                    if (boundType != t) {
-                        Typing constraint = new Typing(parent, boundType, t, Kind.SUBTYPE);
-                        if (isDeclaredBound(t)) {
-                            constraint.declaredBoundOf = variable;
-                        }
-                        constraints.add(constraint);
-                    }
-                }
+                addUpperBoundConstraints(parent, boundType);
                 break;
             case LOWER:
                 for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
@@ -405,15 +416,7 @@ public class VariableBounds {
                         constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
                     }
                 }
-                for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                    if (boundType != t) {
-                        Typing constraint = new Typing(parent, boundType, t, Kind.SUBTYPE);
-                        if (isDeclaredBound(t)) {
-                            constraint.declaredBoundOf = variable;
-                        }
-                        constraints.add(constraint);
-                    }
-                }
+                addUpperBoundConstraints(parent, boundType);
                 break;
             case UPPER:
                 for (AbstractType t : bounds.get(BoundKind.EQUAL)) {

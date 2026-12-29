@@ -17,5 +17,14 @@ From complementary bound: @Nullable String <= use of T from sort(nullable)
 nullable -> inference type: java.util.List<T>
 From: Argument constraint
 InferenceMessage.java:28:42: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for Arrays.asList
-unsatisfiable constraint: @Nullable <: @NonNull, from the bounds of T from Arrays.asList("a", null)
-3 errors
+unsatisfiable constraint: @Nullable <: @NonNull, in the bounds of T from Arrays.asList("a", null)
+InferenceMessage.java:34:18: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.dependent
+unsatisfiable constraint: @Nullable String <: @NonNull String
+@NonNull String is the declared bound of V from dependent(strings, nullable)
+@Nullable String = use of V from dependent(strings, nullable)
+From complementary bound: @Nullable String <= use of V from dependent(strings, nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<V>
+@NonNull List<@Nullable String> -> inference type: java.util.List<V>
+nullable -> inference type: java.util.List<V>
+From: Argument constraint
+4 errors

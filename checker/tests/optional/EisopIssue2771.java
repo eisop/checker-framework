@@ -1,5 +1,6 @@
 // The receiver of Optional.ifPresent is present in the lambda, also if it is a call to a pure
-// method whose arguments the CFG converts: varargs in an implicit array, and a boxed argument.
+// method whose arguments the CFG passes in an implicit array. An argument that is boxed can be
+// another object in the lambda.
 
 import org.checkerframework.dataflow.qual.Pure;
 
@@ -23,6 +24,7 @@ public class EisopIssue2771 {
     }
 
     void useBoxed(int a) {
+        // :: error: (method.invocation.invalid)
         boxed(a).ifPresent(v -> boxed(a).get().length());
     }
 }

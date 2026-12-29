@@ -27,4 +27,10 @@ class InferenceMessage {
     void qualifier() {
         List<String> list = Arrays.asList("a", null);
     }
+
+    static <K extends @NonNull Object, V extends K> void dependent(List<K> keys, List<V> values) {}
+
+    void dependentBound(List<String> strings, List<@Nullable String> nullable) {
+        dependent(strings, nullable);
+    }
 }

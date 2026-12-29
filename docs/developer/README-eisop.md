@@ -194,6 +194,13 @@ Each entry goes under the next release section of
 describes. A PR that closes an issue adds its number to that section's
 `### Closed issues` list, rather than leaving it for a later backfill.
 
+In a section with many entries, group them by topic under `####` headings, and
+add a new entry under the heading that fits rather than at the end. Say what
+changes for a user in one to three sentences, with at most one example; details
+belong in the pull request. If an entry supersedes one of the same release,
+change that one instead of adding another. An entry that can cause new errors
+goes under "Newly reported". `release_build.py` sets the date of the section.
+
 While a release is unreleased, that list is written **one issue per line**:
 
 ````text
