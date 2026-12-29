@@ -208,8 +208,8 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
     }
 
     /**
-     * Adds the given value to the information about the {@code this} of the type of the value.
-     * Does nothing if the value is null.
+     * Adds the given value to the information about the {@code this} of the type of the value. Does
+     * nothing if the value is null.
      *
      * @param value a value of a {@code this}, or null
      */
