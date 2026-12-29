@@ -445,6 +445,7 @@ The checkers no longer crash for:
 - the GUI Effect Checker on lambdas that are variable-arity arguments or in initializer blocks, and
   the Aliasing Checker on `var` variables with a captured type and on varargs calls in a `@Unique`
   constructor
+- the Initialized Fields Checker on a class that is compiled after a class it instantiates
 - concurrent compilations in one JVM, as in a Gradle daemon, and `-AatfDoNotCache` with the Resource
   Leak Checker or a checker that uses a viewpoint adapter
 
@@ -719,6 +720,7 @@ eisop#3189
 eisop#3191
 eisop#3196
 eisop#3203
+eisop#3233
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
