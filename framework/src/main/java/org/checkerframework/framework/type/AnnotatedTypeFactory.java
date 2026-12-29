@@ -6525,9 +6525,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     (com.sun.tools.javac.code.Symbol) elt,
                                     (com.sun.tools.javac.tree.JCTree) enclosingTree);
                 }
-                // javac discards the trees of a class after it has generated code for it, so the
-                // enclosing tree of a parameter of another compilation unit is often unavailable.
-                if (fromElt == null && isDeclaredInRoot(elt)) {
+                // Trees#getTree finds no tree for a class that javac has desugared, nor for its
+                // members, so the enclosing tree of a parameter of another compilation unit is
+                // often
+                // unavailable. Then a scan of this compilation unit would be in vain.
+                if (fromElt == null && mayBeDeclaredInRoot(elt)) {
                     fromElt =
                             com.sun.tools.javac.tree.TreeInfo.declarationFor(
                                     (com.sun.tools.javac.code.Symbol) elt,
@@ -6542,24 +6544,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns true if the outermost class that contains an element is declared in the current
-     * compilation unit.
+     * Returns false if the current compilation unit cannot contain the declaration of an element,
+     * because the element is in a class of another compilation unit.
      *
      * @param elt an element
-     * @return true if the outermost class that contains {@code elt} is declared in the current
-     *     compilation unit
+     * @return false if {@code elt} is in a class that the current compilation unit does not declare
      */
-    private boolean isDeclaredInRoot(Element elt) {
-        Element outermostClass = elt;
-        for (Element enclosing = elt.getEnclosingElement();
-                enclosing != null && enclosing.getKind() != ElementKind.PACKAGE;
-                enclosing = enclosing.getEnclosingElement()) {
-            outermostClass = enclosing;
+    private boolean mayBeDeclaredInRoot(Element elt) {
+        TypeElement outermostClass = null;
+        for (Element e = elt; e != null; e = e.getEnclosingElement()) {
+            if (e instanceof TypeElement) {
+                outermostClass = (TypeElement) e;
+            }
+        }
+        if (outermostClass == null) {
+            // The element is not in a class, such as a package.
+            return true;
         }
         for (Tree typeDecl : root.getTypeDecls()) {
             if (typeDecl instanceof ClassTree
-                    && TreeUtils.elementFromDeclaration((ClassTree) typeDecl)
-                            .equals(outermostClass)) {
+                    && outermostClass.equals(
+                            TreeUtils.elementFromDeclaration((ClassTree) typeDecl))) {
                 return true;
             }
         }

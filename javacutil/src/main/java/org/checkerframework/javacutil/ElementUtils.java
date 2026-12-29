@@ -1380,9 +1380,12 @@ public class ElementUtils {
     }
 
     /**
-     * Returns the elements of {@code type.getEnclosedElements()} that have the given name, in the
-     * same order. This is faster than a search in {@code type.getEnclosedElements()}, which creates
-     * a list of all the enclosed elements.
+     * Returns the elements of {@code type.getEnclosedElements()} that have the given name, except
+     * record components, in the same order. This is faster than a search in {@code
+     * type.getEnclosedElements()}, which creates a list of all the enclosed elements.
+     *
+     * <p>This method does not read the class file of a member class. So the result also contains a
+     * member class whose class file is missing, which {@code getEnclosedElements()} omits.
      *
      * @param type a class or interface
      * @param name the simple name of a member
@@ -1395,8 +1398,9 @@ public class ElementUtils {
                 ((ClassSymbol) type)
                         .members()
                         .getSymbolsByName((com.sun.tools.javac.util.Name) name)) {
-            // The same condition as in TypeSymbol#getEnclosedElements.
-            if ((symbol.flags() & Flags.SYNTHETIC) == 0 && symbol.owner.equals(type)) {
+            // As in TypeSymbol#getEnclosedElements, but read flags_field rather than flags(), which
+            // completes the symbol and throws an exception if that fails.
+            if ((symbol.flags_field & Flags.SYNTHETIC) == 0 && symbol.owner.equals(type)) {
                 result.add(symbol);
             }
         }

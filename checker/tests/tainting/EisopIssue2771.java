@@ -1,6 +1,6 @@
 // A refinement by instanceof of a call to a pure method whose arguments the CFG converts: varargs
-// in an implicit array, a boxed argument, an unboxed argument that is also widened, and unboxed
-// operands of an operation in an argument.
+// in an implicit array, an unboxed argument that is also widened, and unboxed operands of an
+// operation in an argument. The refinement does not apply if an argument is boxed.
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.checkerframework.dataflow.qual.Pure;
@@ -65,6 +65,8 @@ public class EisopIssue2771 {
     void useBoxed(int a, int b) {
         // :: warning: (instanceof.unsafe)
         if (boxed(a) instanceof @Untainted String) {
+            // Each call can box `a` to another object.
+            // :: error: (argument.type.incompatible)
             sink(boxed(a));
             // :: error: (argument.type.incompatible)
             sink(boxed(b));

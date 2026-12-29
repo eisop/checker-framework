@@ -3094,30 +3094,30 @@ that test and 13 of other tests are missing and 6 unexpected errors appear.
 A profile of the Nullness Checker on `key.core` of the KeY project (1,581 files, JDK 25, 15,901
 samples) showed three kinds of avoidable work.
 
-- **`declarationFromElement` for a parameter of another compilation unit (2.3%).** javac discards the
-  trees of a class after it has generated code for it, so the enclosing method of such a parameter
-  has no tree. The search went on to the tree of the package, and then scanned the whole current
-  compilation unit, which cannot contain the declaration. This happened about 27,000 times, mostly
-  from `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`. Now the compilation unit is
-  scanned only if it declares the outermost class of the element.
+- **`declarationFromElement` for a parameter of another compilation unit (2.3%).** `Trees#getTree`
+  finds no tree for a class that javac has desugared, nor for its members, so the enclosing method of
+  such a parameter has no tree. The search went on to the tree of the package, and then scanned the
+  whole current compilation unit, which cannot contain the declaration. This happened about 27,000
+  times, mostly from `ElementAnnotationApplier.containsInnerClassNamedThroughSubclass`. Now the
+  compilation unit is not scanned if the element is in a class that it does not declare.
 - **Scans of all members of a class for one name (2.2%).** `AnnotatedTypes.overriddenMethods` and
   `ElementUtils.hides` created the list `getEnclosedElements()` of each supertype.
   `ElementUtils.getEnclosedElementsByName` looks the name up in javac's scope instead.
 - **`SourceChecker.shouldResolveReflection` at every method invocation (0.4%).** It parses all
   options again. The type factory now calls it once.
 
-Interleaved A/B of all three together on `key.core` (Nullness Checker, JDK 21, one compilation per
-run):
+Interleaved A/B of all three together (Nullness Checker, JDK 21, one compilation per run):
 
 | | master | changed | change |
 | --- | ---: | ---: | ---: |
-| Wall, median of 5 | 101.2 s | 97.5 s | -3.7% |
-| Allocation, 1 run | 38,222 MB | 36,574 MB | -4.3% |
+| `key.core`, wall, median of 5 | 108.7 s | 104.6 s | -3.8% |
+| `key.core`, allocation, 1 run | 37,054 MB | 35,563 MB | -4.0% |
+| `key.ui`, wall, median of 3 | 31.5 s | 30.2 s | -4.3% |
+| `key.util`, wall, median of 3 | 10.5 s | 10.8 s | noise |
 
-Four of the five pairs are faster; the last one ran while other processes were active and is 3%
-slower. The diagnostics are identical, also for four checkers on 5,402 files, most of them javac's
-tests. `ElementAnnotationApplier` still asks for the declaration of each annotated parameter, which
-is only necessary if its type names a member class.
+All five pairs on `key.core` are faster. The diagnostics are identical. A build that computed each
+lookup in the old and the new way found no difference in the unit and jtreg tests, the self-checks,
+and seven compilations of KeY modules.
 
 ## Tried and rejected
 
