@@ -3,7 +3,7 @@
 <!-- markdownlint-disable no-duplicate-heading -->
 <!-- pyml disable no-duplicate-heading -->
 
-## Version 3.55.1-eisop2 (December ?, 2026)
+## Version 3.55.1-eisop2 (December 29, 2026)
 
 ### User-visible changes
 
@@ -546,184 +546,29 @@ The checkers no longer crash for:
 
 ### Closed issues
 
-eisop#2292
-eisop#2310
-eisop#2318
-eisop#2390
-eisop#2392
-eisop#2393
-eisop#2394
-eisop#2395
-eisop#2396
-eisop#2397
-eisop#2398
-eisop#2420
-eisop#2446
-eisop#2524
-eisop#2552
-eisop#2555
-eisop#2635
-eisop#2691
-eisop#2692
-eisop#2693
-eisop#2695
-eisop#2708
-eisop#2720
-eisop#2721
-eisop#2722
-eisop#2724
-eisop#2725
-eisop#2730
-eisop#2733
-eisop#2735
-eisop#2736
-eisop#2737
-eisop#2738
-eisop#2743
-eisop#2745
-eisop#2746
-eisop#2748
-eisop#2749
-eisop#2751
-eisop#2754
-eisop#2755
-eisop#2756
-eisop#2757
-eisop#2758
-eisop#2762
-eisop#2765
-eisop#2768
-eisop#2771
-eisop#2772
-eisop#2775
-eisop#2776
-eisop#2780
-eisop#2789
-eisop#2790
-eisop#2791
-eisop#2801
-eisop#2804
-eisop#2805
-eisop#2806
-eisop#2807
-eisop#2813
-eisop#2814
-eisop#2815
-eisop#2816
-eisop#2817
-eisop#2818
-eisop#2820
-eisop#2821
-eisop#2822
-eisop#2823
-eisop#2826
-eisop#2827
-eisop#2828
-eisop#2830
-eisop#2833
-eisop#2835
-eisop#2837
-eisop#2844
-eisop#2849
-eisop#2852
-eisop#2853
-eisop#2860
-eisop#2863
-eisop#2864
-eisop#2870
-eisop#2871
-eisop#2873
-eisop#2874
-eisop#2875
-eisop#2877
-eisop#2893
-eisop#2894
-eisop#2896
-eisop#2900
-eisop#2903
-eisop#2904
-eisop#2905
-eisop#2907
-eisop#2910
-eisop#2911
-eisop#2913
-eisop#2915
-eisop#2916
-eisop#2918
-eisop#2921
-eisop#2922
-eisop#2939
-eisop#2940
-eisop#2941
-eisop#2942
-eisop#2943
-eisop#2945
-eisop#2968
-eisop#2974
-eisop#2981
-eisop#2984
-eisop#2988
-eisop#3002
-eisop#3003
-eisop#3012
-eisop#3015
-eisop#3017
-eisop#3019
-eisop#3021
-eisop#3023
-eisop#3024
-eisop#3025
-eisop#3026
-eisop#3037
-eisop#3038
-eisop#3039
-eisop#3040
-eisop#3042
-eisop#3045
-eisop#3047
-eisop#3053
-eisop#3065
-eisop#3068
-eisop#3069
-eisop#3070
-eisop#3071
-eisop#3073
-eisop#3074
-eisop#3075
-eisop#3081
-eisop#3093
-eisop#3095
-eisop#3096
-eisop#3097
-eisop#3098
-eisop#3099
-eisop#3100
-eisop#3102
-eisop#3106
-eisop#3109
-eisop#3114
-eisop#3119
-eisop#3123
-eisop#3124
-eisop#3126
-eisop#3135
-eisop#3138
-eisop#3144
-eisop#3161
-eisop#3167
-eisop#3171
-eisop#3173
-eisop#3177
-eisop#3179
-eisop#3183
-eisop#3186
-eisop#3189
-eisop#3191
-eisop#3196
-eisop#3203
-eisop#3232
-eisop#3233
-eisop#3239
+eisop#2292, eisop#2310, eisop#2318, eisop#2390, eisop#2392, eisop#2393, eisop#2394, eisop#2395,
+eisop#2396, eisop#2397, eisop#2398, eisop#2420, eisop#2446, eisop#2524, eisop#2552, eisop#2555,
+eisop#2635, eisop#2691, eisop#2692, eisop#2693, eisop#2695, eisop#2708, eisop#2720, eisop#2721,
+eisop#2722, eisop#2724, eisop#2725, eisop#2730, eisop#2733, eisop#2735, eisop#2736, eisop#2737,
+eisop#2738, eisop#2743, eisop#2745, eisop#2746, eisop#2748, eisop#2749, eisop#2751, eisop#2754,
+eisop#2755, eisop#2756, eisop#2757, eisop#2758, eisop#2762, eisop#2765, eisop#2768, eisop#2771,
+eisop#2772, eisop#2775, eisop#2776, eisop#2780, eisop#2789, eisop#2790, eisop#2791, eisop#2801,
+eisop#2804, eisop#2805, eisop#2806, eisop#2807, eisop#2813, eisop#2814, eisop#2815, eisop#2816,
+eisop#2817, eisop#2818, eisop#2820, eisop#2821, eisop#2822, eisop#2823, eisop#2826, eisop#2827,
+eisop#2828, eisop#2830, eisop#2833, eisop#2835, eisop#2837, eisop#2844, eisop#2849, eisop#2852,
+eisop#2853, eisop#2860, eisop#2863, eisop#2864, eisop#2870, eisop#2871, eisop#2873, eisop#2874,
+eisop#2875, eisop#2877, eisop#2893, eisop#2894, eisop#2896, eisop#2900, eisop#2903, eisop#2904,
+eisop#2905, eisop#2907, eisop#2910, eisop#2911, eisop#2913, eisop#2915, eisop#2916, eisop#2918,
+eisop#2921, eisop#2922, eisop#2939, eisop#2940, eisop#2941, eisop#2942, eisop#2943, eisop#2945,
+eisop#2968, eisop#2974, eisop#2981, eisop#2984, eisop#2988, eisop#3002, eisop#3003, eisop#3012,
+eisop#3015, eisop#3017, eisop#3019, eisop#3021, eisop#3023, eisop#3024, eisop#3025, eisop#3026,
+eisop#3037, eisop#3038, eisop#3039, eisop#3040, eisop#3042, eisop#3045, eisop#3047, eisop#3053,
+eisop#3065, eisop#3068, eisop#3069, eisop#3070, eisop#3071, eisop#3073, eisop#3074, eisop#3075,
+eisop#3081, eisop#3093, eisop#3095, eisop#3096, eisop#3097, eisop#3098, eisop#3099, eisop#3100,
+eisop#3102, eisop#3106, eisop#3109, eisop#3114, eisop#3119, eisop#3123, eisop#3124, eisop#3126,
+eisop#3135, eisop#3138, eisop#3144, eisop#3161, eisop#3167, eisop#3171, eisop#3173, eisop#3177,
+eisop#3179, eisop#3183, eisop#3186, eisop#3189, eisop#3191, eisop#3196, eisop#3203, eisop#3232,
+eisop#3233, eisop#3239.
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
