@@ -437,6 +437,7 @@ The checkers no longer crash for:
 - conflicting annotations on an anonymous class, a qualifier on a pattern variable that is not
   permitted there, and a negated literal in an annotation, such as `offset = "-'a'"`
 - `m.keySet()` if the type of `m` is a type variable that is bounded by a map
+- assignments to an array element whose type has a wildcard with a type variable as bound
 - the Value, Index, Signedness, and SameLen Checkers on operands whose type is a type variable, on
   an `@IntRange` whose `from` is greater than its `to`, on a Value annotation that does not fit the
   Java type, and on sums of an index and a `char` or floating-point literal
@@ -720,7 +721,9 @@ eisop#3189
 eisop#3191
 eisop#3196
 eisop#3203
+eisop#3232
 eisop#3233
+eisop#3239
 
 ## Version 3.55.1-eisop1 (November 24, 2026)
 
