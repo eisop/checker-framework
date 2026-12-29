@@ -135,28 +135,6 @@ def changelog_section(cf_version: str) -> str:
     return changelog[start:end]
 
 
-def announcement_email(cf_version: str) -> str:
-    """Return the e-mail that announces the given release, with its changelog section.
-
-    Returns:
-        the e-mail, with its recipient and subject
-    """
-    return (
-        "To: checker-framework-discuss@googlegroups.com\n"
-        f"Subject: Release {cf_version} of the Checker Framework\n"
-        "\n"
-        "We have released a new version of the Checker Framework.  The Checker Framework lets you"
-        " create and/or run pluggable type checkers, in order to detect and prevent bugs in your"
-        " code.\n"
-        "\n"
-        "You can find documentation and download links at:\n"
-        "https://eisop.github.io/\n"
-        "\n"
-        f"Changes for Checker Framework version {cf_version}:\n"
-        "\n" + changelog_section(cf_version)
-    )
-
-
 def create_github_release(tag: str, cf_version: str) -> bool:
     """Create the GitHub release for the given tag with gh, with both release files attached.
 
@@ -408,7 +386,7 @@ def main(argv: list[str]) -> None:
 
     It asks before each public or irreversible step: the push, the GitHub release, from which the
     web site is generated, the publish on Maven Central, the web site, and the pull request that
-    prepares the next release.  The announcement e-mail is sent by hand.
+    prepares the next release.
     """
     # MANUAL Indicates a manual step
     # AUTO Indicates the step is fully automated.
@@ -668,18 +646,11 @@ def main(argv: list[str]) -> None:
             "  https://github.com/eisop/eisop.github.io/actions/workflows/publish-website.yml\n"
         )
 
-    print_step("Push Step 11. Announce the release.")  # MANUAL
-    # Announce only what users can download.
+    print_step("Push Step 11. Wait until Maven Central has published the release.")  # AUTO
     if not on_maven_central(new_cf_version):
         print(f"Waiting until Maven Central has published {new_cf_version}.")
         if deployment_id is None or not wait_until_published(deployment_id):
             continue_or_exit(f"Check that Maven Central has published {new_cf_version}.", False)
-    email = TMP_DIR / f"announcement-{new_cf_version}.txt"
-    email.write_text(announcement_email(new_cf_version), encoding="utf-8")
-    continue_or_exit(
-        f"Send the announcement e-mail in {email}; its first lines are the recipient and the"
-        " subject.\n"
-    )
 
     print_step("Push Step 12. Prepare the next Checker Framework release.")  # SEMIAUTO
     # Until releaseVersion is the next version, snapshots have the version just released.
