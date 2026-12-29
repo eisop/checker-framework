@@ -8,9 +8,15 @@ import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
+import com.sun.tools.javac.comp.AttrContext;
 import com.sun.tools.javac.comp.CompileStates.CompileState;
+import com.sun.tools.javac.comp.Env;
+import com.sun.tools.javac.comp.Todo;
+import com.sun.tools.javac.main.Arguments;
 import com.sun.tools.javac.main.JavaCompiler;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
+import com.sun.tools.javac.tree.JCTree.JCClassDecl;
+import com.sun.tools.javac.tree.JCTree.JCPackageDecl;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.Log;
 
@@ -30,6 +36,7 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
+import javax.tools.JavaFileObject;
 
 /**
  * This class is an abstract annotation processor designed to be a convenient superclass for
@@ -52,9 +59,12 @@ import javax.lang.model.util.ElementFilter;
  *       getSupportedAnnotationTypes}, {@link #getSupportedOptions getSupportedOptions}, and {@link
  *       #getSupportedSourceVersion getSupportedSourceVersion}. These methods are only called once
  *       per run, not on each round.
- *   <li>For each class containing a supported annotation, the tool calls {@link
- *       #typeProcess(TypeElement, TreePath) typeProcess} method on the {@code Processor}. The class
- *       is guaranteed to be type-checked Java code and all the tree type and symbol information is
+ *   <li>For each class that is a root element of a round in which the tool calls {@link #process
+ *       process}, the tool calls {@link #typeProcess(TypeElement, TreePath) typeProcess} method on
+ *       the {@code Processor}. On JDK 9 and later, for a processor that supports {@code "*"}, these
+ *       include the classes of the first round even if an earlier processor claimed all its
+ *       annotations, provided that the tool calls this processor in a later round. The class is
+ *       guaranteed to be type-checked Java code and all the tree type and symbol information is
  *       resolved.
  *   <li>Finally, the tool calls the {@link #typeProcessingOver typeProcessingOver} method on the
  *       {@code Processor}.
@@ -101,6 +111,12 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
      * {@link #typeProcess(TypeElement, TreePath)}.
      */
     private boolean hasInvokedTypeProcessingOver = false;
+
+    /**
+     * Whether {@link #process} has been called, and has thus registered the types declared in the
+     * input files if needed.
+     */
+    private boolean hasRegisteredInputFiles = false;
 
     /** The TaskListener registered for completion of attribution. */
     private final AttributionTaskListener listener = new AttributionTaskListener();
@@ -190,6 +206,12 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
     @Override
     public final boolean process(
             Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        if (!hasRegisteredInputFiles) {
+            hasRegisteredInputFiles = true;
+            if (SystemUtil.jreVersion >= 9 && getSupportedAnnotationTypes().contains("*")) {
+                registerInputFiles();
+            }
+        }
         for (TypeElement elem : ElementFilter.typesIn(roundEnv.getRootElements())) {
             elements.add(elem.getQualifiedName());
         }
@@ -197,6 +219,56 @@ public abstract class AbstractTypeProcessor extends AbstractProcessor {
             packageElements.add(elem.getQualifiedName());
         }
         return false;
+    }
+
+    /**
+     * Registers the names of the types and packages declared in the source files that are given to
+     * javac, which are the root elements of the first round of annotation processing.
+     *
+     * <p>javac calls a processor that supports {@code "*"} in every round, unless an earlier
+     * processor has claimed all annotations of that round, as Lombok does in the first round. Then
+     * {@link #process} is first called in a later round, and the root elements of the first round
+     * are not among those it sees. {@link #process} calls this method at its first call, for a
+     * processor that supports {@code "*"}, so that the classes of the first round are still
+     * processed. This helps only if javac calls this processor in a later round, as Lombok forces.
+     * A class generated in the first round is a root element of the second round, so it is
+     * registered if javac calls this processor in the second round, as with Lombok. Only the root
+     * elements of a later round in which javac does not call this processor either remain
+     * unregistered.
+     *
+     * <p>A processor that supports only some annotations is not called in a round without them, so
+     * a first call in a later round is expected; this method is not called for it, and it processes
+     * only the root elements of the rounds in which it is called.
+     *
+     * <p>The classes that javac has entered include those of a source file that is not given to
+     * javac but found on the source path; they are not root elements and are not registered.
+     *
+     * <p>Only called on JDK 9 and later, which have {@link Arguments#getFileObjects}.
+     */
+    private void registerInputFiles() {
+        Context ctx = ((JavacProcessingEnvironment) processingEnv).getContext();
+        Set<JavaFileObject> inputFiles;
+        try {
+            inputFiles = Arguments.instance(ctx).getFileObjects();
+        } catch (IllegalStateException e) {
+            // javac 28 and later throw this if the arguments were never initialized, as when a tool
+            // creates a JavaCompiler and calls its compile method directly. The root elements of
+            // the first round are then all that this processor can know about.
+            return;
+        }
+        if (inputFiles.isEmpty()) {
+            return;
+        }
+        for (Env<AttrContext> env : Todo.instance(ctx)) {
+            if (!inputFiles.contains(env.toplevel.sourcefile)) {
+                continue;
+            }
+            if (env.tree instanceof JCClassDecl) {
+                elements.add(((JCClassDecl) env.tree).sym.getQualifiedName());
+            } else if (env.tree instanceof JCPackageDecl) {
+                packageElements.add(((JCPackageDecl) env.tree).packge.getQualifiedName());
+            }
+        }
     }
 
     /**

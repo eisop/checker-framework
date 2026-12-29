@@ -7,6 +7,8 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
+import com.sun.tools.javac.code.Flags;
+import com.sun.tools.javac.code.Symbol;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -86,6 +88,26 @@ final class SupertypeFinder {
         List<? extends AnnotatedTypeMirror> supertypes = supertypeFindingVisitor.visit(type, null);
         type.atypeFactory.postDirectSuperTypes(type, supertypes);
         return supertypes;
+    }
+
+    /**
+     * Returns the type tree without the annotations and type arguments of the class it names, as
+     * {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
+     *
+     * @param tree a type tree
+     * @return {@code tree} without the annotations and type arguments of the class it names
+     */
+    /*package-private*/ static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
+        if (tree instanceof AnnotatedTypeTree) {
+            tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+        }
+        if (tree instanceof ParameterizedTypeTree) {
+            tree = ((ParameterizedTypeTree) tree).getType();
+        }
+        if (tree instanceof AnnotatedTypeTree) {
+            tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
+        }
+        return tree;
     }
 
     /** Computes the direct supertypes of annotated types. */
@@ -189,13 +211,20 @@ final class SupertypeFinder {
                 }
             }
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            ClassTree classTree = atypeFactory.trees.getTree(typeElement);
-            // Testing against enum and annotation. Ideally we can simply use element!
+            // javac erases the tree of a class when it desugars the class or one of its
+            // subclasses. It usually discards the erased tree, but keeps the tree of a class that
+            // it does not generate a class file for, such as a superclass that it reads from the
+            // source path when -implicit:none is given. The header of an erased tree does not
+            // have the type arguments of the supertypes, so use the element instead, as for a
+            // class without a tree. Read flags_field rather than flags(), which can complete the
+            // symbol.
+            boolean isErased =
+                    (((Symbol.ClassSymbol) typeElement).flags_field & Flags.TYPE_TRANSLATED) != 0;
+            ClassTree classTree = isErased ? null : atypeFactory.trees.getTree(typeElement);
             if (classTree != null) {
                 supertypes.addAll(supertypesFromTree(type, classTree));
             } else {
                 supertypes.addAll(supertypesFromElement(type, typeElement));
-                // Element elem = type.getElement() == null ? typeElement : type.getElement();
             }
 
             if (typeElement.getKind() == ElementKind.ANNOTATION_TYPE) {
@@ -223,7 +252,7 @@ final class SupertypeFinder {
                 // The superclass is an inner class.
                 AnnotatedDeclaredType superclass = superTypesNew.get(0);
                 if (classTree == null) {
-                    // A class file does not record how the superclass was written; use the
+                    // The element does not record how the superclass was written; use the
                     // enclosing instance.
                     adaptSuperclassEnclosingType(type, superclass, null);
                 } else if (ElementUtils.isAnonymous(typeElement)) {
@@ -335,13 +364,9 @@ final class SupertypeFinder {
                 return null;
             }
             NewClassTree newClass = (NewClassTree) parent;
-            if (newClass.getEnclosingExpression() == null
-                    && !TreeUtils.hasSyntheticArgument(newClass)) {
-                return null;
-            }
-            // Before Java 11, javac passes the enclosing expression as a synthetic argument, which
-            // getReceiverType handles.
-            return atypeFactory.getReceiverType(newClass);
+            return TreeUtils.getEnclosingExpression(newClass) == null
+                    ? null
+                    : atypeFactory.getReceiverType(newClass);
         }
 
         /**
@@ -428,26 +453,6 @@ final class SupertypeFinder {
         }
 
         /**
-         * Returns the type tree without the annotations and type arguments of the class it names,
-         * as {@code Outer<A>.Inner} for {@code Outer<A>.@X Inner<B>}.
-         *
-         * @param tree a type tree
-         * @return {@code tree} without the annotations and type arguments of the class it names
-         */
-        private static Tree withoutAnnotationsAndTypeArguments(Tree tree) {
-            if (tree instanceof AnnotatedTypeTree) {
-                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
-            }
-            if (tree instanceof ParameterizedTypeTree) {
-                tree = ((ParameterizedTypeTree) tree).getType();
-            }
-            if (tree instanceof AnnotatedTypeTree) {
-                tree = ((AnnotatedTypeTree) tree).getUnderlyingType();
-            }
-            return tree;
-        }
-
-        /**
          * Creates a mapping from a type parameter to its corresponding annotated type argument for
          * all type parameters of {@code type}, its enclosing types, and all super types of all
          * {@code type}'s enclosing types.
@@ -531,43 +536,37 @@ final class SupertypeFinder {
                 skipFirst = true;
             }
 
+            int firstInterface = supertypes.size();
             for (TypeMirror st : typeElement.getInterfaces()) {
                 if (st.getKind() == TypeKind.ERROR) {
                     // This can happen while parsing the JDK.
                     continue;
                 }
-                if (type.isUnderlyingTypeRaw()) {
-                    st = types.erasure(st);
-                }
                 AnnotatedDeclaredType ast =
                         (AnnotatedDeclaredType) atypeFactory.toAnnotatedType(st, false);
                 supertypes.add(ast);
-                if (type.isUnderlyingTypeRaw()) {
-                    if (st.getKind() == TypeKind.DECLARED) {
-                        List<? extends TypeMirror> typeArgs =
-                                ((DeclaredType) st).getTypeArguments();
-                        List<AnnotatedTypeMirror> annotatedTypeArgs = ast.getTypeArguments();
-                        for (int i = 0; i < typeArgs.size(); i++) {
-                            atypeFactory.addComputedTypeAnnotations(
-                                    types.asElement(typeArgs.get(i)), annotatedTypeArgs.get(i));
-                        }
-                    }
-                }
             }
             ElementAnnotationApplier.annotateSupers(supertypes, typeElement);
 
             if (type.isUnderlyingTypeRaw()) {
+                // Erase the interfaces only now, because the positions of the annotations are those
+                // in the types as written.
+                supertypes
+                        .subList(firstInterface, supertypes.size())
+                        .replaceAll(AnnotatedDeclaredType::getErased);
                 for (AnnotatedDeclaredType adt : supertypes) {
                     adt.setIsUnderlyingTypeRaw();
                 }
             }
 
+            // The supertypes are written in the declaration of typeElement, so they get the
+            // defaults of that class, as the supertypes from the class tree do.
             for (int i = 0; i < supertypes.size(); i++) {
                 if (i == 0 && skipFirst) {
                     continue;
                 }
                 AnnotatedDeclaredType adt = supertypes.get(i);
-                atypeFactory.addComputedTypeAnnotations(adt.getUnderlyingType().asElement(), adt);
+                atypeFactory.addComputedTypeAnnotations(typeElement, adt);
             }
             return supertypes;
         }
@@ -575,18 +574,14 @@ final class SupertypeFinder {
         private List<AnnotatedDeclaredType> supertypesFromTree(
                 AnnotatedDeclaredType type, ClassTree classTree) {
             List<AnnotatedDeclaredType> supertypes = new ArrayList<>();
-            // The simple names in the header of a class are looked up in the class that encloses
-            // it.
-            TypeElement headerScope =
-                    ElementUtils.strictEnclosingTypeElement(
-                            TreeUtils.elementFromDeclaration(classTree));
+            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (classTree.getExtendsClause() != null) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
                                 atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        classTree.getExtendsClause(), headerScope);
+                                        classTree.getExtendsClause(), elem);
                 supertypes.add(adt);
-            } else if (!ElementUtils.isObject(TreeUtils.elementFromDeclaration(classTree))) {
+            } else if (!ElementUtils.isObject(elem)) {
                 if (classTree.getKind().name().contentEquals("RECORD")) {
                     supertypes.add(AnnotatedTypeMirror.createTypeOfRecord(atypeFactory));
                 } else {
@@ -597,8 +592,7 @@ final class SupertypeFinder {
             for (Tree implemented : classTree.getImplementsClause()) {
                 AnnotatedDeclaredType adt =
                         (AnnotatedDeclaredType)
-                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(
-                                        implemented, headerScope);
+                                atypeFactory.getAnnotatedTypeFromHeaderTypeTree(implemented, elem);
                 supertypes.add(adt);
             }
 
@@ -614,15 +608,11 @@ final class SupertypeFinder {
                 }
             }
 
-            TypeElement elem = TreeUtils.elementFromDeclaration(classTree);
             if (elem.getKind() == ElementKind.ENUM) {
-                // Unlike the extends/implements supertypes above (which come from
-                // getAnnotatedTypeFromTypeTree already defaulted), the enum super type is built
-                // via toAnnotatedType(..., false) and is undefaulted. The element path defaults
-                // every supertype in a trailing loop; the tree path has none, so default it here.
+                // createEnumSuperType does not apply defaults, unlike
+                // getAnnotatedTypeFromHeaderTypeTree for the supertypes above.
                 AnnotatedDeclaredType enumSuperType = createEnumSuperType(type, elem);
-                atypeFactory.addComputedTypeAnnotations(
-                        enumSuperType.getUnderlyingType().asElement(), enumSuperType);
+                atypeFactory.addComputedTypeAnnotations(elem, enumSuperType);
                 supertypes.add(enumSuperType);
             }
             if (type.isUnderlyingTypeRaw()) {

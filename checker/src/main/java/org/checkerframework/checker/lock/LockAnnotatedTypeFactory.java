@@ -1,9 +1,11 @@
 package org.checkerframework.checker.lock;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.initialization.qual.UnknownInitialization;
 import org.checkerframework.checker.lock.qual.EnsuresLockHeld;
@@ -34,6 +36,7 @@ import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
 import org.checkerframework.framework.flow.CFValue;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.MostlyNoElementQualifierHierarchy;
@@ -67,6 +70,8 @@ import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 
 /**
@@ -499,26 +504,14 @@ public class LockAnnotatedTypeFactory
             return weaker;
         }
 
-        /** The weakest side effect annotation. */
-        static SideEffectAnnotation weakest = null;
-
         /**
-         * Returns the weakest side effect annotation.
+         * Returns the weakest side effect annotation. It guarantees nothing, whereas each of the
+         * others guarantees at least that the method releases no locks; see {@link #isWeakerThan}.
          *
          * @return the weakest side effect annotation
          */
         public static SideEffectAnnotation weakest() {
-            if (weakest == null) {
-                for (SideEffectAnnotation sea : values()) {
-                    if (weakest == null) {
-                        weakest = sea;
-                    }
-                    if (sea.isWeakerThan(weakest)) {
-                        weakest = sea;
-                    }
-                }
-            }
-            return weakest;
+            return MAYRELEASELOCKS;
         }
     }
 
@@ -707,6 +700,63 @@ public class LockAnnotatedTypeFactory
     @Override
     protected TreeAnnotator createTreeAnnotator() {
         return new ListTreeAnnotator(new LockTreeAnnotator(this), super.createTreeAnnotator());
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The enclosing instance of a local or anonymous class is the value of {@code this} where
+     * the class is declared, so its type is the type of {@code this} at that location: in a method,
+     * the type of the receiver of the method. The locks that guard a reference are a property of
+     * the reference, so the type of the enclosing class says nothing about them. The expressions of
+     * a {@code @GuardedBy} annotation in that type are relative to the location of the class
+     * declaration. The enclosing instance of a member class is not changed: it is given when an
+     * instance of the member class is created. Neither is that of a class that is declared in a
+     * constructor, where {@code this} is {@code @NewObject}.
+     */
+    @Override
+    public @Nullable AnnotatedDeclaredType getSelfType(Tree tree) {
+        AnnotatedDeclaredType selfType = super.getSelfType(tree);
+        if (selfType == null || selfType.getEnclosingType() == null) {
+            return selfType;
+        }
+        // The self type is changed below, and it can be a shared, frozen type from a cache.
+        if (selfType.isFrozen()) {
+            selfType = selfType.deepCopy();
+        }
+        // Find the innermost local or anonymous class that the classes between it and `tree` are
+        // member classes of. `type` is the type of `this` in the class that is looked for next.
+        AnnotatedDeclaredType type = selfType;
+        for (TreePath path = getPath(tree);
+                path != null && type.getEnclosingType() != null;
+                path = path.getParentPath()) {
+            Tree leaf = path.getLeaf();
+            if (!TreeUtils.isClassTree(leaf)) {
+                continue;
+            }
+            TypeElement classElt = TreeUtils.elementFromDeclaration((ClassTree) leaf);
+            if (!classElt.equals(type.getUnderlyingType().asElement())) {
+                continue;
+            }
+            if (classElt.getNestingKind() == NestingKind.MEMBER) {
+                type = type.getEnclosingType();
+                continue;
+            }
+            TreePath declarationPath = path.getParentPath();
+            if (declarationPath != null) {
+                AnnotatedDeclaredType enclosingInstance = getSelfType(declarationPath.getLeaf());
+                // In a constructor, `this` is @NewObject only while the object is constructed,
+                // which says nothing about the reference that the class keeps.
+                if (enclosingInstance != null
+                        && !AnnotationUtils.containsSame(
+                                enclosingInstance.getAnnotations(), NEWOBJECT)) {
+                    // Copy a frozen type, so that no part of the result is frozen.
+                    type.setEnclosingType(enclosingInstance.deepCopy());
+                }
+            }
+            break;
+        }
+        return selfType;
     }
 
     @Override

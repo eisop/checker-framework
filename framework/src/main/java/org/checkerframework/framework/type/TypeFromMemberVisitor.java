@@ -3,13 +3,15 @@ package org.checkerframework.framework.type;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ArrayTypeTree;
+import com.sun.source.tree.EnhancedForLoopTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
-import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
@@ -24,6 +26,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
@@ -47,28 +50,55 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         Element elt = TreeUtils.elementFromDeclaration(variableTree);
 
         // Create the ATM and add non-primary annotations
-        AnnotatedTypeMirror result;
-        // Propagate initializer annotated type to variable if declared using var.
-        // Skip propagation of annotations when initializer can be null.
-        // E.g.
-        // for (var i : list) {}
-        if (variableTree.getInitializer() != null
-                && TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
-            // BaseTypeVisitor#visitVariable does not need to check the type of `var` declarations.
-            result = f.getAnnotatedType(variableTree.getInitializer());
-            // Let normal defaulting happen for the primary annotation.
-            result.clearAnnotations();
-        } else if (variableTree.getType() == null
-                || TreeUtils.isVariableTreeDeclaredUsingVar(variableTree)) {
-            // VariableTree#getType returns null for binding variables from a
-            // DeconstructionPatternTree.
-            result = f.type(variableTree);
-        } else {
-            // (variableTree.getType() does not include the annotation before the type, so those
-            // are added to the type below).
+        AnnotatedTypeMirror result = null;
+        // The type of a variable declared using `var` is computed from the type of its initializer,
+        // the element type of the expression of an enhanced for loop, or the type of the record
+        // component that a pattern variable is bound to. VariableTree#getType returns null for a
+        // pattern variable in a record pattern on some javac versions.
+        Supplier<@Nullable AnnotatedTypeMirror> computeVarType = null;
+        boolean isVar = TreeUtils.isVariableTreeDeclaredUsingVar(variableTree);
+        ExpressionTree initializer = variableTree.getInitializer();
+        if (initializer != null) {
+            if (isVar) {
+                // getAnnotatedType returns a new type for an expression, so no copy is needed.
+                computeVarType = () -> upperBoundOfCaptures(f.getAnnotatedType(initializer), f);
+            }
+        } else if (isVar || variableTree.getType() == null) {
+            if (ElementUtils.isBindingVariable(elt)) {
+                computeVarType =
+                        () ->
+                                varTypeFromSourceType(
+                                        AnnotatedTypes.getRecordComponentType(f, variableTree), f);
+            } else if (elt.getKind() == ElementKind.LOCAL_VARIABLE) {
+                // A local variable declared using `var` without an initializer is the variable of
+                // an enhanced for loop.
+                computeVarType =
+                        () -> varTypeFromSourceType(enhancedForElementType(variableTree, f), f);
+            }
+        }
+        if (computeVarType != null) {
+            // The type as first computed, with flow refinement; see
+            // GenericAnnotatedTypeFactory#getVarType.
             result =
-                    TypeFromTree.fromTypeTree(
-                            f, variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
+                    f instanceof GenericAnnotatedTypeFactory
+                            ? ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) f)
+                                    .getVarType(variableTree, computeVarType)
+                            : computeVarType.get();
+            if (result != null) {
+                // Let normal defaulting happen for the primary annotation.
+                result.clearAnnotations();
+            }
+        }
+        if (result == null) {
+            if (isVar || variableTree.getType() == null) {
+                result = f.type(variableTree);
+            } else {
+                // (variableTree.getType() does not include the annotation before the type, so
+                // those are added to the type below).
+                result =
+                        TypeFromTree.fromTypeTree(
+                                f, variableTree.getType(), ElementUtils.enclosingTypeElement(elt));
+            }
         }
 
         // Handle any annotations in variableTree.getModifiers().
@@ -338,12 +368,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         AnnotatedDeclaredType current = type;
         Tree name = typeTree;
         while (true) {
-            if (name instanceof AnnotatedTypeTree) {
-                name = ((AnnotatedTypeTree) name).getUnderlyingType();
-            }
-            if (name instanceof ParameterizedTypeTree) {
-                name = ((ParameterizedTypeTree) name).getType();
-            }
+            name = SupertypeFinder.withoutAnnotationsAndTypeArguments(name);
             if (!(name instanceof MemberSelectTree)) {
                 return current;
             }
@@ -399,5 +424,90 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
             return funcTypeParam;
         }
         return null;
+    }
+
+    /**
+     * Returns the type of a variable declared using {@code var}, or of a pattern variable without a
+     * type tree, computed from {@code type}, the type from which javac computes it: the type of the
+     * initializer, the element type of the expression of an enhanced for loop, or the type of a
+     * record component. A wildcard or a captured type variable, also as the component type of an
+     * array type, is replaced by its upper bound, as javac does for the type of the variable, so
+     * that an assignment to the variable is checked against that bound. Captured type variables in
+     * the type arguments of the bound are kept, rather than replaced by javac's further projection,
+     * which would lose their annotations and those of the other type arguments.
+     *
+     * @param type the type from which javac computes the type of the variable, or null; not
+     *     modified
+     * @param f the type factory
+     * @return a new type that shares no components with {@code type}, which the caller may modify
+     *     or freeze; or null if {@code type} is null, then the type of the variable is javac's type
+     * @see #upperBoundOfCaptures(AnnotatedTypeMirror, AnnotatedTypeFactory)
+     */
+    /*package-private*/ static @Nullable AnnotatedTypeMirror varTypeFromSourceType(
+            @Nullable AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
+        return type == null ? null : upperBoundOfCaptures(type, f).deepCopy();
+    }
+
+    /**
+     * Returns {@code type} with a wildcard or a captured type variable, at the top level or as the
+     * component type of an array type, replaced by its upper bound. Unlike {@link
+     * #varTypeFromSourceType}, this does not copy: use it only to read the result, or if {@code
+     * type} is not used afterwards.
+     *
+     * @param type a type; not modified
+     * @param f the type factory
+     * @return {@code type}, or a type that can share components with it
+     */
+    /*package-private*/ static AnnotatedTypeMirror upperBoundOfCaptures(
+            AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
+        AnnotatedTypeMirror upperBound = AnnotatedTypes.upperBoundOfWildcardOrCapture(type);
+        if (upperBound != null) {
+            type = upperBound;
+        }
+        if (type.getKind() == TypeKind.ARRAY) {
+            AnnotatedTypeMirror component = ((AnnotatedArrayType) type).getComponentType();
+            AnnotatedTypeMirror bound = upperBoundOfCaptures(component, f);
+            @SuppressWarnings("interning:not.interned") // Whether the component was replaced.
+            boolean isComponent = bound == component;
+            if (isComponent) {
+                return type;
+            }
+            AnnotatedArrayType result =
+                    (AnnotatedArrayType)
+                            AnnotatedTypeMirror.createType(
+                                    f.types.getArrayType(bound.getUnderlyingType()), f, false);
+            result.addAnnotations(type.getAnnotations());
+            result.setComponentType(bound);
+            return result;
+        }
+        return type;
+    }
+
+    /**
+     * Returns the type of an element of the expression of the enhanced for loop whose variable is
+     * {@code variableTree}, or null if {@code variableTree} is not the variable of an enhanced for
+     * loop.
+     *
+     * @param variableTree a variable
+     * @param f the type factory
+     * @return the element type, or null
+     */
+    private static @Nullable AnnotatedTypeMirror enhancedForElementType(
+            VariableTree variableTree, AnnotatedTypeFactory f) {
+        TreePath path = f.getPath(variableTree);
+        if (path == null || path.getParentPath() == null) {
+            return null;
+        }
+        Tree parent = path.getParentPath().getLeaf();
+        if (!(parent instanceof EnhancedForLoopTree)) {
+            return null;
+        }
+        EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isLoopVariable = loop.getVariable() == variableTree;
+        if (!isLoopVariable) {
+            return null;
+        }
+        return f.getIterableElementType(loop.getExpression());
     }
 }

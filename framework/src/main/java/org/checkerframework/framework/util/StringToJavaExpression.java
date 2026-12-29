@@ -2,6 +2,7 @@ package org.checkerframework.framework.util;
 
 // This class uses SourceChecker, so it must be in the framework project.
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -12,6 +13,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
@@ -197,7 +199,14 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(methodInvocationTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atMethodInvocation(methodInvocationTree);
+        // An implicit receiver depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(methodInvocationTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atMethodInvocation(methodInvocationTree, enclosingType);
     }
 
     /**
@@ -237,13 +246,20 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atConstructorInvocation(newClassTree);
+        // An implicit receiver in an argument depends on the class that encloses the invocation.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(newClassTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
     }
 
     /**
      * Parses a string as if it were written at the declaration of the referenced method or
      * constructor and then viewpoint-adapts the result to the method or constructor reference; see
-     * {@link JavaExpression#atMemberReference(MemberReferenceTree)}.
+     * {@link JavaExpression#atMemberReference(MemberReferenceTree, TypeMirror)}.
      *
      * @param expression a Java expression to parse
      * @param memberReferenceTree method or constructor reference
@@ -258,11 +274,18 @@ public interface StringToJavaExpression {
             throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(memberReferenceTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        return javaExpr.atMemberReference(memberReferenceTree);
+        // An implicit receiver depends on the class that encloses the method reference.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(memberReferenceTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atMemberReference(memberReferenceTree, enclosingType);
     }
 
     /**
-     * uf found Parses a string as if it were written at the declaration of the field and then
+     * Parses a string as if it were written at the declaration of the field and then
      * viewpoint-adapts the result to the use.
      *
      * @param expression a Java expression to parse
@@ -280,7 +303,7 @@ public interface StringToJavaExpression {
         VariableElement fieldEle = TreeUtils.variableElementFromUse(fieldAccess);
         JavaExpression receiver = JavaExpression.fromTree(fieldAccess.getExpression());
         JavaExpression javaExpr = StringToJavaExpression.atFieldDecl(expression, fieldEle, checker);
-        return javaExpr.atFieldAccess(receiver);
+        return javaExpr.atFieldAccess(receiver, fieldEle);
     }
 
     /**

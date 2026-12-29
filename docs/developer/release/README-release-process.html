@@ -559,7 +559,9 @@ python3 release_build.py</pre>
             <li>Sanity tests: javac sanity check on the local release zip; Maven sanity check on <code>~/.m2</code>.</li>
             <li>Run <code>allTests</code>.  If CI passed on the commit the release is based on, and
               the release commit changes only files in <code>docs/</code>, the default answer is
-              to skip it.</li>
+              to skip it.  CI counts as passed if every job succeeded or was skipped, except
+              a macOS <code>otheros</code> job that GitHub cancelled for lack of a runner, unless an
+              <code>otheros</code> job failed in another run on the commit.</li>
             <li>Generate the web site from the release zip file with the generator of
               <code>eisop/eisop.github.io</code>, in <code>/tmp/$USER/cf-release/website</code>, and
               check that every internal link of its pages works; on a problem, you decide whether

@@ -209,6 +209,8 @@ dataflow/tests/issue3447/Out.txt
 dataflow/tests/issue3447/*.class
 dataflow/tests/live-variable/Out.txt
 dataflow/tests/live-variable/*.class
+dataflow/tests/operand-revisit/Out.txt
+dataflow/tests/operand-revisit/*.class
 dataflow/tests/reachingdef/Out.txt
 dataflow/tests/reachingdef/*.class
 dataflow/tests/unboxing/Out.txt

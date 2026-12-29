@@ -38,6 +38,7 @@ import org.checkerframework.dataflow.cfg.node.FieldAccessNode;
 import org.checkerframework.dataflow.cfg.node.InstanceOfNode;
 import org.checkerframework.dataflow.cfg.node.LambdaResultExpressionNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
+import org.checkerframework.dataflow.cfg.node.MarkerNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.NarrowingConversionNode;
 import org.checkerframework.dataflow.cfg.node.Node;
@@ -90,6 +91,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -228,6 +230,8 @@ public abstract class CFAbstractTransfer<
      * Returns the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      * AnnotatedTypeFactory}.
      *
+     * @param tree a non-leaf tree
+     * @param node the node for {@code tree}
      * @return the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      *     AnnotatedTypeFactory}
      */
@@ -264,6 +268,13 @@ public abstract class CFAbstractTransfer<
             // the one javac inferred with the enclosing invocation.
             return analysis.createAbstractValue(
                     standalone.getAnnotations(), TreeUtils.typeOf((ExpressionTree) tree));
+        }
+        if ((at.getKind() == TypeKind.TYPEVAR || at.getKind() == TypeKind.WILDCARD)
+                && TypesUtils.isPrimitive(node.getType())) {
+            // In `for (int i : es)`, where the elements of `es` have type `E extends Integer`,
+            // `node` unboxes an element, but `at` is the type `E` of the element. A primitive value
+            // must have annotations, but `E` may have none, so use those of its upper bound.
+            return analysis.createAbstractValue(at.getEffectiveAnnotations(), node.getType());
         }
         return analysis.createAbstractValue(at);
     }
@@ -739,6 +750,17 @@ public abstract class CFAbstractTransfer<
     }
 
     /**
+     * A marker node has no value: its tree, such as a resource declaration, is evaluated by other
+     * nodes, and computing the type of the tree here would use the subexpressions before they are
+     * analyzed. This returns the input information unchanged, or in the case of conditional input
+     * information, merged.
+     */
+    @Override
+    public TransferResult<V, S> visitMarker(MarkerNode n, TransferInput<V, S> in) {
+        return createTransferResult(null, in);
+    }
+
+    /**
      * Creates a TransferResult.
      *
      * <p>This default implementation returns the input information unchanged, or in the case of
@@ -916,10 +938,19 @@ public abstract class CFAbstractTransfer<
         return new ConditionalTransferResult<>(finishedValue, thenStore, elseStore);
     }
 
+    /**
+     * The value of a switch expression is the more specific of the value of the variable to which
+     * each result expression is assigned and the type of the switch expression, which is computed
+     * with the values of the result expressions, its operands.
+     */
     @Override
     public TransferResult<V, S> visitSwitchExpressionNode(
-            SwitchExpressionNode n, TransferInput<V, S> vsTransferInput) {
-        return visitLocalVariable(n.getSwitchExpressionVar(), vsTransferInput);
+            SwitchExpressionNode n, TransferInput<V, S> in) {
+        S store = in.getRegularStore();
+        V valueFromVar = store.getValue(n.getSwitchExpressionVar());
+        V valueFromFactory = getValueFromFactory(n.getTree(), n);
+        V value = moreSpecificValue(valueFromFactory, valueFromVar);
+        return new RegularTransferResult<>(finishValue(value, store), store);
     }
 
     /** Reverse the role of the 'thenStore' and 'elseStore'. */
@@ -1330,7 +1361,7 @@ public abstract class CFAbstractTransfer<
             if (analysis.atypeFactory.getTypeHierarchy().isSubtype(refType, exprType)
                     && !refType.getAnnotations().equals(exprType.getAnnotations())
                     && !exprType.getAnnotations().isEmpty()) {
-                JavaExpression expr = JavaExpression.fromTree(exprTree);
+                JavaExpression expr = JavaExpression.fromNode(node.getOperand());
                 for (AnnotationMirror anno : refType.getAnnotations()) {
                     in.getRegularStore().insertOrRefine(expr, anno);
                 }

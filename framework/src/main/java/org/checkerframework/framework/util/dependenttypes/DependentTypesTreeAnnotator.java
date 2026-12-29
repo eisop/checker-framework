@@ -10,6 +10,7 @@ import com.sun.source.tree.VariableTree;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
+import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
 import javax.lang.model.element.Element;
@@ -72,7 +73,13 @@ public class DependentTypesTreeAnnotator extends TreeAnnotator {
     @Override
     public Void visitMemberSelect(MemberSelectTree tree, AnnotatedTypeMirror type) {
         Element ele = TreeUtils.elementFromUse(tree);
-        if (ele.getKind() == ElementKind.FIELD || ele.getKind() == ElementKind.ENUM_CONSTANT) {
+        if (InternalUtils.isThisName(tree.getIdentifier())
+                || InternalUtils.isSuperName(tree.getIdentifier())) {
+            // `Outer.this` and `Outer.super` are not accesses of a field of `Outer`, though their
+            // element is a field. The expressions in their type are those of the type of `this`.
+            helper.atExpression(type, tree);
+        } else if (ele.getKind() == ElementKind.FIELD
+                || ele.getKind() == ElementKind.ENUM_CONSTANT) {
             helper.atFieldAccess(type, tree);
         }
         return super.visitMemberSelect(tree, type);

@@ -1146,11 +1146,24 @@ public final class TypesUtils {
      */
     public static TypeMirror substituteMethodReturnType(
             Element methodElement, TypeMirror substitutedReceiverType, ProcessingEnvironment env) {
+        return ((Type) memberType(methodElement, substitutedReceiverType, env)).getReturnType();
+    }
+
+    /**
+     * Returns the type of a field or method as a member of the given type. Unlike {@link
+     * javax.lang.model.util.Types#asMemberOf}, this method permits any type, and returns the
+     * declared type of an element that is static or not a member of the given type.
+     *
+     * @param element a field or method
+     * @param receiverType the type of the receiver of the access to {@code element}
+     * @param env the environment
+     * @return the type of {@code element} as a member of {@code receiverType}
+     */
+    public static TypeMirror memberType(
+            Element element, TypeMirror receiverType, ProcessingEnvironment env) {
         com.sun.tools.javac.code.Types types =
                 com.sun.tools.javac.code.Types.instance(InternalUtils.getJavacContext(env));
-        Type substitutedMethodType =
-                types.memberType((Type) substitutedReceiverType, (Symbol) methodElement);
-        return substitutedMethodType.getReturnType();
+        return types.memberType((Type) receiverType, (Symbol) element);
     }
 
     /**
@@ -1531,8 +1544,9 @@ public final class TypesUtils {
      * type, such as {@code Outer.Inner} for a generic class {@code Outer}, is raw (JLS 4.8), also
      * if it has no type parameters itself. An enclosing type that is a type variable is raw if its
      * upper bound, or the class bound of an intersection upper bound, or a superclass of that bound
-     * up to the class that declares the member type, is raw. A type variable is not raw itself, so
-     * this returns false if {@code type} is a type variable.
+     * up to the class that declares the member type, is raw or a member type of a raw type, whose
+     * superclass is erased, too. A type variable is not raw itself, so this returns false if {@code
+     * type} is a type variable.
      *
      * @param type the type to check
      * @return true if {@code type} or one of its enclosing types is raw
@@ -1561,7 +1575,8 @@ public final class TypesUtils {
                 // `SubRaw` in `class SubRaw extends Outer`, so climb to that class.
                 while (type.getKind() == TypeKind.DECLARED
                         && !((DeclaredType) type).asElement().equals(declaringClass)) {
-                    if (isRaw(type)) {
+                    // The supertypes of a member of a raw type are erased, too.
+                    if (isRawOrMemberOfRaw(type)) {
                         return true;
                     }
                     type = ((TypeElement) ((DeclaredType) type).asElement()).getSuperclass();
@@ -1569,6 +1584,32 @@ public final class TypesUtils {
             }
         }
         return false;
+    }
+
+    /**
+     * Returns true if {@code type} has type arguments. An intersection type has type arguments if
+     * one of its bounds does, and a union type if the least upper bound of its alternatives does.
+     *
+     * @param type a type
+     * @return true if {@code type} is a declared, intersection, or union type that has type
+     *     arguments
+     */
+    public static boolean hasTypeArguments(TypeMirror type) {
+        switch (type.getKind()) {
+            case UNION:
+                return hasTypeArguments(((Type.UnionClassType) type).getLub());
+            case INTERSECTION:
+                for (TypeMirror bound : ((IntersectionType) type).getBounds()) {
+                    if (hasTypeArguments(bound)) {
+                        return true;
+                    }
+                }
+                return false;
+            case DECLARED:
+                return !((DeclaredType) type).getTypeArguments().isEmpty();
+            default:
+                return false;
+        }
     }
 
     /**

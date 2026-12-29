@@ -15,7 +15,8 @@ public class Constructor {
 
         @SuppressWarnings("cast.unsafe.constructor.invocation")
         void method() {
-            // TODO: This should be an error.
+            // The annotation of the constructor is about a field of the new object, not of this.
+            // :: error: (constructor.invocation.invalid)
             MyClass c = new @FlowExp("field") MyClass();
             // :: error: (expression.unparsable.type.invalid) :: error:
             // (constructor.invocation.invalid)

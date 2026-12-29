@@ -1,0 +1,5 @@
+DiamondOnlyUses.java:31:27: compiler.err.proc.messager: (type.argument.type.incompatible)
+DiamondOnlyUses.java:32:28: compiler.err.proc.messager: (type.argument.type.incompatible)
+DiamondOnlyUses.java:33:38: compiler.err.proc.messager: (type.argument.type.incompatible)
+DiamondOnlyUses.java:34:53: compiler.err.proc.messager: (type.argument.type.incompatible)
+4 errors

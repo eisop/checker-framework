@@ -23,6 +23,8 @@ import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.Pair;
 import org.plumelib.util.CollectionsPlume;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -84,6 +86,31 @@ public class ForwardAnalysisImpl<
      */
     protected IdentityHashMap<ReturnNode, TransferResult<V, S>> storesAtReturnStatements;
 
+    /**
+     * For the control flow graph being analyzed, a map from each node to the nodes in the graph
+     * that have it as a direct operand. Null until it is first needed.
+     */
+    private @Nullable IdentityHashMap<Node, List<Node>> consumers = null;
+
+    /**
+     * The nodes that a transfer function of a node in another block read while they had no value.
+     * Null until the first such read.
+     */
+    private @Nullable Set<Node> nodesReadWithoutValue = null;
+
+    /**
+     * The nodes of the block being analyzed whose value changed after a transfer function could
+     * have read it. Null until the first such change.
+     */
+    private @Nullable List<Node> changedNodes = null;
+
+    /**
+     * A map from a block on the worklist to nodes in it that have a transitive operand whose value
+     * changed. When the block has been analyzed, {@link #addConsumerBlocksToWorklist} continues
+     * from these nodes as from changed nodes. Null until it is first needed.
+     */
+    private @Nullable IdentityHashMap<Block, List<Node>> deferredConsumers = null;
+
     // `@code`, not `@link`, because dataflow module doesn't depend on framework module.
     /**
      * Construct an object that can perform a org.checkerframework.dataflow forward analysis over a
@@ -126,6 +153,7 @@ public class ForwardAnalysisImpl<
             while (!worklist.isEmpty()) {
                 Block b = worklist.remove();
                 performAnalysisBlock(b);
+                addConsumerBlocksToWorklist(b);
             }
         } finally {
             assert isRunning;
@@ -380,7 +408,185 @@ public class ForwardAnalysisImpl<
             blockCount = new IdentityHashMap<>();
         }
         storesAtReturnStatements = new IdentityHashMap<>();
+        consumers = null;
+        nodesReadWithoutValue = null;
+        changedNodes = null;
+        deferredConsumers = null;
         super.initFields(cfg);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>This also records a read of a node in another block than the current node that has no
+     * value, so that {@link #postNodeValueChange} knows that a transfer function read the node.
+     */
+    @Override
+    public @Nullable V getValue(Node n) {
+        V value = super.getValue(n);
+        Node current = currentNode;
+        if (value == null && isRunning && current != null) {
+            Block block = n.getBlock();
+            @SuppressWarnings("interning:not.interned") // Looking for the exact block.
+            boolean isOtherBlock = block != current.getBlock();
+            if (block != null && isOtherBlock && !nodeValues.containsKey(n)) {
+                Set<Node> nodesReadWithoutValue = this.nodesReadWithoutValue;
+                if (nodesReadWithoutValue == null) {
+                    nodesReadWithoutValue = Collections.newSetFromMap(new IdentityHashMap<>());
+                    this.nodesReadWithoutValue = nodesReadWithoutValue;
+                }
+                nodesReadWithoutValue.add(n);
+            }
+        }
+        return value;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>If a transfer function of a node in another block could have read {@code node}, that is,
+     * if {@code node} had a value or {@link #getValue(Node)} recorded a read without one, this
+     * remembers {@code node} for {@link #addConsumerBlocksToWorklist}. Otherwise, the change does
+     * not make a value stale. In particular, the first value of a node does not, unless a node in
+     * another block read it before: a node in the same block as {@code node} comes after its
+     * operands, so its block analyzes it again after {@code node}.
+     */
+    @Override
+    protected void postNodeValueChange(Node node, @Nullable V oldValue) {
+        Set<Node> nodesReadWithoutValue = this.nodesReadWithoutValue;
+        if (oldValue != null
+                || (nodesReadWithoutValue != null && nodesReadWithoutValue.contains(node))) {
+            List<Node> changedNodes = this.changedNodes;
+            if (changedNodes == null) {
+                changedNodes = new ArrayList<>();
+                this.changedNodes = changedNodes;
+            }
+            changedNodes.add(node);
+        }
+    }
+
+    /**
+     * Adds to the worklist the blocks of the nodes in other blocks than {@code block} that a node
+     * in {@link #changedNodes} is a transitive operand of, if those blocks already have an input.
+     * Also does so for the nodes of {@code block} in {@link #deferredConsumers}. A block without an
+     * input has not been analyzed yet, and it will be when it gets one.
+     *
+     * <p>The transfer function of such a node can read the value of a changed node, but the input
+     * of its block can be unchanged although the value changed: for example, when a method
+     * invocation between them removes a refinement of a field that the changed node reads, in every
+     * pass over a loop. Transitive operands are needed, not only direct ones: a checker can compute
+     * the value of a node from the full types of its subexpressions, but a value need not represent
+     * all of a type, such as its type arguments. So the value of a node can depend on a change of a
+     * transitive operand although the values of the nodes between them do not change. The nodes in
+     * {@code block} need not be added: they come after their operands in the block, so they were
+     * analyzed after the change.
+     *
+     * <p>This follows {@link #consumers} from the changed nodes through nodes in {@code block},
+     * nodes in no block, and nodes in blocks without an input. At a node in another block with an
+     * input, it adds the block to the worklist and records the node in {@link #deferredConsumers},
+     * so that the nodes after it are followed once its block has been analyzed with its new operand
+     * values. Each node is visited at most once here, so this takes time proportional to the nodes
+     * and edges visited, which are mostly those of {@code block} and the edges that leave it.
+     *
+     * @param block the block that was just analyzed
+     */
+    private void addConsumerBlocksToWorklist(Block block) {
+        List<Node> changedNodes = this.changedNodes;
+        IdentityHashMap<Block, List<Node>> deferredConsumers = this.deferredConsumers;
+        List<Node> deferred = deferredConsumers == null ? null : deferredConsumers.remove(block);
+        if ((changedNodes == null || changedNodes.isEmpty()) && deferred == null) {
+            return;
+        }
+        if (cfg == null) {
+            throw new BugInCF("No control flow graph while analyzing " + block);
+        }
+        IdentityHashMap<Node, List<Node>> consumers = this.consumers;
+        if (consumers == null) {
+            consumers = computeConsumers(cfg);
+            this.consumers = consumers;
+        }
+        ArrayDeque<Node> toVisit = new ArrayDeque<>();
+        if (changedNodes != null) {
+            for (Node changed : changedNodes) {
+                addConsumers(consumers, changed, toVisit);
+            }
+            changedNodes.clear();
+        }
+        if (deferred != null) {
+            for (Node node : deferred) {
+                addConsumers(consumers, node, toVisit);
+            }
+        }
+        Set<Node> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!toVisit.isEmpty()) {
+            Node consumer = toVisit.removeFirst();
+            if (!visited.add(consumer)) {
+                continue;
+            }
+            Block consumerBlock = consumer.getBlock();
+            @SuppressWarnings("interning:not.interned") // Looking for the exact block.
+            boolean isOtherBlock = consumerBlock != block;
+            if (isOtherBlock && consumerBlock != null && getInputBefore(consumerBlock) != null) {
+                addToWorklist(consumerBlock);
+                if (deferredConsumers == null) {
+                    deferredConsumers = new IdentityHashMap<>();
+                    this.deferredConsumers = deferredConsumers;
+                }
+                deferredConsumers
+                        .computeIfAbsent(consumerBlock, k -> new ArrayList<>())
+                        .add(consumer);
+                continue;
+            }
+            addConsumers(consumers, consumer, toVisit);
+        }
+    }
+
+    /**
+     * Adds the nodes that have {@code node} as a direct operand to {@code toVisit}.
+     *
+     * @param consumers a map from each node to the nodes that have it as a direct operand
+     * @param node a node
+     * @param toVisit the nodes to visit
+     */
+    private static void addConsumers(
+            IdentityHashMap<Node, List<Node>> consumers, Node node, ArrayDeque<Node> toVisit) {
+        List<Node> direct = consumers.get(node);
+        if (direct != null) {
+            toVisit.addAll(direct);
+        }
+    }
+
+    /**
+     * Returns a map from each node of {@code cfg}, and each transitive operand of one, to the nodes
+     * that have it as a direct operand. A transitive operand need not be in a block of {@code cfg},
+     * but {@link #getValue(Node)} can read a node through it.
+     *
+     * <p>This takes time and space proportional to the number of nodes and operand edges.
+     *
+     * @param cfg a control flow graph
+     * @return a map from each node to the nodes that have it as a direct operand
+     */
+    private static IdentityHashMap<Node, List<Node>> computeConsumers(ControlFlowGraph cfg) {
+        IdentityHashMap<Node, List<Node>> result = new IdentityHashMap<>();
+        Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<Node> toVisit = new ArrayDeque<>();
+        for (Block block : cfg.getAllBlocks()) {
+            for (Node n : block.getNodes()) {
+                if (seen.add(n)) {
+                    toVisit.add(n);
+                }
+            }
+        }
+        while (!toVisit.isEmpty()) {
+            Node n = toVisit.removeFirst();
+            for (Node operand : n.getOperands()) {
+                result.computeIfAbsent(operand, k -> new ArrayList<>(1)).add(n);
+                if (seen.add(operand)) {
+                    toVisit.add(operand);
+                }
+            }
+        }
+        return result;
     }
 
     @Override

@@ -1,5 +1,7 @@
 package org.checkerframework.checker.index.inequality;
 
+import com.sun.source.tree.Tree;
+
 import org.checkerframework.checker.index.IndexAbstractTransfer;
 import org.checkerframework.common.value.ValueAnnotatedTypeFactory;
 import org.checkerframework.common.value.ValueCheckerUtils;
@@ -7,6 +9,7 @@ import org.checkerframework.dataflow.analysis.TransferInput;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.NumericalSubtractionNode;
+import org.checkerframework.dataflow.expression.BinaryOperation;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseUtil;
 import org.checkerframework.dataflow.expression.ValueLiteral;
@@ -21,6 +24,7 @@ import java.util.List;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * Implements 3 refinement rules:
@@ -186,6 +190,9 @@ public class LessThanTransfer extends IndexAbstractTransfer {
 
         // Could do more optimization to merge with a literal at end of `exprString`.  Is that
         // needed?
-        return expr + " + 1";
+        TypeMirror intType = analysis.getTypes().getPrimitiveType(TypeKind.INT);
+        return new BinaryOperation(
+                        expr.getType(), Tree.Kind.PLUS, expr, new ValueLiteral(intType, 1))
+                .toString();
     }
 }

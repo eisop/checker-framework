@@ -3,19 +3,25 @@ package org.checkerframework.framework.type;
 import com.google.common.collect.Ordering;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreeScanner;
 
 import org.checkerframework.checker.formatter.qual.FormatMethod;
 import org.checkerframework.checker.initialization.qual.UnderInitialization;
@@ -69,6 +75,7 @@ import org.checkerframework.framework.qual.TypeUseLocation;
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.poly.DefaultQualifierPolymorphism;
 import org.checkerframework.framework.type.poly.QualifierPolymorphism;
 import org.checkerframework.framework.type.treeannotator.ListTreeAnnotator;
@@ -81,6 +88,7 @@ import org.checkerframework.framework.type.typeannotator.IrrelevantTypeAnnotator
 import org.checkerframework.framework.type.typeannotator.ListTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.PropagationTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.TypeAnnotator;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.Contract;
 import org.checkerframework.framework.util.ContractsFromMethod;
 import org.checkerframework.framework.util.DefaultContractsFromMethod;
@@ -99,6 +107,9 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.CaseUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.InstanceOfUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.SwitchExpressionUtils;
 import org.checkerframework.javacutil.TypeSystemError;
 import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.UserError;
@@ -115,11 +126,13 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import javax.lang.model.element.AnnotationMirror;
@@ -335,10 +348,15 @@ public abstract class GenericAnnotatedTypeFactory<
      * any checker for which getParentChecker() returns non-null). This map is also unused (and
      * therefore null) for a checker with no subcheckers with which it can share CFGs.
      *
+     * <p>This is not a cache, so it is used even if {@link #shouldCache} is false. A checker can
+     * use the results of a subchecker by looking them up by the blocks of its own CFG, as the
+     * Resource Leak Checker does for the Must Call Checker. That works only if both use the same
+     * CFG.
+     *
      * <p>The initial capacity of the map is set by {@link #getCacheSize()}.
      *
-     * <p>This field is intentionally not final; it should only be re-assigned by {@link
-     * #setRoot(CompilationUnitTree)}.
+     * <p>This field is intentionally not final; it is only assigned by {@link
+     * #addSharedCFGForTree(Tree, ControlFlowGraph)}, when the first CFG is added.
      */
     protected @MonotonicNonNull IdentityHashMap<Tree, ControlFlowGraph> subcheckerSharedCFG;
 
@@ -507,6 +525,8 @@ public abstract class GenericAnnotatedTypeFactory<
         this.flowResult = null;
         this.finalLocalValuesByDeclarer.clear();
         this.flowAnalysisSkippedMethods.clear();
+        this.varTypes.clear();
+        this.varTypesInOrder.clear();
         this.regularExitStores = new IdentityHashMap<>();
         this.exceptionalExitStores = new IdentityHashMap<>();
         this.returnStatementStores = new IdentityHashMap<>();
@@ -517,27 +537,27 @@ public abstract class GenericAnnotatedTypeFactory<
             this.flowResultAnalysisCaches.clear();
             this.initializerCache.clear();
             this.defaultQualifierForUseTypeAnnotator.clearCache();
+        }
 
-            if (this.checker.getParentChecker() == null) {
-                // This is an ultimate parent checker, so after it runs the shared CFG it is using
-                // will no longer be needed, and can be cleared.
-                this.shouldClearSubcheckerSharedCFGs = true;
-                if (this.checker.getSubcheckers().isEmpty()) {
-                    // If this checker has no subcheckers, then any maps that are currently
-                    // being maintained should be cleared right away.
-                    clearSharedCFG(this);
-                }
-            } else {
-                GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
-                        this.checker.getUltimateParentChecker().getTypeFactory();
-                clearSharedCFG(ultimateParentATF);
+        // The shared CFGs are not a cache; see subcheckerSharedCFG.
+        if (this.checker.getParentChecker() == null) {
+            // This is an ultimate parent checker, so after it runs the shared CFG it is using
+            // will no longer be needed, and can be cleared.
+            this.shouldClearSubcheckerSharedCFGs = true;
+            if (this.checker.getSubcheckers().isEmpty()) {
+                // If this checker has no subcheckers, then any maps that are currently
+                // being maintained should be cleared right away.
+                clearSharedCFG(this);
             }
+        } else {
+            GenericAnnotatedTypeFactory<?, ?, ?, ?> ultimateParentATF =
+                    this.checker.getUltimateParentChecker().getTypeFactory();
+            clearSharedCFG(ultimateParentATF);
         }
     }
 
     /**
-     * Clears the caches associated with the shared CFG for the given type factory, if it is safe to
-     * do so.
+     * Clears the shared control flow graphs for the given type factory, if it is safe to do so.
      *
      * @param factory a type factory
      */
@@ -546,7 +566,7 @@ public abstract class GenericAnnotatedTypeFactory<
             // This is the first subchecker running in a group that share CFGs, so it must clear its
             // ultimate parent's shared CFG before adding a new shared CFG.
             factory.shouldClearSubcheckerSharedCFGs = false;
-            // Unlike the per-CU caches above, do not re-instantiate here: the map must stay null
+            // Unlike the per-CU maps in setRoot, do not re-instantiate here: the map must stay null
             // for a factory that never shares CFGs (see the field's invariant), and when it is
             // used it is lazily created pre-sized to getCacheSize() by addSharedCFGForTree.
             // Reallocating with a default-capacity map would break both properties.
@@ -1438,6 +1458,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 inferenceResultCache.clear();
             }
             clearNodeValueInferenceResults();
+            clearFlowDependentParameterTypes();
             performFlowAnalysisForClassImpl(classTree);
         } finally {
             flowAnalysisDepth--;
@@ -1964,7 +1985,10 @@ public abstract class GenericAnnotatedTypeFactory<
 
         // Analyze `method` and all lambdas contained in `method` until the type of the lambda
         // result expressions do not change.
-        boolean firstIteration = true;
+        // The types of the variables declared using `var` that are computed from now on, which
+        // are those at this index of varTypesInOrder and later, are computed again if the method
+        // is analyzed again.
+        int varTypesBefore = varTypesInOrder.size();
         while (true) {
             Queue<Pair<ClassTree, @Nullable Store>> classQueueInMethod = new ArrayDeque<>();
             Queue<Pair<LambdaExpressionTree, @Nullable Store>> lambdaQueueInMethod =
@@ -1980,6 +2004,9 @@ public abstract class GenericAnnotatedTypeFactory<
                             /* updateInitializationStore= */ false,
                             /* isStatic= */ false,
                             capturedStore);
+            // Without the analysis of the method, the result types of its lambdas do not change,
+            // so they need not be computed.
+            boolean analysisSkipped = flowAnalysisSkippedMethods.contains(methodTree);
             boolean anyLambdaResultChanged = false;
             while (!lambdaQueueInMethod.isEmpty()) {
                 Pair<LambdaExpressionTree, @Nullable Store> lambdaPair =
@@ -1997,6 +2024,10 @@ public abstract class GenericAnnotatedTypeFactory<
                                 /* isStatic= */ false,
                                 lambdaPair.second);
                 lambdaToCFG.put(lambda, cfgLambda);
+                if (analysisSkipped || isVoidLambda(lambda)) {
+                    // The result types of a void lambda cannot change the types in the method.
+                    continue;
+                }
 
                 List<AnnotationMirrorSet> returnedExpressionAnnos =
                         CollectionsPlume.mapList(
@@ -2011,11 +2042,7 @@ public abstract class GenericAnnotatedTypeFactory<
                 lambdaToResultTypes.put(lambda, returnedExpressionAnnos);
             }
 
-            if (!anyLambdaResultChanged
-                    || (firstIteration && containsAllVoidLambdas(lambdaToCFG.keySet()))
-                    // Without the analysis of the method, the result types of its lambdas do not
-                    // change.
-                    || flowAnalysisSkippedMethods.contains(methodTree)) {
+            if (!anyLambdaResultChanged) {
                 classQueue.addAll(classQueueInMethod);
                 break; // Done with this method.
             } else {
@@ -2025,7 +2052,24 @@ public abstract class GenericAnnotatedTypeFactory<
                     fromMemberTreeCache.clear();
                     fromTypeTreeCache.clear();
                 }
-                firstIteration = false;
+                // The type of a variable declared using `var` in a lambda can have been computed
+                // by the inference of an enclosing invocation before the lambda was analyzed.
+                List<VariableTree> computed =
+                        varTypesInOrder.subList(varTypesBefore, varTypesInOrder.size());
+                for (VariableTree varTree : computed) {
+                    varTypes.remove(varTree);
+                    removeFromElementCaches(TreeUtils.elementFromDeclaration(varTree));
+                }
+                computed.clear();
+                // The type of a parameter of an implicitly typed lambda is inferred from the
+                // enclosing expression, whose type can depend on the result types of lambdas.
+                for (LambdaExpressionTree lambda : lambdaToCFG.keySet()) {
+                    if (TreeUtils.isImplicitlyTypedLambda(lambda)) {
+                        for (VariableTree param : lambda.getParameters()) {
+                            removeFromElementCaches(TreeUtils.elementFromDeclaration(param));
+                        }
+                    }
+                }
             }
         }
         postAnalyzeWithBodyPath(methodCFG);
@@ -2033,22 +2077,16 @@ public abstract class GenericAnnotatedTypeFactory<
     }
 
     /**
-     * Returns true if every lambda in {@code lambdas} has a void return type; otherwise false.
+     * Returns true if the function type of {@code lambda} has a void return type.
      *
-     * @param lambdas lambdas that are all contained within the same method
-     * @return true if no lambda has a non-void return type
+     * @param lambda a lambda expression
+     * @return true if the function type of {@code lambda} has a void return type
      */
-    private boolean containsAllVoidLambdas(Set<LambdaExpressionTree> lambdas) {
-        for (LambdaExpressionTree lambda : lambdas) {
-            if (TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
-                            .getReturnType()
-                            .getKind()
-                    != TypeKind.VOID) {
-                // The lambda return type is not void.
-                return false;
-            }
-        }
-        return true;
+    private boolean isVoidLambda(LambdaExpressionTree lambda) {
+        return TypesUtils.findFunctionType(TreeUtils.typeOf(lambda), processingEnv)
+                        .getReturnType()
+                        .getKind()
+                == TypeKind.VOID;
     }
 
     /** Sorts a list of trees with the variables first. */
@@ -2263,14 +2301,26 @@ public abstract class GenericAnnotatedTypeFactory<
                                 Collections.emptyMap()));
             }
         } else {
-            performAnalysis(
-                    ast,
-                    fieldValues,
-                    cfg,
-                    isInitializationCode,
-                    updateInitializationStore,
-                    isStatic,
-                    capturedStore);
+            boolean isLambda = ast.getKind() == UnderlyingAST.Kind.LAMBDA;
+            if (isLambda) {
+                analyzedLambdaParameters =
+                        parametersOfEnclosingLambdas(((CFGLambda) ast).getLambdaTree());
+            }
+            try {
+                performAnalysis(
+                        ast,
+                        fieldValues,
+                        cfg,
+                        isInitializationCode,
+                        updateInitializationStore,
+                        isStatic,
+                        capturedStore);
+            } finally {
+                if (isLambda) {
+                    analyzedLambdaParameters = Collections.emptySet();
+                    clearFlowDependentParameterTypes();
+                }
+            }
         }
         queueDeclaredClassesAndLambdas(classQueue, lambdaQueue, ast, cfg);
         return cfg;
@@ -2601,6 +2651,32 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return AnnotatedTypeMirror of {@code lhsTree}
      */
     public AnnotatedTypeMirror getAnnotatedTypeLhs(Tree lhsTree) {
+        AnnotatedTypeMirror res = getAnnotatedTypeWithoutFlow(lhsTree);
+        // A field declaration initializer assigns to an implicit this.field.
+        // Viewpoint-adapt the field's declared type to the enclosing class just as
+        // for an explicit member access, against a use of the class.
+        if (viewpointAdapter != null && lhsTree instanceof VariableTree) {
+            VariableElement field = TreeUtils.elementFromDeclaration((VariableTree) lhsTree);
+            if (field.getKind().isField() && !ElementUtils.isStatic(field)) {
+                TypeElement enclosingType = (TypeElement) field.getEnclosingElement();
+                AnnotatedTypeMirror adapted = res.shallowCopy();
+                viewpointAdapter.viewpointAdaptMember(
+                        getAnnotatedType(enclosingType).asUse(), field, adapted);
+                res = adapted;
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Returns the type of a left-hand side of an assignment without flow-sensitive refinement. For
+     * the declaration of a field, this is the declared type, whereas {@link #getAnnotatedTypeLhs}
+     * viewpoint-adapts it to the enclosing class.
+     *
+     * @param lhsTree left-hand side of an assignment
+     * @return the type of {@code lhsTree} without flow-sensitive refinement
+     */
+    /*package-private*/ AnnotatedTypeMirror getAnnotatedTypeWithoutFlow(Tree lhsTree) {
         boolean oldUseFlow = useFlow;
         boolean oldShouldCache = shouldCache;
         boolean oldComputingAnnotatedTypeMirrorOfLhs = computingAnnotatedTypeMirrorOfLhs;
@@ -2644,20 +2720,6 @@ public abstract class GenericAnnotatedTypeFactory<
                 }
                 res = getAnnotatedType(lhsTree);
                 // Value of shouldCache no longer used below, so no need to reset.
-
-                // A field declaration initializer assigns to an implicit this.field.
-                // Viewpoint-adapt the field's declared type to the enclosing class just as
-                // for an explicit member access, against a use of the class.
-                if (viewpointAdapter != null) {
-                    VariableElement field = TreeUtils.elementFromDeclaration(varTree);
-                    if (field.getKind().isField() && !ElementUtils.isStatic(field)) {
-                        TypeElement enclosingType = (TypeElement) field.getEnclosingElement();
-                        AnnotatedTypeMirror adapted = res.shallowCopy();
-                        viewpointAdapter.viewpointAdaptMember(
-                                getAnnotatedType(enclosingType).asUse(), field, adapted);
-                        res = adapted;
-                    }
-                }
                 break;
             case IDENTIFIER:
                 Element elt = TreeUtils.elementFromTree(lhsTree);
@@ -2714,6 +2776,305 @@ public abstract class GenericAnnotatedTypeFactory<
             return getAnnotatedType(tree);
         } finally {
             useFlow = oldUseFlow;
+        }
+    }
+
+    /**
+     * The types of the variables declared using {@code var}, and of the pattern variables without a
+     * type tree, in the current compilation unit, as computed by {@link #getVarType}. A null value
+     * means that the type of the variable is javac's type. The types are frozen; {@link
+     * #getVarType} returns copies. This is part of the semantics of the type system, not a cache:
+     * it is used whether or not types are cached. Use {@link #recordVarType} to add an entry.
+     */
+    private final IdentityHashMap<VariableTree, @Nullable AnnotatedTypeMirror> varTypes =
+            new IdentityHashMap<>();
+
+    /** The keys of {@link #varTypes}, in the order in which they were added. */
+    private final List<VariableTree> varTypesInOrder = new ArrayList<>();
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>While the dataflow analysis computes the node of an expression from whose type the type of
+     * a variable declared using {@code var} is computed, this records the type of the variable,
+     * unless it has already been recorded; see {@link #getVarType}. The refined values of the
+     * subexpressions of the expression are available only while the analysis computes its node.
+     */
+    @Override
+    public AnnotatedTypeMirror getAnnotatedType(Tree tree) {
+        AnnotatedTypeMirror type = super.getAnnotatedType(tree);
+        if (useFlow == everUseFlow && TreeUtils.isExpressionTree(tree) && !isInferring()) {
+            ExpressionTree expr = TreeUtils.withoutParens((ExpressionTree) tree);
+            if (isAnalyzingNodeOf(expr)) {
+                recordVarTypesComputedFrom(expr, type);
+            }
+        }
+        return type;
+    }
+
+    /**
+     * Records the types of the variables declared using {@code var} whose types are computed from
+     * {@code expr}, if they have not been recorded yet: the variable whose initializer is {@code
+     * expr}, the variable of the enhanced {@code for} loop whose expression is {@code expr}, or the
+     * pattern variables in the patterns matched against {@code expr}, the operand of an {@code
+     * instanceof} or the selector of a {@code switch}.
+     *
+     * @param expr an expression tree without enclosing parentheses, whose node the dataflow
+     *     analysis is computing
+     * @param type the type of {@code expr}; not modified
+     */
+    @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+    private void recordVarTypesComputedFrom(ExpressionTree expr, AnnotatedTypeMirror type) {
+        TreePath path = getPath(expr);
+        if (path == null || path.getParentPath() == null) {
+            return;
+        }
+        Pair<Tree, Tree> enclosing = TreePathUtil.enclosingNonParen(path);
+        Tree parent = enclosing.first;
+        // expr, possibly in parentheses
+        Tree child = enclosing.second;
+        if (parent instanceof VariableTree) {
+            VariableTree varTree = (VariableTree) parent;
+            if (varTree.getInitializer() == child
+                    && TreeUtils.isVariableTreeDeclaredUsingVar(varTree)
+                    && !varTypes.containsKey(varTree)) {
+                recordVarType(varTree, TypeFromMemberVisitor.varTypeFromSourceType(type, this));
+            }
+        } else if (parent instanceof EnhancedForLoopTree) {
+            EnhancedForLoopTree loop = (EnhancedForLoopTree) parent;
+            VariableTree loopVariable = loop.getVariable();
+            if (loop.getExpression() == child
+                    && TreeUtils.isVariableTreeDeclaredUsingVar(loopVariable)
+                    && !varTypes.containsKey(loopVariable)) {
+                recordVarType(
+                        loopVariable,
+                        TypeFromMemberVisitor.varTypeFromSourceType(
+                                getIterableElementType(expr, type), this));
+            }
+        } else if (parent instanceof InstanceOfTree) {
+            InstanceOfTree instanceOf = (InstanceOfTree) parent;
+            if (instanceOf.getExpression() == child) {
+                recordPatternVarTypes(InstanceOfUtils.getPattern(instanceOf), type);
+            }
+        } else {
+            List<? extends CaseTree> cases = null;
+            if (parent instanceof SwitchTree) {
+                SwitchTree switchTree = (SwitchTree) parent;
+                cases = switchTree.getExpression() == child ? switchTree.getCases() : null;
+            } else if (TreeUtils.isSwitchExpression(parent)) {
+                cases =
+                        SwitchExpressionUtils.getExpression(parent) == child
+                                ? SwitchExpressionUtils.getCases(parent)
+                                : null;
+            }
+            if (cases != null) {
+                for (CaseTree caseTree : cases) {
+                    // The labels are the patterns of pattern case labels and the expressions of
+                    // constant case labels.
+                    for (Tree label : CaseUtils.getLabels(caseTree)) {
+                        recordPatternVarTypes(label, type);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Records the types of the pattern variables declared using {@code var}, or without a type
+     * tree, in {@code pattern}, if it is a record pattern, unless they have already been recorded.
+     * The type of such a variable is computed from the type of a record component, whose type
+     * arguments are inferred from {@code operandType} if the record pattern does not write them.
+     *
+     * @param pattern a pattern, a case label, or null
+     * @param operandType the type of the value that {@code pattern} is matched against; not
+     *     modified
+     */
+    private void recordPatternVarTypes(@Nullable Tree pattern, AnnotatedTypeMirror operandType) {
+        if (pattern == null || !TreeUtils.isDeconstructionPatternTree(pattern)) {
+            return;
+        }
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitVariable(VariableTree variableTree, Void p) {
+                if ((variableTree.getType() == null
+                                || TreeUtils.isVariableTreeDeclaredUsingVar(variableTree))
+                        && !varTypes.containsKey(variableTree)) {
+                    recordVarType(
+                            variableTree,
+                            TypeFromMemberVisitor.varTypeFromSourceType(
+                                    AnnotatedTypes.getRecordComponentType(
+                                            GenericAnnotatedTypeFactory.this,
+                                            variableTree,
+                                            operandType),
+                                    GenericAnnotatedTypeFactory.this));
+                }
+                return super.visitVariable(variableTree, p);
+            }
+        }.scan(pattern, null);
+    }
+
+    /**
+     * Records {@code type} as the type of {@code varTree}, a variable declared using {@code var},
+     * unless a type has already been recorded for it. A computation of a type can record the type
+     * of the same variable, as when it computes the type of the initializer while the dataflow
+     * analysis computes its node; the type recorded first is kept.
+     *
+     * @param varTree a variable declared using {@code var}
+     * @param type the type of {@code varTree}, which {@link #varTypes} takes ownership of and
+     *     freezes, or null if the type of {@code varTree} is javac's type
+     */
+    private void recordVarType(VariableTree varTree, @Nullable AnnotatedTypeMirror type) {
+        if (!varTypes.containsKey(varTree)) {
+            if (type != null) {
+                type.freeze();
+            }
+            varTypes.put(varTree, type);
+            varTypesInOrder.add(varTree);
+        }
+    }
+
+    /**
+     * Returns the type of {@code varTree}, a variable declared using {@code var} or a pattern
+     * variable without a type tree, as computed from the type from which javac computes its type:
+     * the type of its initializer, the element type of the expression of an enhanced {@code for}
+     * loop, or the type of the record component that a pattern variable is bound to. It is the type
+     * that was recorded while the dataflow analysis computed the node of that expression for the
+     * first time, or, if the type of the variable is requested before that, the type that {@code
+     * computeType} computes, with flow refinement at that time. The same type is returned for every
+     * later request in the compilation unit, whether or not types are cached, so that a variable
+     * has one type, as if it were written in the declaration. The exception is a method that is
+     * analyzed again because the result types of its lambdas changed: the types computed during its
+     * analysis are computed again, as the inference of an invocation can compute the type of a
+     * variable in a lambda before the lambda is analyzed. {@code BaseTypeVisitor} checks that the
+     * type from which it is computed when the analysis has finished is compatible with it, as for a
+     * declaration with an explicit type: that type can be different, for example after a later pass
+     * over a loop.
+     *
+     * @param varTree a variable declared using {@code var} or a pattern variable without a type
+     *     tree
+     * @param computeType computes the type of {@code varTree}, which the caller does not retain, or
+     *     returns null if the type of {@code varTree} is javac's type
+     * @return the type of {@code varTree}, which the caller may modify, or null if the type of
+     *     {@code varTree} is javac's type
+     */
+    /*package-private*/ @Nullable AnnotatedTypeMirror getVarType(
+            VariableTree varTree, Supplier<@Nullable AnnotatedTypeMirror> computeType) {
+        if (!varTypes.containsKey(varTree)) {
+            boolean oldUseFlow = useFlow;
+            useFlow = everUseFlow;
+            try {
+                recordVarType(varTree, computeType.get());
+            } finally {
+                useFlow = oldUseFlow;
+            }
+        }
+        AnnotatedTypeMirror type = varTypes.get(varTree);
+        return type == null ? null : type.deepCopy();
+    }
+
+    /**
+     * Returns true if the type recorded for {@code varTree}, a variable whose type is computed by
+     * {@link #getVarType}, has the annotations of the type computed from {@code sourceType}: the
+     * type of its initializer, the element type of the expression of an enhanced {@code for} loop,
+     * or the type of the record component that a pattern variable is bound to. The annotations of
+     * the type arguments, enclosing types, and other components of the types are compared, as well
+     * as the primary annotations. Then only the primary annotations of {@code sourceType} need to
+     * be checked against the type of the variable, whose primary annotations are defaulted rather
+     * than recorded. The underlying types are not compared, as a captured type variable is a new
+     * one each time {@code sourceType} is computed.
+     *
+     * @param varTree a variable
+     * @param sourceType the type from which the type of {@code varTree} is computed, as computed
+     *     when the analysis has finished; not modified
+     * @return true if the type of {@code varTree} is computed by {@link #getVarType} and the type
+     *     recorded for it has the annotations of the type computed from {@code sourceType}
+     */
+    public boolean isVarTypeOf(VariableTree varTree, AnnotatedTypeMirror sourceType) {
+        AnnotatedTypeMirror recordedType = varTypes.get(varTree);
+        if (recordedType == null) {
+            return false;
+        }
+        // The comparison only reads the types, so it does not need an independent copy.
+        AnnotatedTypeMirror type = TypeFromMemberVisitor.upperBoundOfCaptures(sourceType, this);
+        return sameAnnotationsComparer.visit(recordedType, type, null);
+    }
+
+    /** Compares the annotations of two types, including those of enclosing types. */
+    private final SameAnnotationsComparer sameAnnotationsComparer = new SameAnnotationsComparer();
+
+    /**
+     * Compares the annotations of two types computed from the same expression, the source of the
+     * type of a variable declared using {@code var} (see {@link #isVarTypeOf}): the type of the
+     * variable and the type computed when the analysis has finished. If their annotations are the
+     * same, the type of the initializer is a subtype of the type of the variable, and the check is
+     * redundant.
+     *
+     * <p>The annotations of enclosing types are compared, as they determine the types of members.
+     * The underlying types are not compared, as a captured type variable is a new one each time the
+     * type of the initializer is computed; their kinds are. Two types of the same expression have
+     * the same structure, but lists of component types of different lengths are not the same, so
+     * that a difference in structure does not skip the check.
+     *
+     * <p>{@link AnnotatedTypeMirror#equals} is not suitable, in either direction:
+     *
+     * <ul>
+     *   <li>It ignores the enclosing types of declared types. For {@code var x = polyInner(s)} in a
+     *       loop, where {@code polyInner} returns {@code Outer<@PolyNull String>.Inner} and {@code
+     *       s} becomes null in a later pass, the Java type of the initializer is the declared
+     *       return type in every pass, and only the annotation of the enclosing type argument
+     *       changes. {@code equals} would skip the check, which is unsound.
+     *   <li>It compares the underlying types. Without caching, the type of the initializer {@code
+     *       r.wildcardField} of type {@code List<? extends @Lost Object>} has a new captured type
+     *       variable each time it is computed. {@code equals} would require the check, which fails
+     *       because {@code @Lost} is not a subtype of itself.
+     * </ul>
+     *
+     * <p>A comparison by subtyping, such as {@link StructuralEqualityComparer}, has the second
+     * problem for any qualifier that is not a subtype of itself.
+     *
+     * <p>This is not a general equality of annotated types.
+     */
+    private static class SameAnnotationsComparer extends EqualityAtmComparer {
+
+        /** Creates a SameAnnotationsComparer. */
+        SameAnnotationsComparer() {}
+
+        @Override
+        protected Boolean scan(
+                List<? extends AnnotatedTypeMirror> types1,
+                List<? extends AnnotatedTypeMirror> types2,
+                Void p) {
+            if (types1.size() != types2.size()) {
+                return false;
+            }
+            return super.scan(types1, types2, p);
+        }
+
+        @Override
+        protected boolean compare(
+                @Nullable AnnotatedTypeMirror type1, @Nullable AnnotatedTypeMirror type2) {
+            if (type1 == type2) {
+                return true;
+            }
+            if (type1 == null || type2 == null) {
+                return false;
+            }
+            return type1.getKind() == type2.getKind() && arePrimaryAnnosEqual(type1, type2);
+        }
+
+        @Override
+        public Boolean visitDeclared_Declared(
+                AnnotatedDeclaredType type1, AnnotatedDeclaredType type2, Void p) {
+            if (visited.contains(type1, type2)) {
+                return visited.getResult(type1, type2);
+            }
+            Boolean result = super.visitDeclared_Declared(type1, type2, p);
+            AnnotatedDeclaredType enclosing1 = type1.getEnclosingType();
+            AnnotatedDeclaredType enclosing2 = type2.getEnclosingType();
+            if (enclosing1 == null || enclosing2 == null) {
+                return reduce(enclosing1 == null && enclosing2 == null, result);
+            }
+            return scanAndReduce(enclosing1, enclosing2, p, result);
         }
     }
 
@@ -2891,6 +3252,7 @@ public abstract class GenericAnnotatedTypeFactory<
         if (debug) {
             log("%s GATF.addComputedTypeAnnotations#3(%s, %s)%n", thisClass, treeString, type);
         }
+        addNullMatchingComponentAnnotations(tree, type);
         treeAnnotator.visit(tree, type);
         if (debug) {
             log(
@@ -2931,6 +3293,110 @@ public abstract class GenericAnnotatedTypeFactory<
                     "%s GATF.addComputedTypeAnnotations#9(%s, %s, %s) done%n",
                     thisClass, treeString, type, this.useFlow);
         }
+    }
+
+    /**
+     * If {@code tree} is the declaration or a use of a pattern variable whose pattern is nested in
+     * a record pattern and matches every value of its record component (see {@link
+     * AnnotatedTypes#getNullMatchingComponentType}), gives {@code type} the qualifiers of the
+     * record component, in every hierarchy in which the declaration of the variable does not write
+     * a qualifier. The variable is bound without a test, as by an assignment, so its type is that
+     * of the component rather than the default for a pattern variable. A dependent type qualifier
+     * is not used, because its expression is only valid in the record, and neither is a qualifier
+     * that is not permitted on a local variable. {@code type} may already contain default
+     * annotations, which this method replaces.
+     *
+     * <p>If the variable is declared with a type variable as its type and the record component is
+     * an unannotated use of that type variable, or is bounded by one, as a captured type variable
+     * can be, then {@code type} is an unannotated use of the type variable, too.
+     *
+     * @param tree an AST node
+     * @param type the type of {@code tree}; is side-effected by this method
+     */
+    private void addNullMatchingComponentAnnotations(Tree tree, AnnotatedTypeMirror type) {
+        Tree bindingVariable = null;
+        if (tree instanceof VariableTree) {
+            if (ElementUtils.isBindingVariable(
+                    TreeUtils.elementFromDeclaration((VariableTree) tree))) {
+                bindingVariable = tree;
+            }
+        } else if (tree instanceof IdentifierTree) {
+            Element elt = TreeUtils.elementFromUse((IdentifierTree) tree);
+            if (elt != null && ElementUtils.isBindingVariable(elt)) {
+                bindingVariable = declarationFromElement(elt);
+            }
+        }
+        if (!(bindingVariable instanceof VariableTree)) {
+            return;
+        }
+        VariableTree bindingVariableTree = (VariableTree) bindingVariable;
+        AnnotatedTypeMirror componentType =
+                AnnotatedTypes.getNullMatchingComponentType(this, bindingVariableTree);
+        if (componentType == null) {
+            return;
+        }
+        // The type of a variable declared using `var` is not written. VariableTree#getType returns
+        // null for such a variable on some javac versions.
+        AnnotatedTypeMirror explicitType =
+                bindingVariableTree.getType() == null
+                                || TreeUtils.isVariableTreeDeclaredUsingVar(bindingVariableTree)
+                        ? null
+                        : fromElement(TreeUtils.elementFromDeclaration(bindingVariableTree));
+        // As for a variable declared using `var`, a captured type variable stands for its upper
+        // bound.
+        AnnotatedTypeMirror valueType =
+                TypeFromMemberVisitor.upperBoundOfCaptures(componentType, this);
+        for (AnnotationMirror top : qualHierarchy.getTopAnnotations()) {
+            if (explicitType != null && explicitType.hasAnnotationInHierarchy(top)) {
+                continue;
+            }
+            AnnotationMirror componentAnno = valueType.getEffectiveAnnotationInHierarchy(top);
+            if (componentAnno == null
+                    || !defaults.permittedAtLocation(
+                            componentAnno, TypeUseLocation.LOCAL_VARIABLE)) {
+                continue;
+            }
+            // The bottom qualifier is more precise than the type variable.
+            if (!AnnotationUtils.areSame(componentAnno, qualHierarchy.getBottomAnnotation(top))
+                    && isBoundedByUnannotatedUse(componentType, type, top)) {
+                type.removeAnnotationInHierarchy(top);
+            } else if (!dependentTypesHelper.isExpressionAnno(componentAnno)) {
+                type.replaceAnnotation(componentAnno);
+            }
+        }
+    }
+
+    /**
+     * Returns true if {@code typeVar} is a type variable and {@code componentType} is a use of it
+     * without a qualifier in the hierarchy of {@code top}, or is a type variable, such as a
+     * captured type variable, with such an upper bound. Then a value of {@code componentType} is a
+     * value of the type variable, whereas the effective annotation of {@code componentType} is that
+     * of the bound of the type variable.
+     *
+     * <p>This is not a subtype test, because the bounds of the type of a pattern variable are not
+     * annotated yet when this method is called.
+     *
+     * @param componentType the type of a record component
+     * @param typeVar the type of a pattern variable
+     * @param top the top qualifier of a hierarchy
+     * @return true if {@code componentType} is, or is bounded by, a use of the type variable {@code
+     *     typeVar} without a qualifier in the hierarchy of {@code top}
+     */
+    private boolean isBoundedByUnannotatedUse(
+            AnnotatedTypeMirror componentType, AnnotatedTypeMirror typeVar, AnnotationMirror top) {
+        if (typeVar.getKind() != TypeKind.TYPEVAR) {
+            return false;
+        }
+        TypeVariable typeVarTM = (TypeVariable) typeVar.getUnderlyingType();
+        AnnotatedTypeMirror bound = componentType;
+        while (bound.getKind() == TypeKind.TYPEVAR && !bound.hasAnnotationInHierarchy(top)) {
+            AnnotatedTypeVariable boundVar = (AnnotatedTypeVariable) bound;
+            if (TypesUtils.areSame(boundVar.getUnderlyingType(), typeVarTM)) {
+                return true;
+            }
+            bound = boundVar.getUpperBound();
+        }
+        return false;
     }
 
     /**
@@ -3132,7 +3598,8 @@ public abstract class GenericAnnotatedTypeFactory<
 
     /**
      * Cache used exclusively during stub parsing to memoize the primary defaults of parameter-less
-     * declared types (like {@code java.lang.Object}).
+     * declared types (like {@code java.lang.Object}). It does not contain the supertypes of a
+     * class, which get their defaults in the scope of the class.
      *
      * <p>Standard factory caches are disabled during parsing to prevent caching partially loaded
      * stub annotations. This targeted cache bridges the performance gap by preventing heavy
@@ -3154,7 +3621,9 @@ public abstract class GenericAnnotatedTypeFactory<
      * Void)}.
      *
      * @param elt an element
-     * @param type the type obtained from {@code elt}
+     * @param type the type obtained from {@code elt}, or, if {@code elt} is a class, a supertype
+     *     that is written in its extends or implements clause; then {@code elt} determines the
+     *     defaults, but is not the element of {@code type}
      */
     @Override
     public void addComputedTypeAnnotations(Element elt, AnnotatedTypeMirror type) {
@@ -3162,7 +3631,12 @@ public abstract class GenericAnnotatedTypeFactory<
 
         if (isParsingAnnotationFile() && elt != null && type.getKind() == TypeKind.DECLARED) {
             AnnotatedDeclaredType adt = (AnnotatedDeclaredType) type;
-            if (adt.getTypeArguments().isEmpty()) {
+            // For the supertypes of a class, elt is that class, whose own type can have other
+            // defaults.
+            boolean isSupertype =
+                    ElementUtils.isTypeElement(elt)
+                            && !elt.equals(adt.getUnderlyingType().asElement());
+            if (!isSupertype && adt.getTypeArguments().isEmpty()) {
                 AnnotationMirrorSet cached = parsePhasePrimaryDefaultsCache.get(elt);
                 if (cached != null) {
                     type.addMissingAnnotations(cached);
@@ -3183,13 +3657,196 @@ public abstract class GenericAnnotatedTypeFactory<
         }
     }
 
+    /**
+     * While the CFG of a lambda is analyzed, the parameters of that lambda and of the lambdas that
+     * enclose it; otherwise empty.
+     */
+    private Set<Element> analyzedLambdaParameters = Collections.emptySet();
+
+    /**
+     * Returns the parameters of {@code lambda} and of the lambdas that enclose it in its method or
+     * initializer, if they are implicitly typed. The others are not flow-dependent.
+     *
+     * @param lambda a lambda expression
+     * @return the parameters of {@code lambda} and of the lambdas that enclose it that are
+     *     implicitly typed
+     */
+    private Set<Element> parametersOfEnclosingLambdas(LambdaExpressionTree lambda) {
+        Set<Element> result = Collections.emptySet();
+        for (TreePath p = getPath(lambda); p != null; p = p.getParentPath()) {
+            Tree leaf = p.getLeaf();
+            if (leaf instanceof LambdaExpressionTree) {
+                LambdaExpressionTree enclosing = (LambdaExpressionTree) leaf;
+                if (!enclosing.getParameters().isEmpty()
+                        && TreeUtils.isImplicitlyTypedLambda(enclosing)) {
+                    if (result.isEmpty()) {
+                        result = Collections.newSetFromMap(new IdentityHashMap<>());
+                    }
+                    for (VariableTree param : enclosing.getParameters()) {
+                        result.add(TreeUtils.elementFromDeclaration(param));
+                    }
+                }
+            } else if (leaf instanceof MethodTree || TreeUtils.isClassTree(leaf)) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The declaration type of such a parameter is inferred from the invocation that encloses its
+     * lambda, with the stores of the enclosing method and the results of the other lambdas in it.
+     * It can change while the enclosing method is analyzed, but not:
+     *
+     * <ul>
+     *   <li>When no dataflow analysis is running: the analyses of the classes that have been
+     *       analyzed are complete, and the analysis of a class clears the cached types when it
+     *       starts.
+     *   <li>While the lambda, or a lambda nested in it, is analyzed: the analysis of the enclosing
+     *       method is complete, the results of the other lambdas do not change, and the types of
+     *       the parameters of an implicitly typed lambda are determined before its body is
+     *       considered (JLS 18.5.2.2). The cached types are cleared when the analysis of the lambda
+     *       ends; the enclosing method can be analyzed again with other results of its lambdas.
+     * </ul>
+     *
+     * In both cases, the type must be computed with the same value of {@link #useFlow}.
+     */
+    @Override
+    protected boolean canCacheFlowDependentParameterType(Element param) {
+        return useFlow == everUseFlow
+                && (flowAnalysisDepth == 0 || analyzedLambdaParameters.contains(param));
+    }
+
+    /**
+     * A method invocation whose type {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, with the receiver type it computed.
+     */
+    private static final class ActiveInvocation {
+        /** The method invocation. */
+        final MethodInvocationTree tree;
+
+        /** The value of {@link #useFlow} when the computation started. */
+        final boolean useFlow;
+
+        /** True if {@link #receiver} has been computed. */
+        boolean hasReceiver;
+
+        /**
+         * The receiver type of {@link #tree}, which is not modified; valid if {@link #hasReceiver}.
+         */
+        @Nullable AnnotatedTypeMirror receiver;
+
+        /**
+         * Creates an ActiveInvocation.
+         *
+         * @param tree the method invocation
+         * @param useFlow the value of {@link #useFlow}
+         */
+        ActiveInvocation(MethodInvocationTree tree, boolean useFlow) {
+            this.tree = tree;
+            this.useFlow = useFlow;
+        }
+
+        /**
+         * Returns true if this is the computation for {@code tree}.
+         *
+         * @param tree a method invocation
+         * @return true if {@code tree} is {@link #tree}
+         */
+        @SuppressWarnings("interning:not.interned") // Looking for the exact tree.
+        boolean isFor(MethodInvocationTree tree) {
+            return this.tree == tree;
+        }
+    }
+
+    /**
+     * The method invocations whose types {@link #methodFromUse(MethodInvocationTree, boolean)} is
+     * computing, innermost first. Empty when no such computation is running.
+     */
+    private final ArrayDeque<ActiveInvocation> activeInvocations = new ArrayDeque<>();
+
     @Override
     protected ParameterizedExecutableType methodFromUse(
             MethodInvocationTree tree, boolean inferTypeArg) {
-        ParameterizedExecutableType mType = super.methodFromUse(tree, inferTypeArg);
+        ParameterizedExecutableType mType;
+        if (canNeedTypeOfItself(tree)) {
+            activeInvocations.push(new ActiveInvocation(tree, useFlow));
+            try {
+                mType = super.methodFromUse(tree, inferTypeArg);
+            } finally {
+                activeInvocations.pop();
+            }
+        } else {
+            mType = super.methodFromUse(tree, inferTypeArg);
+        }
         AnnotatedExecutableType method = mType.executableType;
         dependentTypesHelper.atMethodInvocation(method, tree);
         return mType;
+    }
+
+    /**
+     * Returns true if computing the type of {@code tree} can need the type of {@code tree} again,
+     * so that {@link #getMethodReceiverType} may be asked for its receiver again during the
+     * computation. That computation needs the types of the arguments only to infer type arguments
+     * or to resolve polymorphic qualifiers, and the type of an argument needs the method type of
+     * {@code tree} only for an argument whose type depends on its target, such as a lambda. So this
+     * returns false for an invocation without arguments and for a method that is neither generic
+     * nor declares a polymorphic qualifier; their receivers are computed as usual.
+     *
+     * @param tree a method invocation
+     * @return true if computing the type of {@code tree} can need the type of {@code tree} again
+     */
+    private boolean canNeedTypeOfItself(MethodInvocationTree tree) {
+        if (tree.getArguments().isEmpty()) {
+            return false;
+        }
+        ExecutableElement method = TreeUtils.elementFromUse(tree);
+        return !method.getTypeParameters().isEmpty() || methodDeclaresPolymorphicQualifier(method);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Inferring the type arguments of an invocation can need the type of the invocation again:
+     * the parameter types of an implicitly typed lambda argument come from the invocation's method
+     * type, with the partial result of the running inference. Computing its receiver again would
+     * type the receiver expression again, and in a chain {@code s.map(e -> e).map(e -> e)...} each
+     * receiver is such an invocation, so the time would double with each link.
+     *
+     * <p>Within the computation of the type of an invocation, its receiver type does not change.
+     * The receiver is not an argument, so it is not part of the inference problem of the invocation
+     * or of an enclosing one. What its type depends on does not change during the computation: the
+     * dataflow store, and the partial result of any enclosing inference, such as the type of a
+     * lambda parameter that is the receiver, because that inference waits for the computation. So
+     * this returns a copy of the receiver type that the enclosing computation for the same
+     * invocation computed, if {@link #useFlow} is the same. The copy has the same captured type
+     * variables, as the receiver expression is evaluated once. Nothing is kept after the
+     * computation of the type of the invocation ends.
+     */
+    @Override
+    public @Nullable AnnotatedTypeMirror getMethodReceiverType(MethodInvocationTree tree) {
+        // For an invocation for which canNeedTypeOfItself is false, no ActiveInvocation is
+        // pushed, so the innermost one, if any, is for another tree.
+        ActiveInvocation current = activeInvocations.peek();
+        if (current == null || !current.isFor(tree) || current.hasReceiver) {
+            return super.getMethodReceiverType(tree);
+        }
+        Iterator<ActiveInvocation> outer = activeInvocations.iterator();
+        outer.next(); // Skip current.
+        while (outer.hasNext()) {
+            ActiveInvocation active = outer.next();
+            if (active.isFor(tree) && active.hasReceiver && active.useFlow == useFlow) {
+                current.receiver = active.receiver;
+                current.hasReceiver = true;
+                return active.receiver == null ? null : active.receiver.deepCopy();
+            }
+        }
+        AnnotatedTypeMirror receiver = super.getMethodReceiverType(tree);
+        current.receiver = receiver == null ? null : receiver.deepCopy();
+        current.hasReceiver = true;
+        return receiver;
     }
 
     @Override
@@ -3469,9 +4126,11 @@ public abstract class GenericAnnotatedTypeFactory<
                     defaultQualifierForUseTypeAnnotator.visit(typeArg);
                     defaultForTypeAnnotator.visit(typeArg);
                 }
-            } else if (type.getKind().isPrimitive()) {
-                // Don't apply the default for local variables with primitive types. (The primary
-                // location is the only location, so this is a special case of the above.)
+            } else if (type.getKind().isPrimitive() || type.getKind() == TypeKind.UNION) {
+                // Don't apply the default for local variables with primitive types or, for an
+                // exception parameter, union types. (The primary location, which includes the
+                // alternatives of a union type, is the only location, so this is a special case of
+                // the above.)
             } else {
                 defaultQualifierForUseTypeAnnotator.visit(type);
                 defaultForTypeAnnotator.visit(type);
@@ -4052,9 +4711,6 @@ public abstract class GenericAnnotatedTypeFactory<
      * @return true if a shared CFG was found to actually add to (duplicate keys also return true)
      */
     public boolean addSharedCFGForTree(Tree tree, ControlFlowGraph cfg) {
-        if (!shouldCache) {
-            return false;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;
@@ -4093,9 +4749,6 @@ public abstract class GenericAnnotatedTypeFactory<
      *     not available
      */
     public @Nullable ControlFlowGraph getSharedCFGForTree(Tree tree) {
-        if (!shouldCache) {
-            return null;
-        }
         BaseTypeChecker parentChecker = this.checker.getUltimateParentChecker();
         @SuppressWarnings("interning") // Checking reference equality.
         boolean parentIsThisChecker = parentChecker == this.checker;

@@ -12,6 +12,7 @@ import org.checkerframework.framework.util.typeinference8.types.CaptureVariable;
 import org.checkerframework.framework.util.typeinference8.types.Dependencies;
 import org.checkerframework.framework.util.typeinference8.types.InferenceFactory;
 import org.checkerframework.framework.util.typeinference8.types.ProperType;
+import org.checkerframework.framework.util.typeinference8.types.QualifierVar;
 import org.checkerframework.framework.util.typeinference8.types.UseOfVariable;
 import org.checkerframework.framework.util.typeinference8.types.Variable;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds;
@@ -420,7 +421,7 @@ public class Resolution {
         if (useRuntimeEx) {
             ti = context.inferenceTypeFactory.getRuntimeException();
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, ti);
+        ai.getBounds().addBound(null, BoundKind.EQUAL, withEqualQualifiers(ai, ti));
     }
 
     /**
@@ -440,7 +441,30 @@ public class Resolution {
             Set<AnnotationMirror> lubAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
             lubProperType = boundQualifiers(qh, lubProperType, lubAnnos, BoundKind.LOWER);
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, lubProperType);
+        ai.getBounds().addBound(null, BoundKind.EQUAL, withEqualQualifiers(ai, lubProperType));
+    }
+
+    /**
+     * Returns {@code type} with the qualifiers that {@code ai} must have, such as {@code @Nullable}
+     * for a bound {@code ai = @Nullable beta}. The other bounds of {@code ai} do not determine
+     * them: in {@code type}, the qualifiers that come from a bound on such a {@code beta} are
+     * ignored.
+     *
+     * @param ai a variable to resolve
+     * @param type the type to instantiate {@code ai} to
+     * @return {@code type} with the qualifier bounds of {@code ai} for equality
+     */
+    private ProperType withEqualQualifiers(Variable ai, ProperType type) {
+        Set<AbstractQualifier> equalBounds =
+                new LinkedHashSet<>(ai.getBounds().qualifierBounds.get(BoundKind.EQUAL));
+        // The instantiation of a polymorphic qualifier is not known yet.
+        equalBounds.removeIf(q -> q instanceof QualifierVar);
+        if (equalBounds.isEmpty()) {
+            return type;
+        }
+        AnnotatedTypeMirror copy = type.getAnnotatedType().deepCopy();
+        copy.replaceAnnotations(AbstractQualifier.lub(equalBounds, context));
+        return (ProperType) type.create(copy, type.getJavaType(), type.ignoreAnnotations);
     }
 
     /**
@@ -655,16 +679,26 @@ public class Resolution {
             ProperType lowerBound = context.inferenceTypeFactory.lub(lowerBounds);
 
             QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
-            Set<? extends AnnotationMirror> lowerBoundAnnos;
-            Set<AbstractQualifier> qualifierLowerBounds =
-                    ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
-            if (!qualifierLowerBounds.isEmpty()) {
-                lowerBoundAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
-                if (lowerBound != null) {
-                    lowerBound = boundQualifiers(qh, lowerBound, lowerBoundAnnos, BoundKind.LOWER);
+            // The fresh type variable of a capture variable without a proper lower bound, as for
+            // a `? extends` wildcard, has the lower bound of the captured type variable, whatever
+            // the lower bounds of the type parameters that it is inferred for; the type argument
+            // check compares it with those.
+            Set<? extends AnnotationMirror> lowerBoundAnnos =
+                    lowerBound == null && ai.isCaptureVariable()
+                            ? ((CaptureVariable) ai).getCapturedLowerBoundAnnotations()
+                            : null;
+            if (lowerBoundAnnos == null) {
+                Set<AbstractQualifier> qualifierLowerBounds =
+                        ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
+                if (!qualifierLowerBounds.isEmpty()) {
+                    lowerBoundAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
+                    if (lowerBound != null) {
+                        lowerBound =
+                                boundQualifiers(qh, lowerBound, lowerBoundAnnos, BoundKind.LOWER);
+                    }
+                } else {
+                    lowerBoundAnnos = Collections.emptySet();
                 }
-            } else {
-                lowerBoundAnnos = Collections.emptySet();
             }
 
             AbstractType upperBound =

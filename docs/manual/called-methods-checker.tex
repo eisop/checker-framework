@@ -72,12 +72,16 @@ However, note that the checker's error messages refer to Lombok's output, which 
 that appears in a \<delombok> directory.
 To fix issues, you should edit your original source code, \textbf{not} the files in the checker's error messages.
 
-If you use Lombok with a build system other than Gradle, you must configure it to do two tasks.
-If either of these is not done, the checker will not issue any errors on Lombok code.
+If you use Lombok with a build system other than Gradle, configure it to do two tasks:
 \begin{itemize}
 \item set Lombok configuration option \<lombok.addLombokGeneratedAnnotation = true>
 \item delombok the code before passing it to the checker
 \end{itemize}
+
+On JDK 9 and later, the checker also checks Lombok code when it runs after Lombok in the
+same \<javac> invocation, without delombok; for example, it reports a call to \<build()>
+of a Lombok \<@Builder> before the required setters.  Delombok is the more reliable
+approach; see Section~\ref{lombok-typechecking}.
 
 
 \sectionAndLabel{Specifying your code}{called-methods-spec}

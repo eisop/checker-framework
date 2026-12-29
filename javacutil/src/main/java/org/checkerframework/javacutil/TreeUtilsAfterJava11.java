@@ -6,11 +6,13 @@ import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.tools.javac.tree.JCTree.JCVariableDecl;
+import com.sun.tools.javac.util.Position;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signature.qual.ClassGetName;
 import org.checkerframework.dataflow.qual.Pure;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -554,6 +556,43 @@ public class TreeUtilsAfterJava11 {
             }
             Boolean result = (Boolean) invoke(DECLARED_USING_VAR, variableTree);
             return result != null ? result : false;
+        }
+
+        /**
+         * The {@code JCVariableDecl.startPos} field for Java 25; null otherwise. Earlier versions
+         * do not need it, and later versions do not have it.
+         */
+        private static final @Nullable Field START_POS;
+
+        static {
+            Field startPos = null;
+            if (sourceVersionNumber == 25) {
+                try {
+                    startPos = JCVariableDecl.class.getField("startPos");
+                } catch (NoSuchFieldException e) {
+                    throw new BugInCF("Cannot access JCVariableDecl.startPos", e);
+                }
+            }
+            START_POS = startPos;
+        }
+
+        /**
+         * For Java 25, returns the start position that javac records for {@code variableTree}.
+         * Otherwise, returns {@link Position#NOPOS}.
+         *
+         * @param variableTree a variable tree
+         * @return the start position of {@code variableTree} for Java 25, or {@link Position#NOPOS}
+         */
+        @Pure
+        public static int startPos(JCVariableDecl variableTree) {
+            if (START_POS == null) {
+                return Position.NOPOS;
+            }
+            try {
+                return START_POS.getInt(variableTree);
+            } catch (IllegalAccessException e) {
+                throw new BugInCF("Cannot read JCVariableDecl.startPos", e);
+            }
         }
     }
 

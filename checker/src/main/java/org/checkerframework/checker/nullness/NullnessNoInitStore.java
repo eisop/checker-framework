@@ -8,8 +8,11 @@ import org.checkerframework.checker.nullness.qual.PolyNull;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.visualize.CFGVisualizer;
+import org.checkerframework.dataflow.expression.ArrayAccess;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.JavaExpression;
+import org.checkerframework.dataflow.expression.JavaExpressionScanner;
+import org.checkerframework.dataflow.expression.MethodCall;
 import org.checkerframework.dataflow.util.PurityUtils;
 import org.checkerframework.framework.flow.CFAbstractAnalysis;
 import org.checkerframework.framework.flow.CFAbstractStore;
@@ -25,6 +28,8 @@ import java.util.Objects;
 import java.util.Set;
 
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * In addition to the base class behavior, tracks whether the current invocation is known to
@@ -125,14 +130,92 @@ public class NullnessNoInitStore extends CFAbstractStore<CFValue, NullnessNoInit
         if (nonEmptyQueueReceivers != null && !nonEmptyQueueReceivers.isEmpty()) {
             JavaExpression expr = JavaExpression.fromNode(n);
             if (expr != null) {
-                if (nonEmptyQueueReceivers.removeIf(
-                        receiver -> receiver.containsSyntacticEqualJavaExpression(expr))) {
+                if (nonEmptyQueueReceivers.removeIf(receiver -> mayDependOn(receiver, expr))) {
                     hashCodeCache = 0;
                     if (nonEmptyQueueReceivers.isEmpty()) {
                         nonEmptyQueueReceivers = null;
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Returns true if an assignment to {@code assigned} may change the value of {@code expression}.
+     *
+     * @param expression an expression
+     * @param assigned the expression on the left-hand side of an assignment
+     * @return true if an assignment to {@code assigned} may change the value of {@code expression}
+     */
+    private static boolean mayDependOn(JavaExpression expression, JavaExpression assigned) {
+        if (assigned instanceof FieldAccess || assigned instanceof ArrayAccess) {
+            HeapDependencyScanner scanner = new HeapDependencyScanner();
+            scanner.scan(expression, assigned);
+            return scanner.found;
+        }
+        return expression.containsSyntacticEqualJavaExpression(assigned);
+    }
+
+    /**
+     * Determines whether an assignment to a field or an array element may change the value of an
+     * expression, also if the expression accesses the field or the array in another way than the
+     * assignment does. It may change
+     *
+     * <ul>
+     *   <li>each access to the same field, such as {@code C.f} and {@code Sub.f} for a static field
+     *       or {@code a.f} and {@code b.f} for an instance field,
+     *   <li>each array element that may be the same one; see {@link #canBeSameElement}, and
+     *   <li>the result of each method call.
+     * </ul>
+     *
+     * The parameter of the visit methods is the assigned field access or array access.
+     */
+    private static final class HeapDependencyScanner extends JavaExpressionScanner<JavaExpression> {
+
+        /** True if a part of the expression that the assignment may change has been found. */
+        private boolean found = false;
+
+        @Override
+        protected Void visitFieldAccess(FieldAccess fieldAccess, JavaExpression assigned) {
+            if (assigned instanceof FieldAccess
+                    && fieldAccess.getField().equals(((FieldAccess) assigned).getField())) {
+                found = true;
+                return null;
+            }
+            return super.visitFieldAccess(fieldAccess, assigned);
+        }
+
+        @Override
+        protected Void visitArrayAccess(ArrayAccess arrayAccess, JavaExpression assigned) {
+            if (assigned instanceof ArrayAccess
+                    && canBeSameElement(arrayAccess.getType(), assigned.getType())) {
+                found = true;
+                return null;
+            }
+            return super.visitArrayAccess(arrayAccess, assigned);
+        }
+
+        @Override
+        protected Void visitMethodCall(MethodCall methodCall, JavaExpression assigned) {
+            found = true;
+            return null;
+        }
+
+        /**
+         * Returns true if elements of two arrays may be the same element, given their types. This
+         * conservatively treats all arrays of references as potentially aliased. A subtype check,
+         * as in {@link CFAbstractStore#canAlias}, is not sufficient: {@code Queue[]} and {@code
+         * List[]} can both denote an array of type {@code LinkedList[]}, although neither type is a
+         * subtype of the other.
+         *
+         * @param type1 the type of an array element
+         * @param type2 the type of an array element
+         * @return true if the two elements may be the same element
+         */
+        private static boolean canBeSameElement(TypeMirror type1, TypeMirror type2) {
+            TypeKind kind1 = type1.getKind();
+            TypeKind kind2 = type2.getKind();
+            return kind1 == kind2 || !(kind1.isPrimitive() || kind2.isPrimitive());
         }
     }
 

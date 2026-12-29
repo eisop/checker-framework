@@ -2074,12 +2074,14 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             return node;
         }
 
-        // Access through an implicit `this`
+        // Access through an implicit `this`: that of the innermost enclosing class of which `ele`
+        // is a member. The receiver of `this()` or `super()` is the object under construction.
         TreePath enclClassPath = TreePathUtil.pathTillClass(getCurrentPath());
         ClassTree enclClassTree = (ClassTree) enclClassPath.getLeaf();
         TypeElement enclClassElem = TreeUtils.elementFromDeclaration(enclClassTree);
         TypeMirror enclClassType = enclClassElem.asType();
-        while (!TypesUtils.isErasedSubtype(enclClassType, declClassType, types)) {
+        while (ele.getKind() != ElementKind.CONSTRUCTOR
+                && !ElementUtils.isMemberOf(ele, enclClassElem)) {
             enclClassPath = TreePathUtil.pathTillClass(enclClassPath.getParentPath());
             if (enclClassPath == null) {
                 enclClassType = declClassType;
@@ -2673,6 +2675,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          */
         private @Nullable VariableTree switchExprVarTree;
 
+        /** The nodes of the result expressions of the switch expression. */
+        private final List<Node> resultNodes = new ArrayList<>();
+
         /**
          * Construct a SwitchBuilder.
          *
@@ -2778,12 +2783,29 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 extendWithNode(switchExprVarUseNode);
                 SwitchExpressionNode switchExpressionNode =
                         new SwitchExpressionNode(
-                                TreeUtils.typeOf(switchTree), switchTree, switchExprVarUseNode);
+                                TreeUtils.typeOf(switchTree),
+                                switchTree,
+                                switchExprVarUseNode,
+                                resultNodes);
                 extendWithNode(switchExpressionNode);
                 return switchExpressionNode;
             } else {
                 return null;
             }
+        }
+
+        /**
+         * Returns the type of a synthetic variable that holds the value of {@code tree}: the type
+         * of {@code tree}, or {@code Object} if that is the null type, because a variable cannot be
+         * declared with the null type. The selector {@code null} has that type, and so does a
+         * standalone switch expression whose results are all {@code null}.
+         *
+         * @param tree the selector of the switch, or the switch expression
+         * @return the type of a synthetic variable for the value of {@code tree}
+         */
+        private TypeMirror syntheticVariableType(Tree tree) {
+            TypeMirror type = TreeUtils.typeOf(tree);
+            return type.getKind() == TypeKind.NULL ? TypesUtils.getObjectTypeMirror(env) : type;
         }
 
         /**
@@ -2794,10 +2816,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
          */
         private void buildSelector() {
             // Create a synthetic variable to which the switch selector expression will be assigned
-            TypeMirror selectorExprType = TreeUtils.typeOf(selectorExprTree);
             VariableTree selectorVarTree =
                     treeBuilder.buildVariableDecl(
-                            selectorExprType,
+                            syntheticVariableType(selectorExprTree),
                             uniqueName("switch"),
                             TreePathUtil.findNearestEnclosingElement(getCurrentPath()),
                             null);
@@ -2840,10 +2861,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 // A switch statement does not have a value, so do nothing.
                 return;
             }
-            TypeMirror switchExprType = TreeUtils.typeOf(switchTree);
             switchExprVarTree =
                     treeBuilder.buildVariableDecl(
-                            switchExprType,
+                            syntheticVariableType(switchTree),
                             uniqueName("switchExpr"),
                             TreePathUtil.findNearestEnclosingElement(getCurrentPath()),
                             null);
@@ -2993,6 +3013,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // (JLS 15.28.1), for example unboxed in `int x = switch (k) { default -> boxed; }`.
             Node resultExprNode =
                     assignConvert(scan(resultExpression, null), TreeUtils.typeOf(switchTree));
+            resultNodes.add(resultExprNode);
 
             AssignmentTree assign =
                     treeBuilder.buildAssignment(switchExprVarUseTree, resultExpression);

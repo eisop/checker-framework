@@ -93,7 +93,7 @@ public class EisopIssue2955 {
     // expression at the method reference denotes.
     void unbound() {
         BiFunction<EisopIssue2955, List<@KeyFor("map") String>, List<String>> f1 =
-                // :: error: (methodref.param.invalid)
+                // :: error: (methodref.param.invalid) :: error: (methodref.return.invalid)
                 EisopIssue2955::id;
         BiFunction<EisopIssue2955, List<String>, List<String>> f2 = EisopIssue2955::gid;
         BiFunction<EisopIssue2955, List<@KeyFor("map") String>, List<@KeyFor("this.map") String>>

@@ -51,11 +51,15 @@ import java.util.Collections;
 import java.util.List;
 
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 // The Lock Checker also supports "<self>" as a JavaExpression, but that is implemented in the Lock
@@ -364,7 +368,7 @@ public abstract class JavaExpression {
         } else if (receiverNode instanceof ThisNode) {
             result = new ThisReference(receiverNode.getType());
         } else if (receiverNode instanceof SuperNode) {
-            result = new SuperReference(receiverNode.getType());
+            result = superReference(((SuperNode) receiverNode).getTree());
         } else if (receiverNode instanceof LocalVariableNode) {
             LocalVariableNode lv = (LocalVariableNode) receiverNode;
             result = new LocalVariable(lv);
@@ -373,22 +377,22 @@ public abstract class JavaExpression {
             result = fromArrayAccess(a);
         } else if (receiverNode instanceof StringConversionNode) {
             // ignore string conversion
-            return fromNodeWithoutBoxing(((StringConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((StringConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof WideningConversionNode) {
             // ignore widening
-            return fromNodeWithoutBoxing(((WideningConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((WideningConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof NarrowingConversionNode) {
             // ignore narrowing
-            return fromNodeWithoutBoxing(((NarrowingConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((NarrowingConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof UnaryOperationNode) {
             UnaryOperationNode uopn = (UnaryOperationNode) receiverNode;
-            return new UnaryOperation(uopn, fromNodeWithoutBoxing(uopn.getOperand()));
+            return new UnaryOperation(uopn, fromNodeWithoutUnboxing(uopn.getOperand()));
         } else if (receiverNode instanceof BinaryOperationNode) {
             BinaryOperationNode bopn = (BinaryOperationNode) receiverNode;
             return new BinaryOperation(
                     bopn,
-                    fromNodeWithoutBoxing(bopn.getLeftOperand()),
-                    fromNodeWithoutBoxing(bopn.getRightOperand()));
+                    fromNodeWithoutUnboxing(bopn.getLeftOperand()),
+                    fromNodeWithoutUnboxing(bopn.getRightOperand()));
         } else if (receiverNode instanceof ClassNameNode) {
             ClassNameNode cn = (ClassNameNode) receiverNode;
             result = new ClassName(cn.getType());
@@ -401,7 +405,7 @@ public abstract class JavaExpression {
                     CollectionsPlume.mapList(JavaExpression::fromNode, an.getDimensions());
             List<JavaExpression> initializers =
                     CollectionsPlume.mapList(
-                            JavaExpression::fromNodeWithoutBoxing, an.getInitializers());
+                            JavaExpression::fromNodeWithoutUnboxing, an.getInitializers());
             result = new ArrayCreation(an.getType(), dimensions, initializers);
         } else if (receiverNode instanceof MethodInvocationNode) {
             MethodInvocationNode mn = (MethodInvocationNode) receiverNode;
@@ -415,7 +419,7 @@ public abstract class JavaExpression {
             // Note that the method might not be pure.
             List<JavaExpression> parameters =
                     CollectionsPlume.mapList(
-                            JavaExpression::fromNodeWithoutBoxing, mn.getArguments());
+                            JavaExpression::fromNodeWithoutUnboxing, mn.getArguments());
             JavaExpression methodReceiver;
             if (ElementUtils.isStatic(invokedMethod)) {
                 methodReceiver = new ClassName(mn.getTarget().getReceiver().getType());
@@ -439,20 +443,42 @@ public abstract class JavaExpression {
      * parenthesized expression has the JavaExpression of the expression inside the parentheses, as
      * the CFG has no node for parentheses.
      *
+     * <p>The receiver of an unqualified access to an instance member is the {@code this} of the
+     * class that declares the member. That is the {@code this} that the CFG uses only if the access
+     * is in that class; use {@link #fromTree(ExpressionTree, TypeMirror)} for a JavaExpression that
+     * is compared with those in a store.
+     *
      * @param tree a javac tree
      * @return a JavaExpression for the given javac tree
      */
     public static JavaExpression fromTree(ExpressionTree tree) {
+        return fromTree(tree, null);
+    }
+
+    /**
+     * Converts a javac {@link ExpressionTree} to a CF JavaExpression, as {@link
+     * #fromTree(ExpressionTree)} does, except for the receiver of an unqualified access to an
+     * instance member. That receiver is the {@code this} of the innermost class, among {@code
+     * enclosingType} and the classes that enclose it, that has the member: the class that declares
+     * it, or a subclass of it that inherits it. The CFG uses the same {@code this} for an {@link
+     * org.checkerframework.dataflow.cfg.node.ImplicitThisNode}.
+     *
+     * @param tree a javac tree
+     * @param enclosingType the type of the innermost class that encloses {@code tree}; if null, the
+     *     result is that of {@link #fromTree(ExpressionTree)}
+     * @return a JavaExpression for the given javac tree
+     */
+    public static JavaExpression fromTree(ExpressionTree tree, @Nullable TypeMirror enclosingType) {
         JavaExpression result;
         switch (tree.getKind()) {
             case PARENTHESIZED:
                 // The CFG has no node for parentheses.
-                return fromTree(TreeUtils.withoutParens(tree));
+                return fromTree(TreeUtils.withoutParens(tree), enclosingType);
 
             case ARRAY_ACCESS:
                 ArrayAccessTree a = (ArrayAccessTree) tree;
-                JavaExpression arrayAccessExpression = fromTree(a.getExpression());
-                JavaExpression index = fromTree(a.getIndex());
+                JavaExpression arrayAccessExpression = fromTree(a.getExpression(), enclosingType);
+                JavaExpression index = fromTree(a.getIndex(), enclosingType);
                 result = new ArrayAccess(TreeUtils.typeOf(a), arrayAccessExpression, index);
                 break;
 
@@ -476,7 +502,7 @@ public abstract class JavaExpression {
                 } else {
                     dimensions = new ArrayList<>(newArrayTree.getDimensions().size());
                     for (ExpressionTree dimension : newArrayTree.getDimensions()) {
-                        dimensions.add(fromTree(dimension));
+                        dimensions.add(fromTree(dimension, enclosingType));
                     }
                 }
                 List<JavaExpression> initializers;
@@ -485,7 +511,7 @@ public abstract class JavaExpression {
                 } else {
                     initializers = new ArrayList<>(newArrayTree.getInitializers().size());
                     for (ExpressionTree initializer : newArrayTree.getInitializers()) {
-                        initializers.add(fromTree(initializer));
+                        initializers.add(fromTree(initializer, enclosingType));
                     }
                 }
 
@@ -499,7 +525,8 @@ public abstract class JavaExpression {
 
                 // Note that the method might not be pure.
                 List<JavaExpression> parameters =
-                        argumentTreesToJavaExpressions(mn, invokedMethod, mn.getArguments());
+                        argumentTreesToJavaExpressions(
+                                mn, invokedMethod, mn.getArguments(), enclosingType);
                 JavaExpression methodReceiver;
                 if (ElementUtils.isStatic(invokedMethod)) {
                     @SuppressWarnings(
@@ -510,14 +537,14 @@ public abstract class JavaExpression {
                             ElementUtils.enclosingTypeElement(invokedMethod);
                     methodReceiver = new ClassName(methodType.asType());
                 } else {
-                    methodReceiver = getReceiver(mn);
+                    methodReceiver = getReceiver(mn, enclosingType);
                 }
                 TypeMirror resultType = TreeUtils.typeOf(mn);
                 result = new MethodCall(resultType, invokedMethod, methodReceiver, parameters);
                 break;
 
             case MEMBER_SELECT:
-                result = fromMemberSelect((MemberSelectTree) tree);
+                result = fromMemberSelect((MemberSelectTree) tree, enclosingType);
                 break;
 
             case IDENTIFIER:
@@ -528,7 +555,7 @@ public abstract class JavaExpression {
                     result = new ThisReference(typeOfId);
                     break;
                 } else if (InternalUtils.isSuperName(identifierName)) {
-                    result = new SuperReference(typeOfId);
+                    result = superReference(identifierTree);
                     break;
                 }
                 assert TreeUtils.isUseOfElement(identifierTree)
@@ -539,12 +566,14 @@ public abstract class JavaExpression {
                 } else if (ElementUtils.isTypeElement(ele)) {
                     result = new ClassName(ele.asType());
                 } else {
-                    result = fromVariableElement(typeOfId, (VariableElement) ele, identifierTree);
+                    result =
+                            fromVariableElement(
+                                    typeOfId, (VariableElement) ele, identifierTree, enclosingType);
                 }
                 break;
 
             case UNARY_PLUS:
-                return fromTree(((UnaryTree) tree).getExpression());
+                return fromTree(((UnaryTree) tree).getExpression(), enclosingType);
             case BITWISE_COMPLEMENT:
             case LOGICAL_COMPLEMENT:
             case POSTFIX_DECREMENT:
@@ -552,7 +581,8 @@ public abstract class JavaExpression {
             case PREFIX_DECREMENT:
             case PREFIX_INCREMENT:
             case UNARY_MINUS:
-                JavaExpression operand = fromTree(((UnaryTree) tree).getExpression());
+                JavaExpression operand =
+                        fromTree(((UnaryTree) tree).getExpression(), enclosingType);
                 return new UnaryOperation(TreeUtils.typeOf(tree), tree.getKind(), operand);
 
             case CONDITIONAL_AND:
@@ -574,8 +604,8 @@ public abstract class JavaExpression {
             case UNSIGNED_RIGHT_SHIFT:
             case XOR:
                 BinaryTree binaryTree = (BinaryTree) tree;
-                JavaExpression left = fromTree(binaryTree.getLeftOperand());
-                JavaExpression right = fromTree(binaryTree.getRightOperand());
+                JavaExpression left = fromTree(binaryTree.getLeftOperand(), enclosingType);
+                JavaExpression right = fromTree(binaryTree.getRightOperand(), enclosingType);
                 return new BinaryOperation(TreeUtils.typeOf(tree), tree.getKind(), left, right);
 
             default:
@@ -595,8 +625,9 @@ public abstract class JavaExpression {
      * @return a JavaExpression for {@code tree}
      */
     public static JavaExpression fromVariableTree(VariableTree tree) {
+        // The class that declares the variable is the innermost class that encloses the tree.
         return fromVariableElement(
-                TreeUtils.typeOf(tree), TreeUtils.elementFromDeclaration(tree), tree);
+                TreeUtils.typeOf(tree), TreeUtils.elementFromDeclaration(tree), tree, null);
     }
 
     /**
@@ -605,10 +636,15 @@ public abstract class JavaExpression {
      * @param typeOfEle the type of {@code ele}
      * @param ele element whose JavaExpression is returned
      * @param tree the tree for the variable
+     * @param enclosingType the type of the innermost class that encloses {@code tree}, or null; see
+     *     {@link #getImplicitReceiver(Element, TypeMirror)}
      * @return the Java expression corresponding to the given variable element {@code ele}
      */
     private static JavaExpression fromVariableElement(
-            TypeMirror typeOfEle, @Nullable VariableElement ele, Tree tree) {
+            TypeMirror typeOfEle,
+            @Nullable VariableElement ele,
+            Tree tree,
+            @Nullable TypeMirror enclosingType) {
         if (ele == null) {
             return new Unknown(tree);
         }
@@ -621,15 +657,7 @@ public abstract class JavaExpression {
             case FIELD:
             case ENUM_CONSTANT:
                 // Implicit access expression, such as "this" or a class name
-                JavaExpression fieldAccessExpression;
-                @SuppressWarnings("nullness:dereference.of.nullable") // a field has enclosing class
-                TypeMirror enclosingTypeElement = ElementUtils.enclosingTypeElement(ele).asType();
-                if (ElementUtils.isStatic(ele)) {
-                    fieldAccessExpression = new ClassName(enclosingTypeElement);
-                } else {
-                    fieldAccessExpression = new ThisReference(enclosingTypeElement);
-                }
-                return new FieldAccess(fieldAccessExpression, typeOfEle, ele);
+                return new FieldAccess(getImplicitReceiver(ele, enclosingType), typeOfEle, ele);
             default:
                 if (ElementUtils.isBindingVariable(ele)) {
                     return new LocalVariable(ele);
@@ -644,9 +672,12 @@ public abstract class JavaExpression {
      * Creates a JavaExpression from the {@code memberSelectTree}.
      *
      * @param memberSelectTree tree
+     * @param enclosingType the type of the innermost class that encloses {@code memberSelectTree},
+     *     or null; see {@link #getImplicitReceiver(Element, TypeMirror)}
      * @return a JavaExpression for {@code memberSelectTree}
      */
-    private static JavaExpression fromMemberSelect(MemberSelectTree memberSelectTree) {
+    private static JavaExpression fromMemberSelect(
+            MemberSelectTree memberSelectTree, @Nullable TypeMirror enclosingType) {
         TypeMirror expressionType = TreeUtils.typeOf(memberSelectTree.getExpression());
         if (TreeUtils.isClassLiteral(memberSelectTree)) {
             // the identifier is "class"
@@ -668,11 +699,11 @@ public abstract class JavaExpression {
         switch (ele.getKind()) {
             case METHOD:
             case CONSTRUCTOR:
-                return fromTree(memberSelectTree.getExpression());
+                return fromTree(memberSelectTree.getExpression(), enclosingType);
             case ENUM_CONSTANT:
             case FIELD:
                 TypeMirror fieldType = TreeUtils.typeOf(memberSelectTree);
-                JavaExpression je = fromTree(memberSelectTree.getExpression());
+                JavaExpression je = fromTree(memberSelectTree.getExpression(), enclosingType);
                 return new FieldAccess(je, fieldType, (VariableElement) ele);
             default:
                 throw new BugInCF("Unexpected element kind: %s element: %s", ele.getKind(), ele);
@@ -716,18 +747,46 @@ public abstract class JavaExpression {
      * @return the receiver of the given invocation
      */
     public static JavaExpression getReceiver(ExpressionTree accessTree) {
+        return getReceiver(accessTree, null);
+    }
+
+    /**
+     * Returns the receiver of the given invocation. An implicit receiver of a method invocation is
+     * the one that the CFG uses; see {@link #getImplicitReceiver(Element, TypeMirror)}.
+     *
+     * @param accessTree a method or constructor invocation
+     * @param enclosingType the type of the innermost class that encloses {@code accessTree}; if
+     *     null, the result is that of {@link #getReceiver(ExpressionTree)}
+     * @return the receiver of the given invocation
+     */
+    private static JavaExpression getReceiver(
+            ExpressionTree accessTree, @Nullable TypeMirror enclosingType) {
         // TODO: Handle field accesses too?
         assert accessTree instanceof MethodInvocationTree || accessTree instanceof NewClassTree;
         ExpressionTree receiverTree = TreeUtils.getReceiverTree(accessTree);
         if (receiverTree != null) {
-            return fromTree(receiverTree);
+            return fromTree(receiverTree, enclosingType);
         } else {
             Element ele = TreeUtils.elementFromUse(accessTree);
             if (ele == null) {
                 throw new BugInCF("TreeUtils.elementFromUse(" + accessTree + ") => null");
             }
-            return getImplicitReceiver(ele);
+            return getImplicitReceiver(ele, enclosingType);
         }
+    }
+
+    /**
+     * Returns the {@code super} of the given identifier.
+     *
+     * @param superTree an identifier {@code super} that is not the method of a constructor
+     *     invocation
+     * @return the {@code super} of {@code superTree}
+     */
+    private static SuperReference superReference(IdentifierTree superTree) {
+        // javac gives `super` a field symbol whose owner is the class in which it is used.
+        Element superField = TreeUtils.elementFromUse(superTree);
+        return new SuperReference(
+                TreeUtils.typeOf(superTree), (TypeElement) superField.getEnclosingElement());
     }
 
     /**
@@ -754,6 +813,102 @@ public abstract class JavaExpression {
         } else {
             return new ThisReference(enclosingType);
         }
+    }
+
+    /**
+     * Returns the implicit receiver of an unqualified use of {@code ele} in the class {@code
+     * enclosingType}.
+     *
+     * <p>For an instance field or method, that is the {@code this} of the innermost class, among
+     * {@code enclosingType} and the classes that enclose it, of which {@code ele} is a member: the
+     * class that declares {@code ele}, or a subclass of it that inherits {@code ele}. The CFG uses
+     * the same {@code this} for an {@link org.checkerframework.dataflow.cfg.node.ImplicitThisNode}.
+     * In a subclass or in an inner class of the class that declares {@code ele}, it differs from
+     * the {@code this} that {@link #getImplicitReceiver(Element)} returns.
+     *
+     * @param ele a field, method, or class
+     * @param enclosingType the type of the innermost class that encloses the use of {@code ele}; if
+     *     null, the result is that of {@link #getImplicitReceiver(Element)}
+     * @return the implicit receiver of an unqualified use of {@code ele} in {@code enclosingType}
+     */
+    /*package-private*/ static JavaExpression getImplicitReceiver(
+            Element ele, @Nullable TypeMirror enclosingType) {
+        ElementKind kind = ele.getKind();
+        if (enclosingType == null
+                || ElementUtils.isStatic(ele)
+                || !(kind.isField() || kind == ElementKind.METHOD)) {
+            return getImplicitReceiver(ele);
+        }
+        TypeElement declaringClass = ElementUtils.enclosingTypeElement(ele);
+        if (declaringClass == null) {
+            throw new BugInCF("getImplicitReceiver's arg has no enclosing type: " + ele);
+        }
+        TypeElement thisClass = TypesUtils.getTypeElement(enclosingType);
+        while (thisClass != null && !ElementUtils.isMemberOf(ele, thisClass)) {
+            thisClass = ElementUtils.strictEnclosingTypeElement(thisClass);
+        }
+        // As in the CFG, the type of the `this` is the type of the class declaration.
+        return new ThisReference((thisClass == null ? declaringClass : thisClass).asType());
+    }
+
+    /**
+     * Returns the class whose {@code this} is the enclosing instance of an object, for an object
+     * that is created or used without naming its enclosing instance (JLS 8.8.7.1 and 15.9.2).
+     *
+     * <p>A local or anonymous class captures the {@code this} of the class that lexically encloses
+     * it, so the result is {@code outerClass}. The same holds for a member of such a class. For any
+     * other member class, the result is the innermost class that is {@code outerClass} or a
+     * subclass of it, because the subclass inherits the member class.
+     *
+     * @param innerClass the inner class of the object, or null if it is not known
+     * @param outerClass a class that encloses {@code innerClass}
+     * @param scope the innermost class that encloses the use, or null if it is not known
+     * @return {@code outerClass}, or a subclass of it that is {@code scope} or encloses it
+     * @see ElementUtils#findClassWithMember(TypeElement, TypeElement)
+     */
+    /*package-private*/ static TypeElement classOfEnclosingInstance(
+            @Nullable TypeElement innerClass, TypeElement outerClass, @Nullable TypeElement scope) {
+        for (TypeElement c = innerClass;
+                c != null;
+                c = ElementUtils.strictEnclosingTypeElement(c)) {
+            NestingKind nestingKind = c.getNestingKind();
+            if (nestingKind == NestingKind.LOCAL || nestingKind == NestingKind.ANONYMOUS) {
+                return outerClass;
+            }
+        }
+        for (TypeElement c = scope; c != null; c = ElementUtils.strictEnclosingTypeElement(c)) {
+            if (isSubclassOrSame(c, outerClass)) {
+                return c;
+            }
+        }
+        return outerClass;
+    }
+
+    /**
+     * Returns true if {@code sub} is {@code sup}, or a subclass or a subinterface of it, or an
+     * implementation of it.
+     *
+     * @param sub a class or interface
+     * @param sup a class or interface
+     * @return true if {@code sub} is {@code sup} or one of its subtypes
+     */
+    /*package-private*/ static boolean isSubclassOrSame(TypeElement sub, TypeElement sup) {
+        if (sub.equals(sup) || ElementUtils.isObject(sup)) {
+            return true;
+        }
+        TypeMirror superclass = sub.getSuperclass();
+        if (superclass.getKind() == TypeKind.DECLARED
+                && isSubclassOrSame((TypeElement) ((DeclaredType) superclass).asElement(), sup)) {
+            return true;
+        }
+        for (TypeMirror superinterface : sub.getInterfaces()) {
+            if (superinterface.getKind() == TypeKind.DECLARED
+                    && isSubclassOrSame(
+                            (TypeElement) ((DeclaredType) superinterface).asElement(), sup)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -787,13 +942,16 @@ public abstract class JavaExpression {
     public abstract <R, P> R accept(JavaExpressionVisitor<R, P> visitor, P p);
 
     /**
-     * Viewpoint-adapts {@code this} to a field access with receiver {@code receiver}.
+     * Viewpoint-adapts {@code this}, an expression in the declaration of {@code field}, to an
+     * access of {@code field} with receiver {@code receiver}.
      *
      * @param receiver receiver of the field access
+     * @param field the accessed field
      * @return viewpoint-adapted version of this
      */
-    public JavaExpression atFieldAccess(JavaExpression receiver) {
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiver);
+    public JavaExpression atFieldAccess(JavaExpression receiver, VariableElement field) {
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiver, null, ElementUtils.enclosingTypeElement(field));
     }
 
     /**
@@ -815,17 +973,40 @@ public abstract class JavaExpression {
     /**
      * Viewpoint-adapts {@code this} to the {@code methodInvocationTree}.
      *
+     * <p>The receiver and the arguments are converted as {@link #fromTree(ExpressionTree)} does;
+     * use {@link #atMethodInvocation(MethodInvocationTree, TypeMirror)} for a JavaExpression that
+     * is compared with those in a store.
+     *
      * @param methodInvocationTree method invocation
      * @return viewpoint-adapted version of this
      */
     public final JavaExpression atMethodInvocation(MethodInvocationTree methodInvocationTree) {
-        JavaExpression receiverJe = getReceiver(methodInvocationTree);
+        return atMethodInvocation(methodInvocationTree, null);
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code methodInvocationTree}. The receiver and the
+     * arguments are converted as {@link #fromTree(ExpressionTree, TypeMirror)} does, so that the
+     * result is the same as that of {@link #atMethodInvocation(MethodInvocationNode)}.
+     *
+     * @param methodInvocationTree method invocation
+     * @param enclosingType the type of the innermost class that encloses {@code
+     *     methodInvocationTree}; if null, the result is that of {@link
+     *     #atMethodInvocation(MethodInvocationTree)}
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atMethodInvocation(
+            MethodInvocationTree methodInvocationTree, @Nullable TypeMirror enclosingType) {
+        JavaExpression receiverJe = getReceiver(methodInvocationTree, enclosingType);
+        ExecutableElement method = TreeUtils.elementFromUse(methodInvocationTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
                         methodInvocationTree,
-                        TreeUtils.elementFromUse(methodInvocationTree),
-                        methodInvocationTree.getArguments());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+                        method,
+                        methodInvocationTree.getArguments(),
+                        enclosingType);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(method));
     }
 
     /**
@@ -838,8 +1019,12 @@ public abstract class JavaExpression {
         JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
         List<JavaExpression> argumentsJe =
                 CollectionsPlume.mapList(
-                        JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+                        JavaExpression::fromNodeWithoutUnboxing, invocationNode.getArguments());
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this,
+                receiverJe,
+                argumentsJe,
+                ElementUtils.enclosingTypeElement(invocationNode.getTarget().getMethod()));
     }
 
     /**
@@ -857,14 +1042,17 @@ public abstract class JavaExpression {
      * expressions.
      *
      * @param memberReferenceTree method or constructor reference
+     * @param enclosingType the type of the innermost class that encloses {@code
+     *     memberReferenceTree}, or null; see {@link #fromTree(ExpressionTree, TypeMirror)}
      * @return viewpoint-adapted version of this
      */
-    public final JavaExpression atMemberReference(MemberReferenceTree memberReferenceTree) {
+    public final JavaExpression atMemberReference(
+            MemberReferenceTree memberReferenceTree, @Nullable TypeMirror enclosingType) {
         ExpressionTree qualifierTree = memberReferenceTree.getQualifierExpression();
         JavaExpression receiverJe;
         switch (MemberReferenceKind.getMemberReferenceKind(memberReferenceTree)) {
             case BOUND:
-                receiverJe = fromTree(qualifierTree);
+                receiverJe = fromTree(qualifierTree, enclosingType);
                 break;
             case UNBOUND:
                 receiverJe = new Unknown(TreeUtils.typeOf(qualifierTree));
@@ -873,23 +1061,89 @@ public abstract class JavaExpression {
                 receiverJe = null;
                 break;
         }
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe);
+        return ViewpointAdaptJavaExpression.viewpointAdapt(
+                this,
+                receiverJe,
+                null,
+                ElementUtils.enclosingTypeElement(TreeUtils.elementFromUse(memberReferenceTree)));
     }
 
     /**
      * Viewpoint-adapts {@code this} to the {@code newClassTree}.
      *
+     * <p>The enclosing expression and the arguments are converted as {@link
+     * #fromTree(ExpressionTree)} does; use {@link #atConstructorInvocation(NewClassTree,
+     * TypeMirror)} for a JavaExpression that is compared with those in a store.
+     *
      * @param newClassTree constructor invocation
      * @return viewpoint-adapted version of this
      */
     public JavaExpression atConstructorInvocation(NewClassTree newClassTree) {
-        JavaExpression receiverJe = getReceiver(newClassTree);
+        return atConstructorInvocation(newClassTree, null);
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code newClassTree}. The enclosing expression and the
+     * arguments are converted as {@link #fromTree(ExpressionTree, TypeMirror)} does.
+     *
+     * @param newClassTree constructor invocation
+     * @param enclosingType the type of the innermost class that encloses {@code newClassTree}; if
+     *     null, the result is that of {@link #atConstructorInvocation(NewClassTree)}
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atConstructorInvocation(
+            NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
+        ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
-                        newClassTree,
-                        TreeUtils.elementFromUse(newClassTree),
-                        newClassTree.getArguments());
-        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, argumentsJe);
+                        newClassTree, constructor, newClassTree.getArguments(), enclosingType);
+        if (TreeUtils.hasSyntheticArgument(newClassTree)) {
+            // Before Java 11, the first argument is the enclosing expression.
+            argumentsJe = argumentsJe.subList(1, argumentsJe.size());
+        }
+        // For an anonymous class, the declaration that is adapted is that of the superclass
+        // constructor.
+        TypeElement constructedClass =
+                ElementUtils.enclosingTypeElement(TreeUtils.getSuperConstructor(newClassTree));
+        return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
+                this,
+                enclosingInstance(newClassTree, constructedClass, enclosingType),
+                argumentsJe,
+                constructedClass);
+    }
+
+    /**
+     * Returns the enclosing instance of the object that {@code newClassTree} creates (JLS 15.9.2).
+     *
+     * @param newClassTree constructor invocation
+     * @param constructedClass the class that is constructed, or null if it is not known
+     * @param enclosingType the type of the innermost class that encloses {@code newClassTree}, or
+     *     null if it is not known
+     * @return {@code o} for {@code o.new Inner()}; for {@code new Inner()}, the {@code this} of the
+     *     class that {@link #classOfEnclosingInstance} returns, which differs for member classes
+     *     and local classes; null if {@code constructedClass} is not known or has no enclosing
+     *     instance, as a static class or a local class in a static method
+     */
+    private static @Nullable JavaExpression enclosingInstance(
+            NewClassTree newClassTree,
+            @Nullable TypeElement constructedClass,
+            @Nullable TypeMirror enclosingType) {
+        ExpressionTree enclosingExpression = TreeUtils.getEnclosingExpression(newClassTree);
+        if (enclosingExpression != null) {
+            return fromTree(enclosingExpression, enclosingType);
+        }
+        if (constructedClass == null) {
+            return null;
+        }
+        TypeElement outerClass =
+                TypesUtils.getTypeElement(
+                        ((DeclaredType) constructedClass.asType()).getEnclosingType());
+        if (outerClass == null) {
+            return null;
+        }
+        TypeElement scope = enclosingType == null ? null : TypesUtils.getTypeElement(enclosingType);
+        return new ThisReference(
+                classOfEnclosingInstance(constructedClass, outerClass, scope).asType());
     }
 
     /**
@@ -901,17 +1155,20 @@ public abstract class JavaExpression {
      * @param invocation the method or constructor invocation
      * @param method the method or constructor being invoked
      * @param argTrees the arguments to the method or constructor
+     * @param enclosingType the type of the innermost class that encloses {@code invocation}, or
+     *     null; see {@link #getImplicitReceiver(Element, TypeMirror)}
      * @return the arguments, as JavaExpressions
      */
     private static List<JavaExpression> argumentTreesToJavaExpressions(
             ExpressionTree invocation,
             ExecutableElement method,
-            List<? extends ExpressionTree> argTrees) {
+            List<? extends ExpressionTree> argTrees,
+            @Nullable TypeMirror enclosingType) {
         // TreeUtils.isVarargsCall is also true for a call of a signature polymorphic method, whose
         // symbol at the call is not variable-arity and whose arguments the CFG does not put into
         // an array.
         if (!method.isVarArgs() || !TreeUtils.isVarargsCall(invocation)) {
-            return CollectionsPlume.mapList(JavaExpression::fromTree, argTrees);
+            return CollectionsPlume.mapList(argTree -> fromTree(argTree, enclosingType), argTrees);
         }
         ExecutableType invocationType =
                 invocation instanceof MethodInvocationTree
@@ -921,11 +1178,11 @@ public abstract class JavaExpression {
         int varargsIndex = paramTypes.size() - 1;
         List<JavaExpression> result = new ArrayList<>(paramTypes.size());
         for (int i = 0; i < varargsIndex; i++) {
-            result.add(fromTree(argTrees.get(i)));
+            result.add(fromTree(argTrees.get(i), enclosingType));
         }
         List<JavaExpression> varargArgs = new ArrayList<>(argTrees.size() - varargsIndex);
         for (int i = varargsIndex; i < argTrees.size(); i++) {
-            varargArgs.add(fromTree(argTrees.get(i)));
+            varargArgs.add(fromTree(argTrees.get(i), enclosingType));
         }
         result.add(
                 new ArrayCreation(
@@ -934,29 +1191,29 @@ public abstract class JavaExpression {
     }
 
     /**
-     * Converts a method or constructor argument, an array initializer, or an operand of an
-     * operation or conversion to a JavaExpression, ignoring the boxing and unboxing that the CFG
-     * inserts, so that the result is the same as {@link #fromTree} of the corresponding tree.
+     * Converts a method argument, an array initializer, or an operand of an operation or conversion
+     * to a JavaExpression, ignoring the unboxing that the CFG inserts. Unless {@code node} boxes a
+     * value, the result is the same as {@link #fromTree} of the corresponding tree.
+     *
+     * <p>Boxing is not ignored: {@code m(i)} for an {@code int i} and a parameter of a reference
+     * type is {@code m(Integer.valueOf(i))}. Each evaluation can box {@code i} to another object,
+     * so two calls {@code m(i)} can return different values, and a fact about the object that was
+     * passed is not a fact about {@code i}. {@link #fromTree} represents the call as {@code m(i)},
+     * which does not match the expression of a node.
      *
      * @param node an argument, array initializer, or operand
-     * @return the internal representation of {@code node}, without boxing and unboxing
+     * @return the internal representation of {@code node}, without unboxing
      */
-    private static JavaExpression fromNodeWithoutBoxing(Node node) {
+    private static JavaExpression fromNodeWithoutUnboxing(Node node) {
         if (node instanceof MethodInvocationNode && !node.getInSource()) {
             MethodInvocationNode invocation = (MethodInvocationNode) node;
             ExecutableElement method = invocation.getTarget().getMethod();
             TypeElement owner = ElementUtils.enclosingTypeElement(method);
             if (owner != null && TypesUtils.isBoxedPrimitive(owner.asType())) {
                 List<Node> args = invocation.getArguments();
-                if (args.size() == 1
-                        && method.getSimpleName().contentEquals("valueOf")
-                        && TypesUtils.isPrimitive(args.get(0).getType())) {
-                    // Boxing.
-                    return fromNodeWithoutBoxing(args.get(0));
-                }
                 if (args.isEmpty() && TypesUtils.isPrimitive(method.getReturnType())) {
                     // Unboxing.
-                    return fromNodeWithoutBoxing(invocation.getTarget().getReceiver());
+                    return fromNodeWithoutUnboxing(invocation.getTarget().getReceiver());
                 }
             }
         }

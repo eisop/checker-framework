@@ -32,6 +32,7 @@ from release_utils import (
     check_release_dir,
     check_release_version,
     check_tools,
+    ci_passed,
     clone_or_reset,
     commit_and_tag,
     continue_or_exit,
@@ -239,19 +240,8 @@ def check_master(cf_version: str) -> None:
     last release, and that there is no open Dependabot alert.
     """
     commit = execute_output(["git", "rev-parse", "HEAD"], CHECKER_FRAMEWORK).strip()
-    runs = json.loads(
-        execute_output(
-            [
-                *["gh", "run", "list", "--repo", GITHUB_REPO, "--workflow", "ci.yml"],
-                *["--commit", commit, "--json", "conclusion,status,url"],
-            ]
-        )
-        or "[]"
-    )
-    if not any(run.get("conclusion") == "success" for run in runs):
-        states = [
-            f"{run.get('status')} {run.get('conclusion') or ''} {run.get('url')}" for run in runs
-        ]
+    passed, states = ci_passed(commit)
+    if not passed:
         continue_or_exit(f"CI has not passed on master, {commit}: {states or 'no run'}.", False)
 
     since = execute_output(
@@ -329,7 +319,12 @@ def reflow_closed_issues(changelog: Path, version: str) -> None:
     """Reflow the "### Closed issues" list of the changelog's section for the given version.
 
     While a release is unreleased, its list has one issue per line, so that pull requests that add
-    issues do not conflict.  The release fills the list into lines of at most 100 characters.
+    issues do not conflict.  The release separates the issues with commas, ends the list with a
+    period, and fills it into lines of at most 100 characters.  Separators that are already written
+    are kept only once.
+
+    Raises:
+        ReleaseError: If the list contains anything but issues, or a blank line.
     """
     text = changelog.read_text(encoding="utf-8")
     start, end = changelog_section_span(text, version)
@@ -338,8 +333,19 @@ def reflow_closed_issues(changelog: Path, version: str) -> None:
     ).search(text, start, end)
     if issues is None:
         return
+    numbers = [issue.rstrip(",.") for issue in issues.group(1).split()]
+    numbers = [number for number in numbers if number]
+    if not numbers:
+        return
+    issue = r"[\w.-]*#\d+"
+    others = [number for number in numbers if not re.fullmatch(issue, number)]
+    if re.match(r"\s*" + issue, text[issues.end(1) : end]):
+        others.append("a blank line in the list")
+    if others:
+        msg = f"The closed issues of {version} contain text that is not an issue: {others}"
+        raise ReleaseError(msg)
     filled = textwrap.fill(
-        " ".join(issues.group(1).split()), width=100, break_long_words=False, break_on_hyphens=False
+        ", ".join(numbers) + ".", width=100, break_long_words=False, break_on_hyphens=False
     )
     changelog.write_text(text[: issues.start(1)] + filled + text[issues.end(1) :], encoding="utf-8")
 

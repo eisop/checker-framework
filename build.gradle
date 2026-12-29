@@ -993,7 +993,6 @@ tasks.register("zip", Zip) {
                 "LICENSE.txt",
                 "checker/bin/**",
                 "checker/dist/**",
-                "checker/resources/**",
                 "docs/CHANGELOG.md",
                 "docs/checker-framework-quick-start.html",
                 "docs/checker-framework-webpage.html",

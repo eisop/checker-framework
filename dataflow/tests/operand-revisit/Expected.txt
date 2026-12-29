@@ -1,0 +1,2 @@
+test1: x = T, consume(...) = T
+test2: x = T, consume(...) = T

@@ -26,7 +26,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
 
@@ -654,15 +653,27 @@ public abstract class AbstractAnalysis<
      * @return true if the node's value changed, or a store was updated
      */
     protected boolean updateNodeValues(Node node, TransferResult<V, S> transferResult) {
-        V newVal = transferResult.getResultValue();
-        boolean nodeValueChanged = false;
-        if (newVal != null) {
-            V oldVal = nodeValues.get(node);
-            nodeValues.put(node, newVal);
-            nodeValueChanged = !Objects.equals(oldVal, newVal);
+        V newValue = transferResult.getResultValue();
+        boolean valueChanged = false;
+        if (newValue != null) {
+            V oldValue = nodeValues.put(node, newValue);
+            valueChanged = !newValue.equals(oldValue);
+            if (valueChanged) {
+                postNodeValueChange(node, oldValue);
+            }
         }
-        return nodeValueChanged || transferResult.storeChanged();
+        return valueChanged || transferResult.storeChanged();
     }
+
+    /**
+     * Called by {@link #updateNodeValues} when the value of {@code node} in {@link #nodeValues}
+     * changed. A transfer result without a value does not change the value of a node. This
+     * implementation does nothing.
+     *
+     * @param node the node whose value changed
+     * @param oldValue the previous value of {@code node}, or null if it had none
+     */
+    protected void postNodeValueChange(Node node, @Nullable V oldValue) {}
 
     /**
      * Add a basic block to {@link #worklist}. If {@code b} is already present, the method does

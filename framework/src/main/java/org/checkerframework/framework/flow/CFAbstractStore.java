@@ -1022,11 +1022,11 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
      *
      * <ol>
      *   <li value="1">Update the abstract value of other field accesses <em>b.g</em> where the
-     *                 field is equal (that is, <em>f=g</em>), and the receiver <em>b</em> might
-     *                 alias the receiver of {@code fieldAccess}, <em>a</em>. This update will raise
-     *                 the abstract value for such field accesses to at least {@code val} (or the
-     *                 old value, if that was less precise). However, this is only necessary if the
-     *                 field <em>g</em> is not final.
+     *                 field is equal (that is, <em>f=g</em>), and the field is static or the
+     *                 receiver <em>b</em> might alias the receiver of {@code fieldAccess},
+     *                 <em>a</em>. This update will raise the abstract value for such field accesses
+     *                 to at least {@code val} (or the old value, if that was less precise).
+     *                 However, this is only necessary if the field <em>g</em> is not final.
      *   <li value="2">Remove any abstract values for field accesses <em>b.g</em> where {@code
      *                 fieldAccess} might alias any expression in the receiver <em>b</em>.
      *   <li value="3">Remove any information about method calls.
@@ -1050,17 +1050,18 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
                 fieldsToRemove.add(otherFieldAccess); // remove information completely
             }
             // case 1:
-            else if (fieldAccess.getField().equals(otherFieldAccess.getField())) {
-                if (canAlias(fieldAccess.getReceiver(), otherFieldAccess.getReceiver())) {
-                    if (!otherFieldAccess.isFinal()) {
-                        if (val != null) {
-                            V newVal = val.leastUpperBound(otherVal);
-                            fieldsToUpdate.put(otherFieldAccess, newVal);
-                        } else {
-                            // remove information completely
-                            fieldsToRemove.add(otherFieldAccess);
-                        }
-                    }
+            // A static field is the same field whatever the receiver is: C.f, Sub.f, and o.f.
+            else if (fieldAccess.getField().equals(otherFieldAccess.getField())
+                    && !fieldAccess.isFinal()
+                    && (fieldAccess.isStatic()
+                            || canAlias(
+                                    fieldAccess.getReceiver(), otherFieldAccess.getReceiver()))) {
+                if (val != null) {
+                    V newVal = val.leastUpperBound(otherVal);
+                    fieldsToUpdate.put(otherFieldAccess, newVal);
+                } else {
+                    // remove information completely
+                    fieldsToRemove.add(otherFieldAccess);
                 }
             }
         }

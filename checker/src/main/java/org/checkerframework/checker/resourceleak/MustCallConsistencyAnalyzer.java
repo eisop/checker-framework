@@ -396,11 +396,12 @@ public class MustCallConsistencyAnalyzer {
             // of a returns-receiver method on something with a MustCall type; for example,
             // see tests/socket/ZookeeperReport6.java. We should instead use a poly type if we can.
             TypeElement typeElt = TypesUtils.getTypeElement(reference.getType());
-            if (typeElt == null) {
+            if (typeElt == null || reference.getType().getKind() == TypeKind.INTERSECTION) {
                 // typeElt is null if reference.getType() was not a class, interface, annotation
                 // type, or enum -- that is, was not an annotatable type.
-                // That happens rarely, such as when it is a wildcard type. In these cases, fall
-                // back on a safe default: top.
+                // That happens rarely, such as when it is a wildcard type. An intersection type
+                // has no class of its own, either. In these cases, fall back on a safe default:
+                // top.
                 return mcAtf.TOP;
             }
             if (typeElt.asType().getKind() == TypeKind.VOID) {
@@ -816,25 +817,14 @@ public class MustCallConsistencyAnalyzer {
 
     /**
      * Returns true if the two JavaExpressions are the same. This is identical to calling equals()
-     * on one of them, with two exceptions: the second expression can be null, and {@code this}
-     * references are compared using their underlying type. (ThisReference#equals always returns
-     * true, which is probably a bug and isn't accurate in the case of nested classes.)
+     * on one of them, except that the second expression can be null.
      *
      * @param target a JavaExpression
      * @param enclosingTarget another, possibly null, JavaExpression
      * @return true iff they represent the same program element
      */
     private boolean areSame(JavaExpression target, @Nullable JavaExpression enclosingTarget) {
-        if (enclosingTarget == null) {
-            return false;
-        }
-        if (enclosingTarget instanceof ThisReference && target instanceof ThisReference) {
-            return checker.getProcessingEnvironment()
-                    .getTypeUtils()
-                    .isSameType(enclosingTarget.getType(), target.getType());
-        } else {
-            return enclosingTarget.equals(target);
-        }
+        return enclosingTarget != null && enclosingTarget.equals(target);
     }
 
     /**

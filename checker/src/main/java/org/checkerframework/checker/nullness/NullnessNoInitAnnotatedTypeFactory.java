@@ -59,7 +59,6 @@ import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.typeannotator.DefaultForTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.ListTypeAnnotator;
 import org.checkerframework.framework.type.typeannotator.TypeAnnotator;
-import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
@@ -121,6 +120,10 @@ public class NullnessNoInitAnnotatedTypeFactory
     /** The Map.get method. */
     private final ExecutableElement mapGet =
             TreeUtils.getMethod("java.util.Map", "get", 1, processingEnv);
+
+    /** The Map.containsKey method. */
+    private final ExecutableElement mapContainsKey =
+            TreeUtils.getMethod("java.util.Map", "containsKey", 1, processingEnv);
 
     /** The Collection.isEmpty method. */
     private final ExecutableElement collectionIsEmpty =
@@ -761,37 +764,25 @@ public class NullnessNoInitAnnotatedTypeFactory
                 // case 9. exception parameter
                 type.addMissingAnnotation(NONNULL);
             } else if (ElementUtils.isBindingVariable(elt)) {
-                addNullMatchingComponentAnnotation(tree, type);
+                replaceMonotonicNonNullOfComponent(elt, type);
             }
             return null;
         }
 
         /**
-         * Gives the variable of a nested pattern that matches null the nullness of its record
-         * component, unless the pattern is annotated explicitly. The type may already contain the
-         * default annotation for binding variables, which this method replaces.
+         * A pattern variable that has the qualifier of its {@code @MonotonicNonNull} record
+         * component (see {@link GenericAnnotatedTypeFactory#addComputedTypeAnnotations}) is not
+         * itself {@code @MonotonicNonNull}, unless that is written: it may be null.
          *
-         * @param bindingVariable the declaration of a binding variable
+         * @param bindingVariable a pattern variable
          * @param type the type of {@code bindingVariable} or of a use of it; is side-effected by
          *     this method
          */
-        private void addNullMatchingComponentAnnotation(
-                VariableTree bindingVariable, AnnotatedTypeMirror type) {
-            AnnotatedTypeMirror componentType =
-                    AnnotatedTypes.getNullMatchingComponentType(
-                            NullnessNoInitAnnotatedTypeFactory.this, bindingVariable);
-            if (componentType == null) {
-                return;
-            }
-            AnnotatedTypeMirror explicitType =
-                    fromElement(TreeUtils.elementFromDeclaration(bindingVariable));
-            if (explicitType.hasAnnotationInHierarchy(NULLABLE)) {
-                return;
-            }
-            AnnotationMirror componentAnno =
-                    componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-            if (componentAnno != null) {
-                type.replaceAnnotation(componentAnno);
+        private void replaceMonotonicNonNullOfComponent(
+                Element bindingVariable, AnnotatedTypeMirror type) {
+            if (type.hasAnnotation(MONOTONIC_NONNULL)
+                    && !fromElement(bindingVariable).hasAnnotationInHierarchy(NULLABLE)) {
+                type.replaceAnnotation(NULLABLE);
             }
         }
 
@@ -807,10 +798,7 @@ public class NullnessNoInitAnnotatedTypeFactory
                 // case 9. exception parameter
                 type.replaceAnnotation(NONNULL);
             } else if (ElementUtils.isBindingVariable(elt)) {
-                Tree decl = declarationFromElement(elt);
-                if (decl instanceof VariableTree) {
-                    addNullMatchingComponentAnnotation((VariableTree) decl, type);
-                }
+                replaceMonotonicNonNullOfComponent(elt, type);
             }
 
             // Make primitive variable @NonNull in case the Initialization Checker
@@ -1292,6 +1280,16 @@ public class NullnessNoInitAnnotatedTypeFactory
      */
     public boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
+    }
+
+    /**
+     * Returns true if {@code node} is an invocation of Map.containsKey.
+     *
+     * @param node a CFG node
+     * @return true if {@code node} is an invocation of Map.containsKey
+     */
+    public boolean isMapContainsKey(Node node) {
+        return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
     /**

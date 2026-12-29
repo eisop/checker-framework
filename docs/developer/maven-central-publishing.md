@@ -1,7 +1,7 @@
 # Publishing to Maven Central
 
 How publishing is wired, how a release gets from the build to Maven Central, and
-what it would take to publish nightly snapshots.
+how nightly snapshots are published.
 
 ## What the build does today
 
@@ -121,22 +121,23 @@ release scripts do not use it.
 
 ## Nightly snapshots
 
-Nothing in the build needs to change; what is missing is a scheduled workflow
-and credentials. A starting point is in
-[`.github/workflows/publish-snapshot.yml`](../../.github/workflows/publish-snapshot.yml),
-which is deliberately inert until the secrets exist: it checks for
-`SONATYPE_NEXUS_USERNAME` and exits early if it is absent, so merging it
-publishes nothing by itself.
+[`.github/workflows/publish-snapshot.yml`](../../.github/workflows/publish-snapshot.yml)
+publishes the current `-SNAPSHOT` version every day. It does not depend on CI, so
+it also publishes a master that fails CI. It checks for the
+`SONATYPE_NEXUS_USERNAME` secret and does nothing if it is absent, as in a fork.
 
-Prerequisites, in order:
+The setup, done once:
 
-1. **Enable `-SNAPSHOT` publishing for the `io.github.eisop` namespace** in the
+1. `-SNAPSHOT` publishing is enabled for the `io.github.eisop` namespace in the
    Central Portal. This is a per-namespace setting, separate from the ability
    to publish releases.
-2. Add repository secrets `SONATYPE_NEXUS_USERNAME` and
-   `SONATYPE_NEXUS_PASSWORD` — the Portal **user token**, not the account
+2. The repository secrets `SONATYPE_NEXUS_USERNAME` and
+   `SONATYPE_NEXUS_PASSWORD` hold the Portal **user token**, not the account
    password.
-3. Run the workflow once with `workflow_dispatch` before trusting the schedule.
+
+Between a release and the merge of the pull request that sets the next
+`-SNAPSHOT` version, the workflow publishes a snapshot of the version that was
+just released.
 
 Worth knowing: Central Portal snapshots are **deleted after about 90 days**, and
 no validation is performed on them. They are for consumers who want to track

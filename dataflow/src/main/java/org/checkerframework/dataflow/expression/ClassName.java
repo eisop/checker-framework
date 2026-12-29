@@ -3,7 +3,10 @@ package org.checkerframework.dataflow.expression;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.javacutil.AnnotationProvider;
+import org.checkerframework.javacutil.TypesUtils;
 
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -24,11 +27,23 @@ public class ClassName extends JavaExpression {
      */
     public ClassName(TypeMirror type) {
         super(type);
-        String typeString = type.toString();
-        if (typeString.endsWith(">")) {
-            typeString = typeString.substring(0, typeString.indexOf('<'));
-        }
-        this.typeString = typeString;
+        // The name of the element has no type arguments, not even those of an enclosing class. An
+        // anonymous class has an empty name.
+        String name =
+                type.getKind() == TypeKind.DECLARED
+                        ? TypesUtils.getQualifiedName((DeclaredType) type)
+                        : "";
+        this.typeString = name.isEmpty() ? type.toString() : name;
+    }
+
+    /**
+     * Returns the string representation of the raw type of this, as it is written before the name
+     * of a static member.
+     *
+     * @return the string representation of the raw type of this
+     */
+    /*package-private*/ String getTypeString() {
+        return typeString;
     }
 
     @Override

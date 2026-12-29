@@ -23,6 +23,7 @@ import org.checkerframework.framework.flow.CFAbstractAnalysis.FieldInitialValue;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.SubtypeIsSupersetQualifierHierarchy;
@@ -43,8 +44,12 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Parameterizable;
+import javax.lang.model.element.TypeParameterElement;
 
+/** The annotated type factory for the Key For Checker. */
 public class KeyForAnnotatedTypeFactory
         extends GenericAnnotatedTypeFactory<
                 KeyForValue, KeyForStore, KeyForTransfer, KeyForAnalysis> {
@@ -118,7 +123,37 @@ public class KeyForAnnotatedTypeFactory
     @Override
     protected boolean isFlowAnalysisRedundant(
             CFGMethod method, List<FieldInitialValue<KeyForValue>> fieldValues) {
-        return flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues);
+        return flowRefinementSources.isFlowAnalysisRedundant(method, fieldValues)
+                && !hasKeyForLowerBound(TreeUtils.elementFromDeclaration(method.getMethod()));
+    }
+
+    /**
+     * Returns true if a type parameter of {@code method} or of a class or method that encloses it
+     * has a lower bound other than {@code @UnknownKeyFor}, as {@code class C<@KeyForBottom T>} or
+     * {@code class C<@KeyFor("m") T>}. A local variable whose type is such a type variable has the
+     * lower bound of the type variable only through the dataflow analysis; without it, the local
+     * variable has the default {@code @UnknownKeyFor}.
+     *
+     * @param method a method
+     * @return true if a type parameter of {@code method} or of a class or method that encloses it
+     *     has a lower bound other than {@code @UnknownKeyFor}
+     */
+    private boolean hasKeyForLowerBound(ExecutableElement method) {
+        for (Element e = method; e != null; e = e.getEnclosingElement()) {
+            if (!(e instanceof Parameterizable)) {
+                continue;
+            }
+            for (TypeParameterElement typeParameter : ((Parameterizable) e).getTypeParameters()) {
+                AnnotatedTypeVariable typeVariable =
+                        (AnnotatedTypeVariable) getAnnotatedType(typeParameter);
+                AnnotationMirror lowerBound =
+                        typeVariable.getLowerBound().getAnnotationInHierarchy(UNKNOWNKEYFOR);
+                if (lowerBound != null && !AnnotationUtils.areSame(lowerBound, UNKNOWNKEYFOR)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override
@@ -217,32 +252,62 @@ public class KeyForAnnotatedTypeFactory
                 getSupportedTypeQualifiers(), processingEnv, KeyForAnnotatedTypeFactory.this);
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.containsKey}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.get}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code tree} is an invocation of {@code Map.put}.
+     *
+     * @param tree a tree
+     * @return true if {@code tree} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Tree tree) {
         return TreeUtils.isMethodInvocation(tree, mapPut, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.containsKey. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.containsKey}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.containsKey}
+     */
     boolean isMapContainsKey(Node node) {
         return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.get. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.get}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.get}
+     */
     boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
     }
 
-    /** Returns true if the node is an invocation of Map.put. */
+    /**
+     * Returns true if {@code node} is an invocation of {@code Map.put}.
+     *
+     * @param node a node
+     * @return true if {@code node} is an invocation of {@code Map.put}
+     */
     boolean isMapPut(Node node) {
         return NodeUtils.isMethodInvocation(node, mapPut, getProcessingEnv());
     }
@@ -259,10 +324,13 @@ public class KeyForAnnotatedTypeFactory
     }
 
     /**
-     * Converts KeyFor annotations with errors into {@code @UnknownKeyFor} in the type of method
-     * invocations. This changes all qualifiers on the type of a method invocation expression, even
+     * Converts KeyFor annotations with an expression that the Dataflow Framework does not support,
+     * such as a method reference, into {@code @UnknownKeyFor} in the type of method invocations.
+     * This changes all such qualifiers on the type of a method invocation expression, even
      * qualifiers that are not primary annotations. This is unsound for qualifiers on type arguments
-     * or array elements on modifiable objects.
+     * or array elements on modifiable objects. A KeyFor annotation with an expression that cannot
+     * be expressed at the invocation is handled like in other type systems: only a primary
+     * annotation is replaced.
      *
      * <p>For example, if the type of some method called, {@code getList(...)}, is changed from
      * {@code List<@KeyFor("a ? b : c") String>} to {@code List<@UnknownKeyFor String>}, then the
@@ -345,7 +413,7 @@ public class KeyForAnnotatedTypeFactory
                     stringExpr -> {
                         JavaExpression result = atTree.toJavaExpression(stringExpr);
                         Unknown unknown = result.containedOfClass(Unknown.class);
-                        if (unknown != null) {
+                        if (unknown != null && !containsUnwritableUnknown(result)) {
                             throw JavaExpressionParseException.construct(
                                     result.toString(),
                                     "Expression " + unknown.toString() + " is unparsable.");
@@ -353,8 +421,9 @@ public class KeyForAnnotatedTypeFactory
                         return result;
                     };
 
-            convertAnnotatedTypeMirror(stringToJavaExpr, declaredMethodType);
+            convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, tree), declaredMethodType);
             copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
+            replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }
     }

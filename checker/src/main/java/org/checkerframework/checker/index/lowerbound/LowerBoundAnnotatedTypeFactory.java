@@ -174,7 +174,9 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
             }
             return;
         }
-        if (typeHierarchy.isSubtypeShallowEffective(anm, type)) {
+        // Do not replace an annotation with itself: for an intersection type, that copies it to all
+        // bounds.
+        if (!type.hasAnnotation(anm) && typeHierarchy.isSubtypeShallowEffective(anm, type)) {
             type.replaceAnnotation(anm);
         }
     }

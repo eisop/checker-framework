@@ -108,6 +108,8 @@ public final class ElementAnnotationApplier {
         try {
             typeVarAnnotator.visit(type, typeFactory);
         } finally {
+            // Do not keep the visited types, and so the type factory, in memory.
+            typeVarAnnotator.reset();
             pooledTypeVarAnnotator.set(typeVarAnnotator);
         }
     }

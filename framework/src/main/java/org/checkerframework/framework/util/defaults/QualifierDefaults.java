@@ -24,7 +24,6 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.type.QualifierHierarchy;
@@ -1964,7 +1963,15 @@ public class QualifierDefaults {
          */
         protected void addAnnotation(AnnotatedTypeMirror type, AnnotationMirror qual) {
             // Add the default annotation, but only if no other annotation is present.
-            if (type.getKind() != TypeKind.EXECUTABLE) {
+            if (type.getKind() == TypeKind.INTERSECTION
+                    && location != TypeUseLocation.LOCAL_VARIABLE) {
+                // A type variable among the bounds does not get the default annotation, as any
+                // other use of a type variable that is not the type of a local variable.
+                if (!type.hasAnnotationInHierarchy(qual)) {
+                    ((AnnotatedIntersectionType) type)
+                            .restrictBounds(Collections.singletonList(qual));
+                }
+            } else if (type.getKind() != TypeKind.EXECUTABLE) {
                 type.addMissingAnnotation(qual);
             }
         }
@@ -2071,13 +2078,6 @@ public class QualifierDefaults {
                             && outer.scope.getKind() == ElementKind.EXCEPTION_PARAMETER
                             && isTopLevelType) {
                         outer.addAnnotation(t, qual);
-                        if (t.getKind() == TypeKind.UNION) {
-                            AnnotatedUnionType aut = (AnnotatedUnionType) t;
-                            // Also apply the default to the alternative types
-                            for (AnnotatedDeclaredType anno : aut.getAlternatives()) {
-                                outer.addAnnotation(anno, qual);
-                            }
-                        }
                     }
                     return;
                 case PARAMETER:

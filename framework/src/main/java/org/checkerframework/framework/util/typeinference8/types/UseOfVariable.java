@@ -1,5 +1,6 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.QualifierHierarchy;
@@ -29,6 +30,13 @@ public class UseOfVariable extends AbstractType {
 
     /** True if this use has a primary annotation. */
     private final boolean hasPrimaryAnno;
+
+    /**
+     * True if this use has a primary annotation and none of its annotations is polymorphic. Then
+     * the primary annotations of the variable are irrelevant for this use. For a polymorphic
+     * qualifier, they are used as an approximation of its instantiation.
+     */
+    private final boolean hasOnlyFixedAnnos;
 
     /** The bottom annotations for each hierarchy that has a primary annotation on this use. */
     private final Set<AnnotationMirror> bots;
@@ -65,12 +73,15 @@ public class UseOfVariable extends AbstractType {
         this.hasPrimaryAnno = !type.getAnnotations().isEmpty();
         this.bots = new AnnotationMirrorSet();
         this.tops = new AnnotationMirrorSet();
+        boolean hasPolymorphicAnno = false;
         if (hasPrimaryAnno) {
             for (AnnotationMirror anno : type.getAnnotations()) {
                 bots.add(qh.getBottomAnnotation(anno));
                 tops.add(qh.getTopAnnotation(anno));
+                hasPolymorphicAnno |= qh.isPolymorphicQualifier(anno);
             }
         }
+        this.hasOnlyFixedAnnos = hasPrimaryAnno && !hasPolymorphicAnno;
     }
 
     @Override
@@ -131,13 +142,14 @@ public class UseOfVariable extends AbstractType {
         if (instantiation == null) {
             return this;
         }
-        if (!hasPrimaryAnno || ignoreAnnotations) {
-            return instantiation;
+        if (!hasPrimaryAnno) {
+            return ignoreAnnotations ? ignoreAnnotations(instantiation, null) : instantiation;
         }
         // The use's primary annotation applies to the instantiation, as in TypeVariableSubstitutor:
         // otherwise the bound `T <: @Nullable E` of `class C<E, T extends @Nullable E>` would
         // become `T <: X` after E := X. A polymorphic qualifier is a qualifier variable (see
-        // #getQualifiers), not a qualifier of the instantiation, so it is not copied.
+        // #getQualifiers), which has its own bounds. It is not copied, but it does replace the
+        // qualifier of the instantiation, which is therefore ignored.
         QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
         AnnotationMirrorSet annos = new AnnotationMirrorSet();
         for (AnnotationMirror anno : type.getAnnotations()) {
@@ -145,12 +157,14 @@ public class UseOfVariable extends AbstractType {
                 annos.add(anno);
             }
         }
-        if (annos.isEmpty()) {
-            return instantiation;
-        }
         AnnotatedTypeMirror atm = instantiation.getAnnotatedType().deepCopy();
         atm.replaceAnnotations(annos);
-        return new ProperType(atm, instantiation.getJavaType(), qualifierVars, context, false);
+        return new ProperType(
+                atm,
+                instantiation.getJavaType(),
+                qualifierVars,
+                context,
+                ignoreAnnotations || !hasOnlyFixedAnnos);
     }
 
     /**
@@ -160,6 +174,16 @@ public class UseOfVariable extends AbstractType {
      */
     public Variable getVariable() {
         return variable;
+    }
+
+    /**
+     * Returns true if this use has a primary annotation, which replaces the primary annotation of
+     * the variable.
+     *
+     * @return true if this use has a primary annotation
+     */
+    /*package-private*/ boolean hasPrimaryAnno() {
+        return hasPrimaryAnno;
     }
 
     /**
@@ -197,27 +221,47 @@ public class UseOfVariable extends AbstractType {
             // If the use has a primary annotation, then mark the bound so that the annotations will
             // be ignored. Also, set to bottom or top, unless the bound is a type variable. This way
             // if all the bounds of a variable have annotations to be ignored, the instantiation of
-            // that variable is as flexable as possible.
-            AnnotatedTypeMirror boundCopyATM = bound.getAnnotatedType().deepCopy();
-            AbstractType boundCopy = bound.create(boundCopyATM, bound.getJavaType(), true);
-            if (boundCopyATM.getKind() == TypeKind.TYPEVAR && kind == BoundKind.EQUAL) {
-                variable.getBounds().addBound(parent, kind, boundCopy);
-            } else if (kind == BoundKind.LOWER) {
-                boundCopyATM.replaceAnnotations(bots);
-                variable.getBounds().addBound(parent, kind, boundCopy);
-            } else if (kind == BoundKind.UPPER) {
-                boundCopyATM.replaceAnnotations(tops);
-                variable.getBounds().addBound(parent, kind, boundCopy);
+            // that variable is as flexible as possible.
+            VariableBounds variableBounds = variable.getBounds();
+            if (kind == BoundKind.LOWER && !hasOnlyFixedAnnos && !bound.ignoreAnnotations) {
+                // The qualifier of the bound, such as that of an argument, is a bound on the
+                // polymorphic qualifier of this use instead of on the variable.
+                variableBounds.addQualifierVarLowerBounds(bound.getQualifiers(), getQualifiers());
+            }
+            if (bound.getTypeKind() == TypeKind.TYPEVAR && kind == BoundKind.EQUAL) {
+                variableBounds.addBound(
+                        parent,
+                        kind,
+                        ignoreAnnotations(bound, bound.isUseOfVariable() ? tops : null));
             } else {
-                boundCopyATM.replaceAnnotations(tops);
-                variable.getBounds().addBound(parent, BoundKind.UPPER, boundCopy);
-
-                AnnotatedTypeMirror boundCopyATM2 = bound.getAnnotatedType().deepCopy();
-                AbstractType boundCopy2 = bound.create(boundCopyATM2, bound.getJavaType(), true);
-                boundCopyATM2.replaceAnnotations(bots);
-                variable.getBounds().addBound(parent, BoundKind.LOWER, boundCopy2);
+                if (kind != BoundKind.LOWER) {
+                    variableBounds.addBound(
+                            parent, BoundKind.UPPER, ignoreAnnotations(bound, tops));
+                }
+                if (kind != BoundKind.UPPER) {
+                    variableBounds.addBound(
+                            parent, BoundKind.LOWER, ignoreAnnotations(bound, bots));
+                }
             }
         }
+    }
+
+    /**
+     * Returns a copy of {@code bound} whose annotations are ignored.
+     *
+     * @param bound a bound
+     * @param annos the primary annotations of the copy in the hierarchies in which this use has a
+     *     primary annotation, or null to keep those of {@code bound}. For a use of a variable, they
+     *     are only set if {@link #hasOnlyFixedAnnos}.
+     * @return a copy of {@code bound} whose annotations are ignored
+     */
+    private AbstractType ignoreAnnotations(
+            AbstractType bound, @Nullable Set<AnnotationMirror> annos) {
+        AnnotatedTypeMirror copy = bound.getAnnotatedType().deepCopy();
+        if (annos != null && (hasOnlyFixedAnnos || !bound.isUseOfVariable())) {
+            copy.replaceAnnotations(annos);
+        }
+        return bound.create(copy, bound.getJavaType(), true);
     }
 
     @Override
