@@ -1,0 +1,82 @@
+InferenceMessage.java:46:15: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.simple
+unsatisfiable constraint: @Nullable String <: @NonNull Object
+@NonNull Object is the declared bound of T from simple(nullable)
+@Nullable String = use of T from simple(nullable)
+From complementary bound: @Nullable String <= use of T from simple(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:47:17: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.implicit
+unsatisfiable constraint: @Nullable String <: @NonNull Object
+@NonNull Object is the declared bound of T from implicit(nullable)
+@Nullable String = use of T from implicit(nullable)
+From complementary bound: @Nullable String <= use of T from implicit(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:48:21: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.intersection
+unsatisfiable constraint: @Nullable String <: @NonNull Object
+@NonNull Object is the declared bound of T from intersection(nullable)
+@Nullable String = use of T from intersection(nullable)
+From complementary bound: @Nullable String <= use of T from intersection(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:52:20: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.secondBound
+unsatisfiable constraint: @NonNull NullableGetter <: @NonNull Getter<@NonNull String>
+@NonNull Getter<@NonNull String> is the declared bound of T from secondBound(getters)
+@NonNull NullableGetter = use of T from secondBound(getters)
+From complementary bound: @NonNull NullableGetter <= use of T from secondBound(getters)
+@NonNull List<@NonNull NullableGetter> <: inference type: java.util.List<T>
+@NonNull List<@NonNull NullableGetter> -> inference type: java.util.List<T>
+getters -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:57:15: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.fBound
+unsatisfiable constraint: @Nullable String <: @NonNull Comparable<@Nullable String>
+@NonNull Comparable<@Nullable String> is an instantiation of java.lang.Comparable<T>, the declared bound of T from fBound(nullable)
+@Nullable String = use of T from fBound(nullable)
+From complementary bound: @Nullable String <= use of T from fBound(nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<T>
+@NonNull List<@Nullable String> -> inference type: java.util.List<T>
+nullable -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:58:18: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.dependent
+unsatisfiable constraint: @Nullable String <: @NonNull String
+@NonNull String is an instantiation of K, the declared bound of V from dependent(strings, nullable)
+@Nullable String = use of V from dependent(strings, nullable)
+From complementary bound: @Nullable String <= use of V from dependent(strings, nullable)
+@NonNull List<@Nullable String> <: inference type: java.util.List<V>
+@NonNull List<@Nullable String> -> inference type: java.util.List<V>
+nullable -> inference type: java.util.List<V>
+From: Argument constraint
+InferenceMessage.java:59:27: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.secondInstantiated
+unsatisfiable constraint: @NonNull NullableGetter <: @NonNull Getter<@NonNull String>
+@NonNull Getter<@NonNull String> is an instantiation of InferenceMessage.Getter<K>, the declared bound of T from secondInstantiated(strings, getters)
+@NonNull NullableGetter = use of T from secondInstantiated(strings, getters)
+From complementary bound: @NonNull NullableGetter <= use of T from secondInstantiated(strings, getters)
+@NonNull List<@NonNull NullableGetter> <: inference type: java.util.List<T>
+@NonNull List<@NonNull NullableGetter> -> inference type: java.util.List<T>
+getters -> inference type: java.util.List<T>
+From: Argument constraint
+InferenceMessage.java:64:16: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.delayed
+unsatisfiable constraint: @Nullable String <: @NonNull String
+@NonNull String is an instantiation of K, the declared bound of V from delayed(strings, (s)->nullable)
+@Nullable String <: use of V from delayed(strings, (s)->nullable)
+From complementary bound: @Nullable String -> use of V from delayed(strings, (s)->nullable)
+nullable -> use of V from delayed(strings, (s)->nullable)
+(s)->nullable -> inference type: java.util.function.Function<java.lang.String,V>
+From: Argument constraint
+InferenceMessage.java:65:29: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for InferenceMessage.delayedParameterized
+unsatisfiable constraint: @Nullable String <: @NonNull Comparable<@NonNull String>
+@NonNull Comparable<@NonNull String> is an instantiation of java.lang.Comparable<K>, the declared bound of V from delayedParameterized(strings, (s)->nullable)
+@Nullable String <: use of V from delayedParameterized(strings, (s)->nullable)
+From complementary bound: @Nullable String -> use of V from delayedParameterized(strings, (s)->nullable)
+nullable -> use of V from delayedParameterized(strings, (s)->nullable)
+(s)->nullable -> inference type: java.util.function.Function<java.lang.String,V>
+From: Argument constraint
+InferenceMessage.java:69:42: compiler.err.proc.messager: [type.arguments.not.inferred] Could not infer type arguments for Arrays.asList
+unsatisfiable constraint: @Nullable <: @NonNull, in the bounds of T from Arrays.asList("a", null)
+10 errors

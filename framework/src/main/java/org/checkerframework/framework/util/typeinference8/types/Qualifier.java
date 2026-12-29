@@ -1,6 +1,7 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
+import org.checkerframework.javacutil.AnnotationUtils;
 
 import javax.lang.model.element.AnnotationMirror;
 
@@ -43,6 +44,6 @@ public class Qualifier extends AbstractQualifier {
 
     @Override
     public String toString() {
-        return annotation.toString();
+        return AnnotationUtils.toStringSimple(annotation);
     }
 }

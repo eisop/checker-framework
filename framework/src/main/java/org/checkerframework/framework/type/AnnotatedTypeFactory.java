@@ -6526,9 +6526,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     (com.sun.tools.javac.tree.JCTree) enclosingTree);
                 }
                 // Trees#getTree finds no tree for a class that javac has desugared, nor for its
-                // members, so the enclosing tree of a parameter of another compilation unit is
-                // often
-                // unavailable. Then a scan of this compilation unit would be in vain.
+                // members. So there is often no enclosing tree for a parameter of another
+                // compilation unit. Do not scan this compilation unit for it.
                 if (fromElt == null && mayBeDeclaredInRoot(elt)) {
                     fromElt =
                             com.sun.tools.javac.tree.TreeInfo.declarationFor(
