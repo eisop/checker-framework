@@ -3,6 +3,14 @@
 <!-- markdownlint-disable no-duplicate-heading -->
 <!-- pyml disable no-duplicate-heading -->
 
+## Version 3.55.1-eisop3 (TBD)
+
+### User-visible changes
+
+### Implementation details
+
+### Closed issues
+
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
 ### User-visible changes
