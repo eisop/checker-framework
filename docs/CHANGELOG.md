@@ -385,6 +385,9 @@ No longer reported:
 - An invalid type is reported once instead of once per check that looks at it, and
   `interned.object.creation` once for an object creation that is the value of an assignment,
   argument, or `return`.
+- If a checker and its subcheckers issue the same message at the same position, it is printed once,
+  except with `-Anomsgtext`. For example, the Nullness Checker printed each
+  `type.anno.before.modifier` warning three times.
 - A Java expression in a message has the parentheses that it needs.
 - With `-Adetailedmsgtext`, each argument of a message is on one line, with ` / ` between its lines,
   and a note is part of the human-readable message only.

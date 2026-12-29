@@ -1,0 +1,5 @@
+AnnoBeforeModifierOnce.java:16:29: compiler.warn.proc.messager: [type.anno.before.modifier] write type annotation @Nullable immediately before type, after modifiers [public]
+AnnoBeforeModifierOnce.java:18:28: compiler.warn.proc.messager: [type.anno.before.modifier] write type annotation @NonNull immediately before type, after modifiers [public]
+AnnoBeforeModifierOnce.java:18:58: compiler.warn.proc.messager: [type.anno.before.modifier] write type annotation @Nullable immediately before type, after modifiers [final]
+AnnoBeforeModifierOnce.java:22:34: compiler.warn.proc.messager: [type.anno.before.decl.anno] write type annotations [@Nullable] immediately before type, after declaration annotation @Deprecated
+4 warnings
