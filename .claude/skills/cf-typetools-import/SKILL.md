@@ -29,14 +29,18 @@ Before writing code, look for a helper that exists here (`git grep`, `git log
 -S`, `git log --grep`, this repository's issues), under our names: see the
 divergence table.
 
-## Record every commit
+## Record every non-merge commit
 
 One file per release, `docs/developer/typetools-imports/X.Y.Z.tsv`, has a row
-for every typetools commit; the README describes the columns. Fill in a row when
-the commit is decided, not from memory at the end. The reason must let a reader
-check the decision: name the class or commit here and the input that decides,
-such as "`Resolution#withEqualQualifiers` also handles two equal bounds; theirs
-misses `m(null, x)`", not "already fixed".
+for every non-merge typetools commit; the README describes the columns, and what
+to do with merge commits. Fill in a row when the commit is decided, not from
+memory at the end. The reason must let a reader check the decision: name the
+class or commit here and the input that decides, such as
+"`Resolution#withEqualQualifiers` also handles two equal bounds; theirs misses
+`m(null, x)`", not "already fixed".
+
+`skipped` means that we never want the commit. If anything is left to do, the row
+is `open`.
 
 ## Divide the work
 
@@ -68,15 +72,25 @@ Rules for the agents:
 - An agent never edits an expected error to make a test pass. It reports the
   difference.
 
-## Before opening the import pull request
+## Before asking for a review
 
-1. `checker/bin-devel/typetools-import-check.py --check-record FILE`: every
-   commit has a decision.
-2. `--range FROM..TO` and `--api-diff TAG`: names that mean something else here.
-3. `--hunks FROM..TO` on the import branch: hunks that the import dropped because
-   the code is in another file here. A finding is a prompt, not an error; open
-   the files before judging it. Add a `file` row to
-   `docs/developer/typetools-divergences.tsv` for a file that is named or split
-   differently.
-4. Do not leave the test half of a change without its source half: finish it in
-   this pull request, or mark its row `open` for the second one.
+The README lists the steps for each pull request. Report the output of these
+checks, not only that they were done.
+
+First pull request:
+
+1. `git log --merges --oneline FROM..TO`: every merge commit was reviewed.
+2. `--range FROM..TO`, `--api-diff TAG`, and `--hunks FROM..TO`, on the import
+   branch. A finding is a prompt, not an error; open the files before judging it.
+   Add a `file` row to `docs/developer/typetools-divergences.tsv` for a file that
+   is named or split differently.
+3. The formatting is restored, and no temporary build change is left.
+4. `--check-record FILE` passes, the record is committed on the import branch,
+   and the description lists its `skipped` and `open` rows.
+5. No commit has only its test half or only its source half imported, unless its
+   row says why.
+
+Second pull request:
+
+1. Every `open` row is done, and every `skipped` row was looked at again.
+2. `--check-record FILE --final` passes on the committed record.

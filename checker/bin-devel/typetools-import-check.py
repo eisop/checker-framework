@@ -15,11 +15,15 @@ something differently from typetools.  This script uses it in these ways:
   dropped because the code lives in another file here.  Again a hit is a prompt to review.
 * `--api-diff TAG`: list the public and protected method names that classes of the typetools tag
   declare and this working tree does not, which finds divergences that nobody has written down.
-* `--start-record FROM..TO`: print the record of an import, with a row to fill in for every commit
-  of the range.  `--check-record FILE` checks that every commit has a decision.  See "The record of
-  an import" in docs/developer/README-eisop.md.
+* `--start-record FROM..TO`: print the record of an import, with a row to fill in for every
+  non-merge commit of the range.  `--check-record FILE` checks that every non-merge commit has a
+  decision.  See "The record of an import" in docs/developer/README-eisop.md.
 * `--markdown` prints the table for docs/developer/README-eisop.md, and `--check-doc FILE` checks
   that the table in that file is up to date.
+
+Wherever a range is given, its merge commits are left out, and the other commits are in the order of
+`git rev-list --reverse --topo-order --no-merges`, in which they are cherry-picked.  Changes that a
+merge commit itself makes have to be reviewed by hand; see docs/developer/README-eisop.md.
 """
 
 import argparse
@@ -83,6 +87,34 @@ def git(*args: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
+def git_checked(*args: str) -> str:
+    """Run git and return its standard output, or exit with git's error message if it fails.
+
+    Args:
+        args: the arguments of the git command
+
+    Returns:
+        the standard output of the command
+    """
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        sys.exit(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def non_merge_commits(commit_range: str) -> list[str]:
+    """Return the commits of a range that are not merges, in the order to cherry-pick them.
+
+    Args:
+        commit_range: a range such as `checker-framework-3.55.1..checker-framework-4.0.0`
+
+    Returns:
+        the full hash of each commit, every commit after its parents
+    """
+    log = git_checked("rev-list", "--reverse", "--topo-order", "--no-merges", commit_range)
+    return log.split()
+
+
 def read_table() -> list[dict[str, str]]:
     """Read the divergence table.
 
@@ -125,13 +157,14 @@ def scan_range(commit_range: str) -> int:
     Returns:
         the number of lines printed
     """
+    check_refs(commit_range)
     patterns = []
     for row in read_table():
         if row["kind"] in ("collision", "rename"):
             pattern = name_pattern(row["typetools"])
             if pattern:
                 patterns.append((pattern, row))
-    commits = git("log", "--no-merges", "--reverse", "--format=%H", commit_range).split()
+    commits = non_merge_commits(commit_range)
     count = 0
     for commit in commits:
         diff = git("show", "-U0", "--format=%h %s", commit, "--", "*.java")
@@ -525,7 +558,7 @@ def compare_hunks(commit_range: str) -> int:
     file_map = FileMap()
     renamer = Renamer()
     upstream_cache: dict[str, str] = {}
-    commits = git("log", "--no-merges", "--reverse", "--format=%H", commit_range).split()
+    commits = non_merge_commits(commit_range)
     count = 0
     skipped: set[str] = set()
     for commit in commits:
@@ -573,8 +606,8 @@ def compare_hunks(commit_range: str) -> int:
                     print(f"    {finding}")
                 count += len(findings)
     print(
-        f"\n{count} finding(s) in {len(commits)} commit(s); {len(skipped)} file(s) that are not"
-        " code were not compared.  These are prompts for review, not"
+        f"\n{count} finding(s) in {len(commits)} non-merge commit(s); {len(skipped)} file(s) that"
+        " are not code were not compared.  These are prompts for review, not"
         " errors: mark each as handled or deliberately skipped in the import pull request."
     )
     return count
@@ -655,20 +688,27 @@ def check_doc(doc: str) -> int:
 
 
 def record_commits(commit_range: str) -> list[tuple[str, str]]:
-    """Return the commits of a range, oldest first.
+    """Return the commits that the record of an import needs a row for, in the order of the rows.
+
+    Exits with an error message if there are none: an empty record would look complete.
 
     Args:
         commit_range: a range such as `checker-framework-3.55.1..checker-framework-4.0.0`
 
     Returns:
-        the full hash and the subject of each commit that is not a merge
+        the abbreviated hash and the subject of each commit that is not a merge; the subject has
+        each run of whitespace, such as a tab, replaced by one space
     """
-    check_refs(commit_range)
-    log = git("log", "--no-merges", "--reverse", "--format=%H%x09%s", commit_range)
-    # A subject can contain a tab.
+    from_ref, to_ref = check_refs(commit_range)
+    # Every typetools release is an ancestor of the next one.
+    if git_checked("rev-list", "-1", from_ref, "^" + to_ref):
+        sys.exit(f"{commit_range}: {from_ref} is not an ancestor of {to_ref}; is it reversed?")
+    commits = non_merge_commits(commit_range)
+    if not commits:
+        sys.exit(f"{commit_range} contains no non-merge commits; expected FROM..TO, oldest first")
     return [
-        (commit, " ".join(subject.split()))
-        for commit, subject in (line.split("\t", 1) for line in log.splitlines())
+        (commit[:12], " ".join(git_checked("show", "-s", "--format=%s", commit).split()))
+        for commit in commits
     ]
 
 
@@ -678,15 +718,16 @@ def start_record(commit_range: str) -> None:
     Args:
         commit_range: the range of typetools commits to import
     """
+    commits = record_commits(commit_range)
     print("# The import of typetools commits; see docs/developer/README-eisop.md.")
     print(RECORD_RANGE + commit_range)
     print("# Columns, separated by tabs: typetools commit, status, reason, subject.")
-    for commit, subject in record_commits(commit_range):
-        print(f"{commit[:12]}\ttodo\t\t{subject}")
+    for commit, subject in commits:
+        print(f"{commit}\ttodo\t\t{subject}")
 
 
 def check_record(record: str, final: bool) -> int:
-    """Check that the record of an import has a decision for every commit of its range.
+    """Check that the record of an import has a decision for every non-merge commit of its range.
 
     Args:
         record: the path of the record
@@ -695,13 +736,13 @@ def check_record(record: str, final: bool) -> int:
     Returns:
         0 if the record is complete, 1 otherwise
     """
-    commit_range = ""
+    ranges = []
     rows: dict[str, str] = {}
     problems = []
     open_rows = []
     for number, line in enumerate(Path(record).read_text(encoding="utf-8").splitlines(), 1):
         if line.startswith(RECORD_RANGE):
-            commit_range = line[len(RECORD_RANGE) :].strip()
+            ranges.append(line[len(RECORD_RANGE) :].strip())
         if not line.strip() or line.startswith("#"):
             continue
         fields = line.split("\t")
@@ -711,7 +752,7 @@ def check_record(record: str, final: bool) -> int:
         commit, status, reason, subject = fields
         if commit in rows:
             problems.append(f"line {number}: {commit} has two rows")
-        rows[commit] = status
+        rows[commit] = subject
         if status not in RECORD_STATUSES:
             problems.append(f"line {number}: unknown status {status!r}")
         elif status == "todo":
@@ -720,11 +761,16 @@ def check_record(record: str, final: bool) -> int:
             problems.append(f"line {number}: {commit} is {status!r} without a reason: {subject}")
         if status == "open":
             open_rows.append(f"{commit} {subject}: {reason}")
-    if not commit_range:
-        sys.exit(f"{record} has no line that starts with {RECORD_RANGE!r}")
-    commits = {commit[:12]: subject for commit, subject in record_commits(commit_range)}
+    if len(ranges) != 1:
+        sys.exit(f"{record}: expected 1 line starting with {RECORD_RANGE!r}, got {len(ranges)}")
+    commit_range = ranges[0]
+    commits = dict(record_commits(commit_range))
     problems += [f"no row for {c} {subject}" for c, subject in commits.items() if c not in rows]
-    problems += [f"{c} is not a commit of {commit_range}" for c in rows if c not in commits]
+    for commit, subject in rows.items():
+        if commit not in commits:
+            problems.append(f"{commit} is not a non-merge commit of {commit_range}")
+        elif subject != commits[commit]:
+            problems.append(f"{commit} has the subject {subject!r}, not {commits[commit]!r}")
     if final:
         problems += [f"still open: {row}" for row in open_rows]
     else:
@@ -732,7 +778,7 @@ def check_record(record: str, final: bool) -> int:
             print(f"open: {row}")
     for problem in problems:
         print(f"{record}: {problem}")
-    print(f"{len(commits)} commits, {len(open_rows)} open, {len(problems)} problems.")
+    print(f"{len(commits)} non-merge commits, {len(open_rows)} open, {len(problems)} problems.")
     return 1 if problems else 0
 
 
