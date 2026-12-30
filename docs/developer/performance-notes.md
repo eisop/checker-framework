@@ -4968,7 +4968,8 @@ Compare only numbers that were measured together, on the same machine.
 
 The Nullness Checker of the released versions, on the sources of three libraries. Every cell has the
 median and, in parentheses, the spread (maximum minus minimum) of 3 runs, 7 for the wall clock on
-Spring Core.
+Spring Core. Guava and Caffeine were measured once. Spring Core was measured twice: its numbers are
+those of the second measurement, and `crash` is the result of the first one.
 
 | Wall clock (s) | Guava (606 files) | Caffeine (642 files) | Spring Core (796 files) |
 | --- | ---: | ---: | ---: |
@@ -5007,9 +5008,9 @@ What limits them:
 - Typetools 3.55.1 crashes in every run on Spring Core, in `MergedAnnotationCollectors` and
   `ByteArrayEncoder`, and does not check the rest of these classes, so it has no numbers there.
 - Typetools has no option like `-AassumeInitialized`; it always checks initialization.
-- A first measurement of 3.55.1-eisop2 on Spring Core had runs of 33.4, 36.2, and 40.1 s. Because of
-  that spread, Spring Core was measured again, without typetools 3.55.1; the tables have the second
-  measurement.
+- In the first measurement of Spring Core, with 3 rounds, the runs of 3.55.1-eisop2 took 33.4, 36.2,
+  and 40.1 s. Because of that spread, it was measured again with 7 rounds, without typetools 3.55.1,
+  which crashes.
 
 #### How to repeat it
 
@@ -5039,7 +5040,9 @@ What limits them:
     `org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.11.0`, `org.jspecify:jspecify:1.0.1`,
     `org.reactivestreams:reactive-streams:1.0.4`.
 - **Repetitions:** the versions run in turn, 3 rounds for the wall clock and then 3 rounds for the
-  allocation, which a JFR recording measures. For Spring Core, 7 and 3 rounds (`-n 7`).
+  allocation, which a JFR recording measures. In the second measurement of Spring Core, 7 and 3 rounds.
+
+Preparation:
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21.0.2
@@ -5051,7 +5054,13 @@ for v in 3.55.1 4.5.0; do
 done
 for zip in *.zip; do unzip -q "$zip"; done
 "$SKILL/fetch-libraries.sh" libraries
-for library in guava caffeine spring-core; do
+```
+
+First measurement, with all four configurations; the tables have its results for Guava and Caffeine,
+and the crash on Spring Core:
+
+```bash
+for library in spring-core caffeine guava; do
   "$SKILL/compare-versions.sh" -c "$(echo libraries/$library/deps/*.jar | tr ' ' :)" \
     libraries/$library/src \
     checker-framework-3.55.1-eisop2 checker-framework-3.55.1-eisop2,-AassumeInitialized \
@@ -5059,7 +5068,20 @@ for library in guava caffeine spring-core; do
 done
 ```
 
-This takes 100 minutes, and exits with 1 for Spring Core because typetools 3.55.1 crashes.
+This took 103 minutes: 26 for Spring Core, 22 for Caffeine, and 55 for Guava. For Spring Core,
+`compare-versions.sh` exits with 1, because typetools 3.55.1 crashes; the loop goes on. For the other
+two libraries it exits with 0.
+
+Second measurement of Spring Core, with three configurations; the tables have its results:
+
+```bash
+"$SKILL/compare-versions.sh" -n 7 -a 3 -c "$(echo libraries/spring-core/deps/*.jar | tr ' ' :)" \
+  libraries/spring-core/src \
+  checker-framework-3.55.1-eisop2 checker-framework-3.55.1-eisop2,-AassumeInitialized \
+  checker-framework-4.5.0
+```
+
+This took 26 minutes, and exits with 0.
 
 ---
 

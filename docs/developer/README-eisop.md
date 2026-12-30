@@ -117,29 +117,53 @@ them off in the first pull request; whether to follow them is a decision for lat
    that passes does not decide anything: the commit is still compared with our code.  Some tests
    cannot run before the import, for example those of a new checker.
 
-1. Cherry-pick all non-merge commits, in the order of the rows of the record:
+1. Cherry-pick all non-merge commits, one at a time, in the order of the rows of the record.  Define
+   these functions; `import_next` cherry-picks the commit of the first `todo` row, and fails with
+   `bad revision ''` when there is none left:
 
    ```bash
    import_git() {
      git -c merge.conflictStyle=diff3 -c rerere.enabled=true -c core.hooksPath=/dev/null "$@"
    }
-   git rev-list --reverse --topo-order --no-merges fromID..toID |
-     import_git cherry-pick -Xignore-space-change --stdin
+   import_next() {
+     import_git cherry-pick -Xignore-space-change \
+       "$(awk -F '\t' '$2 == "todo" { print $1; exit }' ../typetools-X.Y.Z.tsv)"
+   }
    ```
 
-   Do not pass the range itself to `git cherry-pick`, which fails at a merge commit.  Use the same
-   options to continue: `import_git cherry-pick --continue`, or `--skip` if nothing is left of the
-   commit.  They show what the commit changed next to both versions, reuse a conflict resolution if
-   you have to start over, and turn off the pre-commit hook, which fails because
-   `-Xignore-space-change` leaves lines with our old indentation.  The step that restores the
-   formatting fixes those.
+   The options show what the commit changed next to both versions, reuse a conflict resolution if you
+   have to start over, and turn off the pre-commit hook, which fails because `-Xignore-space-change`
+   leaves lines with our old indentation.  The step that restores the formatting fixes those.
+
+   For each commit:
+
+   1. Run `import_next`.
+   1. If it stops with a conflict, resolve it and `git add` the files.  If nothing is left of the
+      commit, also if `import_next` stops because the cherry-pick is empty, run
+      `import_git cherry-pick --skip` and go to the last step.
+   1. If the commit changes Java files, run `./gradlew compileJava compileTestJava`.  Fix what fails,
+      and `git add` the fixes.
+   1. Finish the commit: `import_git cherry-pick --continue` after a conflict, or
+      `import_git commit --amend --no-edit` if `import_next` made the commit and you fixed something.
+   1. Fill in the row of the commit.  Only then does `import_next` go on to the next commit.
+
+   To resume after an interruption, run `git status`.  If a cherry-pick is in progress, continue with
+   its conflict or its compilation.  Otherwise, compare the last commit with that of the first `todo`
+   row.  The subject alone is not enough, because two commits can have the same one:
+
+   ```bash
+   git show -s --format='%an|%ad|%s' HEAD COMMIT_OF_THE_ROW
+   ```
+
+   If both lines are the same, the commit is already here: compile it and fill in its row.  If not, run
+   `import_next`.
 
    Resolve conflicts toward typetools' text, but keep eisop's identity: eisop URLs and
    organizations, `io.github.eisop` coordinates, and our release scripts.  In code that we changed
    a lot, above all type inference, do not resolve line by line: understand what the commit does,
    and make that change in our code, as described in
-   [Comparing the two versions of a change](#comparing-the-two-versions-of-a-change).  Then fill in
-   the row of the commit.  See [Resolving conflicts](#resolving-conflicts) for what goes wrong.
+   [Comparing the two versions of a change](#comparing-the-two-versions-of-a-change).  See
+   [Resolving conflicts](#resolving-conflicts) for what goes wrong.
 
    A commit that makes one mechanical change in many files, such as a conversion to switch
    expressions or a renaming, is easier to repeat than to merge: apply the same transformation to our
@@ -230,11 +254,12 @@ them off in the first pull request; whether to follow them is a decision for lat
 - **Read the whole method, not only the conflict.**  Around a conflict, git merges what it can.  It
   silently removes a closing brace, an `else`, an early `return`, or an import that only our code
   needs.  A file without conflict markers can be broken.
-- **Compile after every commit that changes Java files**, with
-  `./gradlew compileJava compileTestJava`, before you continue.  Plain `javac` is not enough: our build
-  uses `-Werror` and stricter Error Prone checks than typetools.  If typetools' own code fails, look
-  whether a later commit of the range fixes it, before you do:
-  `git log --oneline COMMIT..toID -- FILE`.  Typetools' commits do not all compile by themselves.
+- **Compile every commit that changes Java files**, with `./gradlew compileJava compileTestJava`,
+  before you cherry-pick the next one, also if there was no conflict.  Plain `javac` is not enough: our
+  build uses `-Werror` and stricter Error Prone checks than typetools.  Typetools' commits do not all
+  compile by themselves.  If typetools' own code fails, look whether a later commit of the range fixes
+  it: `git log --oneline COMMIT..toID -- FILE`.  If so, make only the part of that fix that this commit
+  needs.  The later commit is still cherry-picked in its turn.
 - **Newly deprecated or removed methods:** `git grep` our tree for each one.  A use of a method that is
   deprecated `forRemoval` fails our build, and typetools changed only its own uses.  No script lists
   ours.  Change them in the same commit.  If code that only we have is in a class that typetools

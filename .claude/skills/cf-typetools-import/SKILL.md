@@ -67,11 +67,12 @@ Use the cheapest means that is reliable.
 
 Rules for the agents:
 
-- Give an agent 10 to 20 small commits of one area, or one large commit, the
-  README sections that matter for it, and this file. It returns rows for the
-  record, with the reason, and a list of what it could not decide. "Not sure" is
-  a good answer; a guess is not. Commits depend on each other, also across areas:
-  have it say which ones, and which later commit fixes an earlier one.
+- To compare commits with our code, give an agent 10 to 20 small commits of one
+  area, or one large commit, the README sections that matter for it, and this
+  file. It returns rows for the record, with the reason, and a list of what it
+  could not decide. "Not sure" is a good answer; a guess is not. Commits depend on
+  each other, also across areas: have it say which ones, and which later commit
+  fixes an earlier one.
 - Take a large or a mechanical commit in two steps. First a read-only agent
   compares: a table with, for every file, whether to take theirs, keep ours, or
   combine them, and the places that only we have and that need the same change.
@@ -80,12 +81,18 @@ Rules for the agents:
   77 conflicts in 21 files; each step took under 10 minutes and about 250,000
   tokens. Resolve small commits yourself: that is quicker than writing the
   instructions.
+- Commits are cherry-picked one at a time, in the order of the record, also if an
+  agent compared several of them before. An agent that changes files gets only the
+  current commit, and does not run `cherry-pick --continue`, `--skip`, or
+  `import_next`. The main session builds, finishes the commit, and fills in its row
+  before it starts the next one.
 - Agents that change files work one at a time on the import branch. Agents that
   only read can run at the same time.
 - Agents do not run Gradle. Run builds from the main session, one at a time. An
   agent that changes files compiles with plain `javac`; prepare a script with the
   class path for it. That finds missing braces and imports, but not what fails
-  only with Error Prone, so run the real build on JDK 21 and for JDK 17 afterwards.
+  only with Error Prone, so run the real build on JDK 21 before the next commit.
+  Compiling for JDK 17 can wait until the end.
 - Tell an agent that resolves conflicts that git also breaks code outside of them;
   see "Resolving conflicts" in the README.
 - Check a sample of each batch against the two sources, and every row that keeps
