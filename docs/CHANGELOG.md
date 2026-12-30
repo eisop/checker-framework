@@ -7,6 +7,9 @@
 
 ### User-visible changes
 
+- `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
+  `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
+  For a snapshot, they show the name of the branch again.
 - `=false` turns off every on/off option. Previously, `-AassumePure=false` turned the option on, as
   `-AassumePure` does. `=false` also turns off an option that `-Amode` enables, as in
   `-Amode=jspecify -AassumeInitialized=false`.

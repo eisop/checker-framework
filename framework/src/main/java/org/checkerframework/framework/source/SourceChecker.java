@@ -1531,8 +1531,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                 Runtime.getRuntime().addShutdownHook(new Thread(this::shutdownHook));
             }
             if (!printedVersion && hasOption("version")) {
+                String version = getCheckerVersion();
                 messager.printMessage(
-                        Diagnostic.Kind.NOTE, "Checker Framework " + getCheckerVersion());
+                        Diagnostic.Kind.NOTE,
+                        "Checker Framework " + (version == null ? "(unknown version)" : version));
                 printedVersion = true;
             }
         } catch (RuntimeException | Error t) {
@@ -4954,34 +4956,55 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return the Checker Framework version, or null if not available
      */
     private @Nullable String getCheckerVersion() {
-        String version;
+        // The file does not exist if a checker is run without the Checker Framework's jar file, as
+        // in some JUnit tests.
         try {
-            Properties gitProperties = getProperties(getClass(), "/git.properties", false);
-            version = gitProperties.getProperty("git.build.version");
-            if (version == null) {
-                throw new BugInCF("Could not find the version in git.properties");
-            }
-            String branch = gitProperties.getProperty("git.branch");
-            // git.dirty indicates modified tracked files and staged changes.  Untracked content
-            // doesn't count, so not being dirty doesn't mean that exactly the printed commit is
-            // being run.
-            String dirty = gitProperties.getProperty("git.dirty");
-            if (version.endsWith("-SNAPSHOT") || !branch.equals("master")) {
-                // Sometimes the branch is HEAD, which is not informative.
-                // How does that happen, and how can I fix it?
-                version += ", branch " + branch;
-                // For brevity, only date but not time of day.
-                version += ", " + gitProperties.getProperty("git.commit.time").substring(0, 10);
-                version += ", commit " + gitProperties.getProperty("git.commit.id.abbrev");
-                if (dirty.equals("true")) {
-                    version += ", dirty=true";
-                }
-            }
-        } catch (Exception ex) {
-            // throws an exception when invoked during JUnit tests.
-            version = null;
+            return checkerVersion(getProperties(SourceChecker.class, "/git.properties", true));
+        } catch (BugInCF e) {
+            // The file cannot be read.  Do not hide the crash that the version is printed for.
+            return null;
         }
-        return version;
+    }
+
+    /**
+     * Returns the version of the Checker Framework that the given properties describe. For a
+     * release, this is only the version number. For a snapshot, or if the build had uncommitted
+     * changes, it also contains the commit that was built and, for a snapshot, its branch.
+     *
+     * @param gitProperties the contents of the git.properties file; see the keys in
+     *     checker/build.gradle
+     * @return the Checker Framework version, or null if the properties do not contain it
+     */
+    /*package-private*/ static @Nullable String checkerVersion(Properties gitProperties) {
+        String version = gitProperties.getProperty("git.build.version");
+        if (version == null) {
+            return null;
+        }
+        // git.dirty indicates modified tracked files and staged changes.  Untracked content doesn't
+        // count, so not being dirty doesn't mean that exactly the printed commit is being run.
+        boolean dirty = "true".equals(gitProperties.getProperty("git.dirty"));
+        if (!version.endsWith("-SNAPSHOT") && !dirty) {
+            return version;
+        }
+        StringBuilder result = new StringBuilder(version);
+        // Only a snapshot has this property.  It is "HEAD" if no branch was checked out.
+        String branch = gitProperties.getProperty("git.branch");
+        if (branch != null && !branch.isEmpty() && !branch.equals("HEAD")) {
+            result.append(", branch ").append(branch);
+        }
+        String commitTime = gitProperties.getProperty("git.commit.time");
+        if (commitTime != null) {
+            // For brevity, only date but not time of day.
+            result.append(", ").append(commitTime.split("T", 2)[0]);
+        }
+        String commit = gitProperties.getProperty("git.commit.id.abbrev");
+        if (commit != null) {
+            result.append(", commit ").append(commit);
+        }
+        if (dirty) {
+            result.append(", dirty=true");
+        }
+        return result.toString();
     }
 
     /**
