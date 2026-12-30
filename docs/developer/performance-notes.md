@@ -3776,13 +3776,15 @@ the prior finding. A fresh hypothesis is not new evidence.
     more code than that justifies.
 
 - **Merging the Initialization Checker back into the Nullness Checker — not worth it (December
-  2026).** The split is intentional: each type system can be suppressed and reused by itself. It is
-  not a performance problem either. `-AassumeInitialized` turns initialization checking off and
-  saves 21% of the wall clock on Guava and Caffeine and 16% on Spring Core (see
-  [Comparison with typetools](#comparison-with-typetools)). That is roughly an upper bound for what a
-  merged checker could save, because it still has to check initialization. Typetools, where the two
-  are one checker, is slower by a factor of 2.3 to 3.3. Reduce duplicated work between the checkers
-  instead, as in *Nullness Checker: one type check per class*.
+  2026).** The split is intentional: each type system can be suppressed and reused by itself. The
+  measurements give no performance reason either. On three libraries, `-AassumeInitialized`, which
+  turns initialization checking off, saves 17% to 22% of the wall clock and 24% to 33% of the
+  allocation (see [Comparison with typetools](#comparison-with-typetools)). For these workloads, that
+  is a rough upper bound for what a merged checker could save, because it still has to check
+  initialization; other code can differ. On the same libraries, typetools, where the two are one
+  checker, takes 2.5 to 4.2 times as long; how much of that is due to the merged design was not
+  measured. Reduce duplicated work between the checkers instead, as in *Nullness Checker: one type
+  check per class*.
 
 ---
 
@@ -4964,28 +4966,100 @@ Compare only numbers that were measured together, on the same machine.
 
 ### Released versions (December 2026)
 
-Nullness Checker of the released versions on library sources, with
-`-proc:only -Awarns -J-Xms6g -J-Xmx6g`, on JDK 21 with 8 processors. Wall clock in seconds, the mean
-of 2 interleaved runs, which differ by at most 8%:
+The Nullness Checker of the released versions, on the sources of three libraries. Every cell has the
+median and, in parentheses, the spread (maximum minus minimum) of 3 runs, 7 for the wall clock on
+Spring Core.
 
-| Version | Guava (625 files) | Caffeine (642 files) | Spring Core (794 files) |
+| Wall clock (s) | Guava (606 files) | Caffeine (642 files) | Spring Core (796 files) |
 | --- | ---: | ---: | ---: |
-| 3.55.1-eisop2 | 57.9 | 29.6 | 25.1 |
-| 3.55.1-eisop2, `-AassumeInitialized` | 45.8 | 23.4 | 21.1 |
-| typetools 3.55.1 | 277.9 | 92.3 | 65.0 |
-| typetools 4.5.0 | 193.4 | 76.4 | 58.6 |
+| 3.55.1-eisop2 | 58.5 (3.1) | 28.8 (0.1) | 34.8 (1.0) |
+| 3.55.1-eisop2, `-AassumeInitialized` | 45.8 (3.4) | 22.7 (0.9) | 29.0 (0.9) |
+| typetools 3.55.1 | 247.8 (5.5) | 90.7 (2.1) | crash |
+| typetools 4.5.0 | 182.9 (2.0) | 74.3 (3.0) | 87.7 (4.3) |
 
-On Guava, 3.55.1-eisop2 allocates 21 GB and typetools 4.5.0 allocates 186 GB (1 run each). Which
-changes account for how much of the difference was not measured.
+| Allocation (MB) | Guava | Caffeine | Spring Core |
+| --- | ---: | ---: | ---: |
+| 3.55.1-eisop2 | 20,553 (51) | 9,505 (35) | 8,753 (8) |
+| 3.55.1-eisop2, `-AassumeInitialized` | 14,893 (62) | 6,402 (30) | 6,626 (20) |
+| typetools 3.55.1 | 330,146 (5,869) | 74,724 (160) | crash |
+| typetools 4.5.0 | 172,800 (5,620) | 52,168 (89) | 60,037 (275) |
 
-The versions do not do exactly the same work. They have different annotated JDKs and report
-different numbers of diagnostics: on Guava, 1,242 (3.55.1-eisop2), 1,264 (typetools 3.55.1), and
-1,132 (typetools 4.5.0). Spring Core has 2 to 6 errors for missing classes in every version. Type
-argument inference crashes in typetools 3.55.1 on all three libraries, and in 4.5.0 on Spring Core.
-Typetools has no `-AassumeInitialized`; it always checks initialization.
+| Warnings (crashes of type argument inference) | Guava | Caffeine | Spring Core |
+| --- | ---: | ---: | ---: |
+| 3.55.1-eisop2 | 965 | 2,155 | 1,319 |
+| 3.55.1-eisop2, `-AassumeInitialized` | 916 | 1,778 | 1,117 |
+| typetools 3.55.1 | 1,313 (6) | 1,775 (6) | crash |
+| typetools 4.5.0 | 1,189 | 1,752 | 1,273 (4) |
 
-Typetools 4.5.0 takes 10% to 30% less time than typetools 3.55.1, so its changes are worth a look
-for ideas.
+What the numbers show, for these three workloads on this machine:
+
+- Typetools 4.5.0 takes 2.5 to 3.1 times as long as 3.55.1-eisop2 and allocates 5.5 to 8.4 times as
+  much. Typetools 3.55.1 takes 3.1 and 4.2 times as long. Which changes account for how much of the
+  difference was not measured.
+- Typetools 4.5.0 takes 18% and 26% less time than typetools 3.55.1, so its changes are worth a look
+  for ideas.
+- `-AassumeInitialized` saves 17% to 22% of the wall clock.
+
+What limits them:
+
+- The versions do not do exactly the same work. They have different annotated JDKs and report
+  different numbers of diagnostics, as the table shows.
+- Typetools 3.55.1 crashes in every run on Spring Core, in `MergedAnnotationCollectors` and
+  `ByteArrayEncoder`, and does not check the rest of these classes, so it has no numbers there.
+- Typetools has no option like `-AassumeInitialized`; it always checks initialization.
+- A first measurement of 3.55.1-eisop2 on Spring Core had runs of 33.4, 36.2, and 40.1 s. Because of
+  that spread, Spring Core was measured again, without typetools 3.55.1; the tables have the second
+  measurement.
+
+#### How to repeat it
+
+- **Machine:** Intel Core i7-8559U (4 cores, 8 threads, 2.70 GHz), 23 GB of memory, Linux 7.0.0, with
+  nothing else running.
+- **JDK:** OpenJDK 21.0.2 for all versions.
+- **Versions:** the zip files of the GitHub releases, unzipped.
+- **Options:** `-processor nullness -proc:only -Awarns -J-Xms6g -J-Xmx6g`; `compare-versions.sh` has the
+  complete command. `-AassumeInitialized` only where the table says so.
+- **Libraries:** the `sources` jars from Maven Central, without `module-info.java`, with these
+  dependencies on the class path. All of them compile without errors.
+  - `com.google.guava:guava:33.5.0-jre`: `com.google.guava:failureaccess:1.0.3`,
+    `com.google.errorprone:error_prone_annotations:2.41.0`,
+    `com.google.j2objc:j2objc-annotations:3.1`, `org.jspecify:jspecify:1.0.0`.
+  - `com.github.ben-manes.caffeine:caffeine:3.3.1`:
+    `com.google.errorprone:error_prone_annotations:2.41.0`, `org.jspecify:jspecify:1.0.1`.
+  - `org.springframework:spring-core:7.1.1`: `com.google.code.findbugs:jsr305:3.0.2`,
+    `commons-logging:commons-logging:1.3.5`, `io.micrometer:context-propagation:1.2.1`,
+    `io.netty:netty-buffer:4.2.9.Final`, `io.netty:netty-common:4.2.9.Final`,
+    `io.projectreactor.tools:blockhound:1.0.13.RELEASE`, `io.projectreactor:reactor-core:3.9.1`,
+    `io.reactivex.rxjava3:rxjava:3.1.12`, `io.smallrye.reactive:mutiny:1.10.0`,
+    `net.sf.jopt-simple:jopt-simple:5.0.4`, `org.aspectj:aspectjweaver:1.9.27`,
+    `org.eclipse.jetty:jetty-io:12.1.16`, `org.graalvm.sdk:nativeimage:25.6.5.1`,
+    `org.jetbrains.kotlin:kotlin-reflect:2.5.0`, `org.jetbrains.kotlin:kotlin-stdlib:2.5.0`,
+    `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0`,
+    `org.jetbrains.kotlinx:kotlinx-coroutines-reactive:1.11.0`,
+    `org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.11.0`, `org.jspecify:jspecify:1.0.1`,
+    `org.reactivestreams:reactive-streams:1.0.4`.
+- **Repetitions:** the versions run in turn, 3 rounds for the wall clock and then 3 rounds for the
+  allocation, which a JFR recording measures. For Spring Core, 7 and 3 rounds (`-n 7`).
+
+```bash
+export JAVA_HOME=/path/to/jdk-21.0.2
+SKILL=$PWD/.claude/skills/cf-performance
+mkdir ~/comparison && cd ~/comparison
+curl -sSfLO https://github.com/eisop/checker-framework/releases/download/checker-framework-3.55.1-eisop2/checker-framework-3.55.1-eisop2.zip
+for v in 3.55.1 4.5.0; do
+  curl -sSfLO https://github.com/typetools/checker-framework/releases/download/checker-framework-$v/checker-framework-$v.zip
+done
+for zip in *.zip; do unzip -q "$zip"; done
+"$SKILL/fetch-libraries.sh" libraries
+for library in guava caffeine spring-core; do
+  "$SKILL/compare-versions.sh" -c "$(echo libraries/$library/deps/*.jar | tr ' ' :)" \
+    libraries/$library/src \
+    checker-framework-3.55.1-eisop2 checker-framework-3.55.1-eisop2,-AassumeInitialized \
+    checker-framework-3.55.1 checker-framework-4.5.0
+done
+```
+
+This takes 100 minutes, and exits with 1 for Spring Core because typetools 3.55.1 crashes.
 
 ---
 

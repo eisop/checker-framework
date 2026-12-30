@@ -44,7 +44,8 @@ class or commit here and the input that decides, such as
 `m(null, x)`", not "already fixed".
 
 `skipped` means that we never want the commit. If anything is left to do, the row
-is `open`.
+is `open`. If parts are taken and parts deliberately stay ours, it is `adapted`,
+and the reason names the files that stay ours.
 
 ## Divide the work
 
@@ -65,12 +66,27 @@ Use the cheapest means that is reliable.
 
 Rules for the agents:
 
-- Give an agent 10 to 20 commits of one area, the README section, and this file.
-  It returns rows for the record, with the reason, and a list of what it could
-  not decide. "Not sure" is a good answer; a guess is not.
+- Give an agent 10 to 20 small commits of one area, or one large commit, the
+  README sections that matter for it, and this file. It returns rows for the
+  record, with the reason, and a list of what it could not decide. "Not sure" is
+  a good answer; a guess is not. Commits depend on each other, also across areas:
+  have it say which ones, and which later commit fixes an earlier one.
+- Take a large or a mechanical commit in two steps. First a read-only agent
+  compares: a table with, for every file, whether to take theirs, keep ours, or
+  combine them, and the places that only we have and that need the same change.
+  Check the table. Then an agent resolves the conflicts with that table. In a
+  trial, this worked for "Directly use Java 17 and below Javac APIs" of 4.0.0, with
+  77 conflicts in 21 files; each step took under 10 minutes and about 250,000
+  tokens. Resolve small commits yourself: that is quicker than writing the
+  instructions.
 - Agents that change files work one at a time on the import branch. Agents that
   only read can run at the same time.
-- Agents do not run Gradle. Run builds from the main session, one at a time.
+- Agents do not run Gradle. Run builds from the main session, one at a time. An
+  agent that changes files compiles with plain `javac`; prepare a script with the
+  class path for it. That finds missing braces and imports, but not what fails
+  only with Error Prone, so run the real build on JDK 21 and for JDK 17 afterwards.
+- Tell an agent that resolves conflicts that git also breaks code outside of them;
+  see "Resolving conflicts" in the README.
 - Check a sample of each batch against the two sources, and every row that keeps
   our version. If the sample has a wrong row, check the whole batch.
 - An agent never edits an expected error to make a test pass. It reports the
@@ -91,15 +107,18 @@ First pull request:
 3. The formatting is restored, and no temporary build change is left.
 4. `--check-record FILE` passes, the record is committed on the import branch,
    and the description lists its `skipped` and `open` rows.
-5. No commit has only its test half or only its source half imported, unless its
+5. The code compiles for JDK 17, and `checker-qual.jar` and `checker-util.jar`
+   still contain Java 8 class files.
+6. No commit has only its test half or only its source half imported, unless its
    row says why.
 
 Second pull request:
 
 1. Every `open` row is done, and every `skipped` row was looked at again.
-2. `--check-record FILE --final` passes on the committed record.
-3. The performance was compared with `master` and the typetools release, and any
-   slowdown is fixed or explained.
+2. After that, the performance was compared with `master` and with the previous
+   and the imported typetools release. All runs were valid and consistent, and
+   every regression that a second measurement confirmed is fixed or explained.
+3. `--check-record FILE --final` passes on the committed record.
 4. This pull request is merged without squashing, so every commit stays in the
    history. If a pushed commit turns out to be wrong, ask for a force push and
    fix it there, instead of adding a commit that undoes it.

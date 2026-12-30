@@ -3,6 +3,7 @@ import jdk.jfr.consumer.RecordingFile;
 
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -48,9 +49,18 @@ public class alloc_total {
             }
         }
         long total = maxByThread.values().stream().mapToLong(Long::longValue).sum();
+        if (events == 0) {
+            System.err.println("no jdk.ThreadAllocationStatistics events in the recording");
+            System.exit(1);
+        }
         System.out.printf(
+                // Scripts parse this line, so do not use the separators of the default locale.
+                Locale.ROOT,
                 "ThreadAllocationStatistics events=%d threads=%d  TOTAL ALLOCATED = %,d bytes ="
                         + " %.1f MB%n",
-                events, maxByThread.size(), total, total / 1048576.0);
+                events,
+                maxByThread.size(),
+                total,
+                total / 1048576.0);
     }
 }
