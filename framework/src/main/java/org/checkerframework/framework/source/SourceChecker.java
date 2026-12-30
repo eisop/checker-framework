@@ -3343,7 +3343,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     public final boolean getBooleanOption(String name, boolean defaultValue) {
         String value = getOption(name);
         if (value == null) {
-            return defaultValue;
+            // An option without a value is set.
+            return hasOption(name) || defaultValue;
         }
         if (value.equals("true")) {
             return true;

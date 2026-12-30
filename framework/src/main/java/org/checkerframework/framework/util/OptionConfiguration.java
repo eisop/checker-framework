@@ -54,7 +54,7 @@ public interface OptionConfiguration {
 
     /**
      * Determines the boolean value of the option with the given name. Returns false if the option
-     * is not set.
+     * is not set, and true if it is set without a value, as in {@code -Aname}.
      *
      * @param name the name of the option to check
      * @return the boolean value of the option
@@ -63,7 +63,7 @@ public interface OptionConfiguration {
 
     /**
      * Determines the boolean value of the option with the given name. Returns the given default
-     * value if the option is not set.
+     * value if the option is not set, and true if it is set without a value, as in {@code -Aname}.
      *
      * @param name the name of the option to check
      * @param defaultValue the default value to use if the option is not set

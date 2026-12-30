@@ -7,9 +7,14 @@
 
 ### User-visible changes
 
+- `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
+  without `=true`. Without a value, they were ignored.
+
 ### Implementation details
 
 ### Closed issues
+
+eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
