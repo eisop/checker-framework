@@ -35,11 +35,12 @@ intentional.
 
 ## Record every non-merge commit
 
-One file per release, `docs/developer/typetools-imports/X.Y.Z.tsv`, has a row
-for every non-merge typetools commit; the README describes the columns, and what
-to do with merge commits. Fill in a row when the commit is decided, not from
-memory at the end. The reason must let a reader check the decision: name the
-class or commit here and the input that decides, such as
+A working file for each release, which is not committed, has a row for every
+non-merge typetools commit; the README describes the columns, and what to do with
+merge commits. Keep it where it survives the session, not in a temporary
+directory. Fill in a row when the commit is decided, not from memory at the end.
+The reason must let a reader check the decision: name the class or commit here
+and the input that decides, such as
 "`Resolution#withEqualQualifiers` also handles two equal bounds; theirs misses
 `m(null, x)`", not "already fixed".
 
@@ -105,8 +106,8 @@ First pull request:
    Add a `file` row to `docs/developer/typetools-divergences.tsv` for a file that
    is named or split differently.
 3. The formatting is restored, and no temporary build change is left.
-4. `--check-record FILE` passes, the record is committed on the import branch,
-   and the description lists its `skipped` and `open` rows.
+4. `--check-record FILE` passes, the record is not committed, and the description
+   lists its `adapted`, `ours`, `skipped`, and `open` rows with their reasons.
 5. The code compiles for JDK 17, and `checker-qual.jar` and `checker-util.jar`
    still contain Java 8 class files.
 6. No commit has only its test half or only its source half imported, unless its
@@ -118,7 +119,8 @@ Second pull request:
 2. After that, the performance was compared with `master` and with the previous
    and the imported typetools release. All runs were valid and consistent, and
    every regression that a second measurement confirmed is fixed or explained.
-3. `--check-record FILE --final` passes on the committed record.
+3. `--check-record FILE --final` passes, and the description lists the rows that
+   changed since the first pull request.
 4. This pull request is merged without squashing, so every commit stays in the
    history. If a pushed commit turns out to be wrong, ask for a force push and
    fix it there, instead of adding a commit that undoes it.

@@ -100,12 +100,12 @@ them off in the first pull request; whether to follow them is a decision for lat
    git log --merges --oneline fromID..toID
    ```
 
-1. Start the record of the import, which has a row for every non-merge commit:
+1. Start the record of the import, which has a row for every non-merge commit.  It is a working file:
+   keep it outside of the working tree, and do not commit it.
 
    ```bash
-   mkdir -p docs/developer/typetools-imports
    checker/bin-devel/typetools-import-check.py --start-record fromID..toID \
-     > docs/developer/typetools-imports/X.Y.Z.tsv
+     > ../typetools-X.Y.Z.tsv
    ```
 
    See [The record of an import](#the-record-of-an-import).
@@ -176,18 +176,19 @@ them off in the first pull request; whether to follow them is a decision for lat
      git diff master -- build.gradle buildSrc/src/main/groovy/cf-spotless.gradle gradle/libs.versions.toml
      ```
 
-1. Check that the record is complete, and commit it on the `-merge` branch, so that the squashed
-   commit contains it:
+1. Check that the record is complete:
 
    ```bash
-   checker/bin-devel/typetools-import-check.py --check-record docs/developer/typetools-imports/X.Y.Z.tsv
+   checker/bin-devel/typetools-import-check.py --check-record ../typetools-X.Y.Z.tsv
    ```
 
 1. Open a pull request (against eisop) merging `typetools-3.18.0-merge` into `typetools-3.18.0-fixes`.
-   The description lists the `skipped` and `open` rows of the record and, as the only trailers, one
-   `Co-authored-by:` line for each typetools author, computed from `git log` rather than typed from
-   memory.  Once this looks OK, squash and merge titled
-   `typetools/checker-framework x.y.z release`, making sure to keep all authors.
+   The description lists the `adapted`, `ours`, `skipped`, and `open` rows of the record, with their
+   reasons, the comments about merge commits, and, as the only trailers, one `Co-authored-by:` line for
+   each typetools author, computed from `git log` rather than typed from memory.  Once this looks OK,
+   squash and merge titled `typetools/checker-framework x.y.z release`, making sure to keep all authors.
+   The body of the squashed commit contains only the `Co-authored-by:` lines, not the rest of the
+   description.
 
 1. Go through all changes in more detail and clean up any problems.
    This two-step process gives us one commit with the external changes and separate commits with
@@ -213,16 +214,16 @@ them off in the first pull request; whether to follow them is a decision for lat
 1. [Compare the performance](#comparing-the-performance) with `master` and with typetools.  Do this
    after the previous step, which can change the performance, too.
 
-1. Check the record, and commit it.  This must pass before the pull request is merged:
+1. Check the record.  This must pass before the pull request is merged:
 
    ```bash
-   checker/bin-devel/typetools-import-check.py \
-     --check-record docs/developer/typetools-imports/X.Y.Z.tsv --final
+   checker/bin-devel/typetools-import-check.py --check-record ../typetools-X.Y.Z.tsv --final
    ```
 
 1. Open a pull request (against eisop) merging `typetools-3.18.0-fixes` into `master` and
    merge **without** squashing, with a merge commit titled
-   `typetools/checker-framework x.y.z release (#NNNN)` and an empty body.
+   `typetools/checker-framework x.y.z release (#NNNN)` and an empty body.  The description lists the
+   rows of the record that changed since the first pull request, with their final status and reason.
 
 ### Resolving conflicts
 
@@ -304,10 +305,13 @@ Do not import a test that fails, change its expected errors just to make it pass
 
 ### The record of an import
 
-The first pull request is squashed, so its commits do not show later what happened to each typetools
-commit.  `docs/developer/typetools-imports/X.Y.Z.tsv` does.  It has a row for every non-merge commit.
-Its columns, separated by tabs, are the typetools commit, the status, the reason, and the subject of
-the commit.  The statuses are:
+The record is a file that keeps track of the work during an import, across both pull requests.  It is
+not committed.  What a reader may want to know later is in the descriptions of the two pull requests,
+and a lasting difference in names or files is in the
+[table of divergences](#naming-divergences-from-typetools).
+
+The record has a row for every non-merge commit.  Its columns, separated by tabs, are the typetools
+commit, the status, the reason, and the subject of the commit.  The statuses are:
 
 - `todo`: not decided yet.
 - `applied`: imported as it is, except for names and formatting.
