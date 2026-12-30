@@ -7,6 +7,10 @@
 
 ### User-visible changes
 
+- `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
+  `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
+  For a snapshot, they show the name of the branch again.
+
 ### Implementation details
 
 ### Closed issues
