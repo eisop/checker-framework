@@ -1,6 +1,6 @@
 ---
 name: cf-typetools-import
-description: Use when importing a typetools Checker Framework release into EISOP, or when comparing a typetools commit with this fork's code. Triggers on "typetools import", "pull typetools 4.x", "cherry-pick from typetools", a typetools-X.Y.Z-merge or -fixes branch, or an import record. Codifies how to compare the two versions of a change, the record of every commit, and how to divide the work between scripts and agents.
+description: Use when importing a typetools Checker Framework release into EISOP, or when comparing a typetools commit with this fork's code. Triggers on "typetools import", "pull typetools 4.x", "cherry-pick from typetools", a typetools-X.Y.Z-merge or -fixes branch, or an import record. Codifies how to compare the two versions of a change, the record of every non-merge commit, and how to divide the work between scripts and agents.
 ---
 
 # Importing a typetools release

@@ -33,11 +33,12 @@ the eisop-specific fixes.  Each typetools release is imported by itself, in rele
 
 Typetools requires JDK 17 since 4.0.0 and uses the Java 17 language in its code.  So do we from
 the import of 4.0.0 on: the Checker Framework runs on JDK 17 or later.  It still checks code that
-is compiled for older Java versions.  Build and test an import on JDK 21, the main JDK of our CI,
-and compile it on JDK 17, too, because a newer API compiles on JDK 21 but not there.
+is compiled for older Java versions.  Build and test an import on JDK 21, the main JDK of our CI.
+Gradle itself needs JDK 21, so also compile with `ORG_GRADLE_PROJECT_useJdkVersion=17`, which finds
+uses of a newer API.
+
 `checker-qual` and `checker-util`, which users' programs contain, stay at Java 8 bytecode, unlike
-typetools', which are Java 11 bytecode, so an import must not bring a newer API or syntax into
-them.
+typetools', which are Java 11 bytecode, so an import must not bring a newer API or syntax into them.
 
 ### Steps
 
@@ -313,9 +314,9 @@ release,
 checker/bin-devel/typetools-import-check.py --hunks checker-framework-3.51.0..checker-framework-3.51.1
 ```
 
-For each non-merge commit of the range and each Java, stub, or `messages.properties` file it touches, the
-script finds the files here that hold the file's code (by a `file` row of the table, by the same
-path, or by the same file name) and lists, with the typetools commit:
+For each non-merge commit of the range and each Java, stub, or `messages.properties` file it
+touches, the script finds the files here that hold the file's code (by a `file` row of the table,
+by the same path, or by the same file name) and lists, with the typetools commit:
 
 - a file with no counterpart here and no `file` row;
 - a hunk none of whose context or removed lines occur here, so its code may have moved;
