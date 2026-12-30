@@ -264,6 +264,14 @@ TreeAnnotator
     request.
   </p>
 
+  <p>
+    The test suites do not find every regression.  Before a release with changes to type inference
+    or to what is reported, also run the previous release and the candidate on the sources of a few
+    libraries, such as Guava, Caffeine, Reactor, and Spring, with the Nullness Checker and other
+    checkers, and explain every diagnostic that is new.  Before 3.55.1-eisop2, this found two
+    regressions that all test suites had missed.
+  </p>
+
   <h2 id="maven_local">Deploy to local Maven repository</h2>
   <p>
     To deploy to a <b>local</b> Maven repository, run <code>./gradlew

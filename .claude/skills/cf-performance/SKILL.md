@@ -568,6 +568,9 @@ In order of historical hit rate on this codebase:
 ## What to *not* propose without strong evidence
 
 - Changes to public `checker-qual` API.
+- Merging the Initialization Checker back into the Nullness Checker. The split
+  is intentional, even if one checker would be faster; avoid duplicated work
+  between the two instead.
 - Changes to `AnnotatedTypeMirror` equality/hash contract semantics —
   these affect interning and the SubtypeVisitHistory.
 - "Refactor for readability" disguised as perf.
@@ -596,6 +599,10 @@ Before submitting, always:
 1. `./gradlew assemble` — must succeed.
 2. `./gradlew :framework:test :javacutil:test :dataflow:test` — fast.
 3. The relevant checker test, e.g. `./gradlew :checker:NullnessTest`.
+   For a change to how a dataflow value is computed, these can all pass although
+   the value got worse: `DefaultInferredTypesApplier` ignores a value that is
+   less precise than the type of the tree. Compare the value with the type in a
+   test checker, as `StandaloneDiamondVisitor` in `framework/src/test` does.
 4. `./gradlew alltests`, the canonical regression catch, runs in CI; see
    `cf-patch-style`'s "Test requirements" for what to run locally. (When you
    do run it locally, `No java executable at java` from jtreg is an
