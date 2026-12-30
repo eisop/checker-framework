@@ -145,7 +145,9 @@ class CompareVersionsTest(unittest.TestCase):
         bash = shutil.which("bash")
         assert bash is not None
         options = args or ("-n", "2", "-a", "1")
-        env = {name: value for name, value in os.environ.items() if name != "JAVA_HOME"}
+        # The CI scripts export SHELLOPTS with xtrace, which adds lines to what the fake `java` prints.
+        ignored = {"JAVA_HOME", "SHELLOPTS"}
+        env = {name: value for name, value in os.environ.items() if name not in ignored}
         env |= {"PATH": self.path, "FAKE": str(self.fake), "TMPDIR": str(self.out)}
         return subprocess.run(
             [bash, str(SCRIPT), *options, str(self.library), *self.versions[:versions]],
