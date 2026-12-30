@@ -40,6 +40,13 @@ public abstract class TypeConstraint implements Constraint {
     public @Nullable String source;
 
     /**
+     * If {@link #T} is a declared bound of a type parameter, possibly with instantiations applied
+     * to it, the inference variable for that type parameter; otherwise null. Used only in error
+     * messages.
+     */
+    public @Nullable Variable declaredBoundOf;
+
+    /**
      * Creates a type constraint.
      *
      * @param source a string describing where this constraint came from
@@ -73,13 +80,15 @@ public abstract class TypeConstraint implements Constraint {
     public String constraintHistory() {
         StringJoiner constraintStack = new StringJoiner(System.lineSeparator());
         constraintStack.add(this.toString());
+        addDeclaredBound(this, constraintStack);
 
         Constraint parent = this.parent;
         String source = this.source;
         while (parent != null) {
-            constraintStack.add((source != null ? source + ": " : "") + parent);
+            constraintStack.add((source != null ? "From " + source + ": " : "") + parent);
 
             if (parent instanceof TypeConstraint) {
+                addDeclaredBound((TypeConstraint) parent, constraintStack);
                 source = ((TypeConstraint) parent).source;
                 parent = ((TypeConstraint) parent).parent;
             } else {
@@ -90,6 +99,19 @@ public abstract class TypeConstraint implements Constraint {
             constraintStack.add("From: " + source);
         }
         return constraintStack.toString();
+    }
+
+    /**
+     * If the type on the right-hand side of {@code constraint} is a declared bound, adds a line
+     * that says so, because no other constraint shows where the type comes from.
+     *
+     * @param constraint a constraint
+     * @param constraintStack the lines that explain a constraint, side-effected
+     */
+    private static void addDeclaredBound(TypeConstraint constraint, StringJoiner constraintStack) {
+        if (constraint.declaredBoundOf != null) {
+            constraintStack.add(constraint.declaredBoundOf.describeDeclaredBound(constraint.T));
+        }
     }
 
     /**

@@ -375,22 +375,22 @@ public abstract class JavaExpression {
             result = fromArrayAccess(a);
         } else if (receiverNode instanceof StringConversionNode) {
             // ignore string conversion
-            return fromNodeWithoutBoxing(((StringConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((StringConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof WideningConversionNode) {
             // ignore widening
-            return fromNodeWithoutBoxing(((WideningConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((WideningConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof NarrowingConversionNode) {
             // ignore narrowing
-            return fromNodeWithoutBoxing(((NarrowingConversionNode) receiverNode).getOperand());
+            return fromNodeWithoutUnboxing(((NarrowingConversionNode) receiverNode).getOperand());
         } else if (receiverNode instanceof UnaryOperationNode) {
             UnaryOperationNode uopn = (UnaryOperationNode) receiverNode;
-            return new UnaryOperation(uopn, fromNodeWithoutBoxing(uopn.getOperand()));
+            return new UnaryOperation(uopn, fromNodeWithoutUnboxing(uopn.getOperand()));
         } else if (receiverNode instanceof BinaryOperationNode) {
             BinaryOperationNode bopn = (BinaryOperationNode) receiverNode;
             return new BinaryOperation(
                     bopn,
-                    fromNodeWithoutBoxing(bopn.getLeftOperand()),
-                    fromNodeWithoutBoxing(bopn.getRightOperand()));
+                    fromNodeWithoutUnboxing(bopn.getLeftOperand()),
+                    fromNodeWithoutUnboxing(bopn.getRightOperand()));
         } else if (receiverNode instanceof ClassNameNode) {
             ClassNameNode cn = (ClassNameNode) receiverNode;
             result = new ClassName(cn.getType());
@@ -403,7 +403,7 @@ public abstract class JavaExpression {
                     CollectionsPlume.mapList(JavaExpression::fromNode, an.getDimensions());
             List<JavaExpression> initializers =
                     CollectionsPlume.mapList(
-                            JavaExpression::fromNodeWithoutBoxing, an.getInitializers());
+                            JavaExpression::fromNodeWithoutUnboxing, an.getInitializers());
             result = new ArrayCreation(an.getType(), dimensions, initializers);
         } else if (receiverNode instanceof MethodInvocationNode) {
             MethodInvocationNode mn = (MethodInvocationNode) receiverNode;
@@ -417,7 +417,7 @@ public abstract class JavaExpression {
             // Note that the method might not be pure.
             List<JavaExpression> parameters =
                     CollectionsPlume.mapList(
-                            JavaExpression::fromNodeWithoutBoxing, mn.getArguments());
+                            JavaExpression::fromNodeWithoutUnboxing, mn.getArguments());
             JavaExpression methodReceiver;
             if (ElementUtils.isStatic(invokedMethod)) {
                 methodReceiver = new ClassName(mn.getTarget().getReceiver().getType());
@@ -1017,7 +1017,7 @@ public abstract class JavaExpression {
         JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
         List<JavaExpression> argumentsJe =
                 CollectionsPlume.mapList(
-                        JavaExpression::fromNodeWithoutBoxing, invocationNode.getArguments());
+                        JavaExpression::fromNodeWithoutUnboxing, invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(
                 this,
                 receiverJe,
@@ -1148,29 +1148,29 @@ public abstract class JavaExpression {
     }
 
     /**
-     * Converts a method or constructor argument, an array initializer, or an operand of an
-     * operation or conversion to a JavaExpression, ignoring the boxing and unboxing that the CFG
-     * inserts, so that the result is the same as {@link #fromTree} of the corresponding tree.
+     * Converts a method argument, an array initializer, or an operand of an operation or conversion
+     * to a JavaExpression, ignoring the unboxing that the CFG inserts. Unless {@code node} boxes a
+     * value, the result is the same as {@link #fromTree} of the corresponding tree.
+     *
+     * <p>Boxing is not ignored: {@code m(i)} for an {@code int i} and a parameter of a reference
+     * type is {@code m(Integer.valueOf(i))}. Each evaluation can box {@code i} to another object,
+     * so two calls {@code m(i)} can return different values, and a fact about the object that was
+     * passed is not a fact about {@code i}. {@link #fromTree} represents the call as {@code m(i)},
+     * which does not match the expression of a node.
      *
      * @param node an argument, array initializer, or operand
-     * @return the internal representation of {@code node}, without boxing and unboxing
+     * @return the internal representation of {@code node}, without unboxing
      */
-    public static JavaExpression fromNodeWithoutBoxing(Node node) {
+    public static JavaExpression fromNodeWithoutUnboxing(Node node) {
         if (node instanceof MethodInvocationNode && !node.getInSource()) {
             MethodInvocationNode invocation = (MethodInvocationNode) node;
             ExecutableElement method = invocation.getTarget().getMethod();
             TypeElement owner = ElementUtils.enclosingTypeElement(method);
             if (owner != null && TypesUtils.isBoxedPrimitive(owner.asType())) {
                 List<Node> args = invocation.getArguments();
-                if (args.size() == 1
-                        && method.getSimpleName().contentEquals("valueOf")
-                        && TypesUtils.isPrimitive(args.get(0).getType())) {
-                    // Boxing.
-                    return fromNodeWithoutBoxing(args.get(0));
-                }
                 if (args.isEmpty() && TypesUtils.isPrimitive(method.getReturnType())) {
                     // Unboxing.
-                    return fromNodeWithoutBoxing(invocation.getTarget().getReceiver());
+                    return fromNodeWithoutUnboxing(invocation.getTarget().getReceiver());
                 }
             }
         }

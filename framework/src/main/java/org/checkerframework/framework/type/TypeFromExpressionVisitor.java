@@ -320,9 +320,10 @@ class TypeFromExpressionVisitor extends TypeFromTreeVisitor {
             type = ((AnnotatedTypeVariable) type).getUpperBound();
         }
         if (type.getKind() == TypeKind.ARRAY) {
-            AnnotatedTypeMirror t = ((AnnotatedArrayType) type).getComponentType();
-            t = f.applyCaptureConversion(t);
-            return t;
+            // Like javac, do not capture the component type: an array access can be the left-hand
+            // side of an assignment. The use of an array access as a receiver or argument captures
+            // its type.
+            return ((AnnotatedArrayType) type).getComponentType();
         }
         throw new BugInCF("Unexpected type: " + type);
     }

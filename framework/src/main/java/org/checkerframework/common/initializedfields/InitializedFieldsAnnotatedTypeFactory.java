@@ -204,8 +204,10 @@ public class InitializedFieldsAnnotatedTypeFactory extends AccumulationAnnotated
                 continue;
             }
 
+            // The tree is null if javac has already desugared the class. Then listing a field that
+            // has an initializer does no harm, because the field is initialized.
             VariableTree fieldTree = (VariableTree) declarationFromElement(field);
-            if (fieldTree.getInitializer() != null) {
+            if (fieldTree != null && fieldTree.getInitializer() != null) {
                 continue;
             }
 

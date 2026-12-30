@@ -106,6 +106,12 @@ When master reports an error that the branch does not, check the corrected
 variant of the program on master: if master rejects that too, its error was the
 false positive being fixed, not a caught bug.
 
+## Judge by what is correct, not by what master does
+
+Master is a signal for regressions, not the oracle. When a change and master
+report different errors, or a fallback "behaves like master", decide from the
+JLS and the manual which errors are right, and say it for each case.
+
 ## Debugging a checker failure
 
 - **A crash in type argument inference** is reported as a warning by default.

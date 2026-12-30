@@ -1,7 +1,8 @@
 // An invocation converts an argument to the type of the formal parameter. A dependent type
 // annotation or a contract at the invocation is about the unconverted argument. If the conversion
 // can change the value of the enclosing expression, it cannot be expressed there. Each expected
-// `dereference.of.nullable` is a NullPointerException at run time.
+// `dereference.of.nullable` is a NullPointerException at run time, except for a primitive value
+// that is boxed again for each call: whether the callee distinguishes the objects is not known.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.KeyFor;
@@ -33,6 +34,8 @@ class EisopIssue3045Conversions {
         }
 
         void use(long n, @KeyFor("super.map(#1)") String k) {
+            // A primitive value is boxed again for each call.
+            // :: error: (dereference.of.nullable)
             super.map(n).get(k).toString();
         }
 
@@ -61,8 +64,12 @@ class EisopIssue3045Conversions {
         }
 
         void sameType(Boxing other, long n, String k) {
+            // A primitive value is boxed again for each call.
+            // :: error: (dereference.of.nullable)
             other.map(n).get(other.key(n)).toString();
             if (other.map(n).containsKey(k)) {
+                // A primitive value is boxed again for each call.
+                // :: error: (argument.type.incompatible)
                 other.use(n, k);
             }
         }
@@ -116,6 +123,8 @@ class EisopIssue3045Conversions {
         }
 
         void use(long n, @KeyFor("map(#1)") String k) {
+            // A primitive value is boxed again for each call.
+            // :: error: (dereference.of.nullable)
             map(n).get(k).toString();
         }
 
@@ -125,6 +134,8 @@ class EisopIssue3045Conversions {
         }
 
         @EnsuresNonNull("get(#1)")
+        // `n` is boxed again for each call.
+        // :: error: (contracts.postcondition.not.satisfied)
         void ensure(long n) {
             if (get(n) == null) {
                 throw new Error();
@@ -303,6 +314,8 @@ class EisopIssue3045Conversions {
 
         void test(Reference other, String s, int i, Integer boxed) {
             other.map(s).get(other.key(s)).toString();
+            // A primitive value is boxed again for each call.
+            // :: error: (dereference.of.nullable)
             other.map(i).get(other.key(i)).toString();
             other.map(boxed).get(other.key(boxed)).toString();
             other.map("a" + s).get(other.concatenationKey(s)).toString();
@@ -321,6 +334,8 @@ class EisopIssue3045Conversions {
         }
 
         @EnsuresNonNull("boxed(#1)")
+        // `n` is boxed again for each call.
+        // :: error: (contracts.postcondition.not.satisfied)
         void ensureBoxed(long n) {
             if (boxed(n) == null) {
                 throw new Error();
@@ -352,6 +367,8 @@ class EisopIssue3045Conversions {
 
         void safe(long n, int i) {
             ensureBoxed(n);
+            // A primitive value is boxed again for each call.
+            // :: error: (dereference.of.nullable)
             boxed(n).toString();
             ensureSum(n);
             sum(n + 1).toString();

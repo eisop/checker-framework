@@ -3,6 +3,7 @@ import jdk.jfr.consumer.RecordingFile;
 
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -11,9 +12,9 @@ import java.util.Map;
  * <p>JFR's {@code jdk.ObjectAllocationSample} / TLAB events are *sampled*: on these workloads two
  * identical runs vary by ~2x in per-class allocation counts, which drowns any sub-2% allocation
  * change (see the {@code alloc} mode of jfr-analyze, which is for *attribution*, not magnitude).
- * {@code jdk.ThreadAllocationStatistics} instead reports each thread's *cumulative* bytes
- * allocated — it is not sampled, so for a deterministic single-process workload it reproduces to
- * ~0.15%. That makes it the right tool for an allocation A/B of a small change.
+ * {@code jdk.ThreadAllocationStatistics} instead reports each thread's *cumulative* bytes allocated
+ * — it is not sampled, so for a deterministic single-process workload it reproduces to ~0.15%. That
+ * makes it the right tool for an allocation A/B of a small change.
  *
  * <p>Capture (the forked compiler JVM, single source set so there is one compile thread):
  *
@@ -48,9 +49,18 @@ public class alloc_total {
             }
         }
         long total = maxByThread.values().stream().mapToLong(Long::longValue).sum();
+        if (events == 0) {
+            System.err.println("no jdk.ThreadAllocationStatistics events in the recording");
+            System.exit(1);
+        }
         System.out.printf(
+                // Scripts parse this line, so do not use the separators of the default locale.
+                Locale.ROOT,
                 "ThreadAllocationStatistics events=%d threads=%d  TOTAL ALLOCATED = %,d bytes ="
                         + " %.1f MB%n",
-                events, maxByThread.size(), total, total / 1048576.0);
+                events,
+                maxByThread.size(),
+                total,
+                total / 1048576.0);
     }
 }

@@ -129,12 +129,32 @@ def check_jdk() -> str | None:
     return None
 
 
+def check_gh() -> str | None:
+    """Check that gh knows the JSON field "stateReason" of an issue, which check_master reads.
+
+    The gh packages of some Linux distributions are too old for it.
+
+    Returns:
+        a description of the problem, or None if gh can read the field
+    """
+    issues = ["gh", "issue", "list", "--repo", GITHUB_REPO, "--state", "closed", "--limit", "1"]
+    query = subprocess.run(
+        [*issues, "--json", "stateReason"], capture_output=True, text=True, check=False
+    )
+    if query.returncode == 0:
+        return None
+    error = query.stderr.strip()
+    if "Unknown JSON field" in error:
+        return f"{shutil.which('gh')} is too old; install the current version of gh."
+    return f"gh cannot list the issues of {GITHUB_REPO}: {error}"
+
+
 def check_prerequisites() -> None:
     """Check what the release needs from the user's setup, before anything slow runs.
 
     The checks cover the signing key and its published public key, the Maven Central token, the
     JDK, the git identity, and permission to push to GitHub, and that gh, which posts the GitHub
-    release, is logged in.
+    release, is logged in and recent enough.
 
     Raises:
         ReleaseError: If anything that the release needs is missing.
@@ -197,6 +217,10 @@ def check_prerequisites() -> None:
 
     if execute_status(["gh", "auth", "status", "--hostname", "github.com"]) != 0:
         problems.append("gh is not logged in; run gh auth login.  release_push uses it.")
+    else:
+        gh_problem = check_gh()
+        if gh_problem:
+            problems.append(gh_problem)
 
     if problems:
         msg = "The release cannot proceed:\n" + "\n".join(f"* {p}" for p in problems)
@@ -218,7 +242,7 @@ def check_versions(old_cf_version: str, cf_version: str) -> None:
     except ReleaseError as e:
         if not dry_run:
             raise
-        print(f"Dry run: {e}")
+        print(f"This is ignored in a dry run: {e}")
     # The version comes from the clone that runs the scripts; the release is built from master.
     built_version = execute_output("./gradlew version -q -Prelease=true", CHECKER_FRAMEWORK).strip()
     if built_version != cf_version:

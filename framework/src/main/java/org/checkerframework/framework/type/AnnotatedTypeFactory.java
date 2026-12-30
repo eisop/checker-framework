@@ -592,6 +592,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected ReflectionResolver reflectionResolver;
 
+    /** Whether {@link #checker} resolves reflection. Computing it parses all options. */
+    private final boolean shouldResolveReflection;
+
     /** This loads type annotation classes via reflective lookup. */
     protected AnnotationClassLoader loader;
 
@@ -834,6 +837,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         this.assumeDeterministic =
                 checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
         this.assumePureGetters = checker.hasOption("assumePureGetters");
+        this.shouldResolveReflection = checker.shouldResolveReflection();
 
         this.trees = Trees.instance(processingEnv);
         this.elements = processingEnv.getElementUtils();
@@ -4337,8 +4341,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         ParameterizedExecutableType result =
                 methodFromUse(tree, methodElt, receiverType, inferTypeArgs);
-        if (checker.shouldResolveReflection()
-                && reflectionResolver.isReflectiveMethodInvocation(tree)) {
+        if (shouldResolveReflection && reflectionResolver.isReflectiveMethodInvocation(tree)) {
             result = reflectionResolver.resolveReflectiveCall(this, tree, result);
         }
 
@@ -6499,7 +6502,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 // does not contain the declaration.
                 Element enclosing = elt.getEnclosingElement();
                 Tree enclosingTree = null;
-                while (enclosing != null) {
+                while (enclosing != null && enclosing.getKind() != ElementKind.PACKAGE) {
                     // Prefer the enclosing method/class tree from the current visitor path
                     // (cheap, just walking the path), since trees.getTree on a member scans the
                     // enclosing class for it.
@@ -6522,7 +6525,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     (com.sun.tools.javac.code.Symbol) elt,
                                     (com.sun.tools.javac.tree.JCTree) enclosingTree);
                 }
-                if (fromElt == null) {
+                // Trees#getTree finds no tree for a class that javac has desugared, nor for its
+                // members. So there is often no enclosing tree for a parameter of another
+                // compilation unit. Do not scan this compilation unit for it.
+                if (fromElt == null && mayBeDeclaredInRoot(elt)) {
                     fromElt =
                             com.sun.tools.javac.tree.TreeInfo.declarationFor(
                                     (com.sun.tools.javac.code.Symbol) elt,
@@ -6534,6 +6540,34 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             elementToTreeCache.put(elt, fromElt);
         }
         return fromElt;
+    }
+
+    /**
+     * Returns false if the current compilation unit cannot contain the declaration of an element,
+     * because the element is in a class of another compilation unit.
+     *
+     * @param elt an element
+     * @return false if {@code elt} is in a class that the current compilation unit does not declare
+     */
+    private boolean mayBeDeclaredInRoot(Element elt) {
+        TypeElement outermostClass = null;
+        for (Element e = elt; e != null; e = e.getEnclosingElement()) {
+            if (e instanceof TypeElement) {
+                outermostClass = (TypeElement) e;
+            }
+        }
+        if (outermostClass == null) {
+            // The element is not in a class, such as a package.
+            return true;
+        }
+        for (Tree typeDecl : root.getTypeDecls()) {
+            if (typeDecl instanceof ClassTree
+                    && outermostClass.equals(
+                            TreeUtils.elementFromDeclaration((ClassTree) typeDecl))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

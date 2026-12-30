@@ -49,8 +49,9 @@ public class NullableBooleanCaseGuard {
 
     void oldStyleCase(Object o, @Nullable Boolean b) {
         switch (o) {
+            case Integer i
             // :: error: (condition.nullable)
-            case Integer i when b:
+            when b:
                 break;
             default:
                 break;
@@ -142,19 +143,22 @@ public class NullableBooleanCaseGuard {
     int switchExpressionGuard(Object o, int k, @Nullable Boolean b) {
         return switch (o) {
             // The error is reported at the possibly-null result expression.
-            case Integer i when switch (k) {
-                // :: error: (condition.nullable)
-                case 1 -> b;
-                default -> true;
-            } -> 1;
+            case Integer i
+                    when switch (k) {
+                        // :: error: (condition.nullable)
+                        case 1 -> b;
+                        default -> true;
+                    } ->
+                    1;
             default -> 2;
         };
     }
 
     int yieldGuard(Object o, @Nullable Boolean b) {
         return switch (o) {
+            case Integer i
             // :: error: (condition.nullable)
-            case Integer i when b:
+            when b:
                 yield 1;
             default:
                 yield 2;
@@ -300,8 +304,9 @@ public class NullableBooleanCaseGuard {
                 yield 1;
             case KindBox(KindB kb):
                 yield 2;
+            case KindBox kb
             // :: error: (condition.nullable)
-            case KindBox kb when b:
+            when b:
                 yield 3;
         };
     }

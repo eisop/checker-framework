@@ -30,6 +30,8 @@ standing authorization, no "they'll obviously want this pushed."
   tests), then push once. Do not push after each commit or small step. When
   it is unclear whether more instructions are coming, ask "anything else
   before I push?" in the same message as the push question.
+- **Review before the push.** If a review is running, or you would recommend
+  one, do it first and push its fixes together with the change.
 - **If a new instruction seems to conflict with an earlier sequencing
   instruction** (for example "push to PR B" after "wait until PR A is
   merged"), restate how you read it and ask before acting. Do not act on
@@ -205,6 +207,23 @@ gh api graphql -f query='{repository(owner:"eisop",name:"checker-framework"){pul
 
 After the merge, check that each of those issues is closed.
 
+## Before writing code: look for what exists
+
+Run the reproducer of an issue on a current `master` build first. Many issues
+were fixed by a later pull request and never closed.
+
+Then look for a helper, before you write the code and again in the full diff
+before you commit. Hand-written versions of existing helpers have missed cases
+that the helpers handle, such as the synthetic argument that javac before 11
+adds for `outer.new Inner() {}`.
+
+- Trees, receivers, enclosing types, type relations: `AnnotatedTypeFactory`,
+  `AnnotatedTypes`, `TreeUtils`, `TypesUtils`, `ElementUtils`, `TreePathUtil`.
+- Build and CI: `build.gradle`, `buildSrc`, `checker/bin-devel`, `.github`.
+
+If the logic exists inline somewhere else, extract a shared helper instead of
+copying it.
+
 ## One logical change per commit
 
 Series of three or four narrow commits are preferred over a single
@@ -310,33 +329,7 @@ other repository this project does not own.
 
 ## Importing a typetools release
 
-An import can silently drop a hunk when typetools changed a file that is
-named or split differently here (the Initialization Checker's factory is
-one example). Before opening an import PR:
-
-1. Run `checker/bin-devel/typetools-import-check.py --range FROM..TO` and
-   `--api-diff TAG` (names from the divergence table, typetools-only API).
-2. Run `checker/bin-devel/typetools-import-check.py --hunks FROM..TO` on the
-   import branch. It finds hunks that the import dropped because the code is
-   in another file here; what it reports is in
-   `docs/developer/README-eisop.md`. A finding prompts for review; it is not
-   an error. Open the files before judging it.
-3. Put the findings in the import PR description, each marked as adapted,
-   already handled, or deliberately skipped. Adapt the real ones in the same
-   PR or in an immediate second PR; do not leave a test-only half of a change.
-4. For **each** typetools hunk you pull in, decide whether this fork already
-   has a similar fix: search the history and the code for the same symptom,
-   the same method, the same message key, and the same test (`git log -S`,
-   `git log --grep`, the issues of this repository). Record the decision per
-   hunk in the PR description (new, already fixed here and dropped, fixed
-   here differently and reconciled).
-5. Finish with one broad review of the whole import that looks for
-   duplication and, worse, contradiction between the typetools fixes and
-   this fork's fixes: two changes to the same behavior, a check added twice,
-   a fix that undoes a deliberate local change, or a test expectation that
-   now disagrees with the code. Fix or document each one before merging.
-6. When a finding shows a file or class that is named or split differently,
-   add a `file` row to `docs/developer/typetools-divergences.tsv`.
+See [`cf-typetools-import`](../cf-typetools-import/SKILL.md).
 
 ## Branch naming
 
@@ -350,17 +343,18 @@ one example). Before opening an import PR:
 
 Every user-visible or perf-relevant change adds a bullet to the next
 release section in [`docs/CHANGELOG.md`](../../../docs/CHANGELOG.md).
-Match the existing style: one line, ends with the PR number once it's
-opened.
+Add it under the topic heading that fits, not at the end, and match the existing
+style: one to three sentences for users, at most one example. See
+[`docs/developer/README-eisop.md`](../../../docs/developer/README-eisop.md#changelog).
 
 **The "Closed issues:" list is one issue per line** while a release section is
 unreleased:
 
 ```
-eisop#2089,
-eisop#2095,
-typetools#399,
-typetools#3203.
+eisop#2089
+eisop#2095
+typetools#399
+typetools#3203
 ```
 
 A PR that adds a number then touches only its own line, so two PRs in flight
@@ -430,8 +424,27 @@ and the rest of the `misc` gate to CI: it runs them anyway, and running them
 locally first doubles the wait. Run one of them locally only when the
 maintainer asks, or to reproduce a CI failure.
 
+- Run `./gradlew spotlessApply` as a command of its own, before the build. Run
+  together, the build has failed with warnings at wrong line numbers. A failed
+  build leaves the old jar, and a test by hand then runs the old code.
 - `./gradlew assemble` — must succeed.
 - The relevant focused test(s) — e.g., `:checker:NullnessTest`.
+  - `checker/tests/nullness`: run `:checker:allNullnessTests`. Several test
+    classes check this directory, one of them with `-AassumeInitialized`. An
+    expected error that depends on initialization belongs in
+    `checker/tests/nullness-initialization`.
+  - `BaseTypeVisitor`, `BaseTypeValidator`: run all of `:framework:test`, not
+    only `FrameworkTest`.
+  - How an expression or a store is printed: run `nonJunitTests`.
+- **Test every behavior that the pull request claims.** An all-systems test
+  shows only that nothing crashes. A new, changed, or removed diagnostic needs a
+  checker test with `// :: error:` lines that fails without the change.
+- **The files of a test directory are checked together, in the order of their
+  names.** If a bug shows only when the client comes before the library, name
+  the files so, and say it in a comment.
+- **Several pull requests can address one issue**, so check that
+  `EisopIssueNNNN.java` does not exist yet before you write it. Otherwise add a
+  suffix, such as `EisopIssueNNNNReceiver.java`.
 - **A file under `framework/tests/all-systems/` is checked by every checker**
   whose JUnit class lists `"all-systems"`, more than 30 of them, and must produce
   no diagnostic under any of them. Running only Nullness and Tainting is not
@@ -511,9 +524,9 @@ ORG_GRADLE_PROJECT_useJdkVersion=25 ./gradlew :checker:jtregTests
 
 Two traps in that command:
 
-- **Gradle itself needs JDK 17+.** Keep `JAVA_HOME` on a modern JDK and let
-  `useJdkVersion` select the target; setting `JAVA_HOME` to 11 fails with
-  "Gradle requires JVM 17 or later to run".
+- **The build itself needs JDK 21+.** Keep `JAVA_HOME` on a modern JDK and let
+  `useJdkVersion` select the target; an older `JAVA_HOME` fails with
+  "The Checker Framework must be built with Java 21+".
 - **`useJdkVersion` does not always change jtreg's `testJDK`.** Check what
   actually ran: `grep -h '^testJDK' checker/build/jtreg/all/work/**/*.jtr`. A
   `.jtr` file also records the `@requires` expression it evaluated, so it tells

@@ -1810,7 +1810,7 @@ public abstract class CFAbstractTransfer<
             arguments = ((ObjectCreationNode) invocationNode).getArguments();
         }
         for (Node argument : arguments) {
-            actuals.add(JavaExpression.fromNodeWithoutBoxing(argument));
+            actuals.add(JavaExpression.fromNodeWithoutUnboxing(argument));
         }
         return actuals;
     }

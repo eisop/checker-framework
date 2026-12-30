@@ -186,8 +186,8 @@ TreeAnnotator
         <li>permission to push to <code>git@github.com:eisop/checker-framework.git</code>,
           and <code>git config user.name</code> and <code>user.email</code>;</li>
         <li>JDK 21 or later at <code>$JAVA_21_HOME</code>;</li>
-        <li><code>gh</code>, logged in with <code>gh auth login</code>, which posts the GitHub release
-          and publishes the web site.</li>
+        <li>a recent <code>gh</code>, logged in with <code>gh auth login</code>, which posts the
+          GitHub release and publishes the web site.</li>
       </ul>
       release_build checks all of these in its step 2, before the build, and stops if one is
       missing; gpg may ask for your passphrase there.
@@ -262,6 +262,14 @@ TreeAnnotator
     <code>release</code> job runs the release scripts as a dry run (see
     <code>checker/bin-devel/test-release.sh</code>), so a problem in them shows up in a pull
     request.
+  </p>
+
+  <p>
+    The test suites do not find every regression.  Before a release with changes to type inference
+    or to what is reported, also run the previous release and the candidate on the sources of a few
+    libraries, such as Guava, Caffeine, Reactor, and Spring, with the Nullness Checker and other
+    checkers, and explain every diagnostic that is new.  Before 3.55.1-eisop2, this found two
+    regressions that all test suites had missed.
   </p>
 
   <h2 id="maven_local">Deploy to local Maven repository</h2>
@@ -574,14 +582,13 @@ python3 release_build.py</pre>
             <li>Publish the Maven artifacts on Maven Central.  This is irreversible.</li>
             <li>Post the GitHub release, with both zip files attached and the changelog section as its
               description, with <code>gh release create</code>; by hand if you decline or it
-              fails.  The daily update of the web site shows it.</li>
+              fails.  GitHub also announces it in a discussion.  The daily update of the web site
+              shows it.</li>
             <li>Check that the files attached to the GitHub release are the ones that were built.</li>
             <li>Publish the web site with the &quot;Publish website&quot; workflow, and wait until
               <a href="https://eisop.github.io/cf/">https://eisop.github.io/cf/</a> shows the
               release.</li>
-            <li>Wait until Maven Central has published the release, and write the announcement
-              e-mail, with the release's changelog section, to
-              <code>/tmp/$USER/cf-release/announcement-VERSION.txt</code>, for you to send.</li>
+            <li>Wait until Maven Central has published the release.</li>
             <li>Open a pull request, after you confirm, that sets <code>releaseVersion</code> to
               the next release and adds its changelog section.  Renovate updates the Checker
               Framework version in <code>docs/examples</code> once the release is on Maven
