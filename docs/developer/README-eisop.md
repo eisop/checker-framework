@@ -37,8 +37,11 @@ is compiled for older Java versions.  Build and test an import on JDK 21, the ma
 Gradle itself needs JDK 21, so also compile with `ORG_GRADLE_PROJECT_useJdkVersion=17`, which finds
 uses of a newer API.
 
-`checker-qual` and `checker-util`, which users' programs contain, stay at Java 8 bytecode, unlike
-typetools', which are Java 11 bytecode, so an import must not bring a newer API or syntax into them.
+Users' programs contain `checker-qual` and `checker-util`, which therefore keep running on Java 8;
+typetools' versions need Java 11.  Where typetools' `build.gradle` sets `options.release = 11` for
+these projects, set it to 8.  Bytecode for Java 8 is not enough: `sourceCompatibility` 1.8 accepts
+`List.of` when it compiles on a newer JDK, and only `--release 8` rejects it.  If a typetools change
+needs a newer Java version in these projects, ask the maintainers instead of deciding.
 
 ### Steps
 
@@ -273,7 +276,8 @@ this fork split a class, so that a hunk for that file is applied to the right fi
 | rename | AnnotatedTypeMirror | `hasPrimaryAnnotation(` | `hasAnnotation(` | 3.36.0 | See getPrimaryAnnotation(. |
 | rename | AnnotatedTypeMirror | `getPrimaryAnnotationInHierarchy(` | `getAnnotationInHierarchy(` | 3.36.0 | See getPrimaryAnnotation(. |
 | api | AnnotatedTypeFactory | `canonicalAnnotation(` | `canonicalAnnotation(` | 3.54.0 | Both return their argument when it is not an alias (this fork adopted typetools 3.54.0 semantics and removed its own canonicalAnnotationOrWritten, which was never released). |
-| api | TestDiagnostic | `error key in [brackets]` | `error key in (parentheses) or [brackets]` | 3.54.0 | Typetools 3.54.0 writes expected error keys as [key]; the test harness here accepts both forms, so tests need not be converted. Typetools' rework of TestDiagnostic (message to key, -Aonelinemsg instead of -Anomsgtext) is not imported. |
+| api | TestDiagnostic | `error key in [brackets]` | `error key in (parentheses) or [brackets]` | 3.54.0 | Typetools 3.54.0 writes expected error keys as [key]; the test harness here accepts both forms, so the brackets need not be converted; for the keys themselves see [assignment]. Typetools' rework of TestDiagnostic (message to key, -Aonelinemsg instead of -Anomsgtext) is not imported. |
+| api | messages.properties | `[assignment]` | `(assignment.type.incompatible)` | 3.39.0 | Typetools shortened many message keys; this fork keeps the longer ones, which users' @SuppressWarnings and -AsuppressWarnings mention. In a test from typetools, replace each short key, such as [argument], [return], [method.invocation], and [override.param], by the key in our messages.properties. |
 | api | build.gradle | `CloneOrUpdateRelatedTask` | `CloneOrUpdateRelatedTask` | 3.54.0 | Adopted, with eisop as the default organization and the root directory as a task property for the configuration cache. |
 | rename | AnnotatedTypeMirror | `*Primary*` | `the same name without "Primary"` | 3.36.0 | The whole family of typetools methods with Primary in the name; see getPrimaryAnnotation(. |
 | api | javacutil, dataflow, framework | `@Deprecated(since = "date")` | `@Deprecated // date` | 3.55.0 | The modules are compiled for Java 8, where the since element does not exist; typetools' #7572 converted the comments to it. Write the date as a comment. |
@@ -350,6 +354,10 @@ with the same branch name as the pull request, falling back to `master`: `eisop/
 (`typetools/jdk` changes), `eisop-codespecs/daikon`, and the `eisop-plume-lib` repositories.
 Create the branches under the same name, merge in the order Daikon, then Checker Framework, then JDK,
 and expect a failure in a companion job to be real.
+
+Link the companion pull request at the top of the description: the job of the Checker Framework pull
+request passes only because the branch of the same name exists.  Merge the pull requests right after
+one another, once all of them are ready; otherwise `master` fails until the second one is merged.
 
 `eisop/jdk` `master` stays on JDK 17.  Do not merge `typetools/jdk` `master` into it, because that is
 JDK 21; merge it into the `jdk-21` branch instead.

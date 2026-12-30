@@ -29,6 +29,10 @@ Before writing code, look for a helper that exists here (`git grep`, `git log
 -S`, `git log --grep`, this repository's issues), under our names: see the
 divergence table.
 
+Do not propose to merge the Initialization Checker back into the Nullness
+Checker, as typetools has them, to make an import easier: the split is
+intentional.
+
 ## Record every non-merge commit
 
 One file per release, `docs/developer/typetools-imports/X.Y.Z.tsv`, has a row
@@ -94,3 +98,6 @@ Second pull request:
 
 1. Every `open` row is done, and every `skipped` row was looked at again.
 2. `--check-record FILE --final` passes on the committed record.
+3. This pull request is merged without squashing, so every commit stays in the
+   history. If a pushed commit turns out to be wrong, ask for a force push and
+   fix it there, instead of adding a commit that undoes it.
