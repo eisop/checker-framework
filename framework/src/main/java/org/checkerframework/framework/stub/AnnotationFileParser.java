@@ -75,6 +75,7 @@ import org.checkerframework.checker.signature.qual.FullyQualifiedName;
 import org.checkerframework.framework.ajava.DefaultJointVisitor;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.FromStubFile;
+import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.stub.AnnotationFileUtil.AnnotationFileType;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -512,9 +513,9 @@ public class AnnotationFileParser {
 
         // The checker's options, not processingEnv.getOptions(): the checker resolves the
         // CheckerName_option prefixes and adds the options a host passes it.
-        Map<String, String> options = atypeFactory.getChecker().getOptions();
-        boolean stubWarnIfNotFoundOption = options.containsKey("stubWarnIfNotFound");
-        boolean stubNoWarnIfNotFoundOption = options.containsKey("stubNoWarnIfNotFound");
+        SourceChecker checker = atypeFactory.getChecker();
+        boolean stubWarnIfNotFoundOption = checker.hasOption("stubWarnIfNotFound");
+        boolean stubNoWarnIfNotFoundOption = checker.hasOption("stubNoWarnIfNotFound");
         if (stubWarnIfNotFoundOption && stubNoWarnIfNotFoundOption) {
             throw new UserError(
                     "Do not supply both -AstubWarnIfNotFound and -AstubNoWarnIfNotFound.");
@@ -523,16 +524,14 @@ public class AnnotationFileParser {
                 stubWarnIfNotFoundOption
                         || (fileType.isCommandLine() && !stubNoWarnIfNotFoundOption);
 
-        this.warnIfNotFoundIgnoresClasses = options.containsKey("stubWarnIfNotFoundIgnoresClasses");
-        this.warnIfStubOverwritesBytecode = options.containsKey("stubWarnIfOverwritesBytecode");
+        this.warnIfNotFoundIgnoresClasses = checker.hasOption("stubWarnIfNotFoundIgnoresClasses");
+        this.warnIfStubOverwritesBytecode = checker.hasOption("stubWarnIfOverwritesBytecode");
         this.warnIfStubRedundantWithBytecode =
-                options.containsKey("stubWarnIfRedundantWithBytecode")
+                checker.hasOption("stubWarnIfRedundantWithBytecode")
                         && atypeFactory.shouldWarnIfStubRedundantWithBytecode();
         this.stubWarnDiagnosticKind =
-                options.containsKey("stubWarnNote")
-                        ? Diagnostic.Kind.NOTE
-                        : Diagnostic.Kind.WARNING;
-        this.debugAnnotationFileParser = options.containsKey("stubDebug");
+                checker.hasOption("stubWarnNote") ? Diagnostic.Kind.NOTE : Diagnostic.Kind.WARNING;
+        this.debugAnnotationFileParser = checker.hasOption("stubDebug");
 
         this.fromStubFileAnno = AnnotationBuilder.fromClass(elements, FromStubFile.class);
 

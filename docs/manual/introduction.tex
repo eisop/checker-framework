@@ -566,6 +566,12 @@ checkers support the following command-line options.
 Each checker may support additional command-line options; see the checker's
 documentation.
 
+An on/off option, such as \<-AassumePure>, is turned on by \<-AassumePure> or
+\<-AassumePure=true>, and turned off by \<-AassumePure=false>.
+If you do not write it, it has its default value:  most on/off options are off by
+default, but some, such as \<-AstoreInBytecode>, are on, and \<-Amode> can
+turn an option on or off.
+
 To pass an option to only a particular checker,
 prefix the option with the canonical or simple name
 of a checker, followed by an underscore ``\<\_>''.
@@ -725,8 +731,8 @@ Type-checking modes:  enable/disable functionality
 \item \<-Amode=\emph{mode}>
   Enable a checker-defined group of options.  Each checker documents the modes it supports and
   the options each one enables.  A mode only sets an option that you did not set yourself, so an
-  option you write keeps the value you gave it; but most options are on/off flags with no
-  negative form, so writing one cannot turn off what a mode enables.
+  option you write keeps the value you gave it; for example,
+  \<-AassumePure=false> turns off \<-AassumePure> if the mode enables it.
 \item \<-Alint>
   Enable or disable optional checks; see Section~\ref{lint-options}.
 \item \<-AwarnRedundantAnnotations>

@@ -19,13 +19,15 @@ public interface OptionConfiguration {
     Map<String, String> getOptions();
 
     /**
-     * Returns true if the given option is provided.
+     * Returns true if the given option is provided, by the user or by {@code -Amode}, and its value
+     * is not {@code false}. So {@code -Amyopt=false} turns off an option that a mode enables. For
+     * an option that is on by default, use {@link #getBooleanOption(String, boolean)}.
      *
      * <p>Note that {@link #getOption} can still return null even if {@code hasOption} returns true:
      * this happens e.g. for {@code -Amyopt}
      *
      * @param name the name of the option to check
-     * @return true if the option name was provided, false otherwise
+     * @return true if the option name was provided and its value is not {@code false}
      */
     boolean hasOption(String name);
 

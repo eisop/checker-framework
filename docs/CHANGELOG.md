@@ -7,6 +7,9 @@
 
 ### User-visible changes
 
+- `=false` turns off every on/off option. Previously, `-AassumePure=false` turned the option on, as
+  `-AassumePure` does. `=false` also turns off an option that `-Amode` enables, as in
+  `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
 
@@ -14,6 +17,7 @@
 
 ### Closed issues
 
+eisop#2039
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)

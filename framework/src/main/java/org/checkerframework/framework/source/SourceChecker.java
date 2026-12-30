@@ -1222,8 +1222,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (activeOptions.containsKey("assumeAssertions")) {
             return;
         }
-        boolean enabled = activeOptions.containsKey("assumeAssertionsAreEnabled");
-        boolean disabled = activeOptions.containsKey("assumeAssertionsAreDisabled");
+        boolean enabled = isOptionSet(activeOptions, "assumeAssertionsAreEnabled");
+        boolean disabled = isOptionSet(activeOptions, "assumeAssertionsAreDisabled");
         if (enabled == disabled) {
             // Neither was supplied, or both were, which validateAssumeAssertionsOption reports.
             return;
@@ -1264,10 +1264,21 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * not consider options only passed to subcheckers.
      *
      * @param name the name of the option to check
-     * @return true if the option name was passed to this checker, false otherwise
+     * @return true if the option name was passed to this checker and its value is not {@code false}
      */
     public final boolean hasOptionNoSubcheckers(String name) {
-        return getOptionsNoSubcheckers().containsKey(name);
+        return isOptionSet(getOptionsNoSubcheckers(), name);
+    }
+
+    /**
+     * Returns true if {@code options} contains the given option and its value is not {@code false}.
+     *
+     * @param options command-line options and their values
+     * @param name the name of the option to check
+     * @return true if the option is present and its value is not {@code false}
+     */
+    private static boolean isOptionSet(Map<String, String> options, String name) {
+        return options.containsKey(name) && !"false".equals(options.get(name));
     }
 
     /**
@@ -3193,8 +3204,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param activeOptions the active options
      */
     private void validateAssumeAssertionsOption(Map<String, String> activeOptions) {
-        boolean enabled = activeOptions.containsKey("assumeAssertionsAreEnabled");
-        boolean disabled = activeOptions.containsKey("assumeAssertionsAreDisabled");
+        boolean enabled = isOptionSet(activeOptions, "assumeAssertionsAreEnabled");
+        boolean disabled = isOptionSet(activeOptions, "assumeAssertionsAreDisabled");
         if (enabled && disabled) {
             throw new UserError(
                     "Assertions cannot be assumed to be enabled and disabled at the same time.");
@@ -3257,7 +3268,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return what to assume about whether assertions are enabled at run time
      */
     private AssumeAssertions parseAssumeAssertions() {
-        if (!hasOption("assumeAssertions")) {
+        // Not hasOption: "false" is an invalid value of this option.
+        if (!getOptions().containsKey("assumeAssertions")) {
             return AssumeAssertions.NEITHER;
         }
         String value = getOption("assumeAssertions");
@@ -3292,7 +3304,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     @Override
     public final boolean hasOption(String name) {
-        return getOptions().containsKey(name);
+        return isOptionSet(getOptions(), name);
     }
 
     /**
