@@ -46,7 +46,7 @@ public class SuperReference extends JavaExpression {
      * @return true if {@code a} and {@code b} are a {@code super} and a {@code this} that denote
      *     the same object
      */
-    public static boolean isSuperAndThisOfSameClass(JavaExpression a, JavaExpression b) {
+    static boolean isSuperAndThisOfSameClass(JavaExpression a, JavaExpression b) {
         if (a instanceof ThisReference && b instanceof SuperReference) {
             return isSuperOfThis((SuperReference) b, (ThisReference) a);
         }

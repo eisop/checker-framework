@@ -90,7 +90,6 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -1532,15 +1531,16 @@ public abstract class CFAbstractTransfer<
         }
 
         List<JavaExpression> impureActuals = impureActuals(invocationNode);
-        Map<Integer, Set<Integer>> changedActuals = changedActuals(invocationNode, thenStore);
+        Set<Integer> changedActuals = changedActuals(invocationNode);
 
         for (Contract p : postconditions) {
             if (!changedActuals.isEmpty()
-                    && mentionsChangedActual(
+                    && !Collections.disjoint(
+                            changedActuals,
                             formalsInContract(
                                     p,
-                                    (ExecutableElement) TreeUtils.elementFromUse(invocationTree)),
-                            changedActuals)) {
+                                    (ExecutableElement)
+                                            TreeUtils.elementFromUse(invocationTree)))) {
                 continue;
             }
 
@@ -1834,127 +1834,76 @@ public abstract class CFAbstractTransfer<
     /**
      * Returns the actual receiver and arguments of the given invocation whose expressions can have
      * another value after the invocation than the one that was passed. A postcondition is about the
-     * passed values, so it might not hold for such an expression. The value of an actual can change
-     * in two ways:
+     * passed values, so no postcondition that mentions such an actual holds for its expression. The
+     * value of an actual can change in two ways:
      *
      * <ul>
-     *   <li>The evaluation of a later argument changes it, as in {@code map.put(i, i++)}. No
-     *       postcondition that mentions the actual holds.
-     *   <li>The invoked method changes it, as in {@code map.put(map.size(), v)}. This is only
-     *       considered for an actual that contains a method call and depends on the receiver of the
-     *       invocation, or on an argument of a static method. A postcondition does not hold if it
-     *       mentions both, as {@code @EnsuresKeyFor(value = "#1", map = "this")} does. Otherwise,
-     *       as for {@code @EnsuresNonNull("#1")} and {@code map.check(map.get(k))}, the method is
-     *       assumed not to change the value. It is also assumed not to assign a field or an array
-     *       element that is an actual, as in {@code map.put(this.f, v)}.
+     *   <li>The evaluation of a later argument changes it, as in {@code map.put(i, i++)}.
+     *   <li>The invoked method changes it, as in {@code map.put(map.size(), v)}. If the method is
+     *       not side-effect-free, this is assumed for every actual that contains a method call; see
+     *       {@link #containsModifiableCall}. The method is assumed not to assign a field or an
+     *       array element that is an actual, as in {@code map.put(this.f, v)}. A constructor is
+     *       assumed to have no side effects, as elsewhere in the dataflow analysis.
      * </ul>
      *
-     * <p>An actual is represented by its index: 0 is the receiver and 1 is the first argument.
-     *
      * @param invocationNode a method call node or an object creation node
-     * @param store the store after the invocation
-     * @return a map from each actual that can change to the actuals because of which it can change,
-     *     which contain the actual itself if a later argument changes it
-     * @see #mentionsChangedActual
+     * @return the indices of the actuals that can change: 0 is the receiver and 1 is the first
+     *     argument
      */
-    protected final Map<Integer, Set<Integer>> changedActuals(Node invocationNode, S store) {
+    protected final Set<Integer> changedActuals(Node invocationNode) {
         List<JavaExpression> actuals = actuals(invocationNode);
         // The index of the first expression in `actuals`.
         int firstIndex;
         List<? extends ExpressionTree> argumentTrees;
-        // The method, if it is a method with side effects.
-        ExecutableElement method = null;
+        boolean hasSideEffects;
         if (invocationNode instanceof MethodInvocationNode) {
             MethodInvocationNode call = (MethodInvocationNode) invocationNode;
             MethodInvocationTree tree = call.getTree();
             firstIndex = 0;
             argumentTrees = tree == null ? Collections.emptyList() : tree.getArguments();
-            ExecutableElement invoked = call.getTarget().getMethod();
-            if (!analysis.atypeFactory.isSideEffectFree(invoked)) {
-                method = invoked;
-            }
+            hasSideEffects = !analysis.atypeFactory.isSideEffectFree(call.getTarget().getMethod());
         } else {
             firstIndex = 1;
             argumentTrees = ((ObjectCreationNode) invocationNode).getTree().getArguments();
+            hasSideEffects = false;
         }
 
-        Map<Integer, Set<Integer>> result = new HashMap<>();
+        Set<Integer> result = new HashSet<>();
         for (int i = 0; i < actuals.size(); i++) {
             JavaExpression actual = actuals.get(i);
             int index = firstIndex + i;
             int numEvaluated = Math.min(index, argumentTrees.size());
             List<? extends ExpressionTree> laterArguments =
                     argumentTrees.subList(numEvaluated, argumentTrees.size());
-            if (new ChangeScanner(actual).scan(laterArguments, null) != null) {
-                result.computeIfAbsent(index, k -> new HashSet<>()).add(index);
-            }
-            if (method != null && actual.containsOfClass(MethodCall.class)) {
-                int numCauses = ElementUtils.isStatic(method) ? actuals.size() : 1;
-                for (int j = 0; j < numCauses; j++) {
-                    JavaExpression cause = actuals.get(j);
-                    if (j != i
-                            && cause.isModifiableByOtherCode()
-                            && dependsOn(actual, cause, store)) {
-                        result.computeIfAbsent(index, k -> new HashSet<>()).add(j);
-                    }
-                }
+            if ((hasSideEffects && containsModifiableCall(actual))
+                    || new ChangeScanner(actual).scan(laterArguments, null) != null) {
+                result.add(index);
             }
         }
         return result;
     }
 
     /**
-     * Returns true if {@code expression} contains {@code other} or an expression that might be an
-     * alias of it.
+     * Returns true if the given expression contains a method call whose value a side effect can
+     * change. This is every method call, except for the accessor of a record component, which
+     * returns the value of a final field.
      *
      * @param expression an expression
-     * @param other an expression whose value is modifiable
-     * @param store the store in which to look for aliases
-     * @return true if {@code expression} contains {@code other} or a possible alias of it
+     * @return true if {@code expression} contains a method call whose value can change
      */
-    private boolean dependsOn(JavaExpression expression, JavaExpression other, S store) {
-        if (expression.containsSyntacticEqualJavaExpression(other)
-                || expression.containsModifiableAliasOf(store, other)) {
-            return true;
-        }
-        if (!(other instanceof ThisReference || other instanceof SuperReference)) {
-            return false;
-        }
-        // The `this` and the `super` of a class are the same object.
+    private static boolean containsModifiableCall(JavaExpression expression) {
         boolean[] result = new boolean[] {false};
         new JavaExpressionScanner<Void>() {
             @Override
-            protected Void visitThisReference(ThisReference thisExpr, Void p) {
-                result[0] |= SuperReference.isSuperAndThisOfSameClass(thisExpr, other);
-                return null;
-            }
-
-            @Override
-            protected Void visitSuperReference(SuperReference superExpr, Void p) {
-                result[0] |= SuperReference.isSuperAndThisOfSameClass(superExpr, other);
-                return null;
+            protected Void visitMethodCall(MethodCall call, Void p) {
+                ExecutableElement method = call.getElement();
+                result[0] |=
+                        !(ElementUtils.isRecordAccessor(method)
+                                && ElementUtils.isAutoGeneratedRecordMember(method));
+                return super.visitMethodCall(call, p);
             }
         }.scan(expression, null);
         return result[0];
-    }
-
-    /**
-     * Returns true if a fact that holds after an invocation mentions an actual that has changed,
-     * and the actual because of which it has changed.
-     *
-     * @param mentioned the indices of the actuals that the fact mentions
-     * @param changedActuals the result of {@link #changedActuals}
-     * @return true if the fact might not hold for the expressions of the actuals
-     */
-    protected final boolean mentionsChangedActual(
-            Set<Integer> mentioned, Map<Integer, Set<Integer>> changedActuals) {
-        for (Map.Entry<Integer, Set<Integer>> entry : changedActuals.entrySet()) {
-            if (mentioned.contains(entry.getKey())
-                    && !Collections.disjoint(mentioned, entry.getValue())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -2016,8 +1965,7 @@ public abstract class CFAbstractTransfer<
         ChangeScanner(JavaExpression expression) {
             this.expression = expression;
             this.dependsOnHeap =
-                    expression.isAssignableByOtherCode()
-                            || expression.containsOfClass(MethodCall.class);
+                    expression.isAssignableByOtherCode() || containsModifiableCall(expression);
         }
 
         /**

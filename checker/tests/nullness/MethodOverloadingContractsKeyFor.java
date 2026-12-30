@@ -22,6 +22,8 @@ public class MethodOverloadingContractsKeyFor {
 
     Map<Object, Object> map = new HashMap<>();
 
+    // The checker does not know that `Map.put` does not change what `name` returns.
+    @SuppressWarnings("contracts.postcondition")
     @EnsuresKeyFor(value = "name(#1)", map = "map")
     void put(ClassA classA) {
         map.put(name(classA), "");

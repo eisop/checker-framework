@@ -8,8 +8,13 @@
 ### User-visible changes
 
 - A postcondition about an argument or the receiver, such as `@EnsuresNonNull("#1")` or the
-  `@EnsuresKeyFor` of `Map.put`, does not apply if its expression can have another value after the
-  call. TODO
+  `@EnsuresKeyFor` of `Map.put`, no longer applies if the expression can have another value after the
+  call. This can cause new errors in two cases:
+  - A later argument assigns a variable of the expression, or can change its value with a side
+    effect, as in `map.put(key, key = "b")` and `map.put(this.f, changeF())`.
+  - The expression contains a method call, and the invoked method is not `@SideEffectFree`, as in
+    `map.put(getKey(), value)` followed by `map.get(getKey())`. Store the result of `getKey()` in a
+    local variable, or annotate the invoked method as `@SideEffectFree` if it is.
 
 ### Implementation details
 
@@ -17,6 +22,7 @@
 
 eisop#3013
 eisop#3201
+eisop#3205
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 

@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class EisopIssue3201 {
-    static int number;
+    static Integer number = 0;
     static String name = "";
 
     static String changeName() {
@@ -26,7 +26,8 @@ public class EisopIssue3201 {
 
     // Keys of maps.
 
-    static void increment(Map<Integer, Integer> m, int i, Integer boxed, int stable) {
+    // The keys are of type Integer, because a key that is boxed for the call is never a known key.
+    static void increment(Map<Integer, Integer> m, Integer i, int primitive, Integer stable) {
         m.put(i, i++);
         // :: error: (dereference.of.nullable)
         m.get(i).toString();
@@ -36,9 +37,9 @@ public class EisopIssue3201 {
         m.putIfAbsent(i, i--);
         // :: error: (dereference.of.nullable)
         m.get(i).toString();
-        m.put(boxed, boxed++);
+        m.put(primitive, primitive++);
         // :: error: (dereference.of.nullable)
-        m.get(boxed).toString();
+        m.get(primitive).toString();
         m.put(number, number++);
         // :: error: (dereference.of.nullable)
         m.get(number).toString();
