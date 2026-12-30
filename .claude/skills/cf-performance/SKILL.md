@@ -363,6 +363,16 @@ added footprint. Caveat learned: shrinking a cache to reclaim that memory is
 but cost ≈10% wall clock (far more than its hit-rate delta implied). Cut
 *per-entry weight*, not entry count, when memory matters.
 
+### Comparing whole versions on a library
+
+`compare-versions.sh` runs a checker of several versions, such as `master`, a
+branch, and a typetools release, on the sources of a library, interleaved. It
+prints the median wall clock, the allocation, and the numbers of diagnostics
+and crashes, which show whether the versions did comparable work. Use it after a
+typetools import and before a release;
+[`README-eisop.md`](../../../docs/developer/README-eisop.md#comparing-the-performance)
+has the steps.
+
 ## Two habits that paid off
 
 - **Size a risky change before building it — instrument and *simulate*.** Before
@@ -569,8 +579,8 @@ In order of historical hit rate on this codebase:
 
 - Changes to public `checker-qual` API.
 - Merging the Initialization Checker back into the Nullness Checker. The split
-  is intentional, even if one checker would be faster; avoid duplicated work
-  between the two instead.
+  is intentional, and all initialization checking together is only 16% to 21% of
+  the time; avoid duplicated work between the two instead.
 - Changes to `AnnotatedTypeMirror` equality/hash contract semantics —
   these affect interning and the SubtypeVisitHistory.
 - "Refactor for readability" disguised as perf.

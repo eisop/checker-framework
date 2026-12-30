@@ -98,6 +98,8 @@ Second pull request:
 
 1. Every `open` row is done, and every `skipped` row was looked at again.
 2. `--check-record FILE --final` passes on the committed record.
-3. This pull request is merged without squashing, so every commit stays in the
+3. The performance was compared with `master` and the typetools release, and any
+   slowdown is fixed or explained.
+4. This pull request is merged without squashing, so every commit stays in the
    history. If a pushed commit turns out to be wrong, ask for a force push and
    fix it there, instead of adding a commit that undoes it.

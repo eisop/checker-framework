@@ -3775,6 +3775,15 @@ the prior finding. A fresh hypothesis is not new evidence.
     0.3-0.5% of the samples. A second representation for the blocks with many predecessors is
     more code than that justifies.
 
+- **Merging the Initialization Checker back into the Nullness Checker — not worth it (December
+  2026).** The split is intentional: each type system can be suppressed and reused by itself. It is
+  not a performance problem either. `-AassumeInitialized` turns initialization checking off and
+  saves 21% of the wall clock on Guava and Caffeine and 16% on Spring Core (see
+  [Comparison with typetools](#comparison-with-typetools)). That is roughly an upper bound for what a
+  merged checker could save, because it still has to check initialization. Typetools, where the two
+  are one checker, is slower by a factor of 2.3 to 3.3. Reduce duplicated work between the checkers
+  instead, as in *Nullness Checker: one type check per class*.
+
 ---
 
 ## Short list
@@ -4944,6 +4953,39 @@ off the hot path for the majority of (non-cache) types.
   implementation. A wall win in this region, if one exists, is not here (copier already harvested) —
   it is in *not producing* the types (the `getAnnotatedType`-redundancy family, already closed), not in
   copying them more cheaply.
+
+---
+
+## Comparison with typetools
+
+Repeat this comparison after each import of a typetools release, as described in
+[`README-eisop.md`](README-eisop.md#comparing-the-performance), and add a section with the results.
+Compare only numbers that were measured together, on the same machine.
+
+### Released versions (December 2026)
+
+Nullness Checker of the released versions on library sources, with
+`-proc:only -Awarns -J-Xms6g -J-Xmx6g`, on JDK 21 with 8 processors. Wall clock in seconds, the mean
+of 2 interleaved runs, which differ by at most 8%:
+
+| Version | Guava (625 files) | Caffeine (642 files) | Spring Core (794 files) |
+| --- | ---: | ---: | ---: |
+| 3.55.1-eisop2 | 57.9 | 29.6 | 25.1 |
+| 3.55.1-eisop2, `-AassumeInitialized` | 45.8 | 23.4 | 21.1 |
+| typetools 3.55.1 | 277.9 | 92.3 | 65.0 |
+| typetools 4.5.0 | 193.4 | 76.4 | 58.6 |
+
+On Guava, 3.55.1-eisop2 allocates 21 GB and typetools 4.5.0 allocates 186 GB (1 run each). Which
+changes account for how much of the difference was not measured.
+
+The versions do not do exactly the same work. They have different annotated JDKs and report
+different numbers of diagnostics: on Guava, 1,242 (3.55.1-eisop2), 1,264 (typetools 3.55.1), and
+1,132 (typetools 4.5.0). Spring Core has 2 to 6 errors for missing classes in every version. Type
+argument inference crashes in typetools 3.55.1 on all three libraries, and in 4.5.0 on Spring Core.
+Typetools has no `-AassumeInitialized`; it always checks initialization.
+
+Typetools 4.5.0 takes 10% to 30% less time than typetools 3.55.1, so its changes are worth a look
+for ideas.
 
 ---
 

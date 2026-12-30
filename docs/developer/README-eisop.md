@@ -167,6 +167,8 @@ needs a newer Java version in these projects, ask the maintainers instead of dec
    - Anything that makes `make style-check`, `./gradlew spotlessCheck`, or
      `./gradlew requireJavadoc javadocDoclintAll` fail.
 
+1. [Compare the performance](#comparing-the-performance) with `master` and with the typetools release.
+
 1. Finish the record of the import:
    - Do the work of every `open` row, each in a commit of its own, and change the row to its final
      status and reason.
@@ -251,6 +253,30 @@ Every status except `todo`, `applied`, and `repeated` needs a reason.  `--check-
 non-merge commit without a row, a `todo` row, a missing reason, and a subject that is not that of the
 commit, and lists the `open` rows.  `--check-record FILE --final`, for the second pull request, also
 fails for an `open` row.  It cannot tell whether a status or a reason is right.
+
+### Comparing the performance
+
+This fork is several times as fast as typetools, see
+[`performance-notes.md`](performance-notes.md#comparison-with-typetools).  An import can undo that
+without failing a test, for example by bringing back a copy that we removed or by replacing a method
+that we optimized.  On the `-fixes` branch, before the second pull request is merged:
+
+1. Build `master` and the branch in two worktrees with `./gradlew assembleForJavac`, and unzip the
+   imported typetools release.
+1. Get the sources of a library, for example the `sources` jar of Guava from Maven Central, unzip
+   them, and download the jars that they need.
+1. Run the Nullness Checker on them, with nothing else running on the machine:
+
+   ```bash
+   .claude/skills/cf-performance/compare-versions.sh -c DEPENDENCY.jar:... \
+     GUAVA_SOURCES MASTER_WORKTREE FIXES_WORKTREE TYPETOOLS_DIRECTORY
+   ```
+
+1. If the branch is slower than `master` by more than the spread of the runs, or allocates over 2%
+   more, find the commit that causes it, and fix it in this pull request.  If the cost is the price of
+   a correct result, keep it, and say so in the record and in the pull request.
+1. If typetools' release got much faster than their previous one, look for the change that did it.
+1. Add the results to `performance-notes.md`.
 
 ### Naming divergences from typetools
 
