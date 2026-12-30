@@ -27,7 +27,7 @@ def javac_sanity_check(release_zip: Path, release_version: str) -> None:
     """Run the Nullness Checker of the given Checker Framework release zip file.
 
     Run it on the NullnessExampleWithWarnings.java that the zip file contains, and verify the
-    output.  Fails if the expected errors are not found in the output.
+    output.  Fails if the expected errors or the version are not found in the output.
     """
     javac_sanity_dir = SANITY_DIR / "javac"
     delete_directory_if_exists(javac_sanity_dir)
@@ -40,7 +40,7 @@ def javac_sanity_check(release_zip: Path, release_version: str) -> None:
     nullness_example = deploy_dir / "docs" / "examples" / "NullnessExampleWithWarnings.java"
 
     sanity_script = Path(__file__).resolve().parent / "javac-sanity-check.sh"
-    execute(f"{sanity_script} {deploy_dir} {nullness_example}")
+    execute(f"{sanity_script} {deploy_dir} {nullness_example} {release_version}")
 
 
 def maven_sanity_check(sub_sanity_dir_name: str) -> None:
