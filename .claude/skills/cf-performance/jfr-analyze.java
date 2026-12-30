@@ -81,6 +81,7 @@ import jdk.jfr.consumer.RecordedFrame;
 import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordedStackTrace;
 import jdk.jfr.consumer.RecordingFile;
+
 import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -99,8 +100,8 @@ public class jfr_analyze {
     }
 
     /**
-     * The event type whose stack traces are the CPU samples: jdk.ExecutionSample by default, or
-     * the value of the jfr.sample system property (e.g. jdk.CPUTimeSample, JDK 25+).
+     * The event type whose stack traces are the CPU samples: jdk.ExecutionSample by default, or the
+     * value of the jfr.sample system property (e.g. jdk.CPUTimeSample, JDK 25+).
      */
     static final String SAMPLE_EVENT = System.getProperty("jfr.sample", "jdk.ExecutionSample");
 
@@ -127,8 +128,10 @@ public class jfr_analyze {
         map.entrySet().stream()
                 .sorted((x, y) -> Long.compare(y.getValue(), x.getValue()))
                 .limit(limit)
-                .forEach(en -> System.out.printf(
-                        "%6.2f%%  %7d  %s%n", 100.0 * en.getValue() / d, en.getValue(), en.getKey()));
+                .forEach(en ->
+                        System.out.printf(
+                                "%6.2f%%  %7d  %s%n",
+                                100.0 * en.getValue() / d, en.getValue(), en.getKey()));
     }
 
     public static void main(String[] args) throws Exception {
@@ -196,9 +199,9 @@ public class jfr_analyze {
         double mb = 1024.0 * 1024.0;
         System.out.printf(
                 "Post-GC live heap (jdk.GCHeapSummary, After GC): samples=%d%n"
-                    + "  max   = %.1f MB%n"
-                    + "  p90   = %.1f MB%n"
-                    + "  median= %.1f MB%n",
+                        + "  max   = %.1f MB%n"
+                        + "  p90   = %.1f MB%n"
+                        + "  median= %.1f MB%n",
                 afterGc.size(), max / mb, p90 / mb, median / mb);
     }
 
@@ -228,7 +231,10 @@ public class jfr_analyze {
                 }
             }
         }
-        System.out.println("ExecutionSamples=" + n + "  (inclusive % = fraction whose stack contains the method)");
+        System.out.println(
+                "ExecutionSamples="
+                        + n
+                        + "  (inclusive % = fraction whose stack contains the method)");
         printTable("INCLUSIVE TIME under " + pkg, total, n, 55);
     }
 
@@ -302,7 +308,12 @@ public class jfr_analyze {
         }
         System.out.printf(
                 "samples=%d  '%s' in %d (%.2f%%)  of those, '%s' also present in %d (%.1f%% of target)%n",
-                n, target, tgt, 100.0 * tgt / (n == 0 ? 1 : n), ctx, both,
+                n,
+                target,
+                tgt,
+                100.0 * tgt / (n == 0 ? 1 : n),
+                ctx,
+                both,
                 100.0 * both / (tgt == 0 ? 1 : tgt));
     }
 
@@ -355,8 +366,12 @@ public class jfr_analyze {
             }
         }
         System.out.println(
-                "Files: " + (args.length - start) + "   ExecutionSamples: " + execTotal
-                        + "   TLAB events: " + allocTotal);
+                "Files: "
+                        + (args.length - start)
+                        + "   ExecutionSamples: "
+                        + execTotal
+                        + "   TLAB events: "
+                        + allocTotal);
         printTable("TOP SELF-TIME (leaf frame, ExecutionSample)", self, execTotal, 45);
         printTable("TOP TOTAL-TIME (method appears anywhere in stack)", total, execTotal, 40);
         printTable("ALLOCATION BY CLASS (TLAB event count)", allocCount, allocTotal, 35);
@@ -483,7 +498,9 @@ public class jfr_analyze {
                 SAMPLE_EVENT, jdk, spanSec == 0 ? 0 : samples / spanSec, truncatedPct, lost);
         if (samples == 0) {
             System.out.println(
-                    "*** NO SAMPLES: the recording has no " + SAMPLE_EVENT + " events"
+                    "*** NO SAMPLES: the recording has no "
+                            + SAMPLE_EVENT
+                            + " events"
                             + " (jdk.CPUTimeSample needs JDK 25+ and Linux).");
         }
         java.util.regex.Matcher major =
@@ -536,8 +553,13 @@ public class jfr_analyze {
                         jvmVersion = e.getString("jvmVersion");
                     } else if (type.equals("jdk.NativeMethodSample")) {
                         RecordedStackTrace st = e.getStackTrace();
-                        String leaf = st == null || st.getFrames().isEmpty() ? "" : m(st.getFrames().get(0));
-                        if (leaf.contains("EPoll") || leaf.contains("Net.poll") || leaf.contains("park")) {
+                        String leaf =
+                                st == null || st.getFrames().isEmpty()
+                                        ? ""
+                                        : m(st.getFrames().get(0));
+                        if (leaf.contains("EPoll")
+                                || leaf.contains("Net.poll")
+                                || leaf.contains("park")) {
                             nativeIdle++;
                         } else {
                             nativeReal++;
@@ -557,7 +579,8 @@ public class jfr_analyze {
                 }
             }
         }
-        // ExecutionSample period is 10 ms (the .jfc floor), so #samples * 10ms approximates on-CPU time.
+        // ExecutionSample period is 10 ms (the .jfc floor), so #samples * 10ms approximates
+        // on-CPU time.
         double spanSec =
                 (spanStart == null || spanEnd == null)
                         ? 0
@@ -567,7 +590,8 @@ public class jfr_analyze {
                         + "  GC: %d collections, %.0f ms summed pause.%n",
                 exec, exec * 0.010, spanSec, gcCount, gcPauseNanos / 1e6);
         System.out.printf(
-                "Native samples: %d idle (EPoll/park -- not work) + %d real I/O.%n", nativeIdle, nativeReal);
+                "Native samples: %d idle (EPoll/park -- not work) + %d real I/O.%n",
+                nativeIdle, nativeReal);
         printSampleQuality(exec, truncated, lostCpuTimeSamples, spanSec, jvmVersion);
         // Scope guard: the full `./gradlew checknullness` (all ~10 subprojects, one worker JVM) is
         // ~15-17k samples / ~155-170 s. A trace this small is almost certainly a single-subproject
@@ -575,12 +599,16 @@ public class jfr_analyze {
         if (exec < 6000) {
             System.out.printf(
                     "%n*** SCOPE WARNING: only %d ExecutionSamples (~%.0f s on-CPU). This looks like a%n"
-                        + "*** SINGLE-SUBPROJECT slice, not the full build. Re-profile the unqualified%n"
-                        + "*** `./gradlew checknullness` (all ~10 subprojects route through one worker"
-                        + " JVM)%n"
-                        + "*** and report the whole-worker sample delta + wall clock, not this slice.%n",
+                            + "*** SINGLE-SUBPROJECT slice, not the full build. Re-profile the unqualified%n"
+                            + "*** `./gradlew checknullness` (all ~10 subprojects route through one worker"
+                            + " JVM)%n"
+                            + "*** and report the whole-worker sample delta + wall clock, not this slice.%n",
                     exec, exec * 0.010);
         }
-        printTable("ON-CPU JAVA BY SUBSYSTEM (innermost marker, mutually exclusive)", bucket, exec, 15);
+        printTable(
+                "ON-CPU JAVA BY SUBSYSTEM (innermost marker, mutually exclusive)",
+                bucket,
+                exec,
+                15);
     }
 }

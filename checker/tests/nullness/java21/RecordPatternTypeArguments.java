@@ -97,7 +97,9 @@ public class RecordPatternTypeArguments {
 
     // The bound of the written wildcard has other type arguments than the matched value.
     static void nestedWildcard(
-            Box<@Nullable ArrayList<String>> list, Box<Box<@Nullable String>> box, Box<List<String>> ok) {
+            Box<@Nullable ArrayList<String>> list,
+            Box<Box<@Nullable String>> box,
+            Box<List<String>> ok) {
         if (list instanceof Box<? extends List<?>>(var x)) {
             // :: error: (dereference.of.nullable)
             x.size();
