@@ -15,6 +15,9 @@
   - The expression contains a method call, and the invoked method is not `@SideEffectFree`, as in
     `map.put(getKey(), value)` followed by `map.get(getKey())`. Store the result of `getKey()` in a
     local variable, or annotate the invoked method as `@SideEffectFree` if it is.
+- The nullness assertion methods in `permit-nullness-assertion-exception.astub` and JUnit's
+  `assertNotNull` are `@SideEffectFree`, unless they have a parameter of type `Supplier`. A call no
+  longer discards what is known about fields and method calls.
 
 ### Implementation details
 

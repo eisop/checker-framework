@@ -5,20 +5,25 @@
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 import java.util.function.Supplier;
 
 
 package java.util;
 
 public class Objects {
+    @SideEffectFree
     @EnsuresNonNull("#1")
     public static <T> T requireNonNull(@Nullable T obj);
+    @SideEffectFree
     @EnsuresNonNull("#1")
     public static <T> T requireNonNull(@Nullable T obj, String message);
     @EnsuresNonNull("#1")
     public static <T> T requireNonNull(@Nullable T obj, Supplier<String> messageSupplier);
+    @SideEffectFree
     @EnsuresNonNullIf(expression="#1", result=true)
     public static boolean nonNull(@Nullable Object obj);
+    @SideEffectFree
     @EnsuresNonNullIf(expression="#1", result=false)
     public static boolean isNull(@Nullable Object obj);
 }
@@ -32,8 +37,10 @@ public class Objects {
 package org.junit;
 
 public class Assertions {
+  @SideEffectFree
   @EnsuresNonNull("#1")
   public static void assertNotNull(@Nullable Object actual);
+  @SideEffectFree
   @EnsuresNonNull("#1")
   public static void assertNotNull(@Nullable Object actual, String message);
   @EnsuresNonNull("#1")
@@ -44,8 +51,10 @@ public class Assertions {
 package org.junit.jupiter.api;
 
 public class Assertions {
+  @SideEffectFree
   @EnsuresNonNull("#1")
   public static void assertNotNull(@Nullable Object actual);
+  @SideEffectFree
   @EnsuresNonNull("#1")
   public static void assertNotNull(@Nullable Object actual, String message);
   @EnsuresNonNull("#1")
