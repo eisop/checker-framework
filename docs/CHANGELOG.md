@@ -16,6 +16,8 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- Fixed a crash ("Missing primary annotations") for a method that overrides a method of a raw
+  superclass, if a parameter type contains a wildcard such as `? extends T`.
 
 ### Implementation details
 
@@ -26,6 +28,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3247
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
