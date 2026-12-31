@@ -116,10 +116,10 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
      */
     protected final boolean sequentialSemantics;
 
-    /** True if -AassumeSideEffectFree or -AassumePure was passed on the command line. */
+    /** True if -AassumeSideEffectFree or -AassumePure is enabled. */
     private final boolean assumeSideEffectFree;
 
-    /** True if -AassumePureGetters was passed on the command line. */
+    /** True if -AassumePureGetters is enabled. */
     private final boolean assumePureGetters;
 
     /** The unique ID for the next-created object. */
@@ -153,9 +153,9 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         this.classValues = new CopyOnWriteMap<>(new HashMap<>(), false);
         this.sequentialSemantics = sequentialSemantics;
         this.assumeSideEffectFree =
-                analysis.checker.hasOption("assumeSideEffectFree")
-                        || analysis.checker.hasOption("assumePure");
-        this.assumePureGetters = analysis.checker.hasOption("assumePureGetters");
+                analysis.checker.getBooleanOption("assumeSideEffectFree")
+                        || analysis.checker.getBooleanOption("assumePure");
+        this.assumePureGetters = analysis.checker.getBooleanOption("assumePureGetters");
     }
 
     /**

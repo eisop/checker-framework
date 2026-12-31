@@ -487,7 +487,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     private final boolean storeInBytecode;
 
-    /** True if -AmergeStubsWithSource was provided on the command line. */
+    /** True if -AmergeStubsWithSource is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**
@@ -833,10 +833,12 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         this.processingEnv = checker.getProcessingEnvironment();
         this.checker = checker;
         this.assumeSideEffectFree =
-                checker.hasOption("assumeSideEffectFree") || checker.hasOption("assumePure");
+                checker.getBooleanOption("assumeSideEffectFree")
+                        || checker.getBooleanOption("assumePure");
         this.assumeDeterministic =
-                checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
-        this.assumePureGetters = checker.hasOption("assumePureGetters");
+                checker.getBooleanOption("assumeDeterministic")
+                        || checker.getBooleanOption("assumePure");
+        this.assumePureGetters = checker.getBooleanOption("assumePureGetters");
         this.shouldResolveReflection = checker.shouldResolveReflection();
 
         this.trees = Trees.instance(processingEnv);
@@ -854,7 +856,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // get the shared instance from the checker
         this.treePathCache = checker.getTreePathCacher();
 
-        this.shouldCache = !checker.hasOption("atfDoNotCache");
+        this.shouldCache = !checker.getBooleanOption("atfDoNotCache");
         if (shouldCache) {
             int cacheSize = getCacheSize();
             this.classAndMethodTreeCache = new IdentityHashMap<>();
@@ -975,10 +977,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                       + inferArg
                       + " should be one of: -Ainfer=jaifs, -Ainfer=stubs, -Ainfer=ajava");
           }
-          boolean showWpiFailedInferences = checker.hasOption("showWpiFailedInferences");
+          boolean showWpiFailedInferences = checker.getBooleanOption("showWpiFailedInferences");
           String inferOutputDirectory =
               checker.getOption("inferOutputDirectory", "build/whole-program-inference");
-          boolean inferOutputOriginal = checker.hasOption("inferOutputOriginal");
+          boolean inferOutputOriginal = checker.getBooleanOption("inferOutputOriginal");
           if (inferOutputOriginal && wpiOutputFormat != WholeProgramInference.OutputFormat.AJAVA) {
             checker.message(
                 Diagnostic.Kind.WARNING,
@@ -998,7 +1000,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     new WholeProgramInferenceScenesStorage(this, inferOutputDirectory),
                     showWpiFailedInferences);
           }
-          if (!checker.hasOption("warns")) {
+          if (!checker.getBooleanOption("warns")) {
             // Without -Awarns, the inference output may be incomplete, because javac halts
             // after issuing an error.
             checker.message(Diagnostic.Kind.ERROR, "Do not supply -Ainfer without -Awarns");
@@ -1010,7 +1012,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         objectGetClass = TreeUtils.getMethod("java.lang.Object", "getClass", 0, processingEnv);
 
-        this.debugStubParser = checker.hasOption("stubDebug");
+        this.debugStubParser = checker.getBooleanOption("stubDebug");
 
         annotatedForValueElement =
                 TreeUtils.getMethod(AnnotatedFor.class, "value", 0, processingEnv);
@@ -1094,7 +1096,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         ensuresQualifierIfListTM =
                 ElementUtils.getTypeElement(processingEnv, EnsuresQualifierIf.List.class).asType();
 
-        mergeStubsWithSource = checker.hasOption("mergeStubsWithSource");
+        mergeStubsWithSource = checker.getBooleanOption("mergeStubsWithSource");
     }
 
     /**
@@ -1584,7 +1586,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 checker,
                 getQualifierHierarchy(),
                 ignoreRawTypeArguments,
-                checker.hasOption("invariantArrays"));
+                checker.getBooleanOption("invariantArrays"));
     }
 
     /**
@@ -2224,11 +2226,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return the {@link AnnotatedTypeFormatter} to pass to all {@link AnnotatedTypeMirror}s
      */
     protected AnnotatedTypeFormatter createAnnotatedTypeFormatter() {
-        boolean printVerboseGenerics = checker.hasOption("printVerboseGenerics");
+        boolean printVerboseGenerics = checker.getBooleanOption("printVerboseGenerics");
         return new DefaultAnnotatedTypeFormatter(
                 printVerboseGenerics,
                 // -AprintVerboseGenerics implies -AprintAllQualifiers
-                printVerboseGenerics || checker.hasOption("printAllQualifiers"));
+                printVerboseGenerics || checker.getBooleanOption("printAllQualifiers"));
     }
 
     /**
@@ -2272,7 +2274,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected @Nullable TypeInformationPresenter createTypeInformationPresenter() {
         // TODO: look into a similar mechanism as for CFG visualization.
-        if (checker.hasOption("lspTypeInfo")) {
+        if (checker.getBooleanOption("lspTypeInfo")) {
             return new LspTypeInformationPresenter(this);
         } else {
             return null;

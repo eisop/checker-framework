@@ -1,10 +1,10 @@
-bazel_dep(name = "rules_java", version = "9.9.0")
-bazel_dep(name = "rules_jvm_external", version = "7.2")
+bazel_dep(name = "rules_java", version = "10.0.0")
+bazel_dep(name = "rules_jvm_external", version = "7.3")
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
 maven.install(
     artifacts = [
-        "io.github.eisop:checker-qual:3.55.1-eisop1",
-        "io.github.eisop:checker:3.55.1-eisop1",
+        "io.github.eisop:checker-qual:3.55.1-eisop2",
+        "io.github.eisop:checker:3.55.1-eisop2",
     ],
     # Google's mirror of Maven Central comes first because Maven Central rate-limits GitHub's
     # runners, which run this example in CI.  Maven Central alone works, too, and it provides what

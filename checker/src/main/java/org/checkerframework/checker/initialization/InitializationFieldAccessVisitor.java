@@ -23,7 +23,7 @@ public class InitializationFieldAccessVisitor
      */
     public InitializationFieldAccessVisitor(BaseTypeChecker checker) {
         super(checker);
-        assumeInitialized = checker.hasOption("assumeInitialized");
+        assumeInitialized = checker.getBooleanOption("assumeInitialized");
     }
 
     /**
