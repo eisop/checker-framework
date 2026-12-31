@@ -60,8 +60,8 @@ public class CreatesMustCallForToJavaExpression {
             return results;
         }
         // The annotation creates an obligation, which must not get lost if a later argument can
-        // change
-        // the value of the expression.  So do not consider the changes that the arguments cause.
+        // change the value of the expression. So do not consider the changes that the arguments
+        // cause.
         TreePath path = atypeFactory.getPath(n.getTree());
         ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
         TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);

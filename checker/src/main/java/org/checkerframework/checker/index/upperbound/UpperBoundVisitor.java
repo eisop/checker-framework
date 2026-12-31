@@ -167,8 +167,7 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
         String arrName = array.toString();
         LessThanLengthOf lhsQual = (LessThanLengthOf) UBQualifier.createUBQualifier(arrName, "0");
         // If evaluating the index can change the value of the array expression, then the type of
-        // the
-        // index is about another array.
+        // the index is about another array.
         boolean indexChangesArray =
                 new OperandChanges(
                                 Collections.singletonList(indexTree),
