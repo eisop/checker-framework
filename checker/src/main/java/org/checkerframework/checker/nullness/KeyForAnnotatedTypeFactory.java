@@ -282,16 +282,6 @@ public class KeyForAnnotatedTypeFactory
     }
 
     /**
-     * Returns true if {@code node} is an invocation of {@code Map.containsKey}.
-     *
-     * @param node a node
-     * @return true if {@code node} is an invocation of {@code Map.containsKey}
-     */
-    boolean isMapContainsKey(Node node) {
-        return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
-    }
-
-    /**
      * Returns true if {@code node} is an invocation of {@code Map.get}.
      *
      * @param node a node
@@ -299,16 +289,6 @@ public class KeyForAnnotatedTypeFactory
      */
     boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
-    }
-
-    /**
-     * Returns true if {@code node} is an invocation of {@code Map.put}.
-     *
-     * @param node a node
-     * @return true if {@code node} is an invocation of {@code Map.put}
-     */
-    boolean isMapPut(Node node) {
-        return NodeUtils.isMethodInvocation(node, mapPut, getProcessingEnv());
     }
 
     /** Returns false. Redundancy in the KeyFor hierarchy is not worth warning about. */
