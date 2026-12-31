@@ -363,6 +363,21 @@ added footprint. Caveat learned: shrinking a cache to reclaim that memory is
 but cost ≈10% wall clock (far more than its hit-rate delta implied). Cut
 *per-entry weight*, not entry count, when memory matters.
 
+### Comparing whole versions on a library
+
+`compare-versions.sh` runs a checker of several versions, such as `master`, a
+branch, and a typetools release, on the sources of a library, interleaved;
+`fetch-libraries.sh` downloads libraries for it. It prints the median and the
+spread of the wall clock and of the allocation, and the numbers of diagnostics
+and crashes, which show whether the versions did comparable work. Use it after a
+typetools import and before a release.
+
+If it exits with 1, a run failed or the runs of a version disagree: look at the
+output that it kept, and do not quote the numbers. Confirm an apparent
+regression with a second measurement before you look for its cause.
+[`README-eisop.md`](../../../docs/developer/README-eisop.md#comparing-the-performance)
+has the steps and says how to read the numbers.
+
 ## Two habits that paid off
 
 - **Size a risky change before building it — instrument and *simulate*.** Before
@@ -568,6 +583,10 @@ In order of historical hit rate on this codebase:
 ## What to *not* propose without strong evidence
 
 - Changes to public `checker-qual` API.
+- Merging the Initialization Checker back into the Nullness Checker. The split
+  is intentional, and even turning initialization checking off saves little on the
+  libraries in `performance-notes.md`; avoid duplicated work between the two
+  instead.
 - Changes to `AnnotatedTypeMirror` equality/hash contract semantics —
   these affect interning and the SubtypeVisitHistory.
 - "Refactor for readability" disguised as perf.
@@ -596,6 +615,10 @@ Before submitting, always:
 1. `./gradlew assemble` — must succeed.
 2. `./gradlew :framework:test :javacutil:test :dataflow:test` — fast.
 3. The relevant checker test, e.g. `./gradlew :checker:NullnessTest`.
+   For a change to how a dataflow value is computed, these can all pass although
+   the value got worse: `DefaultInferredTypesApplier` ignores a value that is
+   less precise than the type of the tree. Compare the value with the type in a
+   test checker, as `StandaloneDiamondVisitor` in `framework/src/test` does.
 4. `./gradlew alltests`, the canonical regression catch, runs in CI; see
    `cf-patch-style`'s "Test requirements" for what to run locally. (When you
    do run it locally, `No java executable at java` from jtreg is an

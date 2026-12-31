@@ -129,7 +129,7 @@ public class CalledMethodsVisitor extends AccumulationVisitor {
 
     @Override
     public Void visitMethodInvocation(MethodInvocationTree tree, Void p) {
-        if (checker.getBooleanOption(CalledMethodsChecker.COUNT_FRAMEWORK_BUILD_CALLS)) {
+        if (((CalledMethodsChecker) checker).countFrameworkBuildCalls) {
             ExecutableElement element = TreeUtils.elementFromUse(tree);
             for (BuilderFrameworkSupport builderFrameworkSupport :
                     ((CalledMethodsAnnotatedTypeFactory) getTypeFactory())

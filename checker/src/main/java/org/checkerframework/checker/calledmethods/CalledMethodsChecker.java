@@ -34,8 +34,8 @@ import java.util.Set;
 public class CalledMethodsChecker extends AccumulationChecker {
 
     /**
-     * If this option is supplied, count the number of analyzed calls to build() in supported
-     * builder frameworks and print it when analysis is complete. Useful for collecting metrics.
+     * If this option is enabled, count the number of analyzed calls to build() in supported builder
+     * frameworks and print it when analysis is complete. Useful for collecting metrics.
      */
     public static final String COUNT_FRAMEWORK_BUILD_CALLS = "countFrameworkBuildCalls";
 
@@ -48,7 +48,7 @@ public class CalledMethodsChecker extends AccumulationChecker {
             "disableBuilderFrameworkSupports";
 
     /**
-     * If this option is supplied, use the Value Checker to reduce false positives when analyzing
+     * If this option is enabled, use the Value Checker to reduce false positives when analyzing
      * calls to the AWS SDK.
      */
     public static final String USE_VALUE_CHECKER = "useValueChecker";
@@ -62,23 +62,36 @@ public class CalledMethodsChecker extends AccumulationChecker {
 
     /**
      * The number of calls to build frameworks supported by this invocation. Incremented only if the
-     * {@link #COUNT_FRAMEWORK_BUILD_CALLS} command-line option was supplied.
+     * {@link #COUNT_FRAMEWORK_BUILD_CALLS} command-line option is enabled.
      */
     int numBuildCalls = 0;
+
+    /** True if the {@link #COUNT_FRAMEWORK_BUILD_CALLS} command-line option is enabled. */
+    boolean countFrameworkBuildCalls = false;
 
     /** Never access this boolean directly. Call {@link #isReturnsReceiverDisabled()} instead. */
     private @MonotonicNonNull Boolean returnsReceiverDisabled = null;
 
     /**
-     * Was the Returns Receiver Checker disabled on the command line?
+     * Is the Returns Receiver Checker disabled?
      *
-     * @return true if the -AdisableReturnsReceiver option was specified on the command line
+     * @return true if the Returns Receiver Checker is disabled
      */
     protected boolean isReturnsReceiverDisabled() {
         if (returnsReceiverDisabled == null) {
-            returnsReceiverDisabled = hasOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
+            returnsReceiverDisabled = computeReturnsReceiverDisabled();
         }
         return returnsReceiverDisabled;
+    }
+
+    /**
+     * Computes the result of {@link #isReturnsReceiverDisabled}, which caches it. This method is
+     * called to determine the subcheckers.
+     *
+     * @return true if the -AdisableReturnsReceiver option is enabled
+     */
+    protected boolean computeReturnsReceiverDisabled() {
+        return getBooleanOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
     }
 
     @Override
@@ -87,9 +100,9 @@ public class CalledMethodsChecker extends AccumulationChecker {
         if (!isReturnsReceiverDisabled()) {
             checkers.add(ReturnsReceiverChecker.class);
         }
-        // BaseTypeChecker#hasOption calls this method (so that all subcheckers' options are
-        // considered), so use hasOptionNoSubcheckers to prevent infinite recursion.
-        if (hasOptionNoSubcheckers(USE_VALUE_CHECKER)) {
+        // getBooleanOption calls this method (so that all subcheckers' options are considered), so
+        // use getBooleanOptionNoSubcheckers to prevent infinite recursion.
+        if (getBooleanOptionNoSubcheckers(USE_VALUE_CHECKER)) {
             checkers.add(ValueChecker.class);
         }
         return checkers;
@@ -110,8 +123,14 @@ public class CalledMethodsChecker extends AccumulationChecker {
     }
 
     @Override
+    public void initChecker() {
+        super.initChecker();
+        countFrameworkBuildCalls = getBooleanOption(COUNT_FRAMEWORK_BUILD_CALLS);
+    }
+
+    @Override
     public void typeProcessingOver() {
-        if (getBooleanOption(COUNT_FRAMEWORK_BUILD_CALLS)) {
+        if (countFrameworkBuildCalls) {
             System.out.printf("Found %d build() method calls.%n", numBuildCalls);
         }
         super.typeProcessingOver();

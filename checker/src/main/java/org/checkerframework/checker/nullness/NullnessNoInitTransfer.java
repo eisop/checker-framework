@@ -98,7 +98,7 @@ public class NullnessNoInitTransfer
      */
     protected final @Nullable KeyForAnnotatedTypeFactory keyForTypeFactory;
 
-    /** True if -AassumeKeyFor was provided on the command line. */
+    /** True if -AassumeKeyFor is enabled. */
     private final boolean assumeKeyFor;
 
     /**
@@ -118,7 +118,7 @@ public class NullnessNoInitTransfer
         this.nullnessTypeFactory = (NullnessNoInitAnnotatedTypeFactory) analysis.getTypeFactory();
         Elements elements = nullnessTypeFactory.getElementUtils();
         BaseTypeChecker checker = nullnessTypeFactory.getChecker();
-        assumeKeyFor = checker.hasOption("assumeKeyFor");
+        assumeKeyFor = checker.getBooleanOption("assumeKeyFor");
         if (assumeKeyFor) {
             this.keyForTypeFactory = null;
         } else {

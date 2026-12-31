@@ -56,11 +56,11 @@ public class MustCallTransfer extends CFTransfer {
      */
     private @MonotonicNonNull AnnotationMirror defaultStringType;
 
-    /** True if -AnoCreatesMustCallFor was passed on the command line. */
+    /** True if -AnoCreatesMustCallFor is enabled. */
     private final boolean noCreatesMustCallFor;
 
     /* NO-AFU
-     * True if -AenableWpiForRlc was passed on the command line. See {@link
+     * True if -AenableWpiForRlc is enabled. See {@link
      * ResourceLeakChecker#ENABLE_WPI_FOR_RLC}.
      *
     private final boolean enableWpiForRlc;
@@ -75,9 +75,9 @@ public class MustCallTransfer extends CFTransfer {
         super(analysis);
         atypeFactory = (MustCallAnnotatedTypeFactory) analysis.getTypeFactory();
         noCreatesMustCallFor =
-                atypeFactory.getChecker().hasOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
+                atypeFactory.getChecker().getBooleanOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
         // enableWpiForRlc =
-        //         atypeFactory.getChecker().hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        // atypeFactory.getChecker().getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
         ProcessingEnvironment env = atypeFactory.getChecker().getProcessingEnvironment();
         treeBuilder = new TreeBuilder(env);
     }

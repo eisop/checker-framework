@@ -243,7 +243,7 @@ public abstract class GenericAnnotatedTypeFactory<
     /** Is this type factory configured to use flow-sensitive type refinement? */
     private final boolean everUseFlow;
 
-    /** True if "-AignoreDeadCode" was passed on the command line. */
+    /** True if "-AignoreDeadCode" is enabled. */
     private final boolean ignoreDeadCode;
 
     /**
@@ -399,7 +399,7 @@ public abstract class GenericAnnotatedTypeFactory<
 
         this.cfgVisualizer = createCFGVisualizer();
         this.handleCFGViz = checker.hasOption("flowdotdir") || checker.hasOption("cfgviz");
-        this.ignoreDeadCode = checker.hasOption("ignoreDeadCode");
+        this.ignoreDeadCode = checker.getBooleanOption("ignoreDeadCode");
 
         if (shouldCache) {
             int cacheSize = getCacheSize();
@@ -3999,7 +3999,7 @@ public abstract class GenericAnnotatedTypeFactory<
             if (flowdotdir.isEmpty()) {
                 throw new UserError("Empty string provided for -Aflowdotdir command-line argument");
             }
-            boolean verbose = checker.hasOption("verbosecfg");
+            boolean verbose = checker.getBooleanOption("verbosecfg");
 
             Map<String, Object> args = new HashMap<>(4);
             args.put("outdir", flowdotdir);
@@ -4024,7 +4024,7 @@ public abstract class GenericAnnotatedTypeFactory<
 
             Map<String, Object> args = processCFGVisualizerOption(opts);
             if (!args.containsKey("verbose")) {
-                boolean verbose = checker.hasOption("verbosecfg");
+                boolean verbose = checker.getBooleanOption("verbosecfg");
                 args.put("verbose", verbose);
             }
             args.put("checkerName", getCheckerName());

@@ -103,7 +103,7 @@ public class KeyForAnnotatedTypeFactory
     public KeyForAnnotatedTypeFactory(BaseTypeChecker checker) {
         super(checker, true);
 
-        assumeKeyFor = checker.hasOption("assumeKeyFor");
+        assumeKeyFor = checker.getBooleanOption("assumeKeyFor");
         flowRefinementSources = new KeyForFlowRefinementSources(this);
 
         // Add compatibility annotations:
