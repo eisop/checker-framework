@@ -221,8 +221,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
                 && !type.getKind().isPrimitive()) {
             return true;
         }
-        return !TreeUtils.isLocalVariable(tree)
-                && (!TreeUtils.isExpressionTree(tree) || TreeUtils.isTypeTree(tree));
+        return !TreeUtils.isExpressionTree(tree) || TreeUtils.isTypeTree(tree);
     }
 
     /**
