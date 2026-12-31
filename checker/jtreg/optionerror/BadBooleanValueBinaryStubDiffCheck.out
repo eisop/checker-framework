@@ -1,2 +1,0 @@
-- compiler.err.proc.messager: The value of the -AbinaryStubDiffCheck option must be true, false, on, or off, but is "x".
-1 error

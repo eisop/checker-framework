@@ -1,2 +1,0 @@
-- compiler.err.proc.messager: The value of the -AstoreInBytecode option must be true, false, on, or off, but is "0".
-1 error
