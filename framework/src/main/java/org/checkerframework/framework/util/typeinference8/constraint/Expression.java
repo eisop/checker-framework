@@ -45,17 +45,26 @@ public class Expression extends TypeConstraint {
     /** Expression that is compatible in a loose invocation context with {@link #T}. */
     private final ExpressionTree expression;
 
+    /** True if {@link #expression} is a result expression of a lambda body. */
+    private final boolean isLambdaResult;
+
     /**
      * Creates an expression constraint.
      *
      * @param parent the constraint whose reduction created this constraint
      * @param expressionTree the expression for the constraint
      * @param t the type that the expression is compatible in a loose invocation context
+     * @param isLambdaResult true if the expression is a result expression of a lambda body
      */
-    public Expression(Constraint parent, ExpressionTree expressionTree, AbstractType t) {
+    private Expression(
+            Constraint parent,
+            ExpressionTree expressionTree,
+            AbstractType t,
+            boolean isLambdaResult) {
         super(parent, t);
         assert expressionTree != null;
         this.expression = expressionTree;
+        this.isLambdaResult = isLambdaResult;
     }
 
     /**
@@ -68,6 +77,7 @@ public class Expression extends TypeConstraint {
     public Expression(String source, ExpressionTree expressionTree, AbstractType t) {
         super(source, t);
         this.expression = expressionTree;
+        this.isLambdaResult = false;
         assert expression != null;
     }
 
@@ -102,7 +112,9 @@ public class Expression extends TypeConstraint {
                 AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(expression);
                 s = getT().create(atm, atm.getUnderlyingType(), false);
             }
-            return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
+            return isLambdaResult
+                    ? Typing.functionResult(this, s, T)
+                    : new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
         ReductionResult results = reduceResultExpressions();
         if (results != null) {
@@ -132,13 +144,13 @@ public class Expression extends TypeConstraint {
      */
     private @Nullable ReductionResult reduceResultExpressions() {
         if (expression instanceof ParenthesizedTree) {
-            return new Expression(this, TreeUtils.withoutParens(expression), T);
+            return new Expression(this, TreeUtils.withoutParens(expression), T, isLambdaResult);
         }
         if (expression instanceof ConditionalExpressionTree
                 || TreeUtils.isSwitchExpression(expression)) {
             ConstraintSet set = new ConstraintSet();
             for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
-                set.add(new Expression(this, result, T));
+                set.add(new Expression(this, result, T, isLambdaResult));
             }
             return set;
         }
@@ -254,8 +266,7 @@ public class Expression extends TypeConstraint {
                                 memRef, rPrime.getJavaType(), context)) {
                     // For an array clone, R' is only needed for its Java type, if the first
                     // parameter type is a proper subtype of it: Integer[] for Number[]::clone.
-                    constraintSet.add(
-                            new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
+                    constraintSet.add(Typing.functionResult(this, rPrime, r));
                 }
             }
             return constraintSet;
@@ -334,11 +345,7 @@ public class Expression extends TypeConstraint {
         // to false; otherwise, the constraint reduces to <R' -> R>.
         return ReductionResultPair.of(
                 new ConstraintSet(
-                        new Typing(
-                                this,
-                                compileTimeReturn.capture(context),
-                                r,
-                                TypeConstraint.Kind.TYPE_COMPATIBILITY)),
+                        Typing.functionResult(this, compileTimeReturn.capture(context), r)),
                 b2);
     }
 
@@ -424,7 +431,7 @@ public class Expression extends TypeConstraint {
                         return ReductionResultPair.of(constraintSet, boundSet);
                     }
                 } else {
-                    constraintSet.add(new Expression(this, e, R));
+                    constraintSet.add(new Expression(this, e, R, true));
                 }
             }
         }
