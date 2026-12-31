@@ -35,7 +35,7 @@ class EisopIssue3045Nested {
         }
 
         @Pure
-        @SuppressWarnings("purity.not.deterministic.not.sideeffectfree.call")
+        @SuppressWarnings("purity.not.deterministic.call")
         <T> List<T> list(T t) {
             return Collections.singletonList(t);
         }

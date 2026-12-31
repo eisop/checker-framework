@@ -13,7 +13,7 @@
   - A later argument can change the value: it assigns a variable that the expression mentions, as in
     `map.put(key, key = "b")`, or it calls a method that is not `@SideEffectFree` and the expression
     depends on a field that is not final, an array element, or a method call, as in
-    `map.put(this.f, List.of(x))`.
+    `map.put(this.f, compute())`.
   - The expression contains a method call and the invoked method is not `@SideEffectFree`, as in
     `map.put(getKey(), value)` followed by `map.get(getKey())`, for a `@Pure` method `getKey`. The
     accessor of a record component is exempt if the checker knows that it is compiler-generated,
@@ -23,9 +23,14 @@
   method as `@SideEffectFree` if it is. The options `-AassumeSideEffectFree` and `-AassumePure` also
   avoid these errors, but they are unsound. `-AassumePureGetters` helps only if the invoked method
   or the method in the later argument is a getter, not for `map.put(getKey(), value)`.
-- JUnit's `assertNotNull` is `@SideEffectFree`, and so is the one-argument `Objects.requireNonNull` in
-  `permit-nullness-assertion-exception.astub`. A call no longer discards what is known about fields
-  and method calls.
+- More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
+  method calls: JUnit's `assertNotNull`, the one-argument `Objects.requireNonNull`, the factory
+  methods for collections (such as `List.of`, `Map.copyOf`, and `Collections.unmodifiableMap`),
+  streams, collectors, comparators, and `Duration`, and methods such as `Thread.currentThread`,
+  `System.nanoTime`, `Math.addExact`, `Arrays.compare`, and `Modifier.isPublic`. In a method that is
+  annotated as `@Pure` or `@SideEffectFree`, a call of such a method can lead to a different error
+  key, for example `purity.not.deterministic.call` instead of
+  `purity.not.deterministic.not.sideeffectfree.call`.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.

@@ -5,15 +5,12 @@
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.checkerframework.dataflow.qual.SideEffectFree;
 import java.util.function.Supplier;
 
 
 package java.util;
 
 public class Objects {
-    // The other methods are side-effect-free in the annotated JDK.
-    @SideEffectFree
     @EnsuresNonNull("#1")
     public static <T> T requireNonNull(@Nullable T obj);
     @EnsuresNonNull("#1")
