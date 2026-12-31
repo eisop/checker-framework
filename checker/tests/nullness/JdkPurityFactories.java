@@ -33,6 +33,7 @@ public class JdkPurityFactories {
         Character.valueOf('a');
         Period.ofDays(1);
         Instant.ofEpochMilli(1);
+        Instant.now();
         LocalDateTime.of(LocalDate.of(2026, 1, 1), LocalTime.of(1, 1));
         ZoneOffset.ofHours(1);
     }
