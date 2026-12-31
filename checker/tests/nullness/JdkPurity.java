@@ -86,6 +86,14 @@ public class JdkPurity {
         field.toString();
     }
 
+    void environment() {
+        if (field != null && System.getenv("HOME") != null) {
+            System.getenv();
+            field.toString();
+            System.getenv("HOME").toString();
+        }
+    }
+
     String key = "";
 
     void laterArgument(Map<String, List<String>> map, Collection<String> collection) {

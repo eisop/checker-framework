@@ -28,11 +28,11 @@
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
   method calls. Examples are JUnit's `assertNotNull`, the one-argument `Objects.requireNonNull`,
   `List.of`, `Collections.unmodifiableMap`, `Comparator.comparing`, `Stream.of`, `Duration.ofMillis`,
-  and `System.nanoTime`; `Math.addExact` and `Arrays.compare` for arrays of primitives are `@Pure`.
-  Methods that run code of an argument, such as `List.copyOf` for an arbitrary collection and
-  `Arrays.compare` with a `Comparator`, are not `@SideEffectFree`. A `@SuppressWarnings` for a call
-  of an annotated method in a `@Pure` method may need the key `purity.not.deterministic.call` instead
-  of `purity.not.deterministic.not.sideeffectfree.call`.
+  and `System.nanoTime`; `Math.addExact`, `System.getenv(String)`, and `Arrays.compare` for arrays of
+  primitives are `@Pure`. Methods that run code of an argument, such as `List.copyOf` for an
+  arbitrary collection and `Arrays.compare` with a `Comparator`, are not `@SideEffectFree`. A
+  `@SuppressWarnings` for a call of an annotated method in a `@Pure` method may need the key
+  `purity.not.deterministic.call` instead of `purity.not.deterministic.not.sideeffectfree.call`.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
