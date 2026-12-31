@@ -122,6 +122,7 @@ import org.checkerframework.dataflow.cfg.node.NumericalMultiplicationNode;
 import org.checkerframework.dataflow.cfg.node.NumericalPlusNode;
 import org.checkerframework.dataflow.cfg.node.NumericalSubtractionNode;
 import org.checkerframework.dataflow.cfg.node.ObjectCreationNode;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.PackageNameNode;
 import org.checkerframework.dataflow.cfg.node.ParameterizedTypeNode;
 import org.checkerframework.dataflow.cfg.node.PrimitiveTypeNode;
@@ -141,6 +142,7 @@ import org.checkerframework.dataflow.cfg.node.UnsignedRightShiftNode;
 import org.checkerframework.dataflow.cfg.node.ValueLiteralNode;
 import org.checkerframework.dataflow.cfg.node.VariableDeclarationNode;
 import org.checkerframework.dataflow.cfg.node.WideningConversionNode;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.qual.AssertMethod;
 import org.checkerframework.dataflow.qual.TerminatesExecution;
 import org.checkerframework.javacutil.AnnotationProvider;
@@ -1497,6 +1499,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      * @param executableType an ExecutableType representing the type of the method/constructor call;
      *     the type must be viewpoint-adapted to the call
      * @param actualExprs a List of argument expressions to a call
+     * @param actualChanges determines whether {@code actualExprs} change earlier operands
      * @param newClassTree the NewClassTree if the method is the invocation of a constructor
      * @return a List of {@link Node}s representing arguments after conversions required by a call
      *     to this method
@@ -1506,6 +1509,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             ExecutableElement executable,
             ExecutableType executableType,
             List<? extends ExpressionTree> actualExprs,
+            OperandChanges actualChanges,
             @Nullable NewClassTree newClassTree) {
         // NOTE: It is important to convert one method argument before generating CFG nodes for the
         // next argument, since label binding expects nodes to be generated in execution order.
@@ -1539,7 +1543,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                                 "CFGBuilder: scan returned null for %s [%s]",
                                 actualExprs.get(i), actualExprs.get(i).getClass());
                     }
-                    convertedNodes.add(methodInvocationConvert(actualVal, formals.get(i)));
+                    convertedNodes.add(
+                            operandValue(
+                                    methodInvocationConvert(actualVal, formals.get(i)),
+                                    actualChanges,
+                                    i + 1));
                 }
             } else {
                 assert lastParamType instanceof ArrayType
@@ -1562,7 +1570,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                         treatMethodAsAssert(
                                 (MethodInvocationTree) tree, assertMethodTuple, actualVal);
                     }
-                    convertedNodes.add(methodInvocationConvert(actualVal, formals.get(i)));
+                    convertedNodes.add(
+                            operandValue(
+                                    methodInvocationConvert(actualVal, formals.get(i)),
+                                    actualChanges,
+                                    i + 1));
                 }
 
                 TypeMirror elemType = ((ArrayType) lastParamType).getComponentType();
@@ -1572,7 +1584,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 for (int i = lastArgIndex; i < numActuals; i++) {
                     inits.add(actualExprs.get(i));
                     Node actualVal = scan(actualExprs.get(i), null);
-                    initializers.add(assignConvert(actualVal, elemType));
+                    initializers.add(
+                            operandValue(assignConvert(actualVal, elemType), actualChanges, i + 1));
                 }
 
                 NewArrayTree wrappedVarargs = treeBuilder.buildNewArray(elemType, inits);
@@ -1594,11 +1607,56 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 if (i == assertMethodTuple.booleanParam) {
                     treatMethodAsAssert((MethodInvocationTree) tree, assertMethodTuple, actualVal);
                 }
-                convertedNodes.add(methodInvocationConvert(actualVal, formals.get(i)));
+                convertedNodes.add(
+                        operandValue(
+                                methodInvocationConvert(actualVal, formals.get(i)),
+                                actualChanges,
+                                i + 1));
             }
         }
 
         return convertedNodes;
+    }
+
+    /**
+     * Returns the changes that evaluating the given operands causes.
+     *
+     * @param operands operands, in the order in which they are evaluated
+     * @return the changes that evaluating {@code operands} causes
+     */
+    private OperandChanges operandChanges(List<? extends ExpressionTree> operands) {
+        return new OperandChanges(operands, annotationProvider, env);
+    }
+
+    /**
+     * Returns the changes that evaluating the given operand causes.
+     *
+     * @param operand an operand
+     * @return the changes that evaluating {@code operand} causes
+     */
+    private OperandChanges operandChanges(ExpressionTree operand) {
+        return operandChanges(Collections.singletonList(operand));
+    }
+
+    /**
+     * Returns the node to use for an operand. If a later operand can change the value of the
+     * expression, that is an {@link OperandValueNode}, so that a fact about the operand is not
+     * considered to be a fact about the expression.
+     *
+     * @param operand the node for an operand
+     * @param laterChanges the changes that evaluating other operands causes
+     * @param start the index in {@code laterChanges} of the first operand that is evaluated after
+     *     {@code operand}
+     * @return {@code operand}, or an {@link OperandValueNode} for it
+     */
+    @SuppressWarnings("interning:not.interned") // is it the same node?
+    private Node operandValue(Node operand, OperandChanges laterChanges, int start) {
+        Node result = OperandValueNode.of(operand, laterChanges, start);
+        if (result != operand) {
+            // Do not add the node to the lookup map: the node for the tree is `operand`.
+            extendWithExtendedNode(new NodeHolder(result));
+        }
+        return result;
     }
 
     /**
@@ -1793,8 +1851,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         List<? extends ExpressionTree> actualExprs = tree.getArguments();
 
+        OperandChanges actualChanges = operandChanges(actualExprs);
+
         // Look up method to invoke and possibly throw NullPointerException
-        Node receiver = getReceiver(methodSelect);
+        Node receiver = operandValue(getReceiver(methodSelect), actualChanges, 0);
 
         MethodAccessNode target = new MethodAccessNode(methodSelect, method, receiver);
 
@@ -1817,7 +1877,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         } else {
             arguments =
                     convertCallArguments(
-                            tree, method, TreeUtils.typeFromUse(tree), actualExprs, null);
+                            tree,
+                            method,
+                            TreeUtils.typeFromUse(tree),
+                            actualExprs,
+                            actualChanges,
+                            null);
         }
 
         // TODO: lock the receiver for synchronized methods
@@ -1996,7 +2061,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         // case 1: lhs is field access
         if (TreeUtils.isFieldAccess(variable)) {
             // visit receiver
-            Node receiver = getReceiver(variable);
+            Node receiver =
+                    operandValue(getReceiver(variable), operandChanges(tree.getExpression()), 0);
 
             // visit expression
             Node expression = scan(tree.getExpression(), p);
@@ -2021,7 +2087,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         // case 2: lhs is not a field access
         else {
-            Node target = scan(variable, p);
+            Node target = translateAssignedVariable(variable, tree.getExpression());
             target.setLValue();
 
             assignmentNode = translateAssignment(tree, target, tree.getExpression());
@@ -2145,7 +2211,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             case REMAINDER_ASSIGNMENT:
                 {
                     // see JLS 15.17 and 15.26.2
-                    Node targetLHS = scan(tree.getVariable(), p);
+                    Node targetLHS =
+                            translateAssignedVariable(tree.getVariable(), tree.getExpression());
                     Node value = scan(tree.getExpression(), p);
 
                     TypeMirror exprType = TreeUtils.typeOf(tree);
@@ -2200,7 +2267,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 {
                     // see JLS 15.18 and 15.26.2
 
-                    Node targetLHS = scan(tree.getVariable(), p);
+                    Node targetLHS =
+                            translateAssignedVariable(tree.getVariable(), tree.getExpression());
                     Node value = scan(tree.getExpression(), p);
 
                     TypeMirror leftType = TreeUtils.typeOf(tree.getVariable());
@@ -2264,7 +2332,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             case UNSIGNED_RIGHT_SHIFT_ASSIGNMENT:
                 {
                     // see JLS 15.19 and 15.26.2
-                    Node targetLHS = scan(tree.getVariable(), p);
+                    Node targetLHS =
+                            translateAssignedVariable(tree.getVariable(), tree.getExpression());
                     Node value = scan(tree.getExpression(), p);
 
                     TypeMirror leftType = TreeUtils.typeOf(tree.getVariable());
@@ -2306,7 +2375,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             case OR_ASSIGNMENT:
             case XOR_ASSIGNMENT:
                 // see JLS 15.22
-                Node targetLHS = scan(tree.getVariable(), p);
+                Node targetLHS =
+                        translateAssignedVariable(tree.getVariable(), tree.getExpression());
                 Node value = scan(tree.getExpression(), p);
 
                 TypeMirror leftType = TreeUtils.typeOf(tree.getVariable());
@@ -2365,7 +2435,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         // inserted AFTER ALL preceding Nodes and BEFORE ALL following Nodes.
         Node r;
         Tree leftTree = tree.getLeftOperand();
-        Tree rightTree = tree.getRightOperand();
+        ExpressionTree rightTree = tree.getRightOperand();
 
         Tree.Kind kind = tree.getKind();
         switch (kind) {
@@ -2380,7 +2450,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     TypeMirror rightType = TreeUtils.typeOf(rightTree);
                     TypeMirror promotedType = binaryPromotedType(leftType, rightType);
 
-                    Node left = binaryNumericPromotion(scan(leftTree, p), promotedType);
+                    Node left =
+                            binaryNumericPromotion(
+                                    operandValue(scan(leftTree, p), operandChanges(rightTree), 0),
+                                    promotedType);
                     Node right = binaryNumericPromotion(scan(rightTree, p), promotedType);
 
                     if (kind == Tree.Kind.MULTIPLY) {
@@ -2420,7 +2493,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                         r = new StringConcatenateNode(tree, left, right);
                     } else {
                         TypeMirror promotedType = binaryPromotedType(leftType, rightType);
-                        Node left = binaryNumericPromotion(scan(leftTree, p), promotedType);
+                        Node left =
+                                binaryNumericPromotion(
+                                        operandValue(
+                                                scan(leftTree, p), operandChanges(rightTree), 0),
+                                        promotedType);
                         Node right = binaryNumericPromotion(scan(rightTree, p), promotedType);
 
                         // TODO: Decide whether to deal with floating-point value
@@ -2441,7 +2518,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                 {
                     // see JLS 15.19
 
-                    Node left = unaryNumericPromotion(scan(leftTree, p));
+                    Node left =
+                            unaryNumericPromotion(
+                                    operandValue(scan(leftTree, p), operandChanges(rightTree), 0));
                     Node right = unaryNumericPromotion(scan(rightTree, p));
 
                     if (kind == Tree.Kind.LEFT_SHIFT) {
@@ -2472,7 +2551,10 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     }
 
                     TypeMirror promotedType = binaryPromotedType(leftType, rightType);
-                    Node left = binaryNumericPromotion(scan(leftTree, p), promotedType);
+                    Node left =
+                            binaryNumericPromotion(
+                                    operandValue(scan(leftTree, p), operandChanges(rightTree), 0),
+                                    promotedType);
                     Node right = binaryNumericPromotion(scan(rightTree, p), promotedType);
 
                     if (kind == Tree.Kind.GREATER_THAN) {
@@ -2494,7 +2576,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     // see JLS 15.21
                     TreeInfo leftInfo = getTreeInfo(leftTree);
                     TreeInfo rightInfo = getTreeInfo(rightTree);
-                    Node left = scan(leftTree, p);
+                    Node left = operandValue(scan(leftTree, p), operandChanges(rightTree), 0);
                     Node right = scan(rightTree, p);
 
                     if (leftInfo.isNumeric()
@@ -2535,14 +2617,18 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
                     Node right;
 
                     if (isBooleanOp) {
-                        left = unbox(scan(leftTree, p));
+                        left = unbox(operandValue(scan(leftTree, p), operandChanges(rightTree), 0));
                         right = unbox(scan(rightTree, p));
                     } else if (isNumericOrBoxed(leftType) && isNumericOrBoxed(rightType)) {
                         TypeMirror promotedType = binaryPromotedType(leftType, rightType);
-                        left = binaryNumericPromotion(scan(leftTree, p), promotedType);
+                        left =
+                                binaryNumericPromotion(
+                                        operandValue(
+                                                scan(leftTree, p), operandChanges(rightTree), 0),
+                                        promotedType);
                         right = binaryNumericPromotion(scan(rightTree, p), promotedType);
                     } else {
-                        left = unbox(scan(leftTree, p));
+                        left = unbox(operandValue(scan(leftTree, p), operandChanges(rightTree), 0));
                         right = unbox(scan(rightTree, p));
                     }
 
@@ -3730,11 +3816,53 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
     @Override
     public Node visitArrayAccess(ArrayAccessTree tree, Void p) {
-        Node array = scan(tree.getExpression(), p);
-        Node index = unaryNumericPromotion(scan(tree.getIndex(), p));
-        Node arrayAccess = new ArrayAccessNode(tree, array, index);
+        return translateArrayAccess(tree, null);
+    }
+
+    /**
+     * Translates an array access.
+     *
+     * @param tree an array access
+     * @param assigned the expression that is evaluated after the array and the index and assigned
+     *     to the array element, or null if there is none
+     * @return the node for the array access
+     */
+    private ArrayAccessNode translateArrayAccess(
+            ArrayAccessTree tree, @Nullable ExpressionTree assigned) {
+        Node array = scan(tree.getExpression(), null);
+        array = operandValue(array, operandChanges(tree.getIndex()), 0);
+        Node index = scan(tree.getIndex(), null);
+        if (assigned != null) {
+            OperandChanges changes = operandChanges(assigned);
+            array = operandValue(array, changes, 0);
+            index = operandValue(index, changes, 0);
+        }
+        ArrayAccessNode arrayAccess =
+                new ArrayAccessNode(tree, array, unaryNumericPromotion(index));
         extendWithNodeWithExceptions(arrayAccess, arrayAccessExceptionTypes);
         return arrayAccess;
+    }
+
+    /**
+     * Translates the left-hand side of a compound assignment, or that of an assignment that is not
+     * to a field.
+     *
+     * @param variable the left-hand side
+     * @param assigned the right-hand side
+     * @return the node for {@code variable}
+     */
+    private Node translateAssignedVariable(ExpressionTree variable, ExpressionTree assigned) {
+        ExpressionTree withoutParens = TreeUtils.withoutParens(variable);
+        if (withoutParens instanceof ArrayAccessTree) {
+            return translateArrayAccess((ArrayAccessTree) withoutParens, assigned);
+        }
+        if (withoutParens instanceof MemberSelectTree && TreeUtils.isFieldAccess(withoutParens)) {
+            Node receiver = scan(((MemberSelectTree) withoutParens).getExpression(), null);
+            return translateFieldAccess(
+                    (MemberSelectTree) withoutParens,
+                    operandValue(receiver, operandChanges(assigned), 0));
+        }
+        return scan(variable, null);
     }
 
     @Override
@@ -3863,7 +3991,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         List<Node> arguments =
                 convertCallArguments(
-                        tree, constructor, TreeUtils.typeFromUse(tree), actualExprs, tree);
+                        tree,
+                        constructor,
+                        TreeUtils.typeFromUse(tree),
+                        actualExprs,
+                        operandChanges(actualExprs),
+                        tree);
 
         // TODO: for anonymous classes, don't use the identifier alone.
         // See https://github.com/typetools/checker-framework/issues/890 .
@@ -3947,6 +4080,17 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             }
         }
 
+        return translateFieldAccess(tree, expr);
+    }
+
+    /**
+     * Translates a field access.
+     *
+     * @param tree a field access
+     * @param expr the node for the receiver
+     * @return the node for the field access
+     */
+    private Node translateFieldAccess(MemberSelectTree tree, Node expr) {
         Node node = new FieldAccessNode(tree, expr);
 
         Element element = TreeUtils.elementFromUse(tree);

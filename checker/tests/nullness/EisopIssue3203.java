@@ -8,6 +8,7 @@ import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.HashMap;
 import java.util.List;
@@ -305,6 +306,7 @@ class EisopIssue3203Super {
 }
 
 // The accessibility of the overloads determines which one a call selects.
+@SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
 class EisopIssue3203Mixed {
     private final Map<Integer, String> map1 = new HashMap<>();
     private final Map<Integer, String> map2 = new HashMap<>();
@@ -319,6 +321,7 @@ class EisopIssue3203Mixed {
         return map2;
     }
 
+    @SideEffectFree
     @KeyFor("map(#1)") Integer key(Integer i) {
         return map(i).keySet().iterator().next();
     }

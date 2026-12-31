@@ -3,6 +3,7 @@ package org.checkerframework.framework.util;
 // This class uses SourceChecker, so it must be in the framework project.
 
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -19,6 +20,7 @@ import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionParseUtil;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.framework.source.SourceChecker;
@@ -196,6 +198,34 @@ public interface StringToJavaExpression {
     static JavaExpression atMethodInvocation(
             String expression, MethodInvocationTree methodInvocationTree, SourceChecker checker)
             throws JavaExpressionParseException {
+        return atMethodInvocation(
+                expression,
+                methodInvocationTree,
+                methodInvocationTree.getArguments().size(),
+                checker);
+    }
+
+    /**
+     * Parses a string as if it were written at the declaration of the invoked method and then
+     * viewpoint-adapts the result to the invocation, for a use of the result at a given time during
+     * the evaluation of the invocation. See {@link
+     * JavaExpression#atMethodInvocation(MethodInvocationTree, TypeMirror, OperandChanges, int)}.
+     *
+     * @param expression a Java expression to parse
+     * @param methodInvocationTree an invocation
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @param checker checker used to get the {@link
+     *     javax.annotation.processing.ProcessingEnvironment} and current {@link
+     *     com.sun.source.tree.CompilationUnitTree}
+     * @return a {@link JavaExpression} for {@code expression}
+     * @throws JavaExpressionParseException if {@code expression} cannot be parsed
+     */
+    static JavaExpression atMethodInvocation(
+            String expression,
+            MethodInvocationTree methodInvocationTree,
+            int evaluated,
+            SourceChecker checker)
+            throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(methodInvocationTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
         // An implicit receiver depends on the class that encloses the invocation.
@@ -205,7 +235,11 @@ public interface StringToJavaExpression {
                         : null;
         ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
         TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
-        return javaExpr.atMethodInvocation(methodInvocationTree, enclosingType);
+        return javaExpr.atMethodInvocation(
+                methodInvocationTree,
+                enclosingType,
+                argumentChanges(methodInvocationTree.getArguments(), checker),
+                evaluated);
     }
 
     /**
@@ -243,6 +277,28 @@ public interface StringToJavaExpression {
     static JavaExpression atConstructorInvocation(
             String expression, NewClassTree newClassTree, SourceChecker checker)
             throws JavaExpressionParseException {
+        return atConstructorInvocation(
+                expression, newClassTree, constructorArguments(newClassTree).size(), checker);
+    }
+
+    /**
+     * Parses a string as if it were written at the declaration of the invoked constructor and then
+     * viewpoint-adapts the result to the invocation, for a use of the result at a given time during
+     * the evaluation of the invocation. See {@link
+     * JavaExpression#atConstructorInvocation(NewClassTree, TypeMirror, OperandChanges, int)}.
+     *
+     * @param expression a Java expression to parse
+     * @param newClassTree an invocation
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @param checker checker used to get the {@link
+     *     javax.annotation.processing.ProcessingEnvironment} and current {@link
+     *     com.sun.source.tree.CompilationUnitTree}
+     * @return a {@link JavaExpression} for {@code expression}
+     * @throws JavaExpressionParseException if {@code expression} cannot be parsed
+     */
+    static JavaExpression atConstructorInvocation(
+            String expression, NewClassTree newClassTree, int evaluated, SourceChecker checker)
+            throws JavaExpressionParseException {
         ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
         JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
         // An implicit receiver in an argument depends on the class that encloses the invocation.
@@ -252,7 +308,11 @@ public interface StringToJavaExpression {
                         : null;
         ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
         TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
-        return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
+        return javaExpr.atConstructorInvocation(
+                newClassTree,
+                enclosingType,
+                argumentChanges(constructorArguments(newClassTree), checker),
+                evaluated);
     }
 
     /**
@@ -386,5 +446,36 @@ public interface StringToJavaExpression {
         List<JavaExpression> paramsAsLocals =
                 JavaExpression.getParametersAsLocalVariables(methodEle);
         return ViewpointAdaptJavaExpression.viewpointAdapt(javaExpr, paramsAsLocals);
+    }
+
+    /**
+     * Returns the arguments of a constructor invocation, without the enclosing expression, which is
+     * the first argument before Java 11.
+     *
+     * @param newClassTree a constructor invocation
+     * @return the arguments of the constructor invocation
+     */
+    static List<? extends ExpressionTree> constructorArguments(NewClassTree newClassTree) {
+        List<? extends ExpressionTree> arguments = newClassTree.getArguments();
+        return TreeUtils.hasSyntheticArgument(newClassTree)
+                ? arguments.subList(1, arguments.size())
+                : arguments;
+    }
+
+    /**
+     * Returns the changes that evaluating the given arguments causes.
+     *
+     * @param arguments the arguments of an invocation
+     * @param checker the checker, which determines which methods are side-effect-free
+     * @return the changes that evaluating {@code arguments} causes, or null if they are not known
+     */
+    static @Nullable OperandChanges argumentChanges(
+            List<? extends ExpressionTree> arguments, SourceChecker checker) {
+        return checker instanceof BaseTypeChecker
+                ? new OperandChanges(
+                        arguments,
+                        ((BaseTypeChecker) checker).getTypeFactory(),
+                        checker.getProcessingEnvironment())
+                : null;
     }
 }

@@ -864,6 +864,10 @@ All classes are in package \code{org.checkerframework.dataflow.cfg.node}.
         \nodetype{WideningConversionNode} & Implicit conversion & \\
         \midrule
 
+        & Value of an operand that a later operand can change & \\
+        \nodetype{OperandValueNode} & & first \code{x} in \code{f(x, x = y)} \\
+        \midrule
+
         \midrule
         & \textbf{Non-value nodes} & \\
 
@@ -2071,7 +2075,7 @@ and $<:$ denotes standard Java subtyping.
 % LocalWords:  LeftShiftNode IntegerDivisionNode IntegerRemainderNode NumericalAdditionNode b2 b3 NumericalMinusNode NumericalMultiplicationNode NumericalPlusNode NotEqualNode num0
 % LocalWords:  NumericalSubtractionNode SignedRightShiftNode StringConcatenateNode GreaterThanNode SwitchExpressionNode TernaryExpressionNode UnsignedRightShiftNode LessThanNode
 % LocalWords:  GreaterThanOrEqualNode LessThanOrEqualNode CaseNode AssignmentNode ArrayCreationNode StringConcatenateAssignmentNode ObjectCreationNode FunctionalInterfaceNode ThrowNode
-% LocalWords:  TypeCastNode InstanceOfNode instanceof NarrowingConversionNode StringConversionNode WideningConversionNode ArrayTypeNode ParameterizedTypeNode PrimitiveTypeNode Varargs
+% LocalWords:  TypeCastNode InstanceOfNode instanceof NarrowingConversionNode StringConversionNode WideningConversionNode OperandValueNode ArrayTypeNode ParameterizedTypeNode PrimitiveTypeNode Varargs
 % LocalWords:  ClassNameNode PackageNameNode ReturnNode AssertionErrorNode SynchronizedNode varargs MarkerNode NullChkNode VariableDeclarationNode ClassDeclarationNode NoSuchFieldError
 % LocalWords:  LambdaResultExpressionNode ArrayIndexOutOfBoundsException Throwable ClassFormatError ArithmeticException NegativeArraySizeException ClassCircularityError CFGIfStatement
 % LocalWords:  NoClassDefFoundError unaryAssignNodeLookup assertionsEnabled CFGAssert CFGSwitch

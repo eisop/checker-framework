@@ -395,6 +395,11 @@ public abstract class AbstractNodeVisitor<R, P> implements NodeVisitor<R, P> {
     }
 
     @Override
+    public R visitOperandValue(OperandValueNode n, P p) {
+        return visitNode(n, p);
+    }
+
+    @Override
     public R visitInstanceOf(InstanceOfNode n, P p) {
         return visitNode(n, p);
     }

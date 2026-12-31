@@ -25,6 +25,7 @@ import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -67,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -381,33 +383,33 @@ public class DependentTypesHelper {
         // convertAnnotatedTypeMirror modifies the type.
         declaredMethodType = declaredMethodType.deepCopy();
 
-        StringToJavaExpression stringToJavaExpr;
+        IntFunction<StringToJavaExpression> stringToJavaExpr;
         if (tree instanceof MethodInvocationTree) {
             stringToJavaExpr =
-                    stringExpr ->
-                            StringToJavaExpression.atMethodInvocation(
-                                    stringExpr,
-                                    (MethodInvocationTree) tree,
-                                    atypeFactory.getChecker());
-            if (debugStringToJavaExpression) {
-                System.out.printf(
-                        "atInvocation(%s, %s) 1 created %s%n",
-                        methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
-            }
+                    evaluated ->
+                            stringExpr ->
+                                    StringToJavaExpression.atMethodInvocation(
+                                            stringExpr,
+                                            (MethodInvocationTree) tree,
+                                            evaluated,
+                                            atypeFactory.getChecker());
         } else if (tree instanceof NewClassTree) {
             stringToJavaExpr =
-                    stringExpr ->
-                            StringToJavaExpression.atConstructorInvocation(
-                                    stringExpr, (NewClassTree) tree, atypeFactory.getChecker());
-            if (debugStringToJavaExpression) {
-                System.out.printf(
-                        "atInvocation(%s, %s) 2 created %s%n",
-                        methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
-            }
+                    evaluated ->
+                            stringExpr ->
+                                    StringToJavaExpression.atConstructorInvocation(
+                                            stringExpr,
+                                            (NewClassTree) tree,
+                                            evaluated,
+                                            atypeFactory.getChecker());
         } else {
             throw new BugInCF("Unexpected tree: %s kind: %s", tree, tree.getKind());
         }
-        convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, tree), declaredMethodType);
+        if (debugStringToJavaExpression) {
+            System.out.printf(
+                    "atInvocation(%s, %s)%n", methodType, TreeUtils.toStringTruncated(tree, 65));
+        }
+        convertInvocationType(stringToJavaExpr, declaredMethodType, tree);
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
@@ -416,6 +418,59 @@ public class DependentTypesHelper {
         // annotation that is written in the class instance creation is compared with it.
         if (tree instanceof MethodInvocationTree) {
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        }
+    }
+
+    /**
+     * Viewpoint-adapts the dependent type annotations in the declared type of a method or
+     * constructor to an invocation.
+     *
+     * <p>The type of an argument is about the values of expressions right after that argument is
+     * evaluated, but an annotation on its parameter is about the values that are passed. So each
+     * parameter type is adapted for the time at which its argument has been evaluated, and the
+     * return type for the time after all arguments have been evaluated.
+     *
+     * @param stringToJavaExpr maps the number of evaluated arguments to the function that converts
+     *     an expression for a use at that time
+     * @param declaredMethodType the declared type; is side-effected by this method
+     * @param tree invocation of the method or constructor
+     */
+    protected final void convertInvocationType(
+            IntFunction<StringToJavaExpression> stringToJavaExpr,
+            AnnotatedExecutableType declaredMethodType,
+            ExpressionTree tree) {
+        List<? extends ExpressionTree> arguments =
+                tree instanceof NewClassTree
+                        ? StringToJavaExpression.constructorArguments((NewClassTree) tree)
+                        : ((MethodInvocationTree) tree).getArguments();
+        int numArguments = arguments.size();
+        StringToJavaExpression afterArguments =
+                writableAt(stringToJavaExpr.apply(numArguments), tree);
+        OperandChanges changes =
+                StringToJavaExpression.argumentChanges(arguments, atypeFactory.getChecker());
+        if (changes == null || !changes.haveSideEffects(0, numArguments)) {
+            convertAnnotatedTypeMirror(afterArguments, declaredMethodType);
+            return;
+        }
+
+        if (declaredMethodType.getReceiverType() != null) {
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr.apply(0), tree),
+                    declaredMethodType.getReceiverType());
+        }
+        List<AnnotatedTypeMirror> parameterTypes = declaredMethodType.getParameterTypes();
+        for (int i = 0; i < parameterTypes.size(); i++) {
+            // The last parameter of a variable-arity method can have several arguments.
+            int evaluated = i == parameterTypes.size() - 1 ? numArguments : i + 1;
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr.apply(evaluated), tree), parameterTypes.get(i));
+        }
+        convertAnnotatedTypeMirror(afterArguments, declaredMethodType.getReturnType());
+        for (AnnotatedTypeMirror thrownType : declaredMethodType.getThrownTypes()) {
+            convertAnnotatedTypeMirror(afterArguments, thrownType);
+        }
+        for (AnnotatedTypeMirror typeVariable : declaredMethodType.getTypeVariables()) {
+            convertAnnotatedTypeMirror(afterArguments, typeVariable);
         }
     }
 
@@ -1651,7 +1706,7 @@ public class DependentTypesHelper {
      * @return true if {@code expr} contains an {@link Unknown} that was not created from an
      *     expression
      */
-    protected static boolean containsUnwritableUnknown(JavaExpression expr) {
+    public static boolean containsUnwritableUnknown(JavaExpression expr) {
         if (!expr.containsUnknown()) {
             return false;
         }

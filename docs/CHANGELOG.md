@@ -7,22 +7,30 @@
 
 ### User-visible changes
 
-- A postcondition about an argument or the receiver, such as `@EnsuresNonNull("#1")` or the
-  `@EnsuresKeyFor` of `Map.put`, no longer applies if the expression can have another value after
-  the call. This can cause new errors in every checker, in two cases:
-  - A later argument can change the value: it assigns a variable that the expression mentions, as in
-    `map.put(key, key = "b")`, or it calls a method that is not `@SideEffectFree` and the expression
-    depends on a field that is not final, an array element, or a method call, as in
-    `map.put(this.f, compute())`.
-  - The expression contains a method call and the invoked method is not `@SideEffectFree`, as in
-    `map.put(getKey(), value)` followed by `map.get(getKey())`, for a `@Pure` method `getKey`. The
-    accessor of a record component is exempt if the checker knows that it is compiler-generated,
-    that is, if the record is compiled together with the code.
+- Java evaluates the receiver and the arguments of a call, and the operands of an operation or an
+  assignment, from left to right. A fact about an operand is no longer used for the expression of
+  the operand if a later operand can change the value of that expression. Examples are `k` in
+  `map.put(k, k = "b")` and `this.map` in `map.get(key())`, where `key()` might assign the field.
+  This can cause new errors in every checker. It affects:
+  - postconditions, such as `@EnsuresNonNull("#1")` or the `@EnsuresKeyFor` of `Map.put`, and
+    preconditions,
+  - dependent types of parameters and results, such as `@KeyFor("#1")`,
+  - everything else that a checker learns from a call, a comparison, or an assignment.
 
-  To avoid a false error, store the value in a local variable before the call, or annotate the
-  method as `@SideEffectFree` if it is. The options `-AassumeSideEffectFree` and `-AassumePure` also
-  avoid these errors, but they are unsound. `-AassumePureGetters` helps only if the invoked method
-  or the method in the later argument is a getter, not for `map.put(getKey(), value)`.
+  A later operand can change the value if it assigns a variable that the expression mentions, or if
+  it calls a method that is not `@SideEffectFree` and the expression depends on a field that is not
+  final, an array element, or a method call.
+- A postcondition about an argument or the receiver no longer applies if the expression contains a
+  method call and the invoked method is not `@SideEffectFree`, as in `map.put(getKey(), value)`
+  followed by `map.get(getKey())`, for a `@Pure` method `getKey`.
+
+  To avoid false errors of these two kinds, store the value of the operand or of the later operand
+  in a local variable before the call, or annotate the method as `@SideEffectFree` if it is. The
+  options `-AassumeSideEffectFree` and `-AassumePure` also avoid these errors, but they are unsound.
+  `-AassumePureGetters` helps only if the method with possible side effects is a getter.
+  `getClass()`, `Enum.name()`, and similar methods are exempt, because their results never change,
+  and so is the accessor of a record component if the checker knows that it is compiler-generated,
+  that is, if the record is compiled together with the code.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -50,6 +58,13 @@
   for `-Amyopt=false`.
 - `KeyForTransfer` relies on the contracts of `Map.put` and `Map.containsKey` in the annotated JDK. Its
   field `keyForValueElement` was removed.
+- In the control flow graph, an operand of a call, an operation, an array access, or the left-hand
+  side of an assignment is the new `OperandValueNode` if a later operand can change the value of its
+  expression. `JavaExpression.fromNode` returns an `Unknown` for it, so a transfer function cannot
+  store a fact about it. Code that casts an operand to another class of nodes must consider it, and
+  implementations of `NodeVisitor` must implement `visitOperandValue`.
+- The new class `OperandChanges` determines which operands a later one can change. New overloads of
+  `JavaExpression.atMethodInvocation` and `atConstructorInvocation` use it for trees.
 - The new method `JavaExpression.argumentNodesToJavaExpressions` converts the arguments of an
   invocation as `JavaExpression.atMethodInvocation` does.
 
@@ -58,8 +73,12 @@
 eisop#2039
 eisop#3013
 eisop#3201
+eisop#3204
 eisop#3205
 eisop#3253
+eisop#3256
+eisop#3264
+eisop#3265
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 

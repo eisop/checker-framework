@@ -28,6 +28,7 @@ import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.NarrowingConversionNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.StringConversionNode;
 import org.checkerframework.dataflow.cfg.node.SuperNode;
 import org.checkerframework.dataflow.cfg.node.ThisNode;
@@ -382,6 +383,9 @@ public abstract class JavaExpression {
         } else if (receiverNode instanceof NarrowingConversionNode) {
             // ignore narrowing
             return fromNodeWithoutUnboxing(((NarrowingConversionNode) receiverNode).getOperand());
+        } else if (receiverNode instanceof OperandValueNode) {
+            // No expression denotes the value.
+            return new Unknown(receiverNode.getType());
         } else if (receiverNode instanceof UnaryOperationNode) {
             UnaryOperationNode uopn = (UnaryOperationNode) receiverNode;
             return new UnaryOperation(uopn, fromNodeWithoutUnboxing(uopn.getOperand()));
@@ -993,6 +997,28 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atMethodInvocation(
             MethodInvocationTree methodInvocationTree, @Nullable TypeMirror enclosingType) {
+        return atMethodInvocation(methodInvocationTree, enclosingType, null, 0);
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code methodInvocationTree}, as {@link
+     * #atMethodInvocation(MethodInvocationTree, TypeMirror)} does, for a use of the result at a
+     * given time during the evaluation of the invocation. The value of the receiver or of an
+     * argument is an {@link Unknown} if its expression can have another value at that time.
+     *
+     * @param methodInvocationTree method invocation
+     * @param enclosingType the type of the innermost class that encloses {@code
+     *     methodInvocationTree}, or null
+     * @param argumentChanges the changes that evaluating the arguments causes, or null to ignore
+     *     them
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atMethodInvocation(
+            MethodInvocationTree methodInvocationTree,
+            @Nullable TypeMirror enclosingType,
+            @Nullable OperandChanges argumentChanges,
+            int evaluated) {
         JavaExpression receiverJe = getReceiver(methodInvocationTree, enclosingType);
         ExecutableElement method = TreeUtils.elementFromUse(methodInvocationTree);
         List<JavaExpression> argumentsJe =
@@ -1001,6 +1027,10 @@ public abstract class JavaExpression {
                         method,
                         methodInvocationTree.getArguments(),
                         enclosingType);
+        if (argumentChanges != null) {
+            receiverJe = valueAt(receiverJe, 0, argumentChanges, evaluated);
+            argumentsJe = valuesAt(argumentsJe, argumentChanges, evaluated);
+        }
         return ViewpointAdaptJavaExpression.viewpointAdapt(
                 this, receiverJe, argumentsJe, ElementUtils.enclosingTypeElement(method));
     }
@@ -1012,9 +1042,52 @@ public abstract class JavaExpression {
      * @return viewpoint-adapted version of this
      */
     public final JavaExpression atMethodInvocation(MethodInvocationNode invocationNode) {
-        JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
-        List<JavaExpression> argumentsJe =
-                argumentNodesToJavaExpressions(invocationNode.getArguments());
+        return atMethodInvocation(
+                invocationNode,
+                invocationNode.getTarget().getReceiver(),
+                invocationNode.getArguments());
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code invocationNode}, as {@link
+     * #atMethodInvocation(MethodInvocationNode)} does, but uses the expression of an actual
+     * receiver or argument even if a later argument can change its value (see {@link
+     * OperandValueNode}). Do not use the result to store a fact about the value.
+     *
+     * @param invocationNode method invocation
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atMethodInvocationIgnoringChanges(
+            MethodInvocationNode invocationNode) {
+        return atMethodInvocation(
+                invocationNode,
+                withoutOperandValue(invocationNode.getTarget().getReceiver()),
+                CollectionsPlume.mapList(
+                        JavaExpression::withoutOperandValue, invocationNode.getArguments()));
+    }
+
+    /**
+     * Returns the operand if the given node is an {@link OperandValueNode}, and otherwise the node.
+     *
+     * @param node a node
+     * @return the operand of {@code node}, or {@code node}
+     */
+    private static Node withoutOperandValue(Node node) {
+        return node instanceof OperandValueNode ? ((OperandValueNode) node).getOperand() : node;
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code invocationNode}.
+     *
+     * @param invocationNode method invocation
+     * @param receiver the node to use for the receiver
+     * @param arguments the nodes to use for the arguments
+     * @return viewpoint-adapted version of this
+     */
+    private JavaExpression atMethodInvocation(
+            MethodInvocationNode invocationNode, Node receiver, List<Node> arguments) {
+        JavaExpression receiverJe = fromNode(receiver);
+        List<JavaExpression> argumentsJe = argumentNodesToJavaExpressions(arguments);
         return ViewpointAdaptJavaExpression.viewpointAdapt(
                 this,
                 receiverJe,
@@ -1047,6 +1120,28 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atConstructorInvocation(
             NewClassTree newClassTree, @Nullable TypeMirror enclosingType) {
+        return atConstructorInvocation(newClassTree, enclosingType, null, 0);
+    }
+
+    /**
+     * Viewpoint-adapts {@code this} to the {@code newClassTree}, as {@link
+     * #atConstructorInvocation(NewClassTree, TypeMirror)} does, for a use of the result at a given
+     * time during the evaluation of the invocation. The value of the enclosing instance or of an
+     * argument is an {@link Unknown} if its expression can have another value at that time.
+     *
+     * @param newClassTree constructor invocation
+     * @param enclosingType the type of the innermost class that encloses {@code newClassTree}, or
+     *     null
+     * @param argumentChanges the changes that evaluating the arguments causes, or null to ignore
+     *     them
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atConstructorInvocation(
+            NewClassTree newClassTree,
+            @Nullable TypeMirror enclosingType,
+            @Nullable OperandChanges argumentChanges,
+            int evaluated) {
         ExecutableElement constructor = TreeUtils.elementFromUse(newClassTree);
         List<JavaExpression> argumentsJe =
                 argumentTreesToJavaExpressions(
@@ -1059,11 +1154,57 @@ public abstract class JavaExpression {
         // constructor.
         TypeElement constructedClass =
                 ElementUtils.enclosingTypeElement(TreeUtils.getSuperConstructor(newClassTree));
+        JavaExpression enclosingInstance =
+                enclosingInstance(newClassTree, constructedClass, enclosingType);
+        if (argumentChanges != null) {
+            if (enclosingInstance != null) {
+                enclosingInstance = valueAt(enclosingInstance, 0, argumentChanges, evaluated);
+            }
+            argumentsJe = valuesAt(argumentsJe, argumentChanges, evaluated);
+        }
         return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
-                this,
-                enclosingInstance(newClassTree, constructedClass, enclosingType),
-                argumentsJe,
-                constructedClass);
+                this, enclosingInstance, argumentsJe, constructedClass);
+    }
+
+    /**
+     * Applies {@link #valueAt} to the arguments of an invocation.
+     *
+     * @param arguments the expressions of the arguments
+     * @param argumentChanges the changes that evaluating the arguments causes
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @return the expressions for the values that are passed
+     */
+    private static List<JavaExpression> valuesAt(
+            List<JavaExpression> arguments, OperandChanges argumentChanges, int evaluated) {
+        if (!argumentChanges.haveSideEffects(0, argumentChanges.size())) {
+            return arguments;
+        }
+        List<JavaExpression> result = new ArrayList<>(arguments.size());
+        for (int i = 0; i < arguments.size(); i++) {
+            result.add(valueAt(arguments.get(i), i + 1, argumentChanges, evaluated));
+        }
+        return result;
+    }
+
+    /**
+     * Returns an expression for the value of the receiver or an argument of an invocation, for a
+     * use at a given time during the evaluation of the invocation.
+     *
+     * @param actual the expression of the receiver or an argument
+     * @param position 0 for the receiver, and otherwise the 1-based index of the argument
+     * @param argumentChanges the changes that evaluating the arguments causes
+     * @param evaluated the number of arguments that have been evaluated when the result is used
+     * @return {@code actual}, or an {@link Unknown} if the expression can have another value than
+     *     the one that is passed
+     */
+    private static JavaExpression valueAt(
+            JavaExpression actual, int position, OperandChanges argumentChanges, int evaluated) {
+        // The arguments that are evaluated between `actual` and the use, in either order.
+        int start = Math.min(position, evaluated);
+        int end = position <= evaluated ? evaluated : position - 1;
+        return argumentChanges.canChange(actual, start, end)
+                ? new Unknown(actual.getType())
+                : actual;
     }
 
     /**

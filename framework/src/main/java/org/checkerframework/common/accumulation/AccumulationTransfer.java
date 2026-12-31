@@ -6,6 +6,7 @@ import com.sun.source.tree.Tree;
 import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.framework.flow.CFAbstractStore;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
@@ -88,10 +89,15 @@ public class AccumulationTransfer
             }
         }
 
-        Tree tree = node.getTree();
+        Node operand =
+                node instanceof OperandValueNode ? ((OperandValueNode) node).getOperand() : node;
+        Tree tree = operand.getTree();
         if (tree instanceof MethodInvocationTree) {
-            Node receiver = ((MethodInvocationNode) node).getTarget().getReceiver();
+            Node receiver = ((MethodInvocationNode) operand).getTarget().getReceiver();
             if (receiver != null && atypeFactory.returnsThis((MethodInvocationTree) tree)) {
+                if (node instanceof OperandValueNode) {
+                    receiver = ((OperandValueNode) node).ofPart(receiver);
+                }
                 accumulate(receiver, result, values);
             }
         }

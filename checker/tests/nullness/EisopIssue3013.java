@@ -116,4 +116,20 @@ public class EisopIssue3013 {
         check(o, map.get(k));
         o.toString();
     }
+
+    // No method can change the value of these calls.
+
+    enum Color {
+        RED
+    }
+
+    void constantResult(Object o, Color c, Map.Entry<Object, String> entry) {
+        map.put(o.getClass(), "");
+        map.get(o.getClass()).toString();
+        map.put(c.name(), "");
+        map.get(c.name()).toString();
+        map.put(entry.getKey(), "");
+        // :: error: (dereference.of.nullable)
+        map.get(entry.getKey()).toString();
+    }
 }

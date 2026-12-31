@@ -351,25 +351,25 @@ public class KeyForAnnotatedTypeFactory
             // convertAnnotatedTypeMirror modifies the type.
             declaredMethodType = declaredMethodType.deepCopy();
 
-            StringToJavaExpression stringToJavaExpr;
-            stringToJavaExpr =
-                    stringExpr -> {
-                        JavaExpression result =
-                                StringToJavaExpression.atMethodInvocation(
-                                        stringExpr,
-                                        methodInvocationTree,
-                                        atypeFactory.getChecker());
-                        Unknown unknown = result.containedOfClass(Unknown.class);
-                        if (unknown != null && !containsUnwritableUnknown(result)) {
-                            throw JavaExpressionParseException.construct(
-                                    result.toString(),
-                                    "Expression " + unknown.toString() + " is unparsable.");
-                        }
-                        return result;
-                    };
-
-            convertAnnotatedTypeMirror(
-                    writableAt(stringToJavaExpr, methodInvocationTree), declaredMethodType);
+            convertInvocationType(
+                    evaluated ->
+                            stringExpr -> {
+                                JavaExpression result =
+                                        StringToJavaExpression.atMethodInvocation(
+                                                stringExpr,
+                                                methodInvocationTree,
+                                                evaluated,
+                                                atypeFactory.getChecker());
+                                Unknown unknown = result.containedOfClass(Unknown.class);
+                                if (unknown != null && !containsUnwritableUnknown(result)) {
+                                    throw JavaExpressionParseException.construct(
+                                            result.toString(),
+                                            "Expression " + unknown.toString() + " is unparsable.");
+                                }
+                                return result;
+                            },
+                    declaredMethodType,
+                    methodInvocationTree);
             copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());

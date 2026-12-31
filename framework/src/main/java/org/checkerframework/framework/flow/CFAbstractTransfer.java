@@ -44,6 +44,7 @@ import org.checkerframework.dataflow.cfg.node.NarrowingConversionNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.NotEqualNode;
 import org.checkerframework.dataflow.cfg.node.ObjectCreationNode;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.cfg.node.StringConversionNode;
 import org.checkerframework.dataflow.cfg.node.SwitchExpressionNode;
@@ -57,6 +58,7 @@ import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.qual.Pure;
@@ -75,6 +77,7 @@ import org.checkerframework.framework.util.Contract.Postcondition;
 import org.checkerframework.framework.util.Contract.Precondition;
 import org.checkerframework.framework.util.ContractsFromMethod;
 import org.checkerframework.framework.util.StringToJavaExpression;
+import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -85,6 +88,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1528,8 +1532,7 @@ public abstract class CFAbstractTransfer<
 
         List<@Nullable JavaExpression> actuals = actuals(invocationNode);
         List<JavaExpression> impureActuals = impureExpressions(actuals);
-        Set<Integer> changedActuals =
-                ChangedActuals.find(invocationNode, actuals, analysis.atypeFactory);
+        Set<Integer> changedActuals = changedActuals(invocationNode, actuals);
         ExecutableElement invokedMethod =
                 (ExecutableElement) TreeUtils.elementFromUse(invocationTree);
 
@@ -1681,6 +1684,12 @@ public abstract class CFAbstractTransfer<
     }
 
     @Override
+    public TransferResult<V, S> visitOperandValue(OperandValueNode n, TransferInput<V, S> p) {
+        // See the comment on visitWideningConversion for why super is not called.
+        return createTransferResult(p.getValueOfSubNode(n.getOperand()), p);
+    }
+
+    @Override
     public TransferResult<V, S> visitWideningConversion(
             WideningConversionNode n, TransferInput<V, S> p) {
         // Combine annotations from the operand with the wide type.
@@ -1809,6 +1818,42 @@ public abstract class CFAbstractTransfer<
         }
         actuals.addAll(JavaExpression.argumentNodesToJavaExpressions(arguments));
         return actuals;
+    }
+
+    /**
+     * Returns the indices of the actual receiver and arguments whose expressions can have another
+     * value after the invocation than the one that was passed. A postcondition is about the passed
+     * values, so no postcondition that mentions such an actual holds for its expression.
+     *
+     * <p>A later argument can change the value; then no expression denotes the actual (see {@link
+     * org.checkerframework.dataflow.cfg.node.OperandValueNode}). If the invoked method is not
+     * side-effect-free, it is assumed to change the value of every method call, as in {@code
+     * map.put(map.size(), v)}, but not a field or an array element, as in {@code map.put(this.f,
+     * v)}. The side effects of constructors are ignored.
+     *
+     * @param invocationNode a method call node or an object creation node
+     * @param actuals the result of {@link #actuals}
+     * @return the indices in {@code actuals} of the actuals whose value can change
+     */
+    private Set<Integer> changedActuals(
+            Node invocationNode, List<@Nullable JavaExpression> actuals) {
+        boolean hasSideEffects =
+                invocationNode instanceof MethodInvocationNode
+                        && !analysis.atypeFactory.isSideEffectFree(
+                                ((MethodInvocationNode) invocationNode).getTarget().getMethod());
+        Set<Integer> result = Collections.emptySet();
+        for (int i = 0; i < actuals.size(); i++) {
+            JavaExpression actual = actuals.get(i);
+            if (actual != null
+                    && (DependentTypesHelper.containsUnwritableUnknown(actual)
+                            || (hasSideEffects && OperandChanges.containsChangeableCall(actual)))) {
+                if (result.isEmpty()) {
+                    result = new HashSet<>();
+                }
+                result.add(i);
+            }
+        }
+        return result;
     }
 
     /**

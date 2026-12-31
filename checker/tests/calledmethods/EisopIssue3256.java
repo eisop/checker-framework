@@ -1,0 +1,46 @@
+// Test case for https://github.com/eisop/checker-framework/issues/3256 :
+// if a later argument changes the value of the receiver, then the called method is not one that was
+// called on the new value.
+
+import org.checkerframework.checker.calledmethods.qual.CalledMethods;
+import org.checkerframework.common.returnsreceiver.qual.This;
+
+class EisopIssue3256 {
+    static class Builder {
+        @This Builder a(Object o) {
+            return this;
+        }
+
+        @This Builder b(Object o) {
+            return this;
+        }
+
+        void build(@CalledMethods({"a", "b"}) Builder this) {}
+    }
+
+    Object compute() {
+        return "";
+    }
+
+    void later(Builder builder, Builder other) {
+        builder.a("").b(builder = other);
+        // :: error: (finalizer.invocation.invalid)
+        builder.build();
+    }
+
+    void unchanged(Builder builder, Builder other) {
+        builder.a("").b(other = builder);
+        builder.build();
+    }
+
+    // `compute` can change the value of the method call `builder.a(...)`, but not that of
+    // `builder`.
+    void chain(Builder builder) {
+        builder.a(compute()).b(compute());
+        builder.build();
+    }
+
+    void inChain() {
+        new Builder().a(compute()).b(compute()).build();
+    }
+}

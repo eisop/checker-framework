@@ -60,9 +60,14 @@ public class CreatesMustCallForToJavaExpression {
                             n.getTarget().getMethod().getSimpleName(),
                             atypeFactory,
                             supplier,
+                            // The annotation creates an obligation, which must not get lost if a
+                            // later argument can change the value of the expression.
                             s ->
-                                    StringToJavaExpression.atMethodInvocation(
-                                            s, n, atypeFactory.getChecker()));
+                                    StringToJavaExpression.atMethodDecl(
+                                                    s,
+                                                    n.getTarget().getMethod(),
+                                                    atypeFactory.getChecker())
+                                            .atMethodInvocationIgnoringChanges(n));
             if (expr != null && !results.contains(expr)) {
                 results.add(expr);
             }

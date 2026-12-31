@@ -5,12 +5,15 @@
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+// The key methods call `next` on a new iterator, which is not a visible side effect.
+@SuppressWarnings("purity.not.sideeffectfree.call")
 class EisopIssue3045Nested {
     static class Parent {
         final Map<String, String> good = Collections.singletonMap("key", "value");
@@ -61,26 +64,32 @@ class EisopIssue3045Nested {
             return bad;
         }
 
+        @SideEffectFree
         @KeyFor("super.map(arg())") String key() {
             return super.map(arg()).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("super.map(arg(arg()))") String multiLevelKey() {
             return super.map(arg(arg())).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("super.map(id(#1))") String idKey(Object o) {
             return super.map(id(o)).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("super.map(list(#1))") String listKey(Object o) {
             return super.map(list(o)).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("super.map(arg(id(#1)))") String argOfIdKey(Object o) {
             return super.map(arg(id(o))).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("unambiguous(id(#1))") String unambiguousKey(Object o) {
             return unambiguous(id(o)).keySet().iterator().next();
         }
@@ -170,10 +179,12 @@ class EisopIssue3045Nested {
             return good;
         }
 
+        @SideEffectFree
         @KeyFor("map(arg())") String callKey() {
             return map(arg()).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("map(field)") String fieldKey() {
             return map(field).keySet().iterator().next();
         }
@@ -228,14 +239,17 @@ class EisopIssue3045Nested {
             return receiver;
         }
 
+        @SideEffectFree
         @KeyFor("receiver().map") String fieldKey() {
             return receiver().map.keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("receiver().same") String sameKey() {
             return receiver().same.keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("receiver().call(\"x\")")
         String callKey() {
             return receiver().call("x").keySet().iterator().next();
@@ -275,6 +289,7 @@ class EisopIssue3045Nested {
             return bad;
         }
 
+        @SideEffectFree
         @KeyFor("map(#1 + 1)") String key(long l) {
             return map(l + 1).keySet().iterator().next();
         }
@@ -295,6 +310,7 @@ class EisopIssue3045Nested {
             return bad;
         }
 
+        @SideEffectFree
         @KeyFor("super.map(\"x\")")
         String key() {
             return super.map("x").keySet().iterator().next();
@@ -311,6 +327,7 @@ class EisopIssue3045Nested {
         @Pure
         Map<String, String> map(String s);
 
+        @SideEffectFree
         @KeyFor("map(#1)") String key(String s);
     }
 

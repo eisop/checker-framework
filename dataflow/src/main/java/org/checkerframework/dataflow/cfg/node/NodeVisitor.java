@@ -118,6 +118,8 @@ public interface NodeVisitor<R, P> {
 
     R visitNarrowingConversion(NarrowingConversionNode n, P p);
 
+    R visitOperandValue(OperandValueNode n, P p);
+
     R visitInstanceOf(InstanceOfNode n, P p);
 
     R visitTypeCast(TypeCastNode n, P p);
