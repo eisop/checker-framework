@@ -1,6 +1,7 @@
 package org.checkerframework.checker.nullness;
 
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
@@ -360,7 +361,44 @@ public class KeyForAnnotatedTypeFactory
             if (!hasDependentAnnotations()) {
                 return;
             }
-            ExecutableElement methodElt = TreeUtils.elementFromUse(methodInvocationTree);
+            atUse(
+                    methodType,
+                    methodInvocationTree,
+                    stringExpr ->
+                            StringToJavaExpression.atMethodInvocation(
+                                    stringExpr, methodInvocationTree, atypeFactory.getChecker()));
+        }
+
+        @Override
+        public void atMemberReference(
+                AnnotatedExecutableType methodType, MemberReferenceTree memberReferenceTree) {
+            if (!hasDependentAnnotations()) {
+                return;
+            }
+            atUse(
+                    methodType,
+                    memberReferenceTree,
+                    stringExpr ->
+                            StringToJavaExpression.atMemberReference(
+                                    stringExpr, memberReferenceTree, atypeFactory.getChecker()));
+        }
+
+        /**
+         * Viewpoint-adapts the dependent type annotations in {@code methodType} to {@code tree}. An
+         * expression that cannot be expressed at {@code tree} becomes an error expression, and an
+         * annotation with an error expression in the return type becomes {@code @UnknownKeyFor}.
+         *
+         * @param methodType type of the invoked or referenced method; is side-effected by this
+         *     method
+         * @param tree invocation of or reference to the method
+         * @param atTree converts an expression written at the declaration of the method to one at
+         *     {@code tree}
+         */
+        private void atUse(
+                AnnotatedExecutableType methodType,
+                ExpressionTree tree,
+                StringToJavaExpression atTree) {
+            ExecutableElement methodElt = (ExecutableElement) TreeUtils.elementFromUse(tree);
 
             // The annotations on `declaredMethodType` will be copied to `methodType`.
             AnnotatedExecutableType declaredMethodType =
@@ -371,14 +409,9 @@ public class KeyForAnnotatedTypeFactory
             // convertAnnotatedTypeMirror modifies the type.
             declaredMethodType = declaredMethodType.deepCopy();
 
-            StringToJavaExpression stringToJavaExpr;
-            stringToJavaExpr =
+            StringToJavaExpression stringToJavaExpr =
                     stringExpr -> {
-                        JavaExpression result =
-                                StringToJavaExpression.atMethodInvocation(
-                                        stringExpr,
-                                        methodInvocationTree,
-                                        atypeFactory.getChecker());
+                        JavaExpression result = atTree.toJavaExpression(stringExpr);
                         Unknown unknown = result.containedOfClass(Unknown.class);
                         if (unknown != null && !containsUnwritableUnknown(result)) {
                             throw JavaExpressionParseException.construct(
@@ -388,9 +421,8 @@ public class KeyForAnnotatedTypeFactory
                         return result;
                     };
 
-            convertAnnotatedTypeMirror(
-                    writableAt(stringToJavaExpr, methodInvocationTree), declaredMethodType);
-            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
+            convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, tree), declaredMethodType);
+            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }

@@ -147,18 +147,20 @@ public class ViewpointAdaptJavaExpression extends JavaExpressionConverter {
 
     /**
      * Viewpoint-adapts {@code javaExpr}, an expression in the declaration of a constructor, to an
-     * invocation of that constructor, as described in {@link ViewpointAdaptJavaExpression}.
+     * invocation of or a reference to that constructor, as described in {@link
+     * ViewpointAdaptJavaExpression}.
      *
      * @param javaExpr the expression to viewpoint-adapt
      * @param enclosingInstance the enclosing instance of the new object, or null if it has none
-     * @param args the expressions that replace {@link FormalParameter}s
+     * @param args the expressions that replace {@link FormalParameter}s; if null, {@link
+     *     FormalParameter}s are not replaced
      * @param constructedClass the class that declares the constructor, or null if it is not known
      * @return the viewpoint-adapted expression
      */
     /*package-private*/ static JavaExpression viewpointAdaptAtConstructorInvocation(
             JavaExpression javaExpr,
             @Nullable JavaExpression enclosingInstance,
-            List<JavaExpression> args,
+            @Nullable List<JavaExpression> args,
             @Nullable TypeElement constructedClass) {
         TypeElement declaringClass =
                 constructedClass == null

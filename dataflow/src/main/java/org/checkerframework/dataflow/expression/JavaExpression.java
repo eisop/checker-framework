@@ -5,6 +5,7 @@ import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -41,6 +42,7 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypesUtils;
 import org.plumelib.util.CollectionsPlume;
 
@@ -1026,6 +1028,55 @@ public abstract class JavaExpression {
     }
 
     /**
+     * Viewpoint-adapts {@code this} to the {@code memberReferenceTree}, by replacing {@link
+     * ThisReference}s by the receiver of the referenced method:
+     *
+     * <ul>
+     *   <li>the expression before {@code ::}, as {@code expr} in {@code expr::method};
+     *   <li>an {@link Unknown}, if the receiver is the first argument of the function, as in {@code
+     *       Type::instanceMethod}.
+     * </ul>
+     *
+     * For a constructor reference, {@code this} is adapted as for a constructor invocation: the new
+     * object becomes an {@link Unknown}. For {@code super::method}, {@link ThisReference}s are not
+     * replaced. {@link FormalParameter}s are never replaced: a method reference has no argument
+     * expressions.
+     *
+     * @param memberReferenceTree method or constructor reference
+     * @param enclosingType the type of the innermost class that encloses {@code
+     *     memberReferenceTree}, or null; see {@link #fromTree(ExpressionTree, TypeMirror)}
+     * @return viewpoint-adapted version of this
+     */
+    public final JavaExpression atMemberReference(
+            MemberReferenceTree memberReferenceTree, @Nullable TypeMirror enclosingType) {
+        TypeElement declaringClass =
+                ElementUtils.enclosingTypeElement(TreeUtils.elementFromUse(memberReferenceTree));
+        MemberReferenceKind kind = MemberReferenceKind.getMemberReferenceKind(memberReferenceTree);
+        if (kind.isConstructorReference()) {
+            return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
+                    this,
+                    implicitEnclosingInstance(declaringClass, enclosingType),
+                    null,
+                    declaringClass);
+        }
+        ExpressionTree qualifierTree = memberReferenceTree.getQualifierExpression();
+        JavaExpression receiverJe;
+        switch (kind) {
+            case BOUND:
+                receiverJe = fromTree(qualifierTree, enclosingType);
+                break;
+            case UNBOUND:
+                receiverJe = new Unknown(TreeUtils.typeOf(qualifierTree));
+                break;
+            default:
+                // A static method has no receiver.  For `super::method`, the receiver is `this`.
+                receiverJe = null;
+                break;
+        }
+        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, null, declaringClass);
+    }
+
+    /**
      * Viewpoint-adapts {@code this} to the {@code newClassTree}.
      *
      * <p>The enclosing expression and the arguments are converted as {@link
@@ -1089,6 +1140,20 @@ public abstract class JavaExpression {
         if (enclosingExpression != null) {
             return fromTree(enclosingExpression, enclosingType);
         }
+        return implicitEnclosingInstance(constructedClass, enclosingType);
+    }
+
+    /**
+     * Returns the enclosing instance of an object that is created without naming its enclosing
+     * instance.
+     *
+     * @param constructedClass the class of the new object, or its superclass if it is anonymous, or
+     *     null if it is not known
+     * @param enclosingType the type of the innermost class that encloses the creation, or null
+     * @return the enclosing instance of the new object, or null if it has none
+     */
+    private static @Nullable JavaExpression implicitEnclosingInstance(
+            @Nullable TypeElement constructedClass, @Nullable TypeMirror enclosingType) {
         if (constructedClass == null) {
             return null;
         }

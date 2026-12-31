@@ -11,6 +11,7 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
@@ -3846,6 +3847,31 @@ public abstract class GenericAnnotatedTypeFactory<
         current.receiver = receiver == null ? null : receiver.deepCopy();
         current.hasReceiver = true;
         return receiver;
+    }
+
+    @Override
+    protected ParameterizedExecutableType methodFromUse(
+            ExpressionTree tree,
+            ExecutableElement methodElt,
+            AnnotatedTypeMirror receiverType,
+            boolean inferTypeArgs) {
+        ParameterizedExecutableType mType =
+                super.methodFromUse(tree, methodElt, receiverType, inferTypeArgs);
+        // The type of a method invocation is viewpoint-adapted by the caller,
+        // methodFromUse(MethodInvocationTree, boolean), which has the final parameter types.
+        // The return type of the clone method of an array is the type of the array, which has no
+        // annotations from the declaration of the method.
+        if (tree instanceof MemberReferenceTree
+                && !SyntheticArrays.isArrayClone(receiverType, methodElt)) {
+            dependentTypesHelper.atMemberReference(
+                    mType.executableType, (MemberReferenceTree) tree);
+        }
+        return mType;
+    }
+
+    @Override
+    public void standardizeDependentTypes(AnnotatedTypeMirror type, ExpressionTree tree) {
+        dependentTypesHelper.atExpression(type, tree);
     }
 
     @Override

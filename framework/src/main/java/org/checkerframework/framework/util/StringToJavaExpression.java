@@ -4,6 +4,7 @@ package org.checkerframework.framework.util;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -253,6 +254,34 @@ public interface StringToJavaExpression {
         ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
         TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
         return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
+    }
+
+    /**
+     * Parses a string as if it were written at the declaration of the referenced method or
+     * constructor and then viewpoint-adapts the result to the method or constructor reference; see
+     * {@link JavaExpression#atMemberReference(MemberReferenceTree, TypeMirror)}.
+     *
+     * @param expression a Java expression to parse
+     * @param memberReferenceTree method or constructor reference
+     * @param checker checker used to get the {@link
+     *     javax.annotation.processing.ProcessingEnvironment} and current {@link
+     *     com.sun.source.tree.CompilationUnitTree}
+     * @return a {@code JavaExpression} for {@code expression}
+     * @throws JavaExpressionParseException if {@code expression} cannot be parsed
+     */
+    static JavaExpression atMemberReference(
+            String expression, MemberReferenceTree memberReferenceTree, SourceChecker checker)
+            throws JavaExpressionParseException {
+        ExecutableElement ee = TreeUtils.elementFromUse(memberReferenceTree);
+        JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
+        // An implicit receiver depends on the class that encloses the method reference.
+        TreePath path =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(memberReferenceTree)
+                        : null;
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return javaExpr.atMemberReference(memberReferenceTree, enclosingType);
     }
 
     /**

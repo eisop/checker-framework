@@ -5,6 +5,7 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -342,6 +343,27 @@ public class DependentTypesHelper {
     }
 
     /**
+     * Viewpoint-adapts the dependent type annotations in the methodType to the memberReferenceTree.
+     * The expressions are viewpoint-adapted to the receiver of the referenced method, but not to
+     * its arguments, which a method reference does not have; see {@link
+     * JavaExpression#atMemberReference(MemberReferenceTree, TypeMirror)}.
+     *
+     * <p>{@code methodType} has been viewpoint-adapted to the method reference, except for any
+     * dependent type annotations. This method viewpoint-adapts the dependent type annotations.
+     *
+     * @param methodType type of the referenced method or constructor; is side-effected by this
+     *     method
+     * @param memberReferenceTree method or constructor reference
+     */
+    public void atMemberReference(
+            AnnotatedExecutableType methodType, MemberReferenceTree memberReferenceTree) {
+        if (!hasDependentAnnotations()) {
+            return;
+        }
+        atInvocation(methodType, memberReferenceTree);
+    }
+
+    /**
      * Viewpoint-adapts dependent type annotations in a method or constructor type.
      *
      * <p>{@code methodType} has been viewpoint-adapted to the call site, except for any dependent
@@ -350,7 +372,7 @@ public class DependentTypesHelper {
      *
      * @param methodType type of the method or constructor invocation; is side-effected by this
      *     method
-     * @param tree invocation of the method or constructor
+     * @param tree invocation of or reference to the method or constructor
      */
     private void atInvocation(AnnotatedExecutableType methodType, ExpressionTree tree) {
         assert hasDependentAnnotations();
@@ -404,6 +426,18 @@ public class DependentTypesHelper {
                         "atInvocation(%s, %s) 2 created %s%n",
                         methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
             }
+        } else if (tree instanceof MemberReferenceTree) {
+            stringToJavaExpr =
+                    stringExpr ->
+                            StringToJavaExpression.atMemberReference(
+                                    stringExpr,
+                                    (MemberReferenceTree) tree,
+                                    atypeFactory.getChecker());
+            if (debugStringToJavaExpression) {
+                System.out.printf(
+                        "atInvocation(%s, %s) 3 created %s%n",
+                        methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
+            }
         } else {
             throw new BugInCF("Unexpected tree: %s kind: %s", tree, tree.getKind());
         }
@@ -434,7 +468,7 @@ public class DependentTypesHelper {
      *     been viewpoint-adapted to the invocation
      * @param methodType type of the method or constructor invocation; is side-effected by this
      *     method
-     * @param tree invocation of the method or constructor
+     * @param tree invocation of or reference to the method or constructor
      */
     protected final void copyViewpointAdaptedAnnotations(
             AnnotatedExecutableType declaredMethodType,
@@ -882,14 +916,18 @@ public class DependentTypesHelper {
      * Standardize the Java expressions in annotations in written in the {@code expressionTree}.
      * Also, converts the parameter syntax, e.g. "#1", to the parameter name.
      *
-     * <p>{@code expressionTree} must be an expressions which can contain explicitly written
-     * annotations, namely a {@link NewClassTree}, {@link com.sun.source.tree.NewArrayTree}, or
-     * {@link com.sun.source.tree.TypeCastTree}. For example, this method standardizes the {@code
-     * KeyFor} annotation in {@code (@KeyFor("map") String) key }.
+     * <p>{@code expressionTree} is an expression that can contain explicitly written annotations,
+     * such as a {@link NewClassTree}, {@link com.sun.source.tree.NewArrayTree}, {@link
+     * com.sun.source.tree.TypeCastTree}, or an invocation or method reference with explicit type
+     * arguments. For example, this method standardizes the {@code KeyFor} annotation in {@code
+     * (@KeyFor("map") String) key }. It can also be a lambda expression or method reference whose
+     * target type is written elsewhere in the same scope, as the type of the variable that it
+     * initializes.
      *
-     * @param annotatedType its type; is side-effected by this method
-     * @param expressionTree a {@link NewClassTree}, {@link com.sun.source.tree.NewArrayTree}, or
-     *     {@link com.sun.source.tree.TypeCastTree}
+     * @param annotatedType a type written in or for {@code expressionTree}; is side-effected by
+     *     this method
+     * @param expressionTree the expression at which the expressions in {@code annotatedType} are
+     *     parsed
      */
     public void atExpression(AnnotatedTypeMirror annotatedType, ExpressionTree expressionTree) {
         if (!hasDependentType(annotatedType)) {

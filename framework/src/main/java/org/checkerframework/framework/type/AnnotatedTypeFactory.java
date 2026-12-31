@@ -5106,6 +5106,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // such as `Object[]::new`, the constructor is javac's constructor for arrays.
         AnnotatedTypeMirror constructorReturnType =
                 fromTypeTree(memberReferenceTree.getQualifierExpression());
+        standardizeDependentTypes(constructorReturnType, memberReferenceTree);
         if (TreeUtils.needsTypeArgInference(memberReferenceTree)) {
             // If the method reference is missing type arguments, e.g. LinkedHashMap::new, then the
             // constructorReturnType will be raw.  So, use the return type from the constructor
@@ -7545,6 +7546,22 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
+     * Standardizes the expressions in the dependent type annotations of {@code type}, a type that
+     * is written at {@code tree}, as {@code "map"} to {@code "this.map"} in {@code @KeyFor("map")}.
+     * The expressions are parsed at {@code tree}. A type that is compared with a type of an
+     * expression or of a declaration must be standardized, as those are.
+     *
+     * <p>This implementation does nothing, because only a {@link GenericAnnotatedTypeFactory}
+     * supports dependent type annotations.
+     *
+     * @param type a type that is written at {@code tree}, for example as a type argument, as the
+     *     type of a cast, or as the type of a variable that {@code tree} initializes; is
+     *     side-effected by this method
+     * @param tree the expression at which the expressions in {@code type} are parsed
+     */
+    public void standardizeDependentTypes(AnnotatedTypeMirror type, ExpressionTree tree) {}
+
+    /**
      * Returns the function type that this member reference targets.
      *
      * <p>The function type is the type of the single method declared in the functional interface
@@ -7591,7 +7608,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     public Pair<AnnotatedTypeMirror, AnnotatedExecutableType> getFnInterfaceFromTree(Tree tree) {
         // Functional interface
         // This is the target type of `tree`.
-        AnnotatedTypeMirror functionalInterfaceType = getFunctionalInterfaceType(tree);
+        AnnotatedTypeMirror functionalInterfaceType =
+                getFunctionalInterfaceType((ExpressionTree) tree);
         TypeMirror javaType = TreeUtils.typeOf(tree);
         if (AnnotatedTypes.isTypeArgOfRawType(functionalInterfaceType)
                 && javaType.getKind() == TypeKind.DECLARED) {
@@ -7627,22 +7645,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * <p>The assignment context is not always correct, so we must search up the AST. It will
      * recursively search for lambdas nested in lambdas.
      *
+     * <p>The expressions in the dependent type annotations of the result are standardized at {@code
+     * tree}; see {@link #standardizeDependentTypes}.
+     *
      * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
      *     expression that has it as a result
      * @return the functional interface type or a type argument from a raw type
      */
-    private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
+    private AnnotatedTypeMirror getFunctionalInterfaceType(ExpressionTree tree) {
         TreePath parentPath = getPath(tree).getParentPath();
         Tree parentTree = parentPath.getLeaf();
         switch (parentTree.getKind()) {
             case PARENTHESIZED:
-                return getFunctionalInterfaceType(parentTree);
+                return getFunctionalInterfaceType((ExpressionTree) parentTree);
 
             case TYPE_CAST:
                 TypeCastTree cast = (TypeCastTree) parentTree;
                 assertIsFunctionalInterface(
                         trees.getTypeMirror(getPath(cast.getType())), parentTree, tree);
                 AnnotatedTypeMirror castATM = getAnnotatedTypeFromTypeTree(cast.getType());
+                standardizeDependentTypes(castATM, tree);
                 if (castATM.getKind() == TypeKind.INTERSECTION) {
                     AnnotatedIntersectionType itype = (AnnotatedIntersectionType) castATM;
                     for (AnnotatedTypeMirror t : itype.directSupertypes()) {
@@ -7689,7 +7711,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case VARIABLE:
                 VariableTree varTree = (VariableTree) parentTree;
                 assertIsFunctionalInterface(TreeUtils.typeOf(varTree), parentTree, tree);
-                return getAnnotatedTypeFromTypeTree(varTree.getType());
+                AnnotatedTypeMirror varType = getAnnotatedTypeFromTypeTree(varTree.getType());
+                standardizeDependentTypes(varType, tree);
+                return varType;
 
             case ASSIGNMENT:
                 AssignmentTree assignmentTree = (AssignmentTree) parentTree;
@@ -7705,8 +7729,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                                 Tree.Kind.METHOD, Tree.Kind.LAMBDA_EXPRESSION)));
 
                 if (enclosing instanceof MethodTree) {
-                    MethodTree enclosingMethod = (MethodTree) enclosing;
-                    return getAnnotatedType(enclosingMethod.getReturnType());
+                    return getMethodReturnType((MethodTree) enclosing, (ReturnTree) parentTree);
                 } else {
                     LambdaExpressionTree enclosingLambda = (LambdaExpressionTree) enclosing;
                     AnnotatedExecutableType methodExe = getFunctionTypeFromTree(enclosingLambda);
@@ -7721,14 +7744,14 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case CONDITIONAL_EXPRESSION:
                 // An operand of a conditional expression has the target type of the conditional
                 // expression (JLS 15.25.3).
-                return getFunctionalInterfaceType(parentTree);
+                return getFunctionalInterfaceType((ExpressionTree) parentTree);
 
             default:
                 TreePath switchPath = TreePathUtil.pathToSwitchExpressionOfResult(tree, parentPath);
                 if (switchPath != null) {
                     // tree is a result expression of a switch expression, so it has the
                     // functional interface type of the whole switch expression.
-                    return getFunctionalInterfaceType(switchPath.getLeaf());
+                    return getFunctionalInterfaceType((ExpressionTree) switchPath.getLeaf());
                 }
                 throw new BugInCF(
                         "Could not find functional interface from assignment context. "

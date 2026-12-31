@@ -1682,16 +1682,9 @@ public class AnnotatedTypes {
                 AnnotatedTypeVariable typeVar = tvars.get(i);
                 AnnotatedTypeMirror typeArg =
                         atypeFactory.getAnnotatedTypeFromTypeTree(targs.get(i));
-                if (!(expr instanceof MemberReferenceTree)
-                        && atypeFactory instanceof GenericAnnotatedTypeFactory) {
-                    // Standardize the expressions in dependent type annotations, as "map" to
-                    // "this.map" in @KeyFor("map"), as for the type of a cast. The type arguments
-                    // of a method reference are left as written, like the type of its functional
-                    // interface, with which its parameter and return types are compared.
-                    ((GenericAnnotatedTypeFactory<?, ?, ?, ?>) atypeFactory)
-                            .getDependentTypesHelper()
-                            .atExpression(typeArg, expr);
-                }
+                // Standardize the expressions in dependent type annotations, as "map" to
+                // "this.map" in @KeyFor("map"), as for the type of a cast.
+                atypeFactory.standardizeDependentTypes(typeArg, expr);
                 // TODO: the call to getTypeParameterDeclaration shouldn't be necessary - typeVar
                 // already should be a declaration.
                 typeArguments.put(typeVar.getUnderlyingType(), typeArg);
