@@ -2078,8 +2078,7 @@ public abstract class CFAbstractTransfer<
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree tree, Void p) {
             // The body is not evaluated before the call.  The invoked method can evaluate it, but
-            // it
-            // is assumed not to change a field; see changedActuals.
+            // that method is assumed not to change a field; see changedActuals.
             return null;
         }
 
