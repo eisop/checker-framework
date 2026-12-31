@@ -130,6 +130,10 @@ import javax.tools.Diagnostic;
     //     * docs/manual/introduction.tex contains a list of all options,
     //       which should be in the same order as this source code file.
     //     * a specific section should contain a detailed discussion.
+    // 3. Read an on/off option with `getBooleanOption`, which reports an invalid value.  If the
+    //    option is not read in every compilation, for example only when a message is printed or
+    //    after `||`, also add it to OPTIONS_READ_LATE, so that an invalid value is always reported.
+    //    Read an option that takes a value with `getOption`.
 
     //
     // Unsound checking: ignore some errors
