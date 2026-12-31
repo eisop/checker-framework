@@ -16,8 +16,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
-- Fixed a crash ("Missing primary annotations") for a method that overrides a method of a raw
-  superclass, if a parameter type contains a wildcard such as `? extends T`.
+- Fixed crashes ("Missing primary annotations" and "StructuralEqualityComparer: unexpected
+  combination") for a class whose superclass is raw, if it overrides a method that the superclass
+  inherits and whose parameter or return type contains a wildcard such as `? extends T`.
 
 ### Implementation details
 

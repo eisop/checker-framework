@@ -285,16 +285,14 @@ public class TypeVariableSubstitutor {
         public AnnotatedTypeMirror visitWildcard(
                 AnnotatedWildcardType original,
                 IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
-            AnnotatedTypeMirror copy = super.visitWildcard(original, originalToCopy);
-            if (copy.getKind() == TypeKind.WILDCARD) {
-                AnnotatedWildcardType wildcard = (AnnotatedWildcardType) copy;
-                // A bound that has not been computed yet is null.
-                AnnotatedTypeMirror extendsBound = wildcard.getExtendsBoundField();
-                AnnotatedTypeMirror superBound = wildcard.getSuperBoundField();
-                if ((extendsBound != null && AnnotatedTypes.isTypeArgOfRawType(extendsBound))
-                        || (superBound != null && AnnotatedTypes.isTypeArgOfRawType(superBound))) {
-                    wildcard.setTypeArgOfRawType();
-                }
+            AnnotatedWildcardType copy =
+                    (AnnotatedWildcardType) super.visitWildcard(original, originalToCopy);
+            // A bound that has not been computed yet is null.
+            AnnotatedTypeMirror extendsBound = copy.getExtendsBoundField();
+            AnnotatedTypeMirror superBound = copy.getSuperBoundField();
+            if ((extendsBound != null && AnnotatedTypes.isTypeArgOfRawType(extendsBound))
+                    || (superBound != null && AnnotatedTypes.isTypeArgOfRawType(superBound))) {
+                copy.setTypeArgOfRawType();
             }
             return copy;
         }

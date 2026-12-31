@@ -9,6 +9,14 @@ public class EisopIssue3247 {
         void superBound(Foo<? super T> x) {}
 
         void nested(Foo<Foo<? extends T>> x) {}
+
+        Foo<Foo<? extends T>> extendsResult() {
+            throw new AssertionError();
+        }
+
+        Foo<Foo<? super T>> superResult() {
+            throw new AssertionError();
+        }
     }
 
     static class Bar<T> extends Foo<T> {}
@@ -23,5 +31,15 @@ public class EisopIssue3247 {
 
         @Override
         void nested(Foo x) {}
+
+        @Override
+        Foo<Foo<String>> extendsResult() {
+            throw new AssertionError();
+        }
+
+        @Override
+        Foo<Foo<String>> superResult() {
+            throw new AssertionError();
+        }
     }
 }
