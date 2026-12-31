@@ -1,5 +1,6 @@
 // Test case for issue #2358: https://tinyurl.com/cfissue/#2358
 
+import org.checkerframework.checker.nullness.qual.EnsuresKeyForIf;
 import org.checkerframework.checker.nullness.qual.KeyFor;
 
 import java.util.HashMap;
@@ -42,5 +43,43 @@ public class KeyForMultiple {
         Map<@KeyFor({"sharedBooks", "sharedCounts2"}) String, Integer> sharedCounts2 =
                 new HashMap<>();
         Set<@KeyFor({"sharedBooks", "sharedCounts2"}) String> otherChars2 = sharedCounts2.keySet();
+    }
+
+    final Map<String, String> map1 = new HashMap<>();
+    final Map<String, String> map2 = new HashMap<>();
+
+    @EnsuresKeyForIf(expression = "#1", map = "map2", result = true)
+    boolean has2(String key) {
+        return map2.containsKey(key);
+    }
+
+    // The declared type of the key already has a @KeyFor annotation.
+    void declaredKey(@KeyFor("map1") String[] keys) {
+        if (map2.containsKey(keys[0])) {
+            map2.get(keys[0]).toString();
+            map1.get(keys[0]).toString();
+        } else {
+            // :: error: (dereference.of.nullable)
+            map2.get(keys[0]).toString();
+        }
+        if (has2(keys[1])) {
+            map2.get(keys[1]).toString();
+            map1.get(keys[1]).toString();
+        }
+        map2.put(keys[2], "");
+        map2.get(keys[2]).toString();
+        map1.get(keys[2]).toString();
+    }
+
+    @SuppressWarnings("keyfor")
+    @KeyFor("map1") String key = "";
+
+    void otherArguments(Object o, char c) {
+        if (map2.containsKey((this.key))) {
+            map2.get(this.key).toString();
+            map1.get(this.key).toString();
+        }
+        map2.containsKey((String) o);
+        map2.containsKey(String.valueOf(c));
     }
 }

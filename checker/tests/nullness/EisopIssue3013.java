@@ -1,7 +1,6 @@
 // A postcondition about an argument does not hold for the expression of the argument if the invoked
 // method changes its value.  A method that is not side-effect-free is assumed to change the value
-// of
-// every method call.
+// of every method call.
 // Test case for https://github.com/eisop/checker-framework/issues/3013 and
 // https://github.com/eisop/checker-framework/issues/3205 .
 

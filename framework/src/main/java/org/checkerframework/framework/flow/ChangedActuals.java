@@ -57,9 +57,10 @@ import javax.lang.model.type.TypeKind;
  * <p>The call of a record component's accessor is not a method call in this sense if the accessor
  * is known to be compiler-generated, which is the case only if the record is compiled from source.
  *
- * <p>Like the rest of the dataflow analysis, this class ignores the side effects of constructors
- * and of implicit calls of {@code toString}. It also assumes that the invoked method does not
- * assign a field or an array element that is an actual, as in {@code map.put(this.f, v)}.
+ * <p>Like the rest of the dataflow analysis, this class ignores the side effects of constructors,
+ * of class initialization, and of implicit calls of {@code toString} and of the accessors in a
+ * record pattern. It also assumes that the invoked method does not assign a field or an array
+ * element that is an actual, as in {@code map.put(this.f, v)}.
  */
 final class ChangedActuals {
 
@@ -278,7 +279,8 @@ final class ChangedActuals {
 
         @Override
         public Void visitClass(ClassTree tree, Void p) {
-            // The bodies of the members are not evaluated before the call.
+            // The bodies of methods are not evaluated before the call.  The initializers of an
+            // anonymous class are, but the side effects of constructors are ignored.
             return null;
         }
     }
