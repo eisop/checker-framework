@@ -183,7 +183,7 @@ public abstract class InitializationParentAnnotatedTypeFactory
         unknownInitializationValueElement =
                 TreeUtils.getMethod(UnknownInitialization.class, "value", 0, processingEnv);
 
-        assumeInitialized = checker.hasOption("assumeInitialized");
+        assumeInitialized = checker.getBooleanOption("assumeInitialized");
     }
 
     @Override

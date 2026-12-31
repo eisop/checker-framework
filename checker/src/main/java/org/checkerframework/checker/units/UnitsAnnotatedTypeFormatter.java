@@ -34,7 +34,7 @@ public class UnitsAnnotatedTypeFormatter extends DefaultAnnotatedTypeFormatter {
                 new UnitsFormattingVisitor(
                         checker,
                         new UnitsAnnotationFormatter(checker),
-                        checker.hasOption("printVerboseGenerics"),
+                        checker.getBooleanOption("printVerboseGenerics"),
                         true));
 
         this.checker = checker;

@@ -279,8 +279,8 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     public ValueAnnotatedTypeFactory(BaseTypeChecker checker) {
         super(checker);
 
-        reportEvalWarnings = checker.hasOption(ValueChecker.REPORT_EVAL_WARNS);
-        Range.ignoreOverflow = checker.hasOption(ValueChecker.IGNORE_RANGE_OVERFLOW);
+        reportEvalWarnings = checker.getBooleanOption(ValueChecker.REPORT_EVAL_WARNS);
+        Range.ignoreOverflow = checker.getBooleanOption(ValueChecker.IGNORE_RANGE_OVERFLOW);
         evaluator = new ReflectiveEvaluator(checker, this, reportEvalWarnings);
 
         addAliasedTypeAnnotation("android.support.annotation.IntRange", IntRange.class, true);
@@ -418,7 +418,7 @@ public class ValueAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 checker,
                 getQualifierHierarchy(),
                 ignoreRawTypeArguments,
-                checker.hasOption("invariantArrays")) {
+                checker.getBooleanOption("invariantArrays")) {
             @Override
             public StructuralEqualityComparer createEqualityComparer() {
                 return new StructuralEqualityComparer(areEqualVisitHistory) {

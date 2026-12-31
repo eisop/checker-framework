@@ -123,7 +123,7 @@ public class MustCallAnnotatedTypeFactory extends BaseAnnotatedTypeFactory
     private final ExecutableElement createsMustCallForValueElement =
             TreeUtils.getMethod(CreatesMustCallFor.class, "value", 0, processingEnv);
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
     /* NO-AFU
@@ -145,12 +145,12 @@ public class MustCallAnnotatedTypeFactory extends BaseAnnotatedTypeFactory
         BOTTOM = createMustCall(Collections.emptyList());
         POLY = AnnotationBuilder.fromClass(elements, PolyMustCall.class);
         addAliasedTypeAnnotation(InheritableMustCall.class, MustCall.class, true);
-        if (!checker.hasOption(MustCallChecker.NO_RESOURCE_ALIASES)) {
+        if (!checker.getBooleanOption(MustCallChecker.NO_RESOURCE_ALIASES)) {
             // In NO_RESOURCE_ALIASES mode, all @MustCallAlias annotations are ignored.
             addAliasedTypeAnnotation(MustCallAlias.class, POLY);
         }
-        noLightweightOwnership = checker.hasOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
-        // enableWpiForRlc = checker.hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        noLightweightOwnership = checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
+        // enableWpiForRlc = checker.getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
         this.postInit();
     }
 

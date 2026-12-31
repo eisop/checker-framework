@@ -62,7 +62,7 @@ public abstract class SourceVisitor<R, P> extends TreePathScanner<R, P> {
         this.types = env.getTypeUtils();
 
         this.treesWithSuppressWarnings = new ArrayList<>();
-        this.warnUnneededSuppressions = checker.hasOption("warnUnneededSuppressions");
+        this.warnUnneededSuppressions = checker.getBooleanOption("warnUnneededSuppressions");
     }
 
     /**

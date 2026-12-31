@@ -257,7 +257,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     /** The {@code when} element/field of the @Unused annotation. */
     protected final ExecutableElement unusedWhenElement;
 
-    /** True if "-Ashowchecks" was passed on the command line. */
+    /** True if "-Ashowchecks" is enabled. */
     protected final boolean showchecks;
 
     /* NO-AFU True if "-Ainfer" was passed on the command line. */
@@ -265,37 +265,37 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     private final boolean infer;
     */
 
-    /** True if "-AsuggestPureMethods" or "-Ainfer" was passed on the command line. */
+    /** True if "-AsuggestPureMethods" is enabled or "-Ainfer" was passed. */
     private final boolean suggestPureMethods;
 
     /**
-     * True if "-AcheckPurityAnnotations" or "-AsuggestPureMethods" or "-Ainfer" was passed on the
-     * command line.
+     * True if "-AcheckPurityAnnotations" or "-AsuggestPureMethods" is enabled or "-Ainfer" was
+     * passed.
      */
     private final boolean checkPurityAnnotations;
 
-    /** True if "-AajavaChecks" was passed on the command line. */
+    /** True if "-AajavaChecks" is enabled. */
     private final boolean ajavaChecks;
 
-    /** True if "-AassumeSideEffectFree" or "-AassumePure" was passed on the command line. */
+    /** True if "-AassumeSideEffectFree" or "-AassumePure" is enabled. */
     private final boolean assumeSideEffectFree;
 
-    /** True if "-AassumeDeterministic" or "-AassumePure" was passed on the command line. */
+    /** True if "-AassumeDeterministic" or "-AassumePure" is enabled. */
     private final boolean assumeDeterministic;
 
-    /** True if "-AassumePureGetters" was passed on the command line. */
+    /** True if "-AassumePureGetters" is enabled. */
     public final boolean assumePureGetters;
 
-    /** True if "-AcheckCastElementType" was passed on the command line. */
+    /** True if "-AcheckCastElementType" is enabled. */
     private final boolean checkCastElementType;
 
-    /** True if "-AwarnRedundantAnnotations" was passed on the command line. */
+    /** True if "-AwarnRedundantAnnotations" is enabled. */
     protected final boolean warnRedundantAnnotations;
 
-    /** True if "-AcheckEnclosingExpr" was passed on the command line. */
+    /** True if "-AcheckEnclosingExpr" is enabled. */
     private final boolean checkEnclosingExpr;
 
-    /** True if "-AignoreDeadCode" was passed on the command line. */
+    /** True if "-AignoreDeadCode" is enabled. */
     private final boolean ignoreDeadCode;
 
     /** True if "-Alint=cast:redundant" was passed on the command line. */
@@ -353,17 +353,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 atypeFactory.fromElement(elements.getTypeElement(Vector.class.getCanonicalName()));
         targetValueElement = TreeUtils.getMethod(Target.class, "value", 0, env);
         unusedWhenElement = TreeUtils.getMethod(Unused.class, "when", 0, env);
-        showchecks = checker.hasOption("showchecks");
+        showchecks = checker.getBooleanOption("showchecks");
         /* NO-AFU
                infer = checker.hasOption("infer");
         */
-        suggestPureMethods = checker.hasOption("suggestPureMethods"); // NO-AFU || infer;
-        checkPurityAnnotations = checker.hasOption("checkPurityAnnotations") || suggestPureMethods;
-        warnRedundantAnnotations = checker.hasOption("warnRedundantAnnotations");
-        checkEnclosingExpr = checker.hasOption("checkEnclosingExpr");
-        ignoreDeadCode = checker.hasOption("ignoreDeadCode");
+        suggestPureMethods = checker.getBooleanOption("suggestPureMethods"); // NO-AFU || infer;
+        checkPurityAnnotations =
+                checker.getBooleanOption("checkPurityAnnotations") || suggestPureMethods;
+        warnRedundantAnnotations = checker.getBooleanOption("warnRedundantAnnotations");
+        checkEnclosingExpr = checker.getBooleanOption("checkEnclosingExpr");
+        ignoreDeadCode = checker.getBooleanOption("ignoreDeadCode");
 
-        boolean ajavaChecksOptions = checker.hasOption("ajavaChecks");
+        boolean ajavaChecksOptions = checker.getBooleanOption("ajavaChecks");
         if (ajavaChecksOptions) {
             // TODO: Make annotation insertion work for Java 21.
             String release = SystemUtil.getReleaseValue(env);
@@ -374,11 +375,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         assumeSideEffectFree =
-                checker.hasOption("assumeSideEffectFree") || checker.hasOption("assumePure");
+                checker.getBooleanOption("assumeSideEffectFree")
+                        || checker.getBooleanOption("assumePure");
         assumeDeterministic =
-                checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
-        assumePureGetters = checker.hasOption("assumePureGetters");
-        checkCastElementType = checker.hasOption("checkCastElementType");
+                checker.getBooleanOption("assumeDeterministic")
+                        || checker.getBooleanOption("assumePure");
+        assumePureGetters = checker.getBooleanOption("assumePureGetters");
+        checkCastElementType = checker.getBooleanOption("checkCastElementType");
         lintCastRedundantEnabled = checker.getLintOption("cast:redundant", false);
         lintCastUnsafeEnabled = checker.getLintOption("cast:unsafe", true);
         lintInstanceofUnsafeEnabled = checker.getLintOption("instanceof:unsafe", true);

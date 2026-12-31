@@ -121,7 +121,7 @@ public class UpperBoundChecker extends BaseTypeChecker {
         checkers.add(LessThanChecker.class);
         // "-AlistIndexing" is unadvertised.  Eventually it will default to true and be advertised
         // (maybe as "-AnoListIndexing").
-        if (hasOptionNoSubcheckers("listIndexing")) {
+        if (getBooleanOptionNoSubcheckers("listIndexing")) {
             checkers.add(GrowOnlyChecker.class);
         }
         return checkers;

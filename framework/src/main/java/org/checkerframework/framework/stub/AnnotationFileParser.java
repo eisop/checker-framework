@@ -75,6 +75,7 @@ import org.checkerframework.checker.signature.qual.FullyQualifiedName;
 import org.checkerframework.framework.ajava.DefaultJointVisitor;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.FromStubFile;
+import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.stub.AnnotationFileUtil.AnnotationFileType;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -311,7 +312,7 @@ public class AnnotationFileParser {
     /** The line separator. */
     private static final String LINE_SEPARATOR = System.lineSeparator().intern();
 
-    /** True if the {@code -AmergeStubsWithSource} command-line argument was passed. */
+    /** True if the {@code -AmergeStubsWithSource} command-line argument is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**
@@ -512,9 +513,9 @@ public class AnnotationFileParser {
 
         // The checker's options, not processingEnv.getOptions(): the checker resolves the
         // CheckerName_option prefixes and adds the options a host passes it.
-        Map<String, String> options = atypeFactory.getChecker().getOptions();
-        boolean stubWarnIfNotFoundOption = options.containsKey("stubWarnIfNotFound");
-        boolean stubNoWarnIfNotFoundOption = options.containsKey("stubNoWarnIfNotFound");
+        SourceChecker checker = atypeFactory.getChecker();
+        boolean stubWarnIfNotFoundOption = checker.getBooleanOption("stubWarnIfNotFound");
+        boolean stubNoWarnIfNotFoundOption = checker.getBooleanOption("stubNoWarnIfNotFound");
         if (stubWarnIfNotFoundOption && stubNoWarnIfNotFoundOption) {
             throw new UserError(
                     "Do not supply both -AstubWarnIfNotFound and -AstubNoWarnIfNotFound.");
@@ -523,20 +524,23 @@ public class AnnotationFileParser {
                 stubWarnIfNotFoundOption
                         || (fileType.isCommandLine() && !stubNoWarnIfNotFoundOption);
 
-        this.warnIfNotFoundIgnoresClasses = options.containsKey("stubWarnIfNotFoundIgnoresClasses");
-        this.warnIfStubOverwritesBytecode = options.containsKey("stubWarnIfOverwritesBytecode");
+        this.warnIfNotFoundIgnoresClasses =
+                checker.getBooleanOption("stubWarnIfNotFoundIgnoresClasses");
+        this.warnIfStubOverwritesBytecode =
+                checker.getBooleanOption("stubWarnIfOverwritesBytecode");
         this.warnIfStubRedundantWithBytecode =
-                options.containsKey("stubWarnIfRedundantWithBytecode")
+                checker.getBooleanOption("stubWarnIfRedundantWithBytecode")
                         && atypeFactory.shouldWarnIfStubRedundantWithBytecode();
         this.stubWarnDiagnosticKind =
-                options.containsKey("stubWarnNote")
+                checker.getBooleanOption("stubWarnNote")
                         ? Diagnostic.Kind.NOTE
                         : Diagnostic.Kind.WARNING;
-        this.debugAnnotationFileParser = options.containsKey("stubDebug");
+        this.debugAnnotationFileParser = checker.getBooleanOption("stubDebug");
 
         this.fromStubFileAnno = AnnotationBuilder.fromClass(elements, FromStubFile.class);
 
-        this.mergeStubsWithSource = atypeFactory.getChecker().hasOption("mergeStubsWithSource");
+        this.mergeStubsWithSource =
+                atypeFactory.getChecker().getBooleanOption("mergeStubsWithSource");
     }
 
     /**
@@ -846,7 +850,7 @@ public class AnnotationFileParser {
             ProcessingEnvironment processingEnv,
             AnnotationFileAnnotations stubAnnos,
             AnnotationFileElementTypes fileElementTypes) {
-        boolean debugAnnotationFileParser = atypeFactory.getChecker().hasOption("stubDebug");
+        boolean debugAnnotationFileParser = atypeFactory.getChecker().getBooleanOption("stubDebug");
         if (debugAnnotationFileParser) {
             stubDebugStatic(
                     processingEnv,
@@ -3864,7 +3868,7 @@ public class AnnotationFileParser {
      */
     private String fileAndLine(NodeWithRange<?> astNode) {
         String filenamePrinted =
-                (atypeFactory.getChecker().hasOption("nomsgtext")
+                (atypeFactory.getChecker().getBooleanOption("nomsgtext")
                         ? new File(filename).getName()
                         : filename);
 

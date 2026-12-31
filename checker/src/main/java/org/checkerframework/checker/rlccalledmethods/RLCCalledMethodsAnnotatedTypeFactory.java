@@ -98,7 +98,7 @@ public class RLCCalledMethodsAnnotatedTypeFactory extends CalledMethodsAnnotated
     private final ExecutableElement createsMustCallForValueElement =
             TreeUtils.getMethod(CreatesMustCallFor.class, "value", 0, processingEnv);
 
-    /** True if -AnoResourceAliases was passed on the command line. */
+    /** True if -AnoResourceAliases is enabled. */
     private final boolean noResourceAliases;
 
     /**
@@ -127,7 +127,7 @@ public class RLCCalledMethodsAnnotatedTypeFactory extends CalledMethodsAnnotated
     public RLCCalledMethodsAnnotatedTypeFactory(BaseTypeChecker checker) {
         super(checker);
         this.rlc = ResourceLeakUtils.getResourceLeakChecker(checker);
-        this.noResourceAliases = rlc.hasOption(MustCallChecker.NO_RESOURCE_ALIASES);
+        this.noResourceAliases = rlc.getBooleanOption(MustCallChecker.NO_RESOURCE_ALIASES);
         if (this.getClass() == RLCCalledMethodsAnnotatedTypeFactory.class) {
             this.postInit();
         }
@@ -441,8 +441,9 @@ public class RLCCalledMethodsAnnotatedTypeFactory extends CalledMethodsAnnotated
      *     checker
      */
     public boolean canCreateObligations() {
-        // Precomputing this call to `hasOption` causes a NullPointerException, so leave it as is.
-        return !rlc.hasOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
+        // Precomputing this call to `getBooleanOption` causes a NullPointerException, so leave it
+        // as is.
+        return !rlc.getBooleanOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
     }
 
     @Override
