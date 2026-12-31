@@ -129,6 +129,10 @@ class ValueTypeAnnotator extends TypeAnnotator {
                 // in the checker's implementation `-from` should always be <= to.
                 // ValueVisitor#validateType will issue an error.
                 atm.replaceAnnotation(typeFactory.BOTTOMVAL);
+            } else if (to < 0) {
+                // An expression that would have such a length throws an exception, as in
+                // Arrays.copyOf(a, -1).
+                atm.replaceAnnotation(typeFactory.BOTTOMVAL);
             } else if (from < 0) {
                 // No array can have a length less than 0. Any time the type includes a from
                 // less than zero, it must indicate imprecision in the checker.

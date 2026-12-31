@@ -16,6 +16,8 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- Fixed a crash of the Value Checker, and so of the Index Checker, for a call of `Arrays.copyOf` with a
+  negative length and for a negative `@ArrayLenRange`.
 
 ### Implementation details
 
@@ -26,6 +28,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3184
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
