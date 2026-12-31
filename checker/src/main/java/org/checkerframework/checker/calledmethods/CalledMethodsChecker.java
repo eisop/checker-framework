@@ -75,13 +75,23 @@ public class CalledMethodsChecker extends AccumulationChecker {
     /**
      * Is the Returns Receiver Checker disabled?
      *
-     * @return true if the -AdisableReturnsReceiver option is enabled
+     * @return true if the Returns Receiver Checker is disabled
      */
     protected boolean isReturnsReceiverDisabled() {
         if (returnsReceiverDisabled == null) {
-            returnsReceiverDisabled = getBooleanOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
+            returnsReceiverDisabled = computeReturnsReceiverDisabled();
         }
         return returnsReceiverDisabled;
+    }
+
+    /**
+     * Computes the result of {@link #isReturnsReceiverDisabled}, which caches it. This method is
+     * called to determine the subcheckers.
+     *
+     * @return true if the -AdisableReturnsReceiver option is enabled
+     */
+    protected boolean computeReturnsReceiverDisabled() {
+        return getBooleanOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
     }
 
     @Override

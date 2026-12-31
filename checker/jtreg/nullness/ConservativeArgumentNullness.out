@@ -1,2 +1,2 @@
-ConservativeArgumentNullness.java:25:17: compiler.err.proc.messager: (dereference.of.nullable)
+ConservativeArgumentNullness.java:23:17: compiler.err.proc.messager: (dereference.of.nullable)
 1 error

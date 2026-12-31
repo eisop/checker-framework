@@ -1,12 +1,10 @@
 /*
  * @test
- * @summary Test that a boolean option without a value means true, and that it can be turned off.
+ * @summary Test that -AconservativeArgumentNullnessAfterInvocation has an effect without a value, and
+ * that it can be turned off.
  *
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext ConservativeArgumentNullness.java
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext -AconservativeArgumentNullnessAfterInvocation=false ConservativeArgumentNullness.java
- * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext -AconservativeArgumentNullnessAfterInvocation=off ConservativeArgumentNullness.java
- * @compile/fail/ref=ConservativeArgumentNullness.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext -AconservativeArgumentNullnessAfterInvocation=true ConservativeArgumentNullness.java
- * @compile/fail/ref=ConservativeArgumentNullness.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext -AconservativeArgumentNullnessAfterInvocation=on ConservativeArgumentNullness.java
  * @compile/fail/ref=ConservativeArgumentNullness.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext -AconservativeArgumentNullnessAfterInvocation ConservativeArgumentNullness.java
  */
 

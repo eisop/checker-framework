@@ -60,21 +60,14 @@ public class RLCCalledMethodsChecker extends CalledMethodsChecker {
      * ResourceLeakChecker#ENABLE_RETURNS_RECEIVER} option.
      */
     @Override
-    protected boolean isReturnsReceiverDisabled() {
-        if (returnsReceiverDisabledForRlc == null) {
-            // Read both options, so that an invalid value of either of them is reported.
-            boolean enabledForRlc =
-                    getResourceLeakChecker()
-                            .getBooleanOptionNoSubcheckers(
-                                    ResourceLeakChecker.ENABLE_RETURNS_RECEIVER);
-            boolean disabled = super.isReturnsReceiverDisabled();
-            returnsReceiverDisabledForRlc = !enabledForRlc || disabled;
-        }
-        return returnsReceiverDisabledForRlc;
+    protected boolean computeReturnsReceiverDisabled() {
+        // Read both options, so that an invalid value of either of them is reported.
+        boolean disabled = super.computeReturnsReceiverDisabled();
+        boolean enabledForRlc =
+                getResourceLeakChecker()
+                        .getBooleanOptionNoSubcheckers(ResourceLeakChecker.ENABLE_RETURNS_RECEIVER);
+        return disabled || !enabledForRlc;
     }
-
-    /** The cached result of {@link #isReturnsReceiverDisabled}, or null if not yet computed. */
-    private @MonotonicNonNull Boolean returnsReceiverDisabledForRlc = null;
 
     @Override
     protected Set<Class<? extends SourceChecker>> getImmediateSubcheckerClasses() {
