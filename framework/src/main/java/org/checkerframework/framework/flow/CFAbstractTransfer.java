@@ -1,20 +1,14 @@
 package org.checkerframework.framework.flow;
 
-import com.sun.source.tree.AnnotationTree;
-import com.sun.source.tree.ArrayAccessTree;
-import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 
 import org.checkerframework.checker.interning.qual.InternedDistinct;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -57,8 +51,6 @@ import org.checkerframework.dataflow.cfg.node.TernaryExpressionNode;
 import org.checkerframework.dataflow.cfg.node.ThisNode;
 import org.checkerframework.dataflow.cfg.node.VariableDeclarationNode;
 import org.checkerframework.dataflow.cfg.node.WideningConversionNode;
-import org.checkerframework.dataflow.expression.ArrayAccess;
-import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
@@ -93,7 +85,6 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1535,18 +1526,15 @@ public abstract class CFAbstractTransfer<
                             + invocationNode.getClass().getSimpleName());
         }
 
-        List<JavaExpression> actuals = actuals(invocationNode);
+        List<@Nullable JavaExpression> actuals = actuals(invocationNode);
         List<JavaExpression> impureActuals = impureExpressions(actuals);
-        Set<Integer> changedActuals = changedActuals(invocationNode, actuals);
+        Set<Integer> changedActuals =
+                ChangedActuals.find(invocationNode, actuals, analysis.atypeFactory);
+        ExecutableElement invokedMethod =
+                (ExecutableElement) TreeUtils.elementFromUse(invocationTree);
 
         for (Contract p : postconditions) {
-            if (!changedActuals.isEmpty()
-                    && !Collections.disjoint(
-                            changedActuals,
-                            formalsInContract(
-                                    p,
-                                    (ExecutableElement)
-                                            TreeUtils.elementFromUse(invocationTree)))) {
+            if (!changedActuals.isEmpty() && mentionsActual(p, invokedMethod, changedActuals)) {
                 continue;
             }
 
@@ -1584,9 +1572,7 @@ public abstract class CFAbstractTransfer<
                 // report errors here
                 if (e.isFlowParseError()) {
                     Object[] args = new Object[e.args.length + 1];
-                    args[0] =
-                            ElementUtils.getSimpleSignature(
-                                    (ExecutableElement) TreeUtils.elementFromUse(invocationTree));
+                    args[0] = ElementUtils.getSimpleSignature(invokedMethod);
                     System.arraycopy(e.args, 0, args, 1, e.args.length);
                     analysis.checker.reportError(
                             invocationTree, "flowexpr.parse.error.postcondition", args);
@@ -1799,38 +1785,42 @@ public abstract class CFAbstractTransfer<
     }
 
     /**
-     * Returns the expressions of the actual receiver, if any, and the arguments of the given
-     * invocation, as they occur in a viewpoint-adapted contract.
+     * Returns the expressions of the actual receiver and arguments of the given invocation, as they
+     * occur in a viewpoint-adapted contract.
      *
      * @param invocationNode a method call node or an object creation node
-     * @return the expressions of the actual receiver, if any, and the arguments of the invocation
+     * @return the receiver, or null for an object creation, followed by the arguments
      */
-    private static List<JavaExpression> actuals(Node invocationNode) {
-        List<JavaExpression> actuals = new ArrayList<>();
+    private static List<@Nullable JavaExpression> actuals(Node invocationNode) {
+        List<@Nullable JavaExpression> actuals = new ArrayList<>();
         List<Node> arguments;
         if (invocationNode instanceof MethodInvocationNode) {
             MethodInvocationNode call = (MethodInvocationNode) invocationNode;
             actuals.add(JavaExpression.fromNode(call.getTarget().getReceiver()));
             arguments = call.getArguments();
         } else {
-            arguments = ((ObjectCreationNode) invocationNode).getArguments();
+            ObjectCreationNode creation = (ObjectCreationNode) invocationNode;
+            actuals.add(null);
+            arguments = creation.getArguments();
+            if (TreeUtils.hasSyntheticArgument(creation.getTree())) {
+                // Before Java 11, the first argument is the enclosing expression.
+                arguments = arguments.subList(1, arguments.size());
+            }
         }
-        for (Node argument : arguments) {
-            actuals.add(JavaExpression.fromNodeWithoutUnboxing(argument));
-        }
+        actuals.addAll(JavaExpression.argumentNodesToJavaExpressions(arguments));
         return actuals;
     }
 
     /**
      * Returns the given expressions that are not pure.
      *
-     * @param expressions Java expressions
+     * @param expressions Java expressions; null elements are ignored
      * @return the elements of {@code expressions} that are not pure
      */
-    private List<JavaExpression> impureExpressions(List<JavaExpression> expressions) {
+    private List<JavaExpression> impureExpressions(List<@Nullable JavaExpression> expressions) {
         List<JavaExpression> result = new ArrayList<>();
         for (JavaExpression je : expressions) {
-            if (!je.isPure(analysis.atypeFactory)) {
+            if (je != null && !je.isPure(analysis.atypeFactory)) {
                 result.add(je);
             }
         }
@@ -1838,254 +1828,69 @@ public abstract class CFAbstractTransfer<
     }
 
     /**
-     * Returns the actual receiver and arguments of the given invocation whose expressions can have
-     * another value after the invocation than the one that was passed. A postcondition is about the
-     * passed values, so no postcondition that mentions such an actual holds for its expression. The
-     * value of an actual can change in two ways:
-     *
-     * <ul>
-     *   <li>The evaluation of a later argument changes it, as in {@code map.put(i, i++)}.
-     *   <li>The invoked method changes it, as in {@code map.put(map.size(), v)}. If the method is
-     *       not side-effect-free, this is assumed for every actual that contains a method call,
-     *       other than the accessor of a record component. The method is assumed not to assign a
-     *       field or an array element that is an actual, as in {@code map.put(this.f, v)}. The
-     *       creation of an object is assumed to have no side effects, as elsewhere in the dataflow
-     *       analysis.
-     * </ul>
-     *
-     * @param invocationNode a method call node or an object creation node
-     * @return the indices of the actuals that can change: 0 is the receiver and 1 is the first
-     *     argument
-     */
-    protected final Set<Integer> changedActuals(Node invocationNode) {
-        return changedActuals(invocationNode, actuals(invocationNode));
-    }
-
-    /**
-     * Implementation of {@link #changedActuals(Node)}.
-     *
-     * @param invocationNode a method call node or an object creation node
-     * @param actuals the result of {@link #actuals} for {@code invocationNode}
-     * @return the indices of the actuals that can change
-     */
-    private Set<Integer> changedActuals(Node invocationNode, List<JavaExpression> actuals) {
-        // The index of the first expression in `actuals`.
-        int firstIndex;
-        List<? extends ExpressionTree> argumentTrees;
-        boolean hasSideEffects;
-        if (invocationNode instanceof MethodInvocationNode) {
-            MethodInvocationNode call = (MethodInvocationNode) invocationNode;
-            MethodInvocationTree tree = call.getTree();
-            firstIndex = 0;
-            argumentTrees = tree == null ? Collections.emptyList() : tree.getArguments();
-            hasSideEffects = !analysis.atypeFactory.isSideEffectFree(call.getTarget().getMethod());
-        } else {
-            firstIndex = 1;
-            argumentTrees = ((ObjectCreationNode) invocationNode).getTree().getArguments();
-            hasSideEffects = false;
-        }
-
-        Set<Integer> result = Collections.emptySet();
-        SideEffectScanner laterArguments = new SideEffectScanner();
-        // The number of arguments that `laterArguments` has not scanned.
-        int numUnscanned = argumentTrees.size();
-        for (int i = actuals.size() - 1; i >= 0; i--) {
-            int index = firstIndex + i;
-            // The argument with index `index` is argumentTrees.get(index - 1).
-            for (; numUnscanned > index; numUnscanned--) {
-                laterArguments.scan(argumentTrees.get(numUnscanned - 1), null);
-            }
-            if (laterArguments.canChange(actuals.get(i), hasSideEffects)) {
-                if (result.isEmpty()) {
-                    result = new HashSet<>();
-                }
-                result.add(index);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Returns the indices of the formal parameters that a contract mentions, in its expression or
-     * in its annotation. The receiver has index 0 and the first parameter has index 1.
+     * Returns true if a contract mentions one of the given actuals, in its expression or in its
+     * annotation.
      *
      * @param contract a contract
      * @param method the method or constructor that has the contract
-     * @return the indices of the formal parameters that the contract mentions
+     * @param actuals indices of actuals: 0 is the receiver, and 1 is the first argument
+     * @return true if {@code contract} mentions one of {@code actuals}
      */
-    private Set<Integer> formalsInContract(Contract contract, ExecutableElement method) {
-        Set<Integer> result = new HashSet<>();
-        List<FormalParameter> parameters = JavaExpression.getFormalParameters(method);
-        StringToJavaExpression addFormals =
+    private boolean mentionsActual(
+            Contract contract, ExecutableElement method, Set<Integer> actuals) {
+        ActualFinder finder = new ActualFinder(actuals);
+        StringToJavaExpression parseAndScan =
                 expression -> {
                     JavaExpression je =
                             StringToJavaExpression.atMethodDecl(
                                     expression, method, analysis.checker);
-                    if (je.containsOfClass(ThisReference.class)
-                            || je.containsOfClass(SuperReference.class)) {
-                        result.add(0);
-                    }
-                    for (FormalParameter parameter : parameters) {
-                        if (je.containsSyntacticEqualJavaExpression(parameter)) {
-                            result.add(parameter.getIndex());
-                        }
-                    }
+                    finder.scan(je, null);
                     return je;
                 };
         contract.viewpointAdaptDependentTypeAnnotation(
-                analysis.atypeFactory, addFormals, /* errorTree= */ null);
+                analysis.atypeFactory, parseAndScan, /* errorTree= */ null);
         try {
-            addFormals.toJavaExpression(contract.expressionString);
+            parseAndScan.toJavaExpression(contract.expressionString);
         } catch (JavaExpressionParseException e) {
             // The caller parses the expression again and reports the error.
         }
-        return result;
+        return finder.found;
     }
 
-    /**
-     * Collects the side effects of evaluating the trees that it scans: the assigned variables, and
-     * whether a method with side effects is called.
-     */
-    private final class SideEffectScanner extends TreeScanner<Void, Void> {
+    /** Determines whether an expression at a method declaration mentions one of some actuals. */
+    private static final class ActualFinder extends JavaExpressionScanner<Void> {
 
-        /** The local variables that are assigned. */
-        private final Set<LocalVariable> assignedLocals = new HashSet<>();
+        /** The indices of the actuals: 0 is the receiver, and 1 is the first argument. */
+        private final Set<Integer> actuals;
 
-        /** The fields that are assigned. */
-        private final Set<Element> assignedFields = new HashSet<>();
-
-        /** True if an array element is assigned. */
-        private boolean assignsArrayElement = false;
-
-        /** True if a method with side effects is called. */
-        private boolean callsMethodWithSideEffects = false;
+        /** True if a scanned expression mentions one of the actuals. */
+        boolean found = false;
 
         /**
-         * Returns true if the scanned trees, or a call after them, can change the value of the
-         * given expression.
+         * Creates an ActualFinder.
          *
-         * @param expression an expression
-         * @param callHasSideEffects true if a method with side effects is called after the scanned
-         *     trees; it is assumed to change only the values of method calls
-         * @return true if the value of {@code expression} can change
+         * @param actuals the indices of the actuals to find
          */
-        boolean canChange(JavaExpression expression, boolean callHasSideEffects) {
-            boolean changesHeap =
-                    !assignedFields.isEmpty() || assignsArrayElement || callsMethodWithSideEffects;
-            if (!changesHeap && !callHasSideEffects && assignedLocals.isEmpty()) {
-                return false;
-            }
-            boolean[] result = new boolean[] {false};
-            new JavaExpressionScanner<Void>() {
-                @Override
-                protected Void visitLocalVariable(LocalVariable local, Void p) {
-                    result[0] |= assignedLocals.contains(local);
-                    return super.visitLocalVariable(local, p);
-                }
-
-                @Override
-                protected Void visitFieldAccess(FieldAccess fieldAccess, Void p) {
-                    result[0] |=
-                            assignedFields.contains(fieldAccess.getField())
-                                    || (callsMethodWithSideEffects && !fieldAccess.isFinal());
-                    return super.visitFieldAccess(fieldAccess, p);
-                }
-
-                @Override
-                protected Void visitArrayAccess(ArrayAccess arrayAccess, Void p) {
-                    result[0] |= assignsArrayElement || callsMethodWithSideEffects;
-                    return super.visitArrayAccess(arrayAccess, p);
-                }
-
-                @Override
-                protected Void visitMethodCall(MethodCall call, Void p) {
-                    ExecutableElement method = call.getElement();
-                    // The accessor of a record component returns the value of a final field.
-                    boolean isConstant =
-                            ElementUtils.isRecordAccessor(method)
-                                    && ElementUtils.isAutoGeneratedRecordMember(method);
-                    result[0] |= !isConstant && (changesHeap || callHasSideEffects);
-                    return super.visitMethodCall(call, p);
-                }
-            }.scan(expression, null);
-            return result[0];
-        }
-
-        /**
-         * Records that a variable is assigned.
-         *
-         * @param variable the left-hand side of an assignment
-         */
-        private void addAssignment(ExpressionTree variable) {
-            ExpressionTree tree = TreeUtils.withoutParens(variable);
-            if (tree instanceof ArrayAccessTree) {
-                assignsArrayElement = true;
-                return;
-            }
-            Element element = TreeUtils.elementFromTree(tree);
-            if (element == null) {
-                return;
-            }
-            if (element.getKind().isField()) {
-                assignedFields.add(element);
-            } else {
-                assignedLocals.add(new LocalVariable((VariableElement) element));
-            }
+        ActualFinder(Set<Integer> actuals) {
+            this.actuals = actuals;
         }
 
         @Override
-        public Void visitAssignment(AssignmentTree tree, Void p) {
-            addAssignment(tree.getVariable());
-            return super.visitAssignment(tree, p);
+        protected Void visitFormalParameter(FormalParameter parameter, Void p) {
+            found |= actuals.contains(parameter.getIndex());
+            return super.visitFormalParameter(parameter, p);
         }
 
         @Override
-        public Void visitCompoundAssignment(CompoundAssignmentTree tree, Void p) {
-            addAssignment(tree.getVariable());
-            return super.visitCompoundAssignment(tree, p);
+        protected Void visitThisReference(ThisReference thisExpr, Void p) {
+            found |= actuals.contains(0);
+            return super.visitThisReference(thisExpr, p);
         }
 
         @Override
-        public Void visitUnary(UnaryTree tree, Void p) {
-            switch (tree.getKind()) {
-                case PREFIX_INCREMENT:
-                case PREFIX_DECREMENT:
-                case POSTFIX_INCREMENT:
-                case POSTFIX_DECREMENT:
-                    addAssignment(tree.getExpression());
-                    break;
-                default:
-                    break;
-            }
-            return super.visitUnary(tree, p);
-        }
-
-        @Override
-        public Void visitMethodInvocation(MethodInvocationTree tree, Void p) {
-            if (!callsMethodWithSideEffects) {
-                callsMethodWithSideEffects =
-                        !analysis.atypeFactory.isSideEffectFree(TreeUtils.elementFromUse(tree));
-            }
-            return super.visitMethodInvocation(tree, p);
-        }
-
-        @Override
-        public Void visitAnnotation(AnnotationTree tree, Void p) {
-            // The arguments of an annotation are assignment trees, but nothing is evaluated.
-            return null;
-        }
-
-        @Override
-        public Void visitLambdaExpression(LambdaExpressionTree tree, Void p) {
-            // The body is not evaluated before the call.  The invoked method can evaluate it, but
-            // that method is assumed not to change a field; see changedActuals.
-            return null;
-        }
-
-        @Override
-        public Void visitClass(ClassTree tree, Void p) {
-            // The bodies of the members are not evaluated before the call.
-            return null;
+        protected Void visitSuperReference(SuperReference superExpr, Void p) {
+            found |= actuals.contains(0);
+            return super.visitSuperReference(superExpr, p);
         }
     }
 }

@@ -415,9 +415,7 @@ public abstract class JavaExpression {
             ExecutableElement invokedMethod = TreeUtils.elementFromUse(t);
 
             // Note that the method might not be pure.
-            List<JavaExpression> parameters =
-                    CollectionsPlume.mapList(
-                            JavaExpression::fromNodeWithoutUnboxing, mn.getArguments());
+            List<JavaExpression> parameters = argumentNodesToJavaExpressions(mn.getArguments());
             JavaExpression methodReceiver;
             if (ElementUtils.isStatic(invokedMethod)) {
                 methodReceiver = new ClassName(mn.getTarget().getReceiver().getType());
@@ -1016,8 +1014,7 @@ public abstract class JavaExpression {
     public final JavaExpression atMethodInvocation(MethodInvocationNode invocationNode) {
         JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
         List<JavaExpression> argumentsJe =
-                CollectionsPlume.mapList(
-                        JavaExpression::fromNodeWithoutUnboxing, invocationNode.getArguments());
+                argumentNodesToJavaExpressions(invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(
                 this,
                 receiverJe,
@@ -1148,6 +1145,18 @@ public abstract class JavaExpression {
     }
 
     /**
+     * Converts the arguments of a method or constructor invocation from Nodes to JavaExpressions,
+     * as they occur in an expression that is viewpoint-adapted to the invocation: without the
+     * unboxing that the CFG inserts, but with the boxing.
+     *
+     * @param arguments the arguments of a method or constructor invocation
+     * @return the arguments, as JavaExpressions
+     */
+    public static List<JavaExpression> argumentNodesToJavaExpressions(List<Node> arguments) {
+        return CollectionsPlume.mapList(JavaExpression::fromNodeWithoutUnboxing, arguments);
+    }
+
+    /**
      * Converts a method argument, an array initializer, or an operand of an operation or conversion
      * to a JavaExpression, ignoring the unboxing that the CFG inserts. Unless {@code node} boxes a
      * value, the result is the same as {@link #fromTree} of the corresponding tree.
@@ -1161,7 +1170,7 @@ public abstract class JavaExpression {
      * @param node an argument, array initializer, or operand
      * @return the internal representation of {@code node}, without unboxing
      */
-    public static JavaExpression fromNodeWithoutUnboxing(Node node) {
+    private static JavaExpression fromNodeWithoutUnboxing(Node node) {
         if (node instanceof MethodInvocationNode && !node.getInSource()) {
             MethodInvocationNode invocation = (MethodInvocationNode) node;
             ExecutableElement method = invocation.getTarget().getMethod();
