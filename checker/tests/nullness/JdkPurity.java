@@ -7,6 +7,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 
+import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -42,36 +43,43 @@ public class JdkPurity {
 
     @Pure
     boolean pure(int i, int[] a, String[] s) {
-        return Math.addExact(i, 1) > 0 && Arrays.mismatch(a, a) < 0 && Arrays.compare(s, s) == 0;
+        return Math.addExact(i, 1) > 0
+                && Math.nextDown(1.0) > StrictMath.sin(1.0)
+                && Objects.checkIndex(i, 10) == Modifier.classModifiers()
+                && Arrays.compare(s, s) == 0
+                && Arrays.binarySearch(a, i) == Arrays.binarySearch(s, "");
     }
 
     @SideEffectFree
     void notSideEffectFree(
             String[] a,
+            String[] b,
             Comparator<String> comparator,
             Collection<String> collection,
             Stream<String> stream,
             Collector<String, ?, String> collector) {
         // :: error: (purity.not.sideeffectfree.call)
-        Arrays.compare(a, a, comparator);
+        Arrays.compare(a, b, comparator);
+        // :: error: (purity.not.sideeffectfree.call)
+        Arrays.binarySearch(a, "", comparator);
         // :: error: (purity.not.sideeffectfree.call)
         List.copyOf(collection);
         // :: error: (purity.not.sideeffectfree.call)
-        Stream.concat(stream, stream);
+        Stream.concat(stream, Stream.empty());
         // :: error: (purity.not.sideeffectfree.call)
         Collectors.collectingAndThen(collector, x -> x);
     }
 
     @Nullable Object field;
 
-    void comparatorAssignsField(String[] a) {
+    void comparatorAssignsField() {
         field = "";
         Arrays.compare(
-                a,
-                a,
+                new String[] {"a"},
+                new String[] {"b"},
                 (x, y) -> {
                     field = null;
-                    return 0;
+                    return x.compareTo(y);
                 });
         // :: error: (dereference.of.nullable)
         field.toString();
