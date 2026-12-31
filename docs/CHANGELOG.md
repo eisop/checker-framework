@@ -10,19 +10,21 @@
 - A postcondition about an argument or the receiver, such as `@EnsuresNonNull("#1")` or the
   `@EnsuresKeyFor` of `Map.put`, no longer applies if the expression can have another value after the
   call. This can cause new errors in every checker, in two cases:
-  - A later argument assigns a variable of the expression, or can change its value with a side
-    effect, as in `map.put(key, key = "b")` and `map.put(this.f, changeF())`. If the expression
-    depends on a field that is not final, every later argument that calls a method that is not
-    `@SideEffectFree` counts, such as `List.of(x)`.
-  - The expression contains a method call, and the invoked method is not `@SideEffectFree`, as in
-    `map.put(getKey(), value)` followed by `map.get(getKey())`. Store the result of `getKey()` in a
-    local variable, or annotate the invoked method as `@SideEffectFree` if it is. The command-line
-    options `-AassumeSideEffectFree` and `-AassumePure` avoid these errors by assuming that no
-    method has side effects, which is unsound. `-AassumePureGetters` does not help: the invoked
-    method, here `put`, is not a getter.
-- The nullness assertion methods in `permit-nullness-assertion-exception.astub` and JUnit's
-  `assertNotNull` are `@SideEffectFree`, unless they have a parameter of type `Supplier`. A call no
-  longer discards what is known about fields and method calls.
+  - A later argument can change the value: it assigns a variable that the expression mentions, as in
+    `map.put(key, key = "b")`, or it calls a method that is not `@SideEffectFree` and the expression
+    depends on a field, an array element, or a method call, as in `map.put(this.f, List.of(x))`.
+  - The expression contains a method call and the invoked method is not `@SideEffectFree`, as in
+    `map.put(getKey(), value)` followed by `map.get(getKey())`. The accessor of a record component is
+    exempt if the checker knows that it is compiler-generated, that is, if the record is compiled
+    together with the code.
+
+  To avoid a false error, store the value in a local variable before the call, or annotate the method
+  as `@SideEffectFree` if it is. The options `-AassumeSideEffectFree` and `-AassumePure` also avoid
+  these errors, but they are unsound. `-AassumePureGetters` helps only if the invoked method or the
+  method in the later argument is a getter, not for `map.put(getKey(), value)`.
+- JUnit's `assertNotNull` is `@SideEffectFree`, and so is the one-argument `Objects.requireNonNull` in
+  `permit-nullness-assertion-exception.astub`. A call no longer discards what is known about fields
+  and method calls.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
@@ -38,6 +40,8 @@
 - To read an on/off option, a checker calls `getBooleanOption` or the new
   `getBooleanOptionNoSubcheckers`. `hasOption` is for options that take a value: it returns true also
   for `-Amyopt=false`.
+- `KeyForTransfer` relies on the contracts of `Map.put` and `Map.containsKey` in the annotated JDK. Its
+  field `keyForValueElement` was removed.
 
 ### Closed issues
 
