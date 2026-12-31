@@ -65,6 +65,9 @@ public class EisopIssue3201 {
         ensure(staticField, clear());
         // :: error: (dereference.of.nullable)
         staticField.toString();
+        // A side-effect-free method.
+        ensure(staticField, String.valueOf(1));
+        staticField.toString();
         // Unrelated assignments, and code that is not evaluated before the call.
         ensure(field, count = 5, a[0] = null, (Runnable) () -> field = null);
         field.toString();

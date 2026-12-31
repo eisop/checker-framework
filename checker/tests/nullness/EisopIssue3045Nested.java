@@ -6,6 +6,7 @@
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.dataflow.qual.Pure;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,7 @@ class EisopIssue3045Nested {
         @Pure
         @SuppressWarnings("purity.not.deterministic.call")
         <T> List<T> list(T t) {
-            return Collections.singletonList(t);
+            return Arrays.asList(t);
         }
 
         // No subclass declares another method with this name.

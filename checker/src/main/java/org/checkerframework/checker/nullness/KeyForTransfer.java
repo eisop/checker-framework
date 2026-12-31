@@ -76,7 +76,8 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
     }
 
     /**
-     * Returns true if one of the given arguments is a field or an array element.
+     * Returns true if one of the given arguments is a field or an array element. This cheap check
+     * avoids looking up the contracts of the invoked method for most invocations.
      *
      * @param arguments the arguments of an invocation
      * @return true if one of {@code arguments} is a field or an array element

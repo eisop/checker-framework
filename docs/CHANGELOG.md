@@ -23,13 +23,16 @@
   method as `@SideEffectFree` if it is. The options `-AassumeSideEffectFree` and `-AassumePure` also
   avoid these errors, but they are unsound. `-AassumePureGetters` helps only if the invoked method
   or the method in the later argument is a getter, not for `map.put(getKey(), value)`.
+- With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
+  key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
-  method calls: JUnit's `assertNotNull`, the one-argument `Objects.requireNonNull`, the factory
-  methods for collections (such as `List.of`, `Map.copyOf`, and `Collections.unmodifiableMap`),
-  streams, collectors, comparators, and `Duration`, and methods such as `Thread.currentThread`,
-  `System.nanoTime`, `Math.addExact`, `Arrays.compare`, and `Modifier.isPublic`. A
-  `@SuppressWarnings` for a call of such a method in a `@Pure` method may need another key:
-  `purity.not.deterministic.call` instead of `purity.not.deterministic.not.sideeffectfree.call`.
+  method calls. Examples are JUnit's `assertNotNull`, the one-argument `Objects.requireNonNull`,
+  `List.of`, `Collections.unmodifiableMap`, `Comparator.comparing`, `Stream.of`, `Duration.ofMillis`,
+  and `System.nanoTime`; `Math.addExact` and `Arrays.compare` for arrays of primitives are `@Pure`.
+  Methods that run code of an argument, such as `List.copyOf` for an arbitrary collection and
+  `Arrays.compare` with a `Comparator`, are not `@SideEffectFree`. A `@SuppressWarnings` for a call
+  of an annotated method in a `@Pure` method may need the key `purity.not.deterministic.call` instead
+  of `purity.not.deterministic.not.sideeffectfree.call`.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
@@ -47,6 +50,8 @@
   for `-Amyopt=false`.
 - `KeyForTransfer` relies on the contracts of `Map.put` and `Map.containsKey` in the annotated JDK. Its
   field `keyForValueElement` was removed.
+- The new method `JavaExpression.argumentNodesToJavaExpressions` converts the arguments of an
+  invocation as `JavaExpression.atMethodInvocation` does.
 
 ### Closed issues
 
