@@ -61,17 +61,13 @@ public class BooleanOptionTest {
     public void invalid() {
         for (String value : new String[] {"flase", "TRUE", ""}) {
             options.put("opt", value);
-            try {
-                checker.getBooleanOption("opt");
-            } catch (UserError e) {
-                Assert.assertEquals(
-                        "The value of the -Aopt option must be true, false, on, or off, but is \""
-                                + value
-                                + "\".",
-                        e.getMessage());
-                continue;
-            }
-            Assert.fail("No error for \"" + value + "\"");
+            UserError error =
+                    Assert.assertThrows(UserError.class, () -> checker.getBooleanOption("opt"));
+            Assert.assertEquals(
+                    "The value of the -Aopt option must be true, false, on, or off, but is \""
+                            + value
+                            + "\".",
+                    error.getMessage());
         }
     }
 }
