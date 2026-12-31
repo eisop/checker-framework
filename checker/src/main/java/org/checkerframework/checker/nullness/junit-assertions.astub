@@ -63,6 +63,8 @@ public class Assertions {
 	@EnsuresNonNull("#1")
 	public static void assertNotNull(Object actual, String message);
 
+	// The supplier is called only if the assertion fails, so not if the method returns normally.
+	@SideEffectFree
 	@EnsuresNonNull("#1")
 	public static void assertNotNull(Object actual, Supplier<String> messageSupplier);
 

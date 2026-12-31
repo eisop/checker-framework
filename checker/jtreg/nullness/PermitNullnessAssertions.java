@@ -19,20 +19,24 @@ public class PermitNullnessAssertions {
         return name;
     }
 
-    static void requireNonNull(PermitNullnessAssertions p) {
-        Objects.requireNonNull(p.getName());
-        p.getName().length();
+    void requireNonNull() {
+        Objects.requireNonNull(getName());
+        getName().length();
     }
 
-    static void requireNonNullWithMessage(PermitNullnessAssertions p) {
-        Objects.requireNonNull(p.getName(), "no name");
-        p.getName().length();
+    void requireNonNullWithMessage() {
+        Objects.requireNonNull(getName(), "no name");
+        getName().length();
     }
 
-    static void otherFact(PermitNullnessAssertions p, @Nullable Object o) {
-        if (p.name != null) {
-            Objects.requireNonNull(o);
-            p.name.length();
+    void requireNonNullWithSupplier() {
+        Objects.requireNonNull(getName(), () -> "no name");
+        getName().length();
+    }
+
+    void nonNull() {
+        if (Objects.nonNull(getName()) || !Objects.isNull(getName())) {
+            getName().length();
         }
     }
 }
