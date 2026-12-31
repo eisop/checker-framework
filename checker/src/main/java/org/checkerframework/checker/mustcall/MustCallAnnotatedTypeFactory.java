@@ -123,7 +123,7 @@ public class MustCallAnnotatedTypeFactory extends BaseAnnotatedTypeFactory
     private final ExecutableElement createsMustCallForValueElement =
             TreeUtils.getMethod(CreatesMustCallFor.class, "value", 0, processingEnv);
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
     /* NO-AFU

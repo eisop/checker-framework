@@ -10,7 +10,9 @@
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify ModeEnablesAssumePure.java
  * @compile/fail/ref=ModeEnablesAssumePure.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumePure=false ModeEnablesAssumePure.java
  * @compile/fail/ref=ModeEnablesAssumePure.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyAnnotatedFor -AassumePure=false ModeEnablesAssumePure.java
+ * @compile/fail/ref=ModeEnablesAssumePure.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyAnnotatedFor -AassumePure=off ModeEnablesAssumePure.java
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyAnnotatedFor -AassumePure=true ModeEnablesAssumePure.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyAnnotatedFor -AassumePure=on ModeEnablesAssumePure.java
  */
 
 import org.checkerframework.checker.nullness.qual.Nullable;

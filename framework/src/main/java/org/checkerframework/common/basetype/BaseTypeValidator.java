@@ -99,7 +99,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
     /** The qualifer hierarchy. */
     protected final QualifierHierarchy qualHierarchy;
 
-    /** True if "-AignoreTargetLocations" was passed on the command line. */
+    /** True if "-AignoreTargetLocations" is enabled. */
     protected final boolean ignoreTargetLocations;
 
     /**

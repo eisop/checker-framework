@@ -439,13 +439,13 @@ public class AnnotationFileElementTypes {
     /** Parse all JDK files at startup rather than as needed. */
     private final boolean parseAllJdkFiles;
 
-    /** True if -ApermitMissingJdk was passed on the command line. */
+    /** True if -ApermitMissingJdk is enabled. */
     private final boolean permitMissingJdk;
 
-    /** True if -Aignorejdkastub was passed on the command line. */
+    /** True if -Aignorejdkastub is enabled. */
     private final boolean ignorejdkastub;
 
-    /** True if -AstubDebug was passed on the command line. */
+    /** True if -AstubDebug is enabled. */
     private final boolean stubDebug;
 
     /**

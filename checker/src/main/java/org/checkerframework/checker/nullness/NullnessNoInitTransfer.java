@@ -98,7 +98,7 @@ public class NullnessNoInitTransfer
      */
     protected final @Nullable KeyForAnnotatedTypeFactory keyForTypeFactory;
 
-    /** True if -AassumeKeyFor was provided on the command line. */
+    /** True if -AassumeKeyFor is enabled. */
     private final boolean assumeKeyFor;
 
     /**

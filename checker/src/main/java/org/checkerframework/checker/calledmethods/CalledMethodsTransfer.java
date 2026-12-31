@@ -51,7 +51,7 @@ public class CalledMethodsTransfer extends AccumulationTransfer {
     protected final TypeMirror javaLangExceptionType;
 
     /* NO-AFU
-     * True if -AenableWpiForRlc was passed on the command line. See {@link
+     * True if -AenableWpiForRlc is enabled. See {@link
      * ResourceLeakChecker#ENABLE_WPI_FOR_RLC}.
      *
     private final boolean enableWpiForRlc;

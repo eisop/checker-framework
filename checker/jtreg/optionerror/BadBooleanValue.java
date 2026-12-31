@@ -10,6 +10,11 @@
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AassumePure=false BadBooleanValue.java
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AassumePure=off BadBooleanValue.java
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AassumePure= BadBooleanValue.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection BadBooleanValue.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection=true BadBooleanValue.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection=on BadBooleanValue.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection=false BadBooleanValue.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection=off BadBooleanValue.java
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AresolveReflection=debug BadBooleanValue.java
  * @compile/fail/ref=BadBooleanValue1.out -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AassumePure=flase BadBooleanValue.java
  * @compile/fail/ref=BadBooleanValue2.out -XDrawDiagnostics -processor org.checkerframework.checker.tainting.TaintingChecker -AassumePure=TRUE BadBooleanValue.java

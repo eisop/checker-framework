@@ -98,7 +98,7 @@ public class RLCCalledMethodsAnnotatedTypeFactory extends CalledMethodsAnnotated
     private final ExecutableElement createsMustCallForValueElement =
             TreeUtils.getMethod(CreatesMustCallFor.class, "value", 0, processingEnv);
 
-    /** True if -AnoResourceAliases was passed on the command line. */
+    /** True if -AnoResourceAliases is enabled. */
     private final boolean noResourceAliases;
 
     /**

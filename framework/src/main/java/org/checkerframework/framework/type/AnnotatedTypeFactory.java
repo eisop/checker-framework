@@ -487,7 +487,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     private final boolean storeInBytecode;
 
-    /** True if -AmergeStubsWithSource was provided on the command line. */
+    /** True if -AmergeStubsWithSource is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**

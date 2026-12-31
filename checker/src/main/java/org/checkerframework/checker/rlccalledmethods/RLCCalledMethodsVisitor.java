@@ -61,11 +61,11 @@ public class RLCCalledMethodsVisitor extends CalledMethodsVisitor {
      */
     private final RLCCalledMethodsAnnotatedTypeFactory rlTypeFactory;
 
-    /** True if -AnoLightweightOwnership was supplied on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
     /* NO-AFU
-     * True if -AenableWpiForRlc was passed on the command line. See {@link
+     * True if -AenableWpiForRlc is enabled. See {@link
      * ResourceLeakChecker#ENABLE_WPI_FOR_RLC}.
      *
     private final boolean enableWpiForRlc;

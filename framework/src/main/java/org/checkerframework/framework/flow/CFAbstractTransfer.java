@@ -122,13 +122,13 @@ public abstract class CFAbstractTransfer<
      */
     protected final boolean sequentialSemantics;
 
-    /** True if {@code -AassumeSideEffectFree} or {@code -AassumePure} was passed. */
+    /** True if {@code -AassumeSideEffectFree} or {@code -AassumePure} is enabled. */
     protected final boolean assumeSideEffectFree;
 
-    /** True if {@code -AassumeDeterministic} or {@code -AassumePure} was passed. */
+    /** True if {@code -AassumeDeterministic} or {@code -AassumePure} is enabled. */
     protected final boolean assumeDeterministic;
 
-    /** True if {@code -AassumePureGetters} was passed. */
+    /** True if {@code -AassumePureGetters} is enabled. */
     protected final boolean assumePureGetters;
 
     /**

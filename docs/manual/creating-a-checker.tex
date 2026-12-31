@@ -1335,8 +1335,11 @@ A mode is a named group of options.  Declare the modes that a checker supports w
   \refqualclass{framework/source}{SupportedModes}({"sound", "convenience"})
 \end{alltt}
 
-Define the options each mode enables by overriding \code{addOptionsForMode}.  Use
-\code{putIfAbsent}, so that an option written on the command line wins over the mode.
+Define the options each mode enables by overriding \code{addOptionsForMode}.  To turn an
+option on, use \code{putIfAbsent}, so that an option written on the command line wins over
+the mode.  To turn an option off or to give it another value, call \code{put} only if
+\code{containsKey} returns false:  an option written without a value has the value
+\code{null}, which \code{putIfAbsent} would overwrite.
 Call \code{super} and ignore an unrecognized mode:  another checker in the same run
 may have defined it.
 

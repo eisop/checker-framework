@@ -46,7 +46,7 @@ import javax.lang.model.type.TypeMirror;
  */
 public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactory> {
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
     /**

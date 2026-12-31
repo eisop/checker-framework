@@ -81,7 +81,7 @@ public class ValueTransfer extends CFTransfer {
     /** The Value qualifier hierarchy. */
     protected final QualifierHierarchy qualHierarchy;
 
-    /** True if -AnonNullStringsConcatenation was passed on the command line. */
+    /** True if -AnonNullStringsConcatenation is enabled. */
     private final boolean nonNullStringsConcatenation;
 
     /**

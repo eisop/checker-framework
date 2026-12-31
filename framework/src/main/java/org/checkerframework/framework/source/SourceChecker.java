@@ -815,28 +815,28 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     /** List of upstream checker names. Includes the current checker. */
     protected @MonotonicNonNull List<@FullyQualifiedName String> upstreamCheckerNames;
 
-    /** True if the -Afilenames command-line argument was passed. */
+    /** True if the -Afilenames command-line argument is enabled. */
     private boolean printFilenames;
 
-    /** True if the -Awarns command-line argument was passed. */
+    /** True if the -Awarns command-line argument is enabled. */
     private boolean warns;
 
-    /** True if the -AshowSuppressWarningsStrings command-line argument was passed. */
+    /** True if the -AshowSuppressWarningsStrings command-line argument is enabled. */
     private boolean showSuppressWarningsStrings;
 
-    /** True if the -ArequirePrefixInWarningSuppressions command-line argument was passed. */
+    /** True if the -ArequirePrefixInWarningSuppressions command-line argument is enabled. */
     private boolean requirePrefixInWarningSuppressions;
 
-    /** True if the -AshowPrefixInWarningMessages command-line argument was passed. */
+    /** True if the -AshowPrefixInWarningMessages command-line argument is enabled. */
     private boolean showPrefixInWarningMessages;
 
-    /** True if the -AwarnUnneededSuppressions command-line argument was passed. */
+    /** True if the -AwarnUnneededSuppressions command-line argument is enabled. */
     private boolean warnUnneededSuppressions;
 
-    /** True if the -AdumpOnErrors command-line argument was passed. */
+    /** True if the -AdumpOnErrors command-line argument is enabled. */
     private boolean dumpOnErrors;
 
-    /** True if the -AonlyAnnotatedFor command-line argument was passed. */
+    /** True if the -AonlyAnnotatedFor command-line argument is enabled. */
     private boolean onlyAnnotatedFor;
 
     /**
@@ -985,9 +985,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
-     * On/off options that are read only in some situations, such as when a message is printed or a
-     * stub file is parsed. {@link #initOptions} reads them, so that an invalid value is always
-     * reported, and at the start.
+     * On/off options that all checkers support, but that are read only in some situations, such as
+     * when a message is printed, a stub file is parsed, or another option is not enabled. {@link
+     * #initOptions} reads them, so that an invalid value is always reported, and at the start. An
+     * option of a specific checker does not belong here: that checker reads it unconditionally, for
+     * example in {@link #initChecker}.
      */
     private static final List<String> OPTIONS_READ_LATE =
             Collections.unmodifiableList(
@@ -1009,7 +1011,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                             "inferOutputOriginal",
                             "ignoreInvalidAnnotationLocations",
                             "verbosecfg",
-                            "convertTypeArgInferenceCrashToWarning"));
+                            "convertTypeArgInferenceCrashToWarning",
+                            "printVerboseGenerics",
+                            "printAllQualifiers",
+                            "concurrentSemantics",
+                            "binaryStubDiffCheck"));
 
     /**
      * Reads the command-line options that {@link #init} acts on. Called by {@link #init}, which
@@ -1020,6 +1026,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             // Throws a UserError for an invalid value.
             getBooleanOption(option);
         }
+        // Some checkers override shouldResolveReflection, and do not read the option.
+        getResolveReflectionOption();
 
         checkQualifierClasses();
 
@@ -1276,11 +1284,44 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return true if {@code options} turns on the given option
      */
     private static boolean isTurnedOn(Map<String, String> options, String name) {
-        if (!options.containsKey(name)) {
-            return false;
+        return options.containsKey(name) && Boolean.TRUE.equals(parseBoolean(options.get(name)));
+    }
+
+    /**
+     * Returns the meaning of the value of an on/off option that is present.
+     *
+     * @param value the value of the option, or null if the option was written without a value
+     * @return the boolean that {@code value} stands for, or null if {@code value} is invalid
+     */
+    private static @Nullable Boolean parseBoolean(@Nullable String value) {
+        if (value == null) {
+            return Boolean.TRUE;
         }
-        String value = options.get(name);
-        return value == null || value.equals("true") || value.equals("on");
+        switch (value) {
+            case "true":
+            case "on":
+                return Boolean.TRUE;
+            case "false":
+            case "off":
+                return Boolean.FALSE;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * Creates the error about an invalid value of an option.
+     *
+     * @param name the name of the option
+     * @param validValues the valid values, for the error message
+     * @param value the invalid value
+     * @return the error
+     */
+    private static UserError invalidOptionValue(String name, String validValues, String value) {
+        return new UserError(
+                String.format(
+                        "The value of the -A%s option must be %s, but is \"%s\".",
+                        name, validValues, value));
     }
 
     /**
@@ -1333,18 +1374,27 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         try {
             return getBooleanOption(getOptionsNoSubcheckers(), name, false);
         } catch (UserError e) {
-            if (invalidOptionError == null) {
-                invalidOptionError = e;
-            }
+            setInvalidOptionError(e);
             return false;
         }
     }
 
     /**
-     * The error about the first invalid value that {@link #getBooleanOptionNoSubcheckers} found, or
-     * null if there is none.
+     * The first error about an invalid option value that was found while determining the
+     * subcheckers, or null if there is none. {@link #initChecker} throws it.
      */
     private @Nullable UserError invalidOptionError = null;
+
+    /**
+     * Sets {@link #invalidOptionError}, unless it is already set.
+     *
+     * @param error an error about an invalid option value
+     */
+    private void setInvalidOptionError(UserError error) {
+        if (invalidOptionError == null) {
+            invalidOptionError = error;
+        }
+    }
 
     /**
      * Returns the boolean value of the option with the given name in {@code options}.
@@ -1360,23 +1410,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             return defaultValue;
         }
         String value = options.get(name);
-        if (value == null) {
-            return true;
+        Boolean result = parseBoolean(value);
+        if (result == null) {
+            throw invalidOptionValue(name, "true, false, on, or off", value);
         }
-        switch (value) {
-            case "true":
-            case "on":
-                return true;
-            case "false":
-            case "off":
-                return false;
-            default:
-                throw new UserError(
-                        String.format(
-                                "The value of the -A%s option must be true, false, on, or off,"
-                                        + " but is \"%s\".",
-                                name, value));
-        }
+        return result;
     }
 
     /**
@@ -2970,8 +3008,34 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return true if reflection should be resolved
      */
     public boolean shouldResolveReflection() {
-        return "debug".equals(getOptionsNoSubcheckers().get("resolveReflection"))
-                || getBooleanOptionNoSubcheckers("resolveReflection");
+        try {
+            return getResolveReflectionOption();
+        } catch (UserError e) {
+            // This method determines the subcheckers, so an error cannot be reported yet.
+            setInvalidOptionError(e);
+            return false;
+        }
+    }
+
+    /**
+     * Returns true if {@code -AresolveReflection} is enabled. Its value can also be {@code debug}.
+     *
+     * @return true if {@code -AresolveReflection} is enabled
+     */
+    private boolean getResolveReflectionOption() {
+        Map<String, String> options = getOptionsNoSubcheckers();
+        if (!options.containsKey("resolveReflection")) {
+            return false;
+        }
+        String value = options.get("resolveReflection");
+        if ("debug".equals(value)) {
+            return true;
+        }
+        Boolean result = parseBoolean(value);
+        if (result == null) {
+            throw invalidOptionValue("resolveReflection", "true, false, on, off, or debug", value);
+        }
+        return result;
     }
 
     /**
@@ -3249,8 +3313,11 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * overrides this, calls {@code super}, and ignores a mode it does not recognize (another
      * checker in the same run may define it).
      *
-     * <p>Use {@link Map#putIfAbsent}: {@code activeOptions} already holds the options written on
-     * the command line, which take precedence over the mode.
+     * <p>{@code activeOptions} already holds the options written on the command line, which take
+     * precedence over the mode. To turn an option on, use {@link Map#putIfAbsent}. To turn an
+     * option off or to give it another value, test {@link Map#containsKey} first: an option written
+     * without a value, such as {@code -AstoreInBytecode}, has the value null, which {@code
+     * putIfAbsent} would overwrite.
      *
      * @param mode the value of the {@code -Amode} option
      * @param activeOptions the active options, to which mode options are added

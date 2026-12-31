@@ -56,11 +56,11 @@ public class MustCallTransfer extends CFTransfer {
      */
     private @MonotonicNonNull AnnotationMirror defaultStringType;
 
-    /** True if -AnoCreatesMustCallFor was passed on the command line. */
+    /** True if -AnoCreatesMustCallFor is enabled. */
     private final boolean noCreatesMustCallFor;
 
     /* NO-AFU
-     * True if -AenableWpiForRlc was passed on the command line. See {@link
+     * True if -AenableWpiForRlc is enabled. See {@link
      * ResourceLeakChecker#ENABLE_WPI_FOR_RLC}.
      *
     private final boolean enableWpiForRlc;

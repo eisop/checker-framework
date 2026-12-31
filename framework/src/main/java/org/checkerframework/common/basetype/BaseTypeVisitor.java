@@ -257,7 +257,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     /** The {@code when} element/field of the @Unused annotation. */
     protected final ExecutableElement unusedWhenElement;
 
-    /** True if "-Ashowchecks" was passed on the command line. */
+    /** True if "-Ashowchecks" is enabled. */
     protected final boolean showchecks;
 
     /* NO-AFU True if "-Ainfer" was passed on the command line. */
@@ -265,37 +265,37 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     private final boolean infer;
     */
 
-    /** True if "-AsuggestPureMethods" or "-Ainfer" was passed on the command line. */
+    /** True if "-AsuggestPureMethods" is enabled or "-Ainfer" was passed. */
     private final boolean suggestPureMethods;
 
     /**
-     * True if "-AcheckPurityAnnotations" or "-AsuggestPureMethods" or "-Ainfer" was passed on the
-     * command line.
+     * True if "-AcheckPurityAnnotations" or "-AsuggestPureMethods" is enabled or "-Ainfer" was
+     * passed.
      */
     private final boolean checkPurityAnnotations;
 
-    /** True if "-AajavaChecks" was passed on the command line. */
+    /** True if "-AajavaChecks" is enabled. */
     private final boolean ajavaChecks;
 
-    /** True if "-AassumeSideEffectFree" or "-AassumePure" was passed on the command line. */
+    /** True if "-AassumeSideEffectFree" or "-AassumePure" is enabled. */
     private final boolean assumeSideEffectFree;
 
-    /** True if "-AassumeDeterministic" or "-AassumePure" was passed on the command line. */
+    /** True if "-AassumeDeterministic" or "-AassumePure" is enabled. */
     private final boolean assumeDeterministic;
 
-    /** True if "-AassumePureGetters" was passed on the command line. */
+    /** True if "-AassumePureGetters" is enabled. */
     public final boolean assumePureGetters;
 
-    /** True if "-AcheckCastElementType" was passed on the command line. */
+    /** True if "-AcheckCastElementType" is enabled. */
     private final boolean checkCastElementType;
 
-    /** True if "-AwarnRedundantAnnotations" was passed on the command line. */
+    /** True if "-AwarnRedundantAnnotations" is enabled. */
     protected final boolean warnRedundantAnnotations;
 
-    /** True if "-AcheckEnclosingExpr" was passed on the command line. */
+    /** True if "-AcheckEnclosingExpr" is enabled. */
     private final boolean checkEnclosingExpr;
 
-    /** True if "-AignoreDeadCode" was passed on the command line. */
+    /** True if "-AignoreDeadCode" is enabled. */
     private final boolean ignoreDeadCode;
 
     /** True if "-Alint=cast:redundant" was passed on the command line. */

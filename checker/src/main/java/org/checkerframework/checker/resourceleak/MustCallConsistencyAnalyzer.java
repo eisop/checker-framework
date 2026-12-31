@@ -181,10 +181,10 @@ public class MustCallConsistencyAnalyzer {
     /** The Resource Leak Checker, used to issue errors. */
     private final ResourceLeakChecker checker;
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
-    /** True if -AcountMustCall was passed on the command line. */
+    /** True if -AcountMustCall is enabled. */
     private final boolean countMustCall;
 
     /** A description for how a method might exit. */
@@ -576,10 +576,10 @@ public class MustCallConsistencyAnalyzer {
                         ResourceLeakUtils.getRLCCalledMethodsChecker(rlc).getTypeFactory();
         this.checker = rlc;
         this.permitStaticOwning = checker.getBooleanOption("permitStaticOwning");
-        this.permitInitializationLeak = checker.getBooleanOption("permitInitializationLeak");
+        this.permitInitializationLeak = checker.permitInitializationLeak;
         this.noLightweightOwnership =
                 checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
-        this.countMustCall = checker.getBooleanOption(ResourceLeakChecker.COUNT_MUST_CALL);
+        this.countMustCall = checker.countMustCall;
     }
 
     /**

@@ -312,7 +312,7 @@ public class AnnotationFileParser {
     /** The line separator. */
     private static final String LINE_SEPARATOR = System.lineSeparator().intern();
 
-    /** True if the {@code -AmergeStubsWithSource} command-line argument was passed. */
+    /** True if the {@code -AmergeStubsWithSource} command-line argument is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**

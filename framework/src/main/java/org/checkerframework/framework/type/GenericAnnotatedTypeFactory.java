@@ -242,7 +242,7 @@ public abstract class GenericAnnotatedTypeFactory<
     /** Is this type factory configured to use flow-sensitive type refinement? */
     private final boolean everUseFlow;
 
-    /** True if "-AignoreDeadCode" was passed on the command line. */
+    /** True if "-AignoreDeadCode" is enabled. */
     private final boolean ignoreDeadCode;
 
     /**

@@ -32,7 +32,7 @@ public class OptionalImplAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     /** The @{@link Present} annotation. */
     protected final AnnotationMirror PRESENT = AnnotationBuilder.fromClass(elements, Present.class);
 
-    /** True if {@code -AoptionalMapAssumeNonNull} was passed. */
+    /** True if {@code -AoptionalMapAssumeNonNull} is enabled. */
     private final boolean optionalMapAssumeNonNull;
 
     /**

@@ -147,7 +147,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
     private final boolean noInitForMonotonicNonNull;
 
     /**
-     * True if {@code -AjspecifyUnrecognizedLocations} was supplied.
+     * True if {@code -AjspecifyUnrecognizedLocations} is enabled.
      *
      * <p>JSpecify defines the locations at which a nullness annotation carries meaning and gives an
      * annotation written anywhere else none. Some of those locations are meaningful to the Checker

@@ -152,7 +152,7 @@ public class ResourceLeakChecker extends AggregateChecker {
 
     /**
      * The number of expressions with must-call obligations that were checked. Incremented only if
-     * the {@link #COUNT_MUST_CALL} command-line option was supplied.
+     * the {@link #COUNT_MUST_CALL} command-line option is enabled.
      */
     /*package-private*/ int numMustCall = 0;
 
@@ -161,6 +161,12 @@ public class ResourceLeakChecker extends AggregateChecker {
      * the difference between this and {@link #numMustCall}.
      */
     private int numMustCallFailed = 0;
+
+    /** True if the {@link #COUNT_MUST_CALL} command-line option is enabled. */
+    /*package-private*/ boolean countMustCall = false;
+
+    /** True if {@code -ApermitInitializationLeak} is enabled. */
+    /*package-private*/ boolean permitInitializationLeak = false;
 
     /**
      * The cached set of ignored exceptions parsed from {@link #IGNORED_EXCEPTIONS}. Caching this
@@ -203,8 +209,16 @@ public class ResourceLeakChecker extends AggregateChecker {
     }
 
     @Override
+    public void initChecker() {
+        super.initChecker();
+        // The consistency analysis uses these, but it runs only if there is code to analyze.
+        countMustCall = getBooleanOption(COUNT_MUST_CALL);
+        permitInitializationLeak = getBooleanOption("permitInitializationLeak");
+    }
+
+    @Override
     public void typeProcessingOver() {
-        if (getBooleanOption(COUNT_MUST_CALL)) {
+        if (countMustCall) {
             message(Diagnostic.Kind.WARNING, "Found %d must call obligation(s).%n", numMustCall);
             message(
                     Diagnostic.Kind.WARNING,
