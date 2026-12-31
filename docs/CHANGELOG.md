@@ -27,10 +27,9 @@
   method calls: JUnit's `assertNotNull`, the one-argument `Objects.requireNonNull`, the factory
   methods for collections (such as `List.of`, `Map.copyOf`, and `Collections.unmodifiableMap`),
   streams, collectors, comparators, and `Duration`, and methods such as `Thread.currentThread`,
-  `System.nanoTime`, `Math.addExact`, `Arrays.compare`, and `Modifier.isPublic`. In a method that is
-  annotated as `@Pure` or `@SideEffectFree`, a call of such a method can lead to a different error
-  key, for example `purity.not.deterministic.call` instead of
-  `purity.not.deterministic.not.sideeffectfree.call`.
+  `System.nanoTime`, `Math.addExact`, `Arrays.compare`, and `Modifier.isPublic`. A
+  `@SuppressWarnings` for a call of such a method in a `@Pure` method may need another key:
+  `purity.not.deterministic.call` instead of `purity.not.deterministic.not.sideeffectfree.call`.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
