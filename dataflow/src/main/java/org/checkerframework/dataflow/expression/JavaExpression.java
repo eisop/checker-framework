@@ -1037,7 +1037,8 @@ public abstract class JavaExpression {
      *       Type::instanceMethod}.
      * </ul>
      *
-     * For {@code super::method} and for a constructor reference, {@link ThisReference}s are not
+     * For a constructor reference, {@code this} is adapted as for a constructor invocation: the new
+     * object becomes an {@link Unknown}. For {@code super::method}, {@link ThisReference}s are not
      * replaced. {@link FormalParameter}s are never replaced: a method reference has no argument
      * expressions.
      *
@@ -1048,9 +1049,19 @@ public abstract class JavaExpression {
      */
     public final JavaExpression atMemberReference(
             MemberReferenceTree memberReferenceTree, @Nullable TypeMirror enclosingType) {
+        TypeElement declaringClass =
+                ElementUtils.enclosingTypeElement(TreeUtils.elementFromUse(memberReferenceTree));
+        MemberReferenceKind kind = MemberReferenceKind.getMemberReferenceKind(memberReferenceTree);
+        if (kind.isConstructorReference()) {
+            return ViewpointAdaptJavaExpression.viewpointAdaptAtConstructorInvocation(
+                    this,
+                    implicitEnclosingInstance(declaringClass, enclosingType),
+                    null,
+                    declaringClass);
+        }
         ExpressionTree qualifierTree = memberReferenceTree.getQualifierExpression();
         JavaExpression receiverJe;
-        switch (MemberReferenceKind.getMemberReferenceKind(memberReferenceTree)) {
+        switch (kind) {
             case BOUND:
                 receiverJe = fromTree(qualifierTree, enclosingType);
                 break;
@@ -1058,14 +1069,11 @@ public abstract class JavaExpression {
                 receiverJe = new Unknown(TreeUtils.typeOf(qualifierTree));
                 break;
             default:
+                // A static method has no receiver.  For `super::method`, the receiver is `this`.
                 receiverJe = null;
                 break;
         }
-        return ViewpointAdaptJavaExpression.viewpointAdapt(
-                this,
-                receiverJe,
-                null,
-                ElementUtils.enclosingTypeElement(TreeUtils.elementFromUse(memberReferenceTree)));
+        return ViewpointAdaptJavaExpression.viewpointAdapt(this, receiverJe, null, declaringClass);
     }
 
     /**
@@ -1132,6 +1140,20 @@ public abstract class JavaExpression {
         if (enclosingExpression != null) {
             return fromTree(enclosingExpression, enclosingType);
         }
+        return implicitEnclosingInstance(constructedClass, enclosingType);
+    }
+
+    /**
+     * Returns the enclosing instance of an object that is created without naming its enclosing
+     * instance.
+     *
+     * @param constructedClass the class of the new object, or its superclass if it is anonymous, or
+     *     null if it is not known
+     * @param enclosingType the type of the innermost class that encloses the creation, or null
+     * @return the enclosing instance of the new object, or null if it has none
+     */
+    private static @Nullable JavaExpression implicitEnclosingInstance(
+            @Nullable TypeElement constructedClass, @Nullable TypeMirror enclosingType) {
         if (constructedClass == null) {
             return null;
         }

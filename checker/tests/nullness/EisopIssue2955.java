@@ -144,6 +144,38 @@ public class EisopIssue2955 {
                 (List<@KeyFor("map") String> l) -> l;
     }
 
+    Function<List<@KeyFor("map") String>, List<@KeyFor("map") String>> shadowed(
+            List<@KeyFor("map") String> keys) {
+        Map<String, String> map = new HashMap<>();
+        // The return type is about the field, not the local variable.
+        // :: error: (methodref.param.invalid) :: error: (methodref.return.invalid)
+        return this::<List<@KeyFor("map") String>>gid;
+    }
+
+    static class KeyTaker {
+        Map<String, String> map = new HashMap<>();
+
+        KeyTaker(List<@KeyFor("this.map") String> l) {}
+
+        // `this` is the new object, not the object that contains the constructor reference.
+        void newObject() {
+            // :: error: (methodref.param.invalid)
+            Function<List<@KeyFor("map") String>, KeyTaker> f = KeyTaker::new;
+        }
+    }
+
+    class Inner {
+        Inner(List<@KeyFor("EisopIssue2955.this.map") String> l) {}
+    }
+
+    void constructorParameters() {
+        // :: error: (methodref.param.invalid)
+        Function<List<@KeyFor("map") String>, KeyTaker> f1 = KeyTaker::new;
+        Function<List<@KeyFor("map") String>, Inner> f2 = Inner::new;
+        // :: error: (methodref.param.invalid)
+        Function<List<@KeyFor("otherMap") String>, Inner> f3 = Inner::new;
+    }
+
     static class Sub extends EisopIssue2955 {
         void superReference() {
             Function<List<@KeyFor("map") String>, List<@KeyFor("map") String>> f1 = super::id;

@@ -7729,11 +7729,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                                 Tree.Kind.METHOD, Tree.Kind.LAMBDA_EXPRESSION)));
 
                 if (enclosing instanceof MethodTree) {
-                    MethodTree enclosingMethod = (MethodTree) enclosing;
-                    AnnotatedTypeMirror returnType =
-                            getAnnotatedType(enclosingMethod.getReturnType());
-                    standardizeDependentTypes(returnType, tree);
-                    return returnType;
+                    return getMethodReturnType((MethodTree) enclosing, (ReturnTree) parentTree);
                 } else {
                     LambdaExpressionTree enclosingLambda = (LambdaExpressionTree) enclosing;
                     AnnotatedExecutableType methodExe = getFunctionTypeFromTree(enclosingLambda);

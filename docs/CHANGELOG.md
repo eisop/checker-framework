@@ -16,6 +16,11 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The expressions in dependent type annotations, as in `@KeyFor("map")`, are viewpoint-adapted at a
+  method reference, as at a call: for `other::m`, `map` in the type of `m` denotes `other.map`.
+  Newly reported: `other::m` for a function type that mentions `map` instead of `other.map`. No
+  longer reported: a method reference or lambda expression whose type and target type write the same
+  expression differently, as `@KeyFor("map")` and `@KeyFor("this.map")`.
 
 ### Implementation details
 
@@ -26,6 +31,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#2955
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
