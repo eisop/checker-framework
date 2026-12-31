@@ -2974,8 +2974,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * requested.
      *
      * <p>If a checker should be added or not based on a command line option, use {@link
-     * #getOptionsNoSubcheckers()} or {@link #hasOptionNoSubcheckers(String)} to avoid recursively
-     * calling this method.
+     * #getOptionsNoSubcheckers()} or {@link #getBooleanOptionNoSubcheckers(String)} to avoid
+     * recursively calling this method.
      *
      * <p>Each subchecker of this checker may also depend on other checkers. If this checker and one
      * of its subcheckers both depend on a third checker, that checker will only be instantiated

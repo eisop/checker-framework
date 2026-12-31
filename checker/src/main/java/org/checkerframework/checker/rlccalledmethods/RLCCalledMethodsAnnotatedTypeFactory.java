@@ -441,7 +441,8 @@ public class RLCCalledMethodsAnnotatedTypeFactory extends CalledMethodsAnnotated
      *     checker
      */
     public boolean canCreateObligations() {
-        // Precomputing this call to `hasOption` causes a NullPointerException, so leave it as is.
+        // Precomputing this call to `getBooleanOption` causes a NullPointerException, so leave it
+        // as is.
         return !rlc.getBooleanOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
     }
 

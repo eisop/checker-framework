@@ -77,7 +77,6 @@ public class MustCallTransfer extends CFTransfer {
         noCreatesMustCallFor =
                 atypeFactory.getChecker().getBooleanOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
         // enableWpiForRlc =
-        //
         // atypeFactory.getChecker().getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
         ProcessingEnvironment env = atypeFactory.getChecker().getProcessingEnvironment();
         treeBuilder = new TreeBuilder(env);
