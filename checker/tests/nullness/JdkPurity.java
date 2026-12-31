@@ -45,7 +45,8 @@ public class JdkPurity {
     boolean pure(int i, int[] a, String[] s) {
         return Math.addExact(i, 1) > 0
                 && Math.nextDown(1.0) > StrictMath.sin(1.0)
-                && Objects.checkIndex(i, 10) == Modifier.classModifiers()
+                && Objects.checkIndex(i, 10) == i
+                && Modifier.isPublic(i)
                 && Arrays.compare(s, s) == 0
                 && Arrays.binarySearch(a, i) == Arrays.binarySearch(s, "");
     }
