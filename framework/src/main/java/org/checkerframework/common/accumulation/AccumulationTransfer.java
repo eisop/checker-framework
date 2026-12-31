@@ -89,8 +89,7 @@ public class AccumulationTransfer
             }
         }
 
-        Node operand =
-                node instanceof OperandValueNode ? ((OperandValueNode) node).getOperand() : node;
+        Node operand = OperandValueNode.withoutOperandValue(node);
         Tree tree = operand.getTree();
         if (tree instanceof MethodInvocationTree) {
             Node receiver = ((MethodInvocationNode) operand).getTarget().getReceiver();

@@ -1,6 +1,5 @@
 // `address` might assign the field `socket`, so a fact about the receiver of `connect` is not a
-// fact
-// about the field.  But the obligation that `connect` creates still is one of the field.
+// fact about the field.  But the obligation that `connect` creates still is one of the field.
 
 import org.checkerframework.checker.calledmethods.qual.EnsuresCalledMethods;
 import org.checkerframework.checker.mustcall.qual.CreatesMustCallFor;

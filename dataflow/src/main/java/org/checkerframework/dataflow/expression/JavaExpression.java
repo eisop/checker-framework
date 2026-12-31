@@ -1042,52 +1042,9 @@ public abstract class JavaExpression {
      * @return viewpoint-adapted version of this
      */
     public final JavaExpression atMethodInvocation(MethodInvocationNode invocationNode) {
-        return atMethodInvocation(
-                invocationNode,
-                invocationNode.getTarget().getReceiver(),
-                invocationNode.getArguments());
-    }
-
-    /**
-     * Viewpoint-adapts {@code this} to the {@code invocationNode}, as {@link
-     * #atMethodInvocation(MethodInvocationNode)} does, but uses the expression of an actual
-     * receiver or argument even if a later argument can change its value (see {@link
-     * OperandValueNode}). Do not use the result to store a fact about the value.
-     *
-     * @param invocationNode method invocation
-     * @return viewpoint-adapted version of this
-     */
-    public final JavaExpression atMethodInvocationIgnoringChanges(
-            MethodInvocationNode invocationNode) {
-        return atMethodInvocation(
-                invocationNode,
-                withoutOperandValue(invocationNode.getTarget().getReceiver()),
-                CollectionsPlume.mapList(
-                        JavaExpression::withoutOperandValue, invocationNode.getArguments()));
-    }
-
-    /**
-     * Returns the operand if the given node is an {@link OperandValueNode}, and otherwise the node.
-     *
-     * @param node a node
-     * @return the operand of {@code node}, or {@code node}
-     */
-    private static Node withoutOperandValue(Node node) {
-        return node instanceof OperandValueNode ? ((OperandValueNode) node).getOperand() : node;
-    }
-
-    /**
-     * Viewpoint-adapts {@code this} to the {@code invocationNode}.
-     *
-     * @param invocationNode method invocation
-     * @param receiver the node to use for the receiver
-     * @param arguments the nodes to use for the arguments
-     * @return viewpoint-adapted version of this
-     */
-    private JavaExpression atMethodInvocation(
-            MethodInvocationNode invocationNode, Node receiver, List<Node> arguments) {
-        JavaExpression receiverJe = fromNode(receiver);
-        List<JavaExpression> argumentsJe = argumentNodesToJavaExpressions(arguments);
+        JavaExpression receiverJe = fromNode(invocationNode.getTarget().getReceiver());
+        List<JavaExpression> argumentsJe =
+                argumentNodesToJavaExpressions(invocationNode.getArguments());
         return ViewpointAdaptJavaExpression.viewpointAdapt(
                 this,
                 receiverJe,

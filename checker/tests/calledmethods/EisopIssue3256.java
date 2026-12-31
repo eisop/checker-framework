@@ -28,6 +28,14 @@ class EisopIssue3256 {
         builder.build();
     }
 
+    // `compute` changes the value of the call `builder.a("")`, and the assignment that of
+    // `builder`.
+    void laterInChain(Builder builder, Builder other) {
+        builder.a("").a(compute()).b(builder = other);
+        // :: error: (finalizer.invocation.invalid)
+        builder.build();
+    }
+
     void unchanged(Builder builder, Builder other) {
         builder.a("").b(other = builder);
         builder.build();

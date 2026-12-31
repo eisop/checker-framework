@@ -2488,6 +2488,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
                     if (TypesUtils.isString(leftType) || TypesUtils.isString(rightType)) {
                         assert (kind == Tree.Kind.PLUS);
+                        // No checker stores a fact about an operand of a string concatenation.
                         Node left = stringConversion(scan(leftTree, p));
                         Node right = stringConversion(scan(rightTree, p));
                         r = new StringConcatenateNode(tree, left, right);
@@ -3944,8 +3945,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         List<? extends ExpressionTree> initializers = tree.getInitializers();
         assert dimensions != null;
 
-        List<Node> dimensionNodes =
-                CollectionsPlume.mapList(dim -> unaryNumericPromotion(scan(dim, p)), dimensions);
+        OperandChanges dimensionChanges = operandChanges(dimensions);
+        List<Node> dimensionNodes = new ArrayList<>(dimensions.size());
+        for (int i = 0; i < dimensions.size(); i++) {
+            Node dimension = unaryNumericPromotion(scan(dimensions.get(i), p));
+            dimensionNodes.add(operandValue(dimension, dimensionChanges, i + 1));
+        }
 
         List<Node> initializerNodes;
         if (initializers == null) {

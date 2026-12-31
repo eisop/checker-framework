@@ -1,7 +1,6 @@
 // Test case for https://github.com/eisop/checker-framework/issues/3204 :
-// if a later operand can change the value of an earlier one, then a fact about the earlier operand
-// is
-// not a fact about its expression.
+// if a later operand can change the value of an earlier one, then a fact about the earlier
+// operand is not a fact about its expression.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.qual.SideEffectFree;

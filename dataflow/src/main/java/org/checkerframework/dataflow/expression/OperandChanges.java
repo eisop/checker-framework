@@ -328,9 +328,8 @@ public final class OperandChanges {
 
         @Override
         public Void visitClass(ClassTree tree, Void p) {
-            // The bodies of methods are not evaluated as part of the operand.  The initializers of
-            // an
-            // anonymous class are, but the side effects of constructors are ignored.
+            // The bodies of methods are not evaluated as part of the operand.  The initializers
+            // of an anonymous class are, but the side effects of constructors are ignored.
             return null;
         }
     }
@@ -375,6 +374,14 @@ public final class OperandChanges {
                     effects != null
                             && (effects.assignsArrayElement || effects.callsMethodWithSideEffects);
             return super.visitArrayAccess(arrayAccess, p);
+        }
+
+        @Override
+        protected Void visitUnknown(Unknown unknown, Void p) {
+            // No fact is stored for an expression that contains this, but see
+            // OperandValueNode#ofPart: the values of its parts can change, too.
+            found |= effects != null && !unknown.hasOriginalExpression();
+            return super.visitUnknown(unknown, p);
         }
 
         @Override

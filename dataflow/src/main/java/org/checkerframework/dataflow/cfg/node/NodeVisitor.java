@@ -118,8 +118,6 @@ public interface NodeVisitor<R, P> {
 
     R visitNarrowingConversion(NarrowingConversionNode n, P p);
 
-    R visitOperandValue(OperandValueNode n, P p);
-
     R visitInstanceOf(InstanceOfNode n, P p);
 
     R visitTypeCast(TypeCastNode n, P p);
@@ -196,4 +194,13 @@ public interface NodeVisitor<R, P> {
      * @return the return value of the operation implemented by this visitor
      */
     R visitAnyPattern(AnyPatternNode n, P p);
+
+    /**
+     * Visits a node for the value of an operand that a later operand can change.
+     *
+     * @param n the {@link OperandValueNode} to be visited
+     * @param p the argument for the operation implemented by this visitor
+     * @return the return value of the operation implemented by this visitor
+     */
+    R visitOperandValue(OperandValueNode n, P p);
 }

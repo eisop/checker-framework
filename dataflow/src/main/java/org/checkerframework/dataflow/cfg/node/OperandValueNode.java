@@ -62,14 +62,34 @@ public class OperandValueNode extends Node {
      * @return {@code operand}, or an {@link OperandValueNode} for it
      */
     public static Node of(Node operand, OperandChanges laterChanges, int start) {
-        int end = laterChanges.size();
-        if (!laterChanges.haveSideEffects(start, end)
-                || !laterChanges.canChange(JavaExpression.fromNode(operand), start, end)) {
+        if (!laterChanges.haveSideEffects(start, laterChanges.size())
+                || !canChange(operand, laterChanges, start)) {
             return operand;
         }
         OperandValueNode result = new OperandValueNode(operand, laterChanges, start);
         result.setInSource(false);
         return result;
+    }
+
+    /**
+     * Returns true if a later operand can change the value of an operand's expression.
+     *
+     * @param operand the node for an operand
+     * @param laterChanges the changes that evaluating other operands causes
+     * @param start the index in {@code laterChanges} of the first operand that is evaluated after
+     *     {@code operand}
+     * @return true if a later operand can change the value
+     */
+    private static boolean canChange(Node operand, OperandChanges laterChanges, int start) {
+        // A fact about an assignment is a fact about its target and about the assigned expression.
+        while (operand instanceof AssignmentNode) {
+            AssignmentNode assignment = (AssignmentNode) operand;
+            if (canChange(assignment.getTarget(), laterChanges, start)) {
+                return true;
+            }
+            operand = assignment.getExpression();
+        }
+        return laterChanges.canChange(JavaExpression.fromNode(operand), start, laterChanges.size());
     }
 
     /**
@@ -80,7 +100,24 @@ public class OperandValueNode extends Node {
      * @return {@code part}, or an {@link OperandValueNode} for it
      */
     public Node ofPart(Node part) {
-        return of(part, laterChanges, start);
+        Node result =
+                operand instanceof OperandValueNode
+                        ? ((OperandValueNode) operand).ofPart(part)
+                        : part;
+        return of(result, laterChanges, start);
+    }
+
+    /**
+     * Returns the operand if the given node is an {@link OperandValueNode}, and otherwise the node.
+     *
+     * @param node a node
+     * @return {@code node}, without any {@link OperandValueNode} around it
+     */
+    public static Node withoutOperandValue(Node node) {
+        while (node instanceof OperandValueNode) {
+            node = ((OperandValueNode) node).getOperand();
+        }
+        return node;
     }
 
     /**

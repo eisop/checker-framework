@@ -58,11 +58,12 @@
   for `-Amyopt=false`.
 - `KeyForTransfer` relies on the contracts of `Map.put` and `Map.containsKey` in the annotated JDK. Its
   field `keyForValueElement` was removed.
-- In the control flow graph, an operand of a call, an operation, an array access, or the left-hand
-  side of an assignment is the new `OperandValueNode` if a later operand can change the value of its
-  expression. `JavaExpression.fromNode` returns an `Unknown` for it, so a transfer function cannot
-  store a fact about it. Code that casts an operand to another class of nodes must consider it, and
-  implementations of `NodeVisitor` must implement `visitOperandValue`.
+- In the control flow graph, an operand of a call, an operation, an array access or creation, or the
+  left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
+  value of its expression. `JavaExpression.fromNode` returns an `Unknown` for it, so a transfer
+  function cannot store a fact about it. Code that tests the class of an operand node or casts it
+  can use `OperandValueNode.withoutOperandValue`, and implementations of `NodeVisitor` must
+  implement `visitOperandValue`.
 - The new class `OperandChanges` determines which operands a later one can change. New overloads of
   `JavaExpression.atMethodInvocation` and `atConstructorInvocation` use it for trees.
 - The new method `JavaExpression.argumentNodesToJavaExpressions` converts the arguments of an

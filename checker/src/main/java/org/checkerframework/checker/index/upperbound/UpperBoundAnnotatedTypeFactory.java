@@ -52,6 +52,7 @@ import org.checkerframework.common.value.util.Range;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.framework.flow.CFAbstractStore;
 import org.checkerframework.framework.flow.CFStore;
 import org.checkerframework.framework.flow.CFValue;
@@ -550,9 +551,14 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                                 .getValueAnnotatedTypeFactory();
                 AnnotatedTypeMirror argType = vatf.getAnnotatedType(tree.getArguments().get(0));
                 AnnotatedTypeMirror receiverType = vatf.getReceiverType(tree);
-                if (definitelyIsNotTheEmptyString(argType, vatf)
-                        || definitelyIsNotTheEmptyString(receiverType, vatf)) {
-                    String receiverName = JavaExpression.getReceiver(tree).toString();
+                JavaExpression receiver = JavaExpression.getReceiver(tree);
+                OperandChanges argumentChanges =
+                        new OperandChanges(
+                                tree.getArguments(), atypeFactory, atypeFactory.getProcessingEnv());
+                if ((definitelyIsNotTheEmptyString(argType, vatf)
+                                || definitelyIsNotTheEmptyString(receiverType, vatf))
+                        && !argumentChanges.canChange(receiver, 0, argumentChanges.size())) {
+                    String receiverName = receiver.toString();
                     UBQualifier ltLengthOfReceiver =
                             UBQualifier.createUBQualifier(receiverName, "0");
                     AnnotationMirror currentReturnAnno =

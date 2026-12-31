@@ -1,7 +1,9 @@
 package org.checkerframework.checker.mustcall;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.util.TreePath;
 
 import org.checkerframework.checker.mustcall.qual.CreatesMustCallFor;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -12,6 +14,7 @@ import org.checkerframework.dataflow.expression.Unknown;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
 import org.checkerframework.framework.util.StringToJavaExpression;
 import org.checkerframework.javacutil.AnnotationUtils;
+import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
 
 import java.util.ArrayList;
@@ -20,6 +23,7 @@ import java.util.List;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Name;
+import javax.lang.model.type.TypeMirror;
 
 /**
  * Utility methods to convert targets of {@code @CreatesMustCallFor} annotations to {@link
@@ -52,6 +56,15 @@ public class CreatesMustCallForToJavaExpression {
         List<JavaExpression> results = new ArrayList<>(1);
         List<AnnotationMirror> createsMustCallForAnnos =
                 getCreatesMustCallForAnnos(n.getTarget().getMethod(), atypeFactory, supplier);
+        if (createsMustCallForAnnos.isEmpty()) {
+            return results;
+        }
+        // The annotation creates an obligation, which must not get lost if a later argument can
+        // change
+        // the value of the expression.  So do not consider the changes that the arguments cause.
+        TreePath path = atypeFactory.getPath(n.getTree());
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
         for (AnnotationMirror createsMustCallFor : createsMustCallForAnnos) {
             JavaExpression expr =
                     getCreatesMustCallForExpression(
@@ -60,14 +73,12 @@ public class CreatesMustCallForToJavaExpression {
                             n.getTarget().getMethod().getSimpleName(),
                             atypeFactory,
                             supplier,
-                            // The annotation creates an obligation, which must not get lost if a
-                            // later argument can change the value of the expression.
                             s ->
                                     StringToJavaExpression.atMethodDecl(
                                                     s,
                                                     n.getTarget().getMethod(),
                                                     atypeFactory.getChecker())
-                                            .atMethodInvocationIgnoringChanges(n));
+                                            .atMethodInvocation(n.getTree(), enclosingType));
             if (expr != null && !results.contains(expr)) {
                 results.add(expr);
             }

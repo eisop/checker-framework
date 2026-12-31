@@ -1,7 +1,6 @@
 // Test case for https://github.com/eisop/checker-framework/issues/3256 :
 // if a later argument changes the value of an argument, then the result of the test is not about
-// the
-// new value.
+// the new value.
 
 import org.checkerframework.checker.regex.util.RegexUtil;
 
