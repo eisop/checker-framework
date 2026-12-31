@@ -119,10 +119,11 @@ public class EisopIssue2955 {
     }
 
     void otherTargetTypes(EisopIssue2955 other) {
-        Object o1 = (Function<List<@KeyFor("map") String>, List<@KeyFor("map") String>>) this::id;
+        // JavaParser reads `(T) this::id` as `((T) this)::id`, so use parentheses.
+        Object o1 = (Function<List<@KeyFor("map") String>, List<@KeyFor("map") String>>) (this::id);
         Object o2 =
                 (Function<List<@KeyFor("this.map") String>, List<@KeyFor("map") String>>)
-                        this::idThis;
+                        (this::idThis);
         take(this::id);
         take(this::idThis);
         other.take(other::id);
