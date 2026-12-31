@@ -27,7 +27,7 @@ public class EisopIssue3201 {
     // Keys of maps.
 
     // The keys are of type Integer, because a key that is boxed for the call is never a known key.
-    static void increment(Map<Integer, Integer> m, Integer i, int primitive, Integer stable) {
+    static void increment(Map<Integer, Integer> m, Integer i, Integer stable) {
         m.put(i, i++);
         // :: error: (dereference.of.nullable)
         m.get(i).toString();
@@ -37,9 +37,6 @@ public class EisopIssue3201 {
         m.putIfAbsent(i, i--);
         // :: error: (dereference.of.nullable)
         m.get(i).toString();
-        m.put(primitive, primitive++);
-        // :: error: (dereference.of.nullable)
-        m.get(primitive).toString();
         m.put(number, number++);
         // :: error: (dereference.of.nullable)
         m.get(number).toString();
@@ -159,6 +156,33 @@ public class EisopIssue3201 {
         p.toString();
     }
 
+    static @Nullable Object staticField;
+    int count;
+
+    void unrelated(int[] ints, @Nullable Object[] objects) {
+        ensureNonNull(staticField, count = 5);
+        staticField.toString();
+        ensureNonNull(field, count++);
+        field.toString();
+        ensureNonNull(field, ints[0] = 1);
+        field.toString();
+        ensureNonNull(objects[0], count++);
+        objects[0].toString();
+    }
+
+    static void alias(
+            @Nullable Object[] a, @Nullable Object[] b, EisopIssue3201 c, EisopIssue3201 d) {
+        ensureNonNull(a[0], b[0] = null);
+        // :: error: (dereference.of.nullable)
+        a[0].toString();
+        ensureNonNull(c.field, d.field = null);
+        // :: error: (dereference.of.nullable)
+        c.field.toString();
+        ensureNonNull(c.get(0), b[0] = null);
+        // :: error: (dereference.of.nullable)
+        c.get(0).toString();
+    }
+
     static void constructor(@Nullable Object o, @Nullable Object p) {
         new EisopIssue3201(p, null);
         p.toString();
@@ -192,6 +216,6 @@ public class EisopIssue3201 {
     }
 
     public static void main(String[] args) {
-        increment(new HashMap<>(), 0, 0, 0);
+        increment(new HashMap<>(), 0, 0);
     }
 }

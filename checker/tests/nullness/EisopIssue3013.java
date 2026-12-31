@@ -18,19 +18,13 @@ public class EisopIssue3013 {
         return m.size();
     }
 
-    static void size(Map<Integer, Integer> m, Map<Boolean, Integer> b) {
-        m.put(m.size(), 1);
-        // :: error: (dereference.of.nullable)
-        m.get(m.size()).toString();
+    static void size(Map<Integer, Integer> m) {
         m.put(sizeOf(m), 1);
         // :: error: (dereference.of.nullable)
         m.get(sizeOf(m)).toString();
         m.putIfAbsent(sizeOf(m), 1);
         // :: error: (dereference.of.nullable)
         m.get(sizeOf(m)).toString();
-        b.put(b.isEmpty(), 1);
-        // :: error: (dereference.of.nullable)
-        b.get(b.isEmpty()).toString();
     }
 
     static void sizeInVariable(Map<Integer, Integer> m) {

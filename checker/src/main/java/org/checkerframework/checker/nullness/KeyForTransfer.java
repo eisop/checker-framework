@@ -54,6 +54,11 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
         TransferResult<KeyForValue, KeyForStore> result = super.visitMethodInvocation(node, in);
         KeyForAnnotatedTypeFactory factory = (KeyForAnnotatedTypeFactory) analysis.getTypeFactory();
         if (factory.isMapContainsKey(node) || factory.isMapPut(node)) {
+            // The fact mentions the receiver and the first argument.
+            Set<Integer> changedActuals = changedActuals(node);
+            if (changedActuals.contains(0) || changedActuals.contains(1)) {
+                return result;
+            }
 
             Node receiver = node.getTarget().getReceiver();
             JavaExpression receiverJe = JavaExpression.fromNode(receiver);
@@ -73,12 +78,6 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
             }
 
             AnnotationMirror am = factory.createKeyForAnnotationMirrorWithValue(keyForMaps);
-
-            // The fact mentions the receiver and the first argument.
-            Set<Integer> changedActuals = changedActuals(node);
-            if (changedActuals.contains(0) || changedActuals.contains(1)) {
-                return result;
-            }
 
             if (factory.isMapContainsKey(node)) {
                 // method is Map.containsKey

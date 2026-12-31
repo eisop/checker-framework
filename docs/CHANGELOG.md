@@ -9,9 +9,11 @@
 
 - A postcondition about an argument or the receiver, such as `@EnsuresNonNull("#1")` or the
   `@EnsuresKeyFor` of `Map.put`, no longer applies if the expression can have another value after the
-  call. This can cause new errors in two cases:
+  call. This can cause new errors in every checker, in two cases:
   - A later argument assigns a variable of the expression, or can change its value with a side
-    effect, as in `map.put(key, key = "b")` and `map.put(this.f, changeF())`.
+    effect, as in `map.put(key, key = "b")` and `map.put(this.f, changeF())`. If the expression
+    depends on a field that is not final, every later argument that calls a method that is not
+    `@SideEffectFree` counts, such as `List.of(x)`.
   - The expression contains a method call, and the invoked method is not `@SideEffectFree`, as in
     `map.put(getKey(), value)` followed by `map.get(getKey())`. Store the result of `getKey()` in a
     local variable, or annotate the invoked method as `@SideEffectFree` if it is. The command-line

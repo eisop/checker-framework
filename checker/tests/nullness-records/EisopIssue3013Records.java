@@ -14,8 +14,14 @@ record EisopIssue3013Records(Map<String, Integer> map, String key) {
         return key + count;
     }
 
+    static int compute() {
+        return count++;
+    }
+
     static void test(EisopIssue3013Records r, String k) {
         r.map().put(k, 1);
+        r.map().get(k).toString();
+        r.map().put(k, compute());
         r.map().get(k).toString();
         r.map().put(r.key(), 1);
         // :: error: (dereference.of.nullable)
