@@ -193,7 +193,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
                 checker.getLintOption(
                         NullnessChecker.LINT_MONOTONICNONNULLONSTATIC,
                         NullnessChecker.LINT_DEFAULT_MONOTONICNONNULLONSTATIC);
-        jspecifyUnrecognizedLocations = checker.hasOption("jspecifyUnrecognizedLocations");
+        jspecifyUnrecognizedLocations = checker.getBooleanOption("jspecifyUnrecognizedLocations");
     }
 
     @Override

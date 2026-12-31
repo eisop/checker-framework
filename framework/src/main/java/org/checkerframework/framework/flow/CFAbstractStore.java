@@ -153,9 +153,9 @@ public abstract class CFAbstractStore<V extends CFAbstractValue<V>, S extends CF
         this.classValues = new CopyOnWriteMap<>(new HashMap<>(), false);
         this.sequentialSemantics = sequentialSemantics;
         this.assumeSideEffectFree =
-                analysis.checker.hasOption("assumeSideEffectFree")
-                        || analysis.checker.hasOption("assumePure");
-        this.assumePureGetters = analysis.checker.hasOption("assumePureGetters");
+                analysis.checker.getBooleanOption("assumeSideEffectFree")
+                        || analysis.checker.getBooleanOption("assumePure");
+        this.assumePureGetters = analysis.checker.getBooleanOption("assumePureGetters");
     }
 
     /**

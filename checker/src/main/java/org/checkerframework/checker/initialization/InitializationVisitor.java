@@ -75,7 +75,7 @@ public class InitializationVisitor extends BaseTypeVisitor<InitializationAnnotat
     public InitializationVisitor(BaseTypeChecker checker) {
         super(checker);
         initializedFields = new ArrayList<>();
-        assumeInitialized = checker.hasOption("assumeInitialized");
+        assumeInitialized = checker.getBooleanOption("assumeInitialized");
     }
 
     @Override

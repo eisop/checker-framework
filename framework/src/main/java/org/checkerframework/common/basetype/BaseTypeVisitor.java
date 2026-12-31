@@ -353,17 +353,18 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 atypeFactory.fromElement(elements.getTypeElement(Vector.class.getCanonicalName()));
         targetValueElement = TreeUtils.getMethod(Target.class, "value", 0, env);
         unusedWhenElement = TreeUtils.getMethod(Unused.class, "when", 0, env);
-        showchecks = checker.hasOption("showchecks");
+        showchecks = checker.getBooleanOption("showchecks");
         /* NO-AFU
                infer = checker.hasOption("infer");
         */
-        suggestPureMethods = checker.hasOption("suggestPureMethods"); // NO-AFU || infer;
-        checkPurityAnnotations = checker.hasOption("checkPurityAnnotations") || suggestPureMethods;
-        warnRedundantAnnotations = checker.hasOption("warnRedundantAnnotations");
-        checkEnclosingExpr = checker.hasOption("checkEnclosingExpr");
-        ignoreDeadCode = checker.hasOption("ignoreDeadCode");
+        suggestPureMethods = checker.getBooleanOption("suggestPureMethods"); // NO-AFU || infer;
+        checkPurityAnnotations =
+                checker.getBooleanOption("checkPurityAnnotations") || suggestPureMethods;
+        warnRedundantAnnotations = checker.getBooleanOption("warnRedundantAnnotations");
+        checkEnclosingExpr = checker.getBooleanOption("checkEnclosingExpr");
+        ignoreDeadCode = checker.getBooleanOption("ignoreDeadCode");
 
-        boolean ajavaChecksOptions = checker.hasOption("ajavaChecks");
+        boolean ajavaChecksOptions = checker.getBooleanOption("ajavaChecks");
         if (ajavaChecksOptions) {
             // TODO: Make annotation insertion work for Java 21.
             String release = SystemUtil.getReleaseValue(env);
@@ -374,11 +375,13 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         }
 
         assumeSideEffectFree =
-                checker.hasOption("assumeSideEffectFree") || checker.hasOption("assumePure");
+                checker.getBooleanOption("assumeSideEffectFree")
+                        || checker.getBooleanOption("assumePure");
         assumeDeterministic =
-                checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
-        assumePureGetters = checker.hasOption("assumePureGetters");
-        checkCastElementType = checker.hasOption("checkCastElementType");
+                checker.getBooleanOption("assumeDeterministic")
+                        || checker.getBooleanOption("assumePure");
+        assumePureGetters = checker.getBooleanOption("assumePureGetters");
+        checkCastElementType = checker.getBooleanOption("checkCastElementType");
         lintCastRedundantEnabled = checker.getLintOption("cast:redundant", false);
         lintCastUnsafeEnabled = checker.getLintOption("cast:unsafe", true);
         lintInstanceofUnsafeEnabled = checker.getLintOption("instanceof:unsafe", true);

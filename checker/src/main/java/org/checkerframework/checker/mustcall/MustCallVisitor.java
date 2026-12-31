@@ -56,7 +56,7 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
      */
     public MustCallVisitor(BaseTypeChecker checker) {
         super(checker);
-        noLightweightOwnership = checker.hasOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
+        noLightweightOwnership = checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
     }
 
     @Override

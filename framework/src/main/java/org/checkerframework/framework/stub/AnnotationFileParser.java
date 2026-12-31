@@ -514,8 +514,8 @@ public class AnnotationFileParser {
         // The checker's options, not processingEnv.getOptions(): the checker resolves the
         // CheckerName_option prefixes and adds the options a host passes it.
         SourceChecker checker = atypeFactory.getChecker();
-        boolean stubWarnIfNotFoundOption = checker.hasOption("stubWarnIfNotFound");
-        boolean stubNoWarnIfNotFoundOption = checker.hasOption("stubNoWarnIfNotFound");
+        boolean stubWarnIfNotFoundOption = checker.getBooleanOption("stubWarnIfNotFound");
+        boolean stubNoWarnIfNotFoundOption = checker.getBooleanOption("stubNoWarnIfNotFound");
         if (stubWarnIfNotFoundOption && stubNoWarnIfNotFoundOption) {
             throw new UserError(
                     "Do not supply both -AstubWarnIfNotFound and -AstubNoWarnIfNotFound.");
@@ -524,18 +524,23 @@ public class AnnotationFileParser {
                 stubWarnIfNotFoundOption
                         || (fileType.isCommandLine() && !stubNoWarnIfNotFoundOption);
 
-        this.warnIfNotFoundIgnoresClasses = checker.hasOption("stubWarnIfNotFoundIgnoresClasses");
-        this.warnIfStubOverwritesBytecode = checker.hasOption("stubWarnIfOverwritesBytecode");
+        this.warnIfNotFoundIgnoresClasses =
+                checker.getBooleanOption("stubWarnIfNotFoundIgnoresClasses");
+        this.warnIfStubOverwritesBytecode =
+                checker.getBooleanOption("stubWarnIfOverwritesBytecode");
         this.warnIfStubRedundantWithBytecode =
-                checker.hasOption("stubWarnIfRedundantWithBytecode")
+                checker.getBooleanOption("stubWarnIfRedundantWithBytecode")
                         && atypeFactory.shouldWarnIfStubRedundantWithBytecode();
         this.stubWarnDiagnosticKind =
-                checker.hasOption("stubWarnNote") ? Diagnostic.Kind.NOTE : Diagnostic.Kind.WARNING;
-        this.debugAnnotationFileParser = checker.hasOption("stubDebug");
+                checker.getBooleanOption("stubWarnNote")
+                        ? Diagnostic.Kind.NOTE
+                        : Diagnostic.Kind.WARNING;
+        this.debugAnnotationFileParser = checker.getBooleanOption("stubDebug");
 
         this.fromStubFileAnno = AnnotationBuilder.fromClass(elements, FromStubFile.class);
 
-        this.mergeStubsWithSource = atypeFactory.getChecker().hasOption("mergeStubsWithSource");
+        this.mergeStubsWithSource =
+                atypeFactory.getChecker().getBooleanOption("mergeStubsWithSource");
     }
 
     /**
@@ -845,7 +850,7 @@ public class AnnotationFileParser {
             ProcessingEnvironment processingEnv,
             AnnotationFileAnnotations stubAnnos,
             AnnotationFileElementTypes fileElementTypes) {
-        boolean debugAnnotationFileParser = atypeFactory.getChecker().hasOption("stubDebug");
+        boolean debugAnnotationFileParser = atypeFactory.getChecker().getBooleanOption("stubDebug");
         if (debugAnnotationFileParser) {
             stubDebugStatic(
                     processingEnv,
@@ -3863,7 +3868,7 @@ public class AnnotationFileParser {
      */
     private String fileAndLine(NodeWithRange<?> astNode) {
         String filenamePrinted =
-                (atypeFactory.getChecker().hasOption("nomsgtext")
+                (atypeFactory.getChecker().getBooleanOption("nomsgtext")
                         ? new File(filename).getName()
                         : filename);
 

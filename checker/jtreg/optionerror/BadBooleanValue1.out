@@ -1,0 +1,2 @@
+- compiler.err.proc.messager: The value of the -AassumePure option must be true, false, on, or off, but is "flase".
+1 error

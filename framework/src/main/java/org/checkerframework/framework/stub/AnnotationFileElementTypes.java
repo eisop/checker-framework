@@ -575,11 +575,11 @@ public class AnnotationFileElementTypes {
                 release != null ? release : String.valueOf(SystemUtil.jreVersion);
 
         SourceChecker checker = atypeFactory.getChecker();
-        this.ignorejdkastub = checker.hasOption("ignorejdkastub");
+        this.ignorejdkastub = checker.getBooleanOption("ignorejdkastub");
         this.shouldParseJdk = !ignorejdkastub;
-        this.parseAllJdkFiles = checker.hasOption("parseAllJdk");
-        this.permitMissingJdk = checker.hasOption("permitMissingJdk");
-        this.stubDebug = checker.hasOption("stubDebug");
+        this.parseAllJdkFiles = checker.getBooleanOption("parseAllJdk");
+        this.permitMissingJdk = checker.getBooleanOption("permitMissingJdk");
+        this.stubDebug = checker.getBooleanOption("stubDebug");
     }
 
     /**
@@ -748,7 +748,7 @@ public class AnnotationFileElementTypes {
         applyBinaryStubData(data, annotationFileAnnos);
         if (isStubTypes
                 && textResourceURL != null
-                && atypeFactory.getChecker().hasOption("binaryStubDiffCheck")) {
+                && atypeFactory.getChecker().getBooleanOption("binaryStubDiffCheck")) {
             invokeDiffChecker(
                     "diffBuiltinStub",
                     new Class<?>[] {
@@ -790,11 +790,11 @@ public class AnnotationFileElementTypes {
     private boolean useBinaryForCommandLineStubs() {
         BaseTypeChecker checker = atypeFactory.getChecker();
         return !stubDebug
-                && !checker.hasOption("mergeStubsWithSource")
-                && !checker.hasOption("stubWarnIfNotFound")
-                && !checker.hasOption("stubWarnIfNotFoundIgnoresClasses")
-                && !checker.hasOption("stubWarnIfOverwritesBytecode")
-                && !checker.hasOption("stubWarnIfRedundantWithBytecode");
+                && !checker.getBooleanOption("mergeStubsWithSource")
+                && !checker.getBooleanOption("stubWarnIfNotFound")
+                && !checker.getBooleanOption("stubWarnIfNotFoundIgnoresClasses")
+                && !checker.getBooleanOption("stubWarnIfOverwritesBytecode")
+                && !checker.getBooleanOption("stubWarnIfRedundantWithBytecode");
     }
 
     /**
@@ -1278,7 +1278,7 @@ public class AnnotationFileElementTypes {
             return;
         }
         Diagnostic.Kind kind =
-                atypeFactory.getChecker().hasOption("stubWarnNote")
+                atypeFactory.getChecker().getBooleanOption("stubWarnNote")
                         ? Diagnostic.Kind.NOTE
                         : Diagnostic.Kind.WARNING;
         atypeFactory
@@ -2847,8 +2847,8 @@ public class AnnotationFileElementTypes {
         // a private JDK class. A released jar contains only the binary stub file, which
         // -AmergeStubsWithSource then uses.
         SourceChecker checker = atypeFactory.getChecker();
-        boolean binaryStubDiffCheck = checker.hasOption("binaryStubDiffCheck");
-        boolean mergeStubsWithSource = checker.hasOption("mergeStubsWithSource");
+        boolean binaryStubDiffCheck = checker.getBooleanOption("binaryStubDiffCheck");
+        boolean mergeStubsWithSource = checker.getBooleanOption("mergeStubsWithSource");
         boolean hasSources = true;
         if (binURL != null && (parseAllJdkFiles || binaryStubDiffCheck || mergeStubsWithSource)) {
             hasSources = annotatedJdkHasSources(resourceURL);
@@ -2921,7 +2921,7 @@ public class AnnotationFileElementTypes {
 
         if (binaryLoaded
                 && isStubTypes
-                && atypeFactory.getChecker().hasOption("binaryStubDiffCheck")) {
+                && atypeFactory.getChecker().getBooleanOption("binaryStubDiffCheck")) {
             // Test-only mode: compare, for every class in the binary stub, the annotations the
             // binary path produces against the annotations the text parser produces, and report
             // any disagreement as an error. See BinaryStubDiffChecker.

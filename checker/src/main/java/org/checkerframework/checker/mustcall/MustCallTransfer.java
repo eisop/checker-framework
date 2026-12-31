@@ -75,9 +75,10 @@ public class MustCallTransfer extends CFTransfer {
         super(analysis);
         atypeFactory = (MustCallAnnotatedTypeFactory) analysis.getTypeFactory();
         noCreatesMustCallFor =
-                atypeFactory.getChecker().hasOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
+                atypeFactory.getChecker().getBooleanOption(MustCallChecker.NO_CREATES_MUSTCALLFOR);
         // enableWpiForRlc =
-        //         atypeFactory.getChecker().hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        //
+        // atypeFactory.getChecker().getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
         ProcessingEnvironment env = atypeFactory.getChecker().getProcessingEnvironment();
         treeBuilder = new TreeBuilder(env);
     }

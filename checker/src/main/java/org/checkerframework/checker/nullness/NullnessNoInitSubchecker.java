@@ -110,7 +110,7 @@ public class NullnessNoInitSubchecker extends BaseTypeChecker {
     @Override
     protected Set<Class<? extends SourceChecker>> getImmediateSubcheckerClasses() {
         Set<Class<? extends SourceChecker>> checkers = super.getImmediateSubcheckerClasses();
-        if (!hasOptionNoSubcheckers("assumeKeyFor")) {
+        if (!getBooleanOptionNoSubcheckers("assumeKeyFor")) {
             checkers.add(KeyForSubchecker.class);
         }
         checkers.add(InitializationFieldAccessSubchecker.class);

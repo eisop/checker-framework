@@ -1408,7 +1408,8 @@ public class MyParentChecker extends BaseTypeChecker { ... }
 \end{Verbatim}
 
 \noindent
-any subchecker can query \code{checker.hasOption("myOption")} or \code{checker.getOption("myOption")}
+any subchecker can query \code{checker.getBooleanOption("myOption")}, for an on/off option,
+or \code{checker.getOption("myOption")}, for an option that takes a value,
 directly without needing to inspect its parent checker.
 The framework automatically resolves the value with the proper specificity precedence:
 \begin{Verbatim}

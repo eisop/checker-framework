@@ -67,7 +67,7 @@ public class CalledMethodsTransfer extends AccumulationTransfer {
         calledMethodsValueElement =
                 ((CalledMethodsAnnotatedTypeFactory) atypeFactory).calledMethodsValueElement;
         // enableWpiForRlc =
-        // atypeFactory.getChecker().hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        // atypeFactory.getChecker().getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
 
         ProcessingEnvironment env = atypeFactory.getProcessingEnv();
         javaLangExceptionType =

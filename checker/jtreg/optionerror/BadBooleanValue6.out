@@ -1,0 +1,2 @@
+- compiler.err.proc.messager: The value of the -Awarns option must be true, false, on, or off, but is "yes".
+1 error

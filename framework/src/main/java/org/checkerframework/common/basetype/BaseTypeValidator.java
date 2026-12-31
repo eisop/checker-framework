@@ -131,7 +131,7 @@ public class BaseTypeValidator extends AnnotatedTypeScanner<Void, Tree> implemen
         this.visitor = visitor;
         this.atypeFactory = atypeFactory;
         this.qualHierarchy = atypeFactory.getQualifierHierarchy();
-        this.ignoreTargetLocations = checker.hasOption("ignoreTargetLocations");
+        this.ignoreTargetLocations = checker.getBooleanOption("ignoreTargetLocations");
         this.qualAllowedLocations = createQualAllowedLocations(atypeFactory);
         boolean anyHas = false;
         for (List<TypeUseLocation> locs : qualAllowedLocations.values()) {

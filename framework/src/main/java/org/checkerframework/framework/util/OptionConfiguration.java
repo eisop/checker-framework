@@ -19,15 +19,15 @@ public interface OptionConfiguration {
     Map<String, String> getOptions();
 
     /**
-     * Returns true if the given option is provided, by the user or by {@code -Amode}, and its value
-     * is not {@code false}. So {@code -Amyopt=false} turns off an option that a mode enables. For
-     * an option that is on by default, use {@link #getBooleanOption(String, boolean)}.
+     * Returns true if the given option is provided, whatever its value is. Use this for an option
+     * that takes a value. For an on/off option, use {@link #getBooleanOption(String)}: {@code
+     * hasOption} returns true also for {@code -Amyopt=false}.
      *
      * <p>Note that {@link #getOption} can still return null even if {@code hasOption} returns true:
      * this happens e.g. for {@code -Amyopt}
      *
      * @param name the name of the option to check
-     * @return true if the option name was provided and its value is not {@code false}
+     * @return true if the option name was provided, false otherwise
      */
     boolean hasOption(String name);
 
@@ -56,7 +56,7 @@ public interface OptionConfiguration {
 
     /**
      * Determines the boolean value of the option with the given name. Returns false if the option
-     * is not set, and true if it is set without a value, as in {@code -Aname}.
+     * is not set; otherwise, see {@link #getBooleanOption(String, boolean)}.
      *
      * @param name the name of the option to check
      * @return the boolean value of the option
@@ -65,7 +65,9 @@ public interface OptionConfiguration {
 
     /**
      * Determines the boolean value of the option with the given name. Returns the given default
-     * value if the option is not set, and true if it is set without a value, as in {@code -Aname}.
+     * value if the option is not set. {@code -Aname}, {@code -Aname=true}, and {@code -Aname=on}
+     * mean true; {@code -Aname=false} and {@code -Aname=off} mean false. Any other value is
+     * reported to the user as an error.
      *
      * @param name the name of the option to check
      * @param defaultValue the default value to use if the option is not set

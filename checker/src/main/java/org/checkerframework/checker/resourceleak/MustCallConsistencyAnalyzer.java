@@ -575,10 +575,11 @@ public class MustCallConsistencyAnalyzer {
                 (RLCCalledMethodsAnnotatedTypeFactory)
                         ResourceLeakUtils.getRLCCalledMethodsChecker(rlc).getTypeFactory();
         this.checker = rlc;
-        this.permitStaticOwning = checker.hasOption("permitStaticOwning");
-        this.permitInitializationLeak = checker.hasOption("permitInitializationLeak");
-        this.noLightweightOwnership = checker.hasOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
-        this.countMustCall = checker.hasOption(ResourceLeakChecker.COUNT_MUST_CALL);
+        this.permitStaticOwning = checker.getBooleanOption("permitStaticOwning");
+        this.permitInitializationLeak = checker.getBooleanOption("permitInitializationLeak");
+        this.noLightweightOwnership =
+                checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
+        this.countMustCall = checker.getBooleanOption(ResourceLeakChecker.COUNT_MUST_CALL);
     }
 
     /**

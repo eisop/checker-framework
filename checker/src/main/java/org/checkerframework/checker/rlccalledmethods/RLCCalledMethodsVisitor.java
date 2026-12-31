@@ -79,9 +79,9 @@ public class RLCCalledMethodsVisitor extends CalledMethodsVisitor {
     public RLCCalledMethodsVisitor(BaseTypeChecker checker) {
         super(checker);
         rlTypeFactory = (RLCCalledMethodsAnnotatedTypeFactory) atypeFactory;
-        permitStaticOwning = checker.hasOption("permitStaticOwning");
-        noLightweightOwnership = checker.hasOption("noLightweightOwnership");
-        // enableWpiForRlc = checker.hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        permitStaticOwning = checker.getBooleanOption("permitStaticOwning");
+        noLightweightOwnership = checker.getBooleanOption("noLightweightOwnership");
+        // enableWpiForRlc = checker.getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
     }
 
     @Override

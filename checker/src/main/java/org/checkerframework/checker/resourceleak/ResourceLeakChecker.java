@@ -204,7 +204,7 @@ public class ResourceLeakChecker extends AggregateChecker {
 
     @Override
     public void typeProcessingOver() {
-        if (hasOption(COUNT_MUST_CALL)) {
+        if (getBooleanOption(COUNT_MUST_CALL)) {
             message(Diagnostic.Kind.WARNING, "Found %d must call obligation(s).%n", numMustCall);
             message(
                     Diagnostic.Kind.WARNING,

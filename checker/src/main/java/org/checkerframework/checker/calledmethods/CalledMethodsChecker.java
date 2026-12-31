@@ -76,7 +76,7 @@ public class CalledMethodsChecker extends AccumulationChecker {
      */
     protected boolean isReturnsReceiverDisabled() {
         if (returnsReceiverDisabled == null) {
-            returnsReceiverDisabled = hasOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
+            returnsReceiverDisabled = getBooleanOptionNoSubcheckers(DISABLE_RETURNS_RECEIVER);
         }
         return returnsReceiverDisabled;
     }
@@ -87,9 +87,9 @@ public class CalledMethodsChecker extends AccumulationChecker {
         if (!isReturnsReceiverDisabled()) {
             checkers.add(ReturnsReceiverChecker.class);
         }
-        // BaseTypeChecker#hasOption calls this method (so that all subcheckers' options are
-        // considered), so use hasOptionNoSubcheckers to prevent infinite recursion.
-        if (hasOptionNoSubcheckers(USE_VALUE_CHECKER)) {
+        // getBooleanOption calls this method (so that all subcheckers' options are considered), so
+        // use getBooleanOptionNoSubcheckers to prevent infinite recursion.
+        if (getBooleanOptionNoSubcheckers(USE_VALUE_CHECKER)) {
             checkers.add(ValueChecker.class);
         }
         return checkers;

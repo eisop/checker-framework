@@ -118,7 +118,7 @@ public class NullnessNoInitTransfer
         this.nullnessTypeFactory = (NullnessNoInitAnnotatedTypeFactory) analysis.getTypeFactory();
         Elements elements = nullnessTypeFactory.getElementUtils();
         BaseTypeChecker checker = nullnessTypeFactory.getChecker();
-        assumeKeyFor = checker.hasOption("assumeKeyFor");
+        assumeKeyFor = checker.getBooleanOption("assumeKeyFor");
         if (assumeKeyFor) {
             this.keyForTypeFactory = null;
         } else {

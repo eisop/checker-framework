@@ -566,8 +566,9 @@ checkers support the following command-line options.
 Each checker may support additional command-line options; see the checker's
 documentation.
 
-An on/off option, such as \<-AassumePure>, is turned on by \<-AassumePure> or
-\<-AassumePure=true>, and turned off by \<-AassumePure=false>.
+An on/off option, such as \<-AassumePure>, is turned on by \<-AassumePure>,
+\<-AassumePure=true>, or \<-AassumePure=on>, and turned off by
+\<-AassumePure=false> or \<-AassumePure=off>.  Any other value is an error.
 If you do not write it, it has its default value:  most on/off options are off by
 default, but some, such as \<-AstoreInBytecode>, are on, and \<-Amode> can
 turn an option on or off.

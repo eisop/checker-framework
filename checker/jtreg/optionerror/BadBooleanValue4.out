@@ -1,0 +1,2 @@
+- compiler.err.proc.messager: The value of the -Anomsgtext option must be true, false, on, or off, but is "1".
+1 error

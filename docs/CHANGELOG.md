@@ -10,13 +10,18 @@
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
-- `=false` turns off every on/off option. Previously, `-AassumePure=false` turned the option on, as
-  `-AassumePure` does. `=false` also turns off an option that `-Amode` enables, as in
+- An on/off option accepts the values `true`, `on`, `false`, and `off`, and reports any other value as
+  an error. Previously, most of these options ignored their value, so `-AassumePure=false` turned the
+  option on. `=false` also turns off an option that `-Amode` enables, as in
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
 
 ### Implementation details
+
+- To read an on/off option, a checker calls `getBooleanOption` or the new
+  `getBooleanOptionNoSubcheckers`. `hasOption` is for options that take a value: it returns true also
+  for `-Amyopt=false`.
 
 ### Closed issues
 

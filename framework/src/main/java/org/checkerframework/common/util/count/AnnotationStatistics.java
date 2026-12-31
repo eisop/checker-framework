@@ -110,7 +110,7 @@ public class AnnotationStatistics extends SourceChecker {
             }
             output = sj.toString();
         }
-        if (hasOption("annotationserror")) {
+        if (getBooleanOption("annotationserror")) {
             // Issue annotation details a compiler warning rather than printed. This may be useful,
             // for example, when Maven swallows non-warning output from the annotation processor.
             getProcessingEnvironment().getMessager().printMessage(Diagnostic.Kind.WARNING, output);
@@ -155,9 +155,9 @@ public class AnnotationStatistics extends SourceChecker {
         public Visitor(AnnotationStatistics l) {
             super(l);
 
-            locations = !l.hasOption("nolocations");
-            annotations = l.hasOption("annotations");
-            annotationsummaryonly = l.hasOption("annotationsummaryonly");
+            locations = !l.getBooleanOption("nolocations");
+            annotations = l.getBooleanOption("annotations");
+            annotationsummaryonly = l.getBooleanOption("annotationsummaryonly");
         }
 
         @Override

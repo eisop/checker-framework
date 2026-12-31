@@ -32,6 +32,9 @@ public class OptionalImplAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     /** The @{@link Present} annotation. */
     protected final AnnotationMirror PRESENT = AnnotationBuilder.fromClass(elements, Present.class);
 
+    /** True if {@code -AoptionalMapAssumeNonNull} was passed. */
+    private final boolean optionalMapAssumeNonNull;
+
     /**
      * Creates an OptionalImplAnnotatedTypeFactory.
      *
@@ -42,6 +45,7 @@ public class OptionalImplAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     public OptionalImplAnnotatedTypeFactory(BaseTypeChecker checker) {
         super(checker);
         optionalMap = TreeUtils.getMethodOrNull("java.util.Optional", "map", 1, getProcessingEnv());
+        optionalMapAssumeNonNull = checker.getBooleanOption("optionalMapAssumeNonNull");
         postInit();
     }
 
@@ -110,7 +114,7 @@ public class OptionalImplAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
             return false;
         }
 
-        if (!checker.hasOption("optionalMapAssumeNonNull")) {
+        if (!optionalMapAssumeNonNull) {
             return true;
         }
         return containsNullable(memberReferenceFuncType.getAnnotationMirrors())

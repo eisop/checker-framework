@@ -985,16 +985,48 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
     }
 
     /**
+     * On/off options that are read only in some situations, such as when a message is printed or a
+     * stub file is parsed. {@link #initOptions} reads them, so that an invalid value is always
+     * reported, and at the start.
+     */
+    private static final List<String> OPTIONS_READ_LATE =
+            Collections.unmodifiableList(
+                    Arrays.asList(
+                            "nomsgtext",
+                            "detailedmsgtext",
+                            "onelinemsg",
+                            "noPrintErrorStack",
+                            "noWarnMemoryConstraints",
+                            "resourceStats",
+                            "version",
+                            "stubWarnIfNotFound",
+                            "stubNoWarnIfNotFound",
+                            "stubWarnIfNotFoundIgnoresClasses",
+                            "stubWarnIfOverwritesBytecode",
+                            "stubWarnIfRedundantWithBytecode",
+                            "stubWarnNote",
+                            "stubDebug",
+                            "inferOutputOriginal",
+                            "ignoreInvalidAnnotationLocations",
+                            "verbosecfg",
+                            "convertTypeArgInferenceCrashToWarning"));
+
+    /**
      * Reads the command-line options that {@link #init} acts on. Called by {@link #init}, which
      * reports a {@link UserError} thrown here as a compiler error.
      */
     private void initOptions() {
+        for (String option : OPTIONS_READ_LATE) {
+            // Throws a UserError for an invalid value.
+            getBooleanOption(option);
+        }
+
         checkQualifierClasses();
 
         // Keep in sync with check in checker-framework/build.gradle .
         int jreVersion = SystemUtil.jreVersion;
         List<Integer> supportedJres = Arrays.asList(8, 11, 17, 21, 25, 27, 28);
-        if (!hasOption("noJreVersionCheck") && !supportedJres.contains(jreVersion)) {
+        if (!getBooleanOption("noJreVersionCheck") && !supportedJres.contains(jreVersion)) {
             StringJoiner sj = new StringJoiner(", ");
             for (int i = 0; i < supportedJres.size() - 1; i++) {
                 sj.add(String.valueOf(supportedJres.get(i)));
@@ -1028,7 +1060,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             }
         }
 
-        if (hasOption("printGitProperties")) {
+        if (getBooleanOption("printGitProperties")) {
             printGitProperties();
         }
     }
@@ -1222,8 +1254,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (activeOptions.containsKey("assumeAssertions")) {
             return;
         }
-        boolean enabled = isOptionSet(activeOptions, "assumeAssertionsAreEnabled");
-        boolean disabled = isOptionSet(activeOptions, "assumeAssertionsAreDisabled");
+        boolean enabled = isTurnedOn(activeOptions, "assumeAssertionsAreEnabled");
+        boolean disabled = isTurnedOn(activeOptions, "assumeAssertionsAreDisabled");
         if (enabled == disabled) {
             // Neither was supplied, or both were, which validateAssumeAssertionsOption reports.
             return;
@@ -1232,6 +1264,23 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                 "assumeAssertions",
                 assumeAssertionsValue(
                         enabled ? AssumeAssertions.ENABLED : AssumeAssertions.DISABLED));
+    }
+
+    /**
+     * Returns true if {@code options} turns on the given on/off option. Unlike {@link
+     * #getBooleanOption(Map, String, boolean)}, this never throws an exception: it returns false
+     * for an invalid value.
+     *
+     * @param options command-line options and their values
+     * @param name the name of the option to check
+     * @return true if {@code options} turns on the given option
+     */
+    private static boolean isTurnedOn(Map<String, String> options, String name) {
+        if (!options.containsKey(name)) {
+            return false;
+        }
+        String value = options.get(name);
+        return value == null || value.equals("true") || value.equals("on");
     }
 
     /**
@@ -1264,21 +1313,70 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * not consider options only passed to subcheckers.
      *
      * @param name the name of the option to check
-     * @return true if the option name was passed to this checker and its value is not {@code false}
+     * @return true if the option name was passed to this checker, false otherwise
      */
     public final boolean hasOptionNoSubcheckers(String name) {
-        return isOptionSet(getOptionsNoSubcheckers(), name);
+        return getOptionsNoSubcheckers().containsKey(name);
     }
 
     /**
-     * Returns true if {@code options} contains the given option and its value is not {@code false}.
+     * Like {@link #getBooleanOption(String)}, but does not consider options only passed to
+     * subcheckers.
+     *
+     * <p>This method can be called before errors can be reported, to determine the subcheckers. For
+     * an invalid value, it returns false, and {@link #initChecker} reports the error.
+     *
+     * @param name the name of the option to check
+     * @return the boolean value of the option
+     */
+    public final boolean getBooleanOptionNoSubcheckers(String name) {
+        try {
+            return getBooleanOption(getOptionsNoSubcheckers(), name, false);
+        } catch (UserError e) {
+            if (invalidOptionError == null) {
+                invalidOptionError = e;
+            }
+            return false;
+        }
+    }
+
+    /**
+     * The error about the first invalid value that {@link #getBooleanOptionNoSubcheckers} found, or
+     * null if there is none.
+     */
+    private @Nullable UserError invalidOptionError = null;
+
+    /**
+     * Returns the boolean value of the option with the given name in {@code options}.
      *
      * @param options command-line options and their values
      * @param name the name of the option to check
-     * @return true if the option is present and its value is not {@code false}
+     * @param defaultValue the value to use if {@code options} does not contain the option
+     * @return the boolean value of the option
      */
-    private static boolean isOptionSet(Map<String, String> options, String name) {
-        return options.containsKey(name) && !"false".equals(options.get(name));
+    private static boolean getBooleanOption(
+            Map<String, String> options, String name, boolean defaultValue) {
+        if (!options.containsKey(name)) {
+            return defaultValue;
+        }
+        String value = options.get(name);
+        if (value == null) {
+            return true;
+        }
+        switch (value) {
+            case "true":
+            case "on":
+                return true;
+            case "false":
+            case "off":
+                return false;
+            default:
+                throw new UserError(
+                        String.format(
+                                "The value of the -A%s option must be true, false, on, or off,"
+                                        + " but is \"%s\".",
+                                name, value));
+        }
     }
 
     /**
@@ -1530,7 +1628,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             if (shouldAddShutdownHook()) {
                 Runtime.getRuntime().addShutdownHook(new Thread(this::shutdownHook));
             }
-            if (!printedVersion && hasOption("version")) {
+            if (!printedVersion && getBooleanOption("version")) {
                 String version = getCheckerVersion();
                 messager.printMessage(
                         Diagnostic.Kind.NOTE,
@@ -1568,6 +1666,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
         // Set the active options for this checker and all subcheckers.
         Map<String, String> options = getOptions();
+        // getOptions determined the subcheckers, which can read options.
+        if (invalidOptionError != null) {
+            throw invalidOptionError;
+        }
         if (parentChecker == null) {
             validateMode(options);
             validateAssumeAssertionsOption(options);
@@ -1607,16 +1709,16 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             this.activeLints = createActiveLints(getOptions());
         }
 
-        printFilenames = hasOption("filenames");
-        warns = hasOption("warns");
-        showSuppressWarningsStrings = hasOption("showSuppressWarningsStrings");
-        requirePrefixInWarningSuppressions = hasOption("requirePrefixInWarningSuppressions");
-        showPrefixInWarningMessages = hasOption("showPrefixInWarningMessages");
-        warnUnneededSuppressions = hasOption("warnUnneededSuppressions");
-        dumpOnErrors = hasOption("dumpOnErrors");
+        printFilenames = getBooleanOption("filenames");
+        warns = getBooleanOption("warns");
+        showSuppressWarningsStrings = getBooleanOption("showSuppressWarningsStrings");
+        requirePrefixInWarningSuppressions = getBooleanOption("requirePrefixInWarningSuppressions");
+        showPrefixInWarningMessages = getBooleanOption("showPrefixInWarningMessages");
+        warnUnneededSuppressions = getBooleanOption("warnUnneededSuppressions");
+        dumpOnErrors = getBooleanOption("dumpOnErrors");
         useConservativeDefaultsSource = useConservativeDefault("source");
         usePermissiveDefaultsSource = usePermissiveDefault("source");
-        onlyAnnotatedFor = hasOption("onlyAnnotatedFor");
+        onlyAnnotatedFor = getBooleanOption("onlyAnnotatedFor");
     }
 
     /** Output the warning about source level at most once. */
@@ -1919,7 +2021,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         if (!warnedAboutGarbageCollection) {
             String gcUsageMessage = gcUsageMessage();
             if (gcUsageMessage != null) {
-                boolean noWarnMemoryConstraints = hasOption("noWarnMemoryConstraints");
+                boolean noWarnMemoryConstraints = getBooleanOption("noWarnMemoryConstraints");
                 Diagnostic.Kind kind =
                         noWarnMemoryConstraints ? Diagnostic.Kind.NOTE : Diagnostic.Kind.WARNING;
                 messager.printMessage(kind, gcUsageMessage);
@@ -2151,10 +2253,10 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                 : "No message text for key \"" + messageKey + "\" in " + getClass().getName();
         String prefix;
         String fmtString;
-        if (hasOption("nomsgtext")) {
+        if (getBooleanOption("nomsgtext")) {
             prefix = defaultFormat;
             fmtString = null;
-        } else if (hasOption("detailedmsgtext")) {
+        } else if (getBooleanOption("detailedmsgtext")) {
             // The -Adetailedmsgtext command-line option was given, so output
             // a stylized error message for easy parsing by a tool.
             prefix = detailedMsgTextPrefix(source, defaultFormat, args);
@@ -2185,7 +2287,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
             }
         }
 
-        if (hasOption("onelinemsg")) {
+        if (getBooleanOption("onelinemsg")) {
             // Use a virgule (/), as indicates a line break in poetry.
             messageText = messageText.replace(System.lineSeparator(), " / ");
         }
@@ -2868,7 +2970,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return true if reflection should be resolved
      */
     public boolean shouldResolveReflection() {
-        return hasOptionNoSubcheckers("resolveReflection");
+        return "debug".equals(getOptionsNoSubcheckers().get("resolveReflection"))
+                || getBooleanOptionNoSubcheckers("resolveReflection");
     }
 
     /**
@@ -3206,8 +3309,8 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @param activeOptions the active options
      */
     private void validateAssumeAssertionsOption(Map<String, String> activeOptions) {
-        boolean enabled = isOptionSet(activeOptions, "assumeAssertionsAreEnabled");
-        boolean disabled = isOptionSet(activeOptions, "assumeAssertionsAreDisabled");
+        boolean enabled = getBooleanOption(activeOptions, "assumeAssertionsAreEnabled", false);
+        boolean disabled = getBooleanOption(activeOptions, "assumeAssertionsAreDisabled", false);
         if (enabled && disabled) {
             throw new UserError(
                     "Assertions cannot be assumed to be enabled and disabled at the same time.");
@@ -3270,8 +3373,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return what to assume about whether assertions are enabled at run time
      */
     private AssumeAssertions parseAssumeAssertions() {
-        // Not hasOption: "false" is an invalid value of this option.
-        if (!getOptions().containsKey("assumeAssertions")) {
+        if (!hasOption("assumeAssertions")) {
             return AssumeAssertions.NEITHER;
         }
         String value = getOption("assumeAssertions");
@@ -3306,7 +3408,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
 
     @Override
     public final boolean hasOption(String name) {
-        return isOptionSet(getOptions(), name);
+        return getOptions().containsKey(name);
     }
 
     /**
@@ -3355,20 +3457,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      */
     @Override
     public final boolean getBooleanOption(String name, boolean defaultValue) {
-        String value = getOption(name);
-        if (value == null) {
-            // An option without a value is set.
-            return hasOption(name) || defaultValue;
-        }
-        if (value.equals("true")) {
-            return true;
-        }
-        if (value.equals("false")) {
-            return false;
-        }
-        throw new UserError(
-                String.format(
-                        "Value of %s option should be a boolean, but is \"%s\".", name, value));
+        return getBooleanOption(getOptions(), name, defaultValue);
     }
 
     /**
@@ -3417,7 +3506,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
         // annotation. If several checkers issue such a message, print it only once.
         // With -Anomsgtext, a message is only its key, without the arguments. Then messages of
         // several checkers can look the same although their arguments differ, so print all of them.
-        boolean printAll = hasOption("nomsgtext");
+        boolean printAll = getBooleanOption("nomsgtext");
         // The texts of the messages with the position and kind of `previous`. The messages are
         // sorted by position and kind, so messages that differ only in the checker are in the same
         // group.
@@ -4729,7 +4818,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
                 message = ce.getMessage();
             }
             msg.add(message);
-            boolean noPrintErrorStack = hasOption("noPrintErrorStack");
+            boolean noPrintErrorStack = getBooleanOption("noPrintErrorStack");
 
             msg.add("; " + culprit);
             if (noPrintErrorStack) {
@@ -4862,7 +4951,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * @return true to add {@link #shutdownHook} as a shutdown hook of the JVM
      */
     protected boolean shouldAddShutdownHook() {
-        return hasOption("resourceStats");
+        return getBooleanOption("resourceStats");
     }
 
     /**
@@ -4873,7 +4962,7 @@ public abstract class SourceChecker extends AbstractTypeProcessor implements Opt
      * true.
      */
     protected void shutdownHook() {
-        if (hasOption("resourceStats")) {
+        if (getBooleanOption("resourceStats")) {
             // Check for the "resourceStats" option and don't call shouldAddShutdownHook
             // to allow subclasses to override shouldXXX and shutdownHook and simply
             // call the super implementations.

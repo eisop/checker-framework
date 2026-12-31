@@ -169,12 +169,14 @@ public abstract class CFAbstractTransfer<
             CFAbstractAnalysis<V, S, T> analysis, boolean forceConcurrentSemantics) {
         this.analysis = analysis;
         this.sequentialSemantics =
-                !(forceConcurrentSemantics || analysis.checker.hasOption("concurrentSemantics"));
-        boolean assumePure = analysis.checker.hasOption("assumePure");
+                !(forceConcurrentSemantics
+                        || analysis.checker.getBooleanOption("concurrentSemantics"));
+        boolean assumePure = analysis.checker.getBooleanOption("assumePure");
         this.assumeSideEffectFree =
-                assumePure || analysis.checker.hasOption("assumeSideEffectFree");
-        this.assumeDeterministic = assumePure || analysis.checker.hasOption("assumeDeterministic");
-        this.assumePureGetters = analysis.checker.hasOption("assumePureGetters");
+                assumePure || analysis.checker.getBooleanOption("assumeSideEffectFree");
+        this.assumeDeterministic =
+                assumePure || analysis.checker.getBooleanOption("assumeDeterministic");
+        this.assumePureGetters = analysis.checker.getBooleanOption("assumePureGetters");
         /* NO-AFU
                this.infer = analysis.checker.hasOption("infer");
         */
