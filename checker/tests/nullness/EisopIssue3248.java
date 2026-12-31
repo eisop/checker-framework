@@ -21,6 +21,10 @@ public class EisopIssue3248 {
         T overloaded(String s);
     }
 
+    static <T extends @Nullable Object> Bar<T> newBar() {
+        throw new AssertionError();
+    }
+
     static <U extends @Nullable Object> Bar<U> bar(Bar<? extends U> bar) {
         throw new AssertionError();
     }
@@ -38,7 +42,7 @@ public class EisopIssue3248 {
             B b, Baz<? extends Bar<? extends @Nullable String>> fn, boolean cond) {
         Bar<@Nullable String> ok1 = bar(b).self();
         Bar<@Nullable String> ok2 = supply(fn::get).self();
-        Bar<@Nullable String> ok3 = supply(() -> cond ? fn.get() : (fn.get())).self();
+        Bar<@Nullable String> ok3 = supply(() -> cond ? (fn.get()) : newBar()).self();
         Bar<@Nullable String> ok4 = apply(fn::overloaded).self();
 
         // :: error: (assignment.type.incompatible)
@@ -46,7 +50,7 @@ public class EisopIssue3248 {
         // :: error: (assignment.type.incompatible)
         Bar<@NonNull String> bad2 = supply(fn::get).self();
         // :: error: (assignment.type.incompatible)
-        Bar<@NonNull String> bad3 = supply(() -> cond ? fn.get() : (fn.get())).self();
+        Bar<@NonNull String> bad3 = supply(() -> cond ? (fn.get()) : newBar()).self();
         // :: error: (assignment.type.incompatible)
         Bar<@NonNull String> bad4 = apply(fn::overloaded).self();
     }

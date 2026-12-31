@@ -45,7 +45,10 @@ public class Expression extends TypeConstraint {
     /** Expression that is compatible in a loose invocation context with {@link #T}. */
     private final ExpressionTree expression;
 
-    /** True if {@link #expression} is a result expression of a lambda body. */
+    /**
+     * True if {@link #expression} is a result expression of a lambda body, false if it is an
+     * argument of an invocation.
+     */
     private final boolean isLambdaResult;
 
     /**
@@ -112,9 +115,10 @@ public class Expression extends TypeConstraint {
                 AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(expression);
                 s = getT().create(atm, atm.getUnderlyingType(), false);
             }
-            return isLambdaResult
-                    ? Typing.functionResult(this, s, T)
-                    : new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
+            if (!isLambdaResult) {
+                s = s.capturedTypeVarUpperBound(context);
+            }
+            return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
         ReductionResult results = reduceResultExpressions();
         if (results != null) {
@@ -240,7 +244,11 @@ public class Expression extends TypeConstraint {
 
             for (int i = 0; i < ps.size(); i++) {
                 constraintSet.add(
-                        new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));
+                        new Typing(
+                                this,
+                                ps.get(i).capturedTypeVarUpperBound(context),
+                                fs.get(i),
+                                TypeConstraint.Kind.SUBTYPE));
             }
             ProperType arrayReceiverBound = typeOfPoAppMethod.getUnboundArrayReceiverBound();
             if (arrayReceiverBound != null) {
@@ -266,7 +274,8 @@ public class Expression extends TypeConstraint {
                                 memRef, rPrime.getJavaType(), context)) {
                     // For an array clone, R' is only needed for its Java type, if the first
                     // parameter type is a proper subtype of it: Integer[] for Number[]::clone.
-                    constraintSet.add(Typing.functionResult(this, rPrime, r));
+                    constraintSet.add(
+                            new Typing(this, rPrime, r, TypeConstraint.Kind.TYPE_COMPATIBILITY));
                 }
             }
             return constraintSet;
@@ -345,7 +354,11 @@ public class Expression extends TypeConstraint {
         // to false; otherwise, the constraint reduces to <R' -> R>.
         return ReductionResultPair.of(
                 new ConstraintSet(
-                        Typing.functionResult(this, compileTimeReturn.capture(context), r)),
+                        new Typing(
+                                this,
+                                compileTimeReturn.capture(context),
+                                r,
+                                TypeConstraint.Kind.TYPE_COMPATIBILITY)),
                 b2);
     }
 

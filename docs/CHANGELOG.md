@@ -17,7 +17,8 @@
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
 - Fixed a crash ("StructuralEqualityComparer: unexpected combination") in type argument inference, for
-  an argument whose type is a type variable with a bound such as `Bar<? extends T>`.
+  an argument, or a result of a lambda expression or method reference, whose type is a type variable
+  with a bound such as `Bar<? extends T>`.
 
 ### Implementation details
 

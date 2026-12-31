@@ -44,4 +44,31 @@ public class EisopIssue3248 {
     <T> T capturedTypeVariable(Baz<? extends Bar<? extends T>> fn) {
         return bar(fn.get()).self().get();
     }
+
+    static <U, S extends Bar<? extends U>> Bar<U> inferredBound(Baz<S> fn) {
+        throw new AssertionError();
+    }
+
+    <T> Bar<T> methodReferenceToInferredBound(Baz<? extends Bar<? extends T>> fn) {
+        return inferredBound(fn::get).self();
+    }
+
+    <T> Bar<T> lambdaToInferredBound(Baz<? extends Bar<? extends T>> fn) {
+        return inferredBound(() -> fn.get()).self();
+    }
+
+    interface NumberBar<T extends Number> {}
+
+    static <U extends Number> Bar<U> numberBar(NumberBar<? extends U> bar) {
+        throw new AssertionError();
+    }
+
+    // The upper bound of the wildcard is the bound of the type parameter of NumberBar.
+    <B extends NumberBar<?>> Bar<Number> unboundedWildcard(B b) {
+        return numberBar(b).self();
+    }
+
+    <B extends NumberBar<? super Integer>> Bar<Number> superWildcard(B b) {
+        return numberBar(b).self();
+    }
 }

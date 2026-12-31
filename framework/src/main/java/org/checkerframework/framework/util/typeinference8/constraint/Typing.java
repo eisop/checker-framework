@@ -19,8 +19,6 @@ import java.util.List;
 import java.util.Set;
 
 import javax.lang.model.type.TypeKind;
-import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.TypeVariable;
 
 /**
  * Represents a constraint between two {@link AbstractType}. One of:
@@ -51,10 +49,10 @@ public class Typing extends TypeConstraint {
     private boolean isCovarTypeArg;
 
     /**
-     * True if this is a compatibility or subtyping constraint whose left-hand side {@link #S} is
-     * not captured when the constraint is reduced. Only the type of an expression is captured; as
-     * in javac's {@code Types.isSubtypeNoCapture}, a type argument, the bound of a wildcard, an
-     * array component type, an enclosing type, and the upper bound of a type variable are not.
+     * True if this is a subtyping constraint whose left-hand side {@link #S} is not captured when
+     * the constraint is reduced. Only the type of an expression is captured; as in javac's {@code
+     * Types.isSubtypeNoCapture}, a type argument, the bound of a wildcard, an array component type,
+     * an enclosing type, and the upper bound of a type variable are not.
      */
     private final boolean noCapture;
 
@@ -105,8 +103,7 @@ public class Typing extends TypeConstraint {
      * @param t right-hand side type
      * @param kind the kind of constraint
      * @param covarTypeArg true if the constraint is for a covariant type argument
-     * @param noCapture true if this is a compatibility or subtyping constraint whose left-hand side
-     *     is not captured
+     * @param noCapture true if this is a subtyping constraint whose left-hand side is not captured
      */
     private Typing(
             Constraint parent,
@@ -133,23 +130,6 @@ public class Typing extends TypeConstraint {
     }
 
     /**
-     * Returns the constraint that an expression of type {@code S} that is the result of a lambda
-     * expression or a method reference is compatible with {@code T}.
-     *
-     * <p>If {@code S} is a type variable, then its upper bound is not captured, not even if {@code
-     * S} is a captured type variable; contrast {@link #isCapturable}, which is for arguments.
-     *
-     * @param parent the constraint whose reduction created this constraint
-     * @param S the type of the result
-     * @param T the return type of the function type
-     * @return the constraint that {@code S} is compatible with {@code T}
-     */
-    static Typing functionResult(Constraint parent, AbstractType S, AbstractType T) {
-        return new Typing(
-                parent, S, T, Kind.TYPE_COMPATIBILITY, false, S.getTypeKind() == TypeKind.TYPEVAR);
-    }
-
-    /**
      * Returns the subtyping constraint {@code S <: T}, produced by reducing this constraint, whose
      * left-hand side is not captured.
      *
@@ -162,8 +142,8 @@ public class Typing extends TypeConstraint {
     }
 
     /**
-     * Returns the subtyping constraint {@code S <: T}, produced by reducing this constraint, whose
-     * left-hand side is captured if and only if this constraint's is.
+     * Returns the subtyping constraint {@code S <: T}, produced by reducing this subtyping
+     * constraint, whose left-hand side is captured if and only if this constraint's is.
      *
      * @param S left-hand side type
      * @param T right-hand side type
@@ -317,7 +297,9 @@ public class Typing extends TypeConstraint {
             // against the type arguments, which causes crashes. Like javac, do not capture S if
             // it is not the type of an expression: for Bar<? extends V> <: Bar<? extends alpha>,
             // capturing would infer a fresh capture variable for alpha where javac infers V.
-            if (!noCapture && isCapturable(S.getJavaType())) {
+            // Capture conversion does not change a type variable or an intersection type (JLS
+            // 5.1.10), so do not capture its bound, in which javac finds the supertype.
+            if (!noCapture && S.getTypeKind() == TypeKind.DECLARED) {
                 sAsSuper = sAsSuper.capture(context);
             }
             if (sAsSuper.isRaw() || T.isRaw()) {
@@ -334,6 +316,16 @@ public class Typing extends TypeConstraint {
             int index = 0;
             for (AbstractType b : Bs) {
                 AbstractType a = As.next();
+                if (b.getTypeKind() == TypeKind.WILDCARD
+                        && !b.isUpperBoundedWildcard()
+                        && a.getTypeKind() == TypeKind.WILDCARD
+                        && a.isUpperBoundedWildcard()) {
+                    // The upper bound of a wildcard without an extends bound is the bound of its
+                    // type parameter, as in javac's Types.containsType.  The upper bound of its
+                    // capture is that bound.
+                    AbstractType captured = sAsSuper.capture(context).getTypeArguments().get(index);
+                    b = captured.getTypeVarUpperBound();
+                }
                 boolean convarArg = covariantArgIndexes.contains(index);
                 set.add(new Typing(this, b, a, Kind.CONTAINED, convarArg));
                 index++;
@@ -363,25 +355,6 @@ public class Typing extends TypeConstraint {
             // otherwise.
             return ((InferenceType) S).isSubType((ProperType) T);
         }
-    }
-
-    /**
-     * Returns true if the type arguments of a supertype of {@code type} are captured when an
-     * expression of type {@code type} is an argument.
-     *
-     * <p>Capture conversion only changes a parameterized type (JLS 5.1.10). It does not change a
-     * type variable or an intersection type, so the type arguments in their bounds are not
-     * captured. For an argument whose type is a captured type variable, javac uses the upper bound
-     * of that variable instead ({@code Resolve.MethodResultInfo#check}).
-     *
-     * @param type the type of an expression
-     * @return true if the type arguments of a supertype of {@code type} are captured
-     */
-    private static boolean isCapturable(TypeMirror type) {
-        while (TypesUtils.isCapturedTypeVariable(type)) {
-            type = ((TypeVariable) type).getUpperBound();
-        }
-        return type.getKind() == TypeKind.DECLARED;
     }
 
     /**
@@ -520,11 +493,8 @@ public class Typing extends TypeConstraint {
         } else if (T.isUpperBoundedWildcard()) {
             AbstractType bound = T.getWildcardUpperBound();
             if (S.getTypeKind() == TypeKind.WILDCARD) {
-                if (S.isUnboundWildcard() || S.isUpperBoundedWildcard()) {
-                    return subtypeNoCapture(S.getWildcardUpperBound(), bound);
-                } else {
-                    return new Typing(this, S.getWildcardLowerBound(), bound, Kind.TYPE_EQUALITY);
-                }
+                // S has an extends bound; see reduceSubtypeClass.
+                return subtypeNoCapture(S.getWildcardUpperBound(), bound);
             } else {
                 return subtypeNoCapture(S, bound);
             }
@@ -575,7 +545,7 @@ public class Typing extends TypeConstraint {
             }
         }
 
-        return subtypeSameCapture(S, T);
+        return new Typing(this, S, T, Kind.SUBTYPE);
     }
 
     /**
