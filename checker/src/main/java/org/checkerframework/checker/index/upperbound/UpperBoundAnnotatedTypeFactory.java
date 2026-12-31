@@ -622,7 +622,7 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                 addAnnotationForBitwiseComplement(
                         getSearchIndexAnnotatedTypeFactory().getAnnotatedType(tree.getExpression()),
                         type);
-            } else {
+            } else if (tree.getKind() != Tree.Kind.UNARY_PLUS) {
                 type.addAnnotation(UNKNOWN);
             }
             return super.visitUnary(tree, type);
@@ -710,6 +710,8 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                     addAnnotationForRightShift(left, right, type);
                     break;
                 default:
+                    // For example, x | y can be greater than both x and y.
+                    type.addAnnotation(UNKNOWN);
                     break;
             }
             return super.visitBinary(tree, type);
@@ -743,6 +745,9 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                     }
                 }
                 type.addAnnotation(annotation);
+            } else {
+                // The unsigned right shift of a negative number is positive.
+                type.addAnnotation(UNKNOWN);
             }
         }
 

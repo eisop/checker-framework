@@ -336,6 +336,10 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                                     .getAnnotatedType(tree.getExpression()),
                             typeDst);
                     break;
+                case UNARY_MINUS:
+                    // The Value Checker handles an operand whose value is known.
+                    typeDst.addMissingAnnotation(UNKNOWN);
+                    break;
                 default:
                     break;
             }
@@ -345,7 +349,7 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
         /**
          * Bitwise complement converts between {@code @NegativeIndexFor} and {@code @IndexOrHigh}.
          * This handles the lowerbound part of that type, so the result is converted to
-         * {@code @NonNegative}.
+         * {@code @NonNegative}. The complement of any other value can be negative.
          *
          * @param searchIndexType the type of an expression in a bitwise complement. For instance,
          *     in {@code ~x}, this is the type of {@code x}.
@@ -356,6 +360,8 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                 AnnotatedTypeMirror searchIndexType, AnnotatedTypeMirror typeDst) {
             if (containsSameByClass(searchIndexType.getAnnotations(), NegativeIndexFor.class)) {
                 typeDst.addAnnotation(NN);
+            } else {
+                typeDst.addMissingAnnotation(UNKNOWN);
             }
         }
 

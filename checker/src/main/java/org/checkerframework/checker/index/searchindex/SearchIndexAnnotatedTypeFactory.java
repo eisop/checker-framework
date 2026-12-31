@@ -1,5 +1,6 @@
 package org.checkerframework.checker.index.searchindex;
 
+import org.checkerframework.checker.index.ArithmeticTreeAnnotator;
 import org.checkerframework.checker.index.qual.NegativeIndexFor;
 import org.checkerframework.checker.index.qual.SearchIndexBottom;
 import org.checkerframework.checker.index.qual.SearchIndexFor;
@@ -10,6 +11,8 @@ import org.checkerframework.common.value.ValueAnnotatedTypeFactory;
 import org.checkerframework.common.value.ValueChecker;
 import org.checkerframework.framework.type.ElementQualifierHierarchy;
 import org.checkerframework.framework.type.QualifierHierarchy;
+import org.checkerframework.framework.type.treeannotator.ListTreeAnnotator;
+import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
@@ -78,6 +81,12 @@ public class SearchIndexAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                         SearchIndexBottom.class,
                         SearchIndexUnknown.class,
                         NegativeIndexFor.class));
+    }
+
+    @Override
+    public TreeAnnotator createTreeAnnotator() {
+        return new ListTreeAnnotator(
+                new ArithmeticTreeAnnotator(this, UNKNOWN), super.createTreeAnnotator());
     }
 
     @Override

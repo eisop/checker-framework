@@ -16,6 +16,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- Newly reported: the Index Checker does not assume that the result of an arithmetic operation has a
+  bound that its operands have. For example, `-x` and `~x` are not `@NonNegative` for a
+  `@NonNegative int x`, and `x + y` is not `@LessThan("z")` if `x` and `y` are.
 
 ### Implementation details
 
@@ -26,6 +29,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3197
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
