@@ -1,6 +1,7 @@
 package org.checkerframework.checker.index.lowerbound;
 
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -405,6 +406,13 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
         public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
             type.addAnnotation(UNKNOWN);
             return super.visitBinary(tree, type);
+        }
+
+        /** As for a binary operation, the transfer function computes a more precise type. */
+        @Override
+        public Void visitCompoundAssignment(CompoundAssignmentTree tree, AnnotatedTypeMirror type) {
+            type.addMissingAnnotation(UNKNOWN);
+            return super.visitCompoundAssignment(tree, type);
         }
     }
 

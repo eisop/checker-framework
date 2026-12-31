@@ -1,6 +1,7 @@
 package org.checkerframework.checker.index;
 
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.UnaryTree;
 
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
@@ -35,6 +36,12 @@ public class ArithmeticTreeAnnotator extends TreeAnnotator {
 
     @Override
     public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
+        type.addMissingAnnotation(top);
+        return null;
+    }
+
+    @Override
+    public Void visitCompoundAssignment(CompoundAssignmentTree tree, AnnotatedTypeMirror type) {
         type.addMissingAnnotation(top);
         return null;
     }

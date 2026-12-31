@@ -71,6 +71,25 @@ public class EisopIssue3197 {
         @IndexOrHigh("a") int ok = ~n;
     }
 
+    void compoundAssignments(
+            @NonNegative int n,
+            @Positive int p,
+            @LessThan("#5") int x,
+            @LessThan("#5") int y,
+            int z) {
+        // :: error: (compound.assignment.type.incompatible)
+        n -= p;
+        // :: error: (compound.assignment.type.incompatible)
+        x += y;
+        // :: error: (compound.assignment.type.incompatible)
+        x *= y;
+
+        p += 1;
+        y -= 1;
+    }
+
+    // Suppress the error of the Lower Bound Checker.
+    @SuppressWarnings("lowerbound")
     void substringIndex(String s, @SubstringIndexFor(value = "#1", offset = "0") int x) {
         // :: error: (assignment.type.incompatible)
         @SubstringIndexFor(value = "s", offset = "0") int minus = -x;

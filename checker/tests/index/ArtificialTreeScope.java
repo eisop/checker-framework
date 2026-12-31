@@ -19,6 +19,8 @@ public class ArtificialTreeScope {
     void indexOrHigh(@NonNegative int n) {
         int[] b = new int[n];
         @IndexOrHigh("b") int j = b.length;
+        // The length can be 0.
+        // :: error: (compound.assignment.type.incompatible)
         j -= 1;
     }
 
