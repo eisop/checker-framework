@@ -16,9 +16,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
-- Fixed a crash ("StructuralEqualityComparer: unexpected combination") in type argument inference, for
-  an argument, or a result of a lambda expression or method reference, whose type is a type variable
-  with a bound such as `Bar<? extends T>`.
+- Fixed crashes, such as "StructuralEqualityComparer: unexpected combination", and false errors in
+  type argument inference, for an argument, or a result of a lambda expression or method reference,
+  whose type is a type variable with a bound such as `Bar<? extends T>`.
 
 ### Implementation details
 

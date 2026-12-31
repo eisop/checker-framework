@@ -1,6 +1,10 @@
 // Test case for https://github.com/eisop/checker-framework/issues/3248 :
 // the type of an argument is a type variable whose bound has a wildcard as type argument.
 
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
+import java.util.stream.Stream;
+
 public class EisopIssue3248 {
     interface Bar<T> {
         Bar<T> self();
@@ -70,5 +74,26 @@ public class EisopIssue3248 {
 
     <B extends NumberBar<? super Integer>> Bar<Number> superWildcard(B b) {
         return numberBar(b).self();
+    }
+
+    // The type parameter of the raw type Enum is inferred from the bound of the type variable.
+    <B extends Enum<?>> Stream<String> rawTypeOfMethodReference(
+            Stream<B> declared, Stream<? extends Enum<?>> captured) {
+        declared.map(Enum::name);
+        return captured.map(Enum::name);
+    }
+
+    <T extends Enum<?>> Stream<String> boundedTypeArgument(Stream<Enum<? extends T>> s) {
+        return s.map(Enum::name);
+    }
+
+    Stream<String> intersectionTypeArgument() {
+        return Stream.of(StandardOpenOption.CREATE, LinkOption.NOFOLLOW_LINKS).map(Enum::name);
+    }
+
+    static <U extends Number> void nested(Baz<? extends NumberBar<? extends U>> fn) {}
+
+    void nestedUnboundedWildcard(Baz<? extends NumberBar<?>> fn) {
+        nested(fn);
     }
 }
