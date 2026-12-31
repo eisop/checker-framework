@@ -74,11 +74,19 @@ public class KeyForMultiple {
     @SuppressWarnings("keyfor")
     @KeyFor("map1") String key = "";
 
-    void otherArguments(Object o, char c) {
-        if (map2.containsKey((this.key))) {
-            map2.get(this.key).toString();
-            map1.get(this.key).toString();
+    void declaredKeyOfField(KeyForMultiple other) {
+        map2.put(this.key, "");
+        map2.get(this.key).toString();
+        map1.get(this.key).toString();
+        if (map2.containsKey(other.key)) {
+            map2.get(other.key).toString();
+            other.map1.get(other.key).toString();
+            // :: error: (dereference.of.nullable)
+            map1.get(other.key).toString();
         }
+    }
+
+    void otherArguments(Object o, char c) {
         map2.containsKey((String) o);
         map2.containsKey(String.valueOf(c));
     }

@@ -7,9 +7,12 @@ import org.checkerframework.dataflow.cfg.node.ArrayAccessNode;
 import org.checkerframework.dataflow.cfg.node.FieldAccessNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.ObjectCreationNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.framework.flow.CFAbstractStore;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
+
+import java.util.List;
 
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
@@ -40,11 +43,15 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
             KeyForStore store,
             ExecutableElement executableElement,
             ExpressionTree invocationTree) {
-        if (invocationNode instanceof MethodInvocationNode
+        List<Node> arguments =
+                invocationNode instanceof MethodInvocationNode
+                        ? ((MethodInvocationNode) invocationNode).getArguments()
+                        : ((ObjectCreationNode) invocationNode).getArguments();
+        if (containsFieldOrArrayElement(arguments)
                 && !factory.getContractsFromMethod()
                         .getPostconditions(executableElement)
                         .isEmpty()) {
-            storeDeclaredKeys((MethodInvocationNode) invocationNode, store);
+            storeDeclaredKeys(arguments, store);
         }
         super.processPostconditions(invocationNode, store, executableElement, invocationTree);
     }
@@ -56,14 +63,41 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
             ExpressionTree invocationTree,
             KeyForStore thenStore,
             KeyForStore elseStore) {
-        if (!factory.getContractsFromMethod()
-                .getConditionalPostconditions(methodElement)
-                .isEmpty()) {
-            storeDeclaredKeys(invocationNode, thenStore);
-            storeDeclaredKeys(invocationNode, elseStore);
+        List<Node> arguments = invocationNode.getArguments();
+        if (containsFieldOrArrayElement(arguments)
+                && !factory.getContractsFromMethod()
+                        .getConditionalPostconditions(methodElement)
+                        .isEmpty()) {
+            storeDeclaredKeys(arguments, thenStore);
+            storeDeclaredKeys(arguments, elseStore);
         }
         super.processConditionalPostconditions(
                 invocationNode, methodElement, invocationTree, thenStore, elseStore);
+    }
+
+    /**
+     * Returns true if one of the given arguments is a field or an array element.
+     *
+     * @param arguments the arguments of an invocation
+     * @return true if one of {@code arguments} is a field or an array element
+     */
+    private static boolean containsFieldOrArrayElement(List<Node> arguments) {
+        for (Node argument : arguments) {
+            if (isFieldOrArrayElement(argument)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if {@code node} is a field or an array element.
+     *
+     * @param node a node
+     * @return true if {@code node} is a field or an array element
+     */
+    private static boolean isFieldOrArrayElement(Node node) {
+        return node instanceof FieldAccessNode || node instanceof ArrayAccessNode;
     }
 
     /**
@@ -71,16 +105,15 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
      * or an array element and has no value in the store.
      *
      * <p>A postcondition is combined with the value in the store. Without that value, {@code
-     * m2.containsKey(this.f)} would give a field of type {@code @KeyFor("m1") String} only the
+     * m2.put(this.f, v)} would give a field of type {@code @KeyFor("m1") String} only the
      * annotation {@code @KeyFor("m2")}, which would not refine the declared type.
      *
-     * @param invocationNode a method call
+     * @param arguments the arguments of an invocation
      * @param store the store to add to
      */
-    private void storeDeclaredKeys(MethodInvocationNode invocationNode, KeyForStore store) {
-        for (Node argument : invocationNode.getArguments()) {
-            if (!(argument instanceof FieldAccessNode || argument instanceof ArrayAccessNode)
-                    || argument.getTree() == null) {
+    private void storeDeclaredKeys(List<Node> arguments, KeyForStore store) {
+        for (Node argument : arguments) {
+            if (!isFieldOrArrayElement(argument) || argument.getTree() == null) {
                 continue;
             }
             JavaExpression je = JavaExpression.fromNode(argument);
