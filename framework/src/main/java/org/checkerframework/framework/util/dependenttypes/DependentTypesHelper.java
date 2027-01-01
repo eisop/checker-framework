@@ -157,13 +157,14 @@ public class DependentTypesHelper {
     private static final String CANNOT_BE_EXPRESSED = "cannot be expressed here";
 
     /**
-     * The error of an expression that mentions the receiver or an argument of an invocation, if
-     * evaluating another argument can change its value. This is not reported as an invalid
+     * The error of an expression that mentions the receiver or an argument of an invocation, if the
+     * expression can have another value when it is evaluated again: another argument can change it,
+     * or it contains a call of a method that is not pure. This is not reported as an invalid
      * expression. Instead, the error that the argument has the wrong type shows this string,
      * followed by {@link #locationOf}.
      */
     private static final String CHANGED_OPERAND =
-            "evaluating another argument can change its value";
+            "it can have another value when it is evaluated again";
 
     /**
      * True if this has created an error {@link #CANNOT_BE_EXPRESSED}. Until then, there is nothing
@@ -397,6 +398,7 @@ public class DependentTypesHelper {
 
         InvocationActuals actuals =
                 StringToJavaExpression.invocationActuals(tree, atypeFactory.getChecker());
+        actuals.replaceImpureActuals(atypeFactory);
         if (debugStringToJavaExpression) {
             System.out.printf(
                     "atInvocation(%s, %s)%n", methodType, TreeUtils.toStringTruncated(tree, 65));

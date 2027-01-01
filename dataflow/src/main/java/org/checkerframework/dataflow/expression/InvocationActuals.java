@@ -7,8 +7,10 @@ import com.sun.source.tree.NewClassTree;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.plumelib.util.CollectionsPlume;
 
 import java.util.AbstractList;
 import java.util.List;
@@ -123,6 +125,56 @@ public final class InvocationActuals {
      */
     public int timeAfterInvocation() {
         return argumentCount + 1;
+    }
+
+    /**
+     * Replaces each actual that contains a call of a method that is not pure by an {@link Unknown}.
+     * Such a call can return another value when it is evaluated again, even if there is no side
+     * effect in between, so no expression denotes the actual.
+     *
+     * <p>This is not needed for a contract: a store contains no fact for such an expression.
+     *
+     * @param provider determines which methods are pure
+     */
+    public void replaceImpureActuals(AnnotationProvider provider) {
+        if (arguments == null) {
+            computeActuals();
+        }
+        JavaExpression actualReceiver = receiver;
+        if (actualReceiver != null && containsImpureCall(actualReceiver, provider)) {
+            receiver = Unknown.forChangedOperand(actualReceiver.getType());
+        }
+        arguments =
+                CollectionsPlume.mapList(
+                        argument ->
+                                containsImpureCall(argument, provider)
+                                        ? Unknown.forChangedOperand(argument.getType())
+                                        : argument,
+                        arguments);
+    }
+
+    /**
+     * Returns true if an expression contains a call of a method that is not pure.
+     *
+     * @param expression an expression
+     * @param provider determines which methods are pure
+     * @return true if {@code expression} contains a call of a method that is not pure; false if it
+     *     contains an {@link Unknown}, because then nothing else denotes its value either
+     */
+    private static boolean containsImpureCall(
+            JavaExpression expression, AnnotationProvider provider) {
+        if (expression.containsUnknown()) {
+            return false;
+        }
+        boolean[] found = {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitMethodCall(MethodCall call, Void p) {
+                found[0] |= !call.isPure(provider);
+                return super.visitMethodCall(call, p);
+            }
+        }.scan(expression, null);
+        return found[0];
     }
 
     /**

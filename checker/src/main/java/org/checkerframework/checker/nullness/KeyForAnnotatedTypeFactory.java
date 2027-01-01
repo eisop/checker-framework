@@ -355,6 +355,7 @@ public class KeyForAnnotatedTypeFactory
             InvocationActuals actuals =
                     StringToJavaExpression.invocationActuals(
                             methodInvocationTree, atypeFactory.getChecker());
+            actuals.replaceImpureActuals(atypeFactory);
             adaptInvocationType(
                     declaredMethodType,
                     methodType,
