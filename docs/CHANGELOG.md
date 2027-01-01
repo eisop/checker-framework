@@ -61,9 +61,9 @@
   value of its expression. It has the abstract value of the operand, but `JavaExpression.fromNode`
   returns an `Unknown` for it, so a transfer function cannot store a fact about it. This is an
   incompatible change for type systems and other users of the dataflow framework:
-  - A class that implements `NodeVisitor` directly must implement `visitOperandValue`. The result
-    should have the value of `getOperand()`. Subclasses of `AbstractNodeVisitor` and
-    `CFAbstractTransfer` inherit an implementation.
+  - `NodeVisitor` has the new method `visitOperandValue`. Its default implementation visits the
+    operand again, which is correct for a typical transfer function. Override it if visiting a node
+    twice is not correct. In a subclass of `AbstractNodeVisitor`, it calls `visitNode`.
   - Code that casts an operand node, or tests its class, must expect an `OperandValueNode`. It can
     use `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of
     the result.

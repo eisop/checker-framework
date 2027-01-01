@@ -198,9 +198,17 @@ public interface NodeVisitor<R, P> {
     /**
      * Visits a node for the value of an operand that a later operand can change.
      *
+     * <p>The default implementation visits the operand again. For a transfer function, that gives
+     * the node the value of the operand, and repeats the effects of the operand on the store right
+     * after they happened. An implementation that only returns the value of the operand is faster.
+     * Override this method if visiting the operand twice is not correct, for example because the
+     * visitor counts nodes or reports errors.
+     *
      * @param n the {@link OperandValueNode} to be visited
      * @param p the argument for the operation implemented by this visitor
      * @return the return value of the operation implemented by this visitor
      */
-    R visitOperandValue(OperandValueNode n, P p);
+    default R visitOperandValue(OperandValueNode n, P p) {
+        return n.getOperand().accept(this, p);
+    }
 }
