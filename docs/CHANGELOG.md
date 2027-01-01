@@ -16,6 +16,8 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The Nullness and Signedness Checkers no longer crash if JUnit 5 is on the classpath, but a library
+  that it needs, such as `opentest4j`, is not.
 
 ### Implementation details
 
@@ -27,6 +29,7 @@
 
 eisop#2039
 eisop#3253
+eisop#3280
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 

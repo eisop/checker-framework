@@ -11,6 +11,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclared
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.ErrorTypeKindException;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationBuilder;
@@ -814,6 +815,130 @@ public class BinaryStubReader {
     }
 
     /**
+     * Applies the type annotations of a method or constructor record, and stores the type.
+     *
+     * @param cr the class record that contains {@code mr}
+     * @param mr the method or constructor record to apply
+     * @param className the fully-qualified name of the class
+     * @param typeElt the element of the class
+     * @param ee the element of the method or constructor
+     * @param atypeFactory the factory used to create types and parse annotations
+     * @param elementTypes per-factory state, including the annotation-mirror cache
+     * @param data the complete binary stub data
+     * @param target the annotation container to store the results in
+     * @param fromStubFileAnno the {@code @FromStubFile} mirror, or {@code null} for the annotated
+     *     JDK
+     * @throws ErrorTypeKindException if a class in the signature of {@code ee} is missing
+     */
+    private static void applyMethodType(
+            BinaryStubData.ClassRecord cr,
+            BinaryStubData.MethodRecord mr,
+            String className,
+            TypeElement typeElt,
+            ExecutableElement ee,
+            AnnotatedTypeFactory atypeFactory,
+            AnnotationFileElementTypes elementTypes,
+            BinaryStubData data,
+            AnnotationFileAnnotations target,
+            @Nullable AnnotationMirror fromStubFileAnno) {
+        AnnotatedExecutableType aet =
+                (AnnotatedExecutableType)
+                        AnnotatedTypeMirror.createType(ee.asType(), atypeFactory, false);
+        aet.setElement(ee);
+
+        applyTypeAnnos(
+                aet.getReturnType(),
+                mr.returnTypeAnnos,
+                className,
+                data,
+                atypeFactory,
+                elementTypes);
+
+        // A receiver's declared type is always the enclosing class with its own type
+        // arguments, so a TYPE_ARGUMENT-indexed receiver annotation is only meaningful if the
+        // enclosing class's real type-parameter count (now) matches what the writer recorded
+        // (cr.typeParams.length, one entry per declared type parameter -- see
+        // BinaryStubWriter.extractTypeParams). A JDK class's own type-parameter count can
+        // drift across JDK versions (e.g. java.util.concurrent.ConcurrentSkipListMap.KeySet
+        // has one type parameter under JDK 8's real class but two under later JDKs' stub
+        // source), in which case applying the recorded index would target the wrong type
+        // argument. Skip entirely on a mismatch, matching AnnotationFileParser.annotate's own
+        // "Mismatch in type argument size" guard for exactly this case.
+        if (aet.getReceiverType() != null
+                && mr.receiverAnnos.length > 0
+                && cr.typeParams.length == typeElt.getTypeParameters().size()) {
+            applyTypeAnnos(
+                    aet.getReceiverType(),
+                    mr.receiverAnnos,
+                    className,
+                    data,
+                    atypeFactory,
+                    elementTypes);
+        }
+
+        List<? extends AnnotatedTypeMirror> paramTypes = aet.getParameterTypes();
+        for (int i = 0; i < mr.paramAnnos.length && i < paramTypes.size(); i++) {
+            AnnotatedTypeMirror pType = paramTypes.get(i);
+            VariableElement pElt = ee.getParameters().get(i);
+
+            AnnotationMirrorSet paramDeclAnnos =
+                    parseDeclAnnos(
+                            mr.paramDeclAnnos[i], className, data, atypeFactory, elementTypes);
+            if (!paramDeclAnnos.isEmpty()) {
+                AnnotationMirrorSet applicable = filterApplicable(paramDeclAnnos, pElt.getKind());
+                if (!applicable.isEmpty()) {
+                    mergeDeclAnnos(
+                            target,
+                            ElementUtils.getQualifiedName(pElt),
+                            applicable,
+                            fromStubFileAnno == null);
+                }
+                if (!target.atypes.containsKey(pElt) || fromStubFileAnno != null) {
+                    // Declaration annotations that are also type qualifiers apply to the
+                    // innermost component type of an array parameter, matching
+                    // annotateInnermostComponentType in the text parser. Unsupported
+                    // qualifiers are filtered by replaceAnnotation. Applied to the fresh
+                    // pType/pInner unconditionally (whether or not pElt already has a stored
+                    // entry): the merge-vs-store decision below propagates this either way,
+                    // since pType is a component of the fresh aet being built.
+                    AnnotatedTypeMirror pInner = AnnotatedTypes.innerMostType(pType);
+                    for (AnnotationMirror am : paramDeclAnnos) {
+                        pInner.replaceAnnotation(am);
+                    }
+                }
+            }
+
+            applyTypeAnnos(pType, mr.paramAnnos[i], className, data, atypeFactory, elementTypes);
+            if (!(ee.isVarArgs() && i == paramTypes.size() - 1)) {
+                // The text parser does not store an entry for the vararg parameter itself
+                // (see AnnotationFileParser.processParameters); its annotations are part of
+                // the stored method type.
+                storeOrMerge(target, pElt, pType, atypeFactory, fromStubFileAnno);
+            }
+        }
+
+        // Apply method type-parameter annotations (e.g. <T extends @X Object>). The type
+        // variables are annotated in place in aet.getTypeVariables() and also stored keyed
+        // by their TypeParameterElement, matching the text parser.
+        applyMethodTypeParams(
+                mr.typeParams,
+                aet,
+                ee,
+                className,
+                data,
+                atypeFactory,
+                elementTypes,
+                target,
+                fromStubFileAnno);
+        // Propagate class type-parameter bound annotations to type variables in the method
+        // type (e.g. K and V in put(K key, V value) of Hashtable).
+        new BoundPropagator().visit(aet, target);
+        // storeOrMerge's third case -- an entry exists and this is the lazily-loaded JDK --
+        // is unreachable here: the loop already backed off above.
+        storeOrMerge(target, ee, aet, atypeFactory, fromStubFileAnno);
+    }
+
+    /**
      * Applies the method and constructor records of {@code cr} to the members of {@code typeElt},
      * followed by its presence-only method entries (unannotated stub-declared methods recorded as
      * bare signatures; see {@link BinaryStubData.ClassRecord#presenceOnlyMethodSigs}), which only
@@ -907,103 +1032,22 @@ public class BinaryStubReader {
                 continue;
             }
 
-            AnnotatedExecutableType aet =
-                    (AnnotatedExecutableType)
-                            AnnotatedTypeMirror.createType(ee.asType(), atypeFactory, false);
-            aet.setElement(ee);
-
-            applyTypeAnnos(
-                    aet.getReturnType(),
-                    mr.returnTypeAnnos,
-                    className,
-                    data,
-                    atypeFactory,
-                    elementTypes);
-
-            // A receiver's declared type is always the enclosing class with its own type
-            // arguments, so a TYPE_ARGUMENT-indexed receiver annotation is only meaningful if the
-            // enclosing class's real type-parameter count (now) matches what the writer recorded
-            // (cr.typeParams.length, one entry per declared type parameter -- see
-            // BinaryStubWriter.extractTypeParams). A JDK class's own type-parameter count can
-            // drift across JDK versions (e.g. java.util.concurrent.ConcurrentSkipListMap.KeySet
-            // has one type parameter under JDK 8's real class but two under later JDKs' stub
-            // source), in which case applying the recorded index would target the wrong type
-            // argument. Skip entirely on a mismatch, matching AnnotationFileParser.annotate's own
-            // "Mismatch in type argument size" guard for exactly this case.
-            if (aet.getReceiverType() != null
-                    && mr.receiverAnnos.length > 0
-                    && cr.typeParams.length == typeElt.getTypeParameters().size()) {
-                applyTypeAnnos(
-                        aet.getReceiverType(),
-                        mr.receiverAnnos,
+            try {
+                applyMethodType(
+                        cr,
+                        mr,
                         className,
-                        data,
+                        typeElt,
+                        ee,
                         atypeFactory,
-                        elementTypes);
+                        elementTypes,
+                        data,
+                        target,
+                        fromStubFileAnno);
+            } catch (ErrorTypeKindException e) {
+                // A class in the signature of the method is missing from the classpath, for example
+                // that of an exception. As AnnotationFileParser does, store no type for the method.
             }
-
-            List<? extends AnnotatedTypeMirror> paramTypes = aet.getParameterTypes();
-            for (int i = 0; i < mr.paramAnnos.length && i < paramTypes.size(); i++) {
-                AnnotatedTypeMirror pType = paramTypes.get(i);
-                VariableElement pElt = ee.getParameters().get(i);
-
-                AnnotationMirrorSet paramDeclAnnos =
-                        parseDeclAnnos(
-                                mr.paramDeclAnnos[i], className, data, atypeFactory, elementTypes);
-                if (!paramDeclAnnos.isEmpty()) {
-                    AnnotationMirrorSet applicable =
-                            filterApplicable(paramDeclAnnos, pElt.getKind());
-                    if (!applicable.isEmpty()) {
-                        mergeDeclAnnos(
-                                target,
-                                ElementUtils.getQualifiedName(pElt),
-                                applicable,
-                                fromStubFileAnno == null);
-                    }
-                    if (!target.atypes.containsKey(pElt) || fromStubFileAnno != null) {
-                        // Declaration annotations that are also type qualifiers apply to the
-                        // innermost component type of an array parameter, matching
-                        // annotateInnermostComponentType in the text parser. Unsupported
-                        // qualifiers are filtered by replaceAnnotation. Applied to the fresh
-                        // pType/pInner unconditionally (whether or not pElt already has a stored
-                        // entry): the merge-vs-store decision below propagates this either way,
-                        // since pType is a component of the fresh aet being built.
-                        AnnotatedTypeMirror pInner = AnnotatedTypes.innerMostType(pType);
-                        for (AnnotationMirror am : paramDeclAnnos) {
-                            pInner.replaceAnnotation(am);
-                        }
-                    }
-                }
-
-                applyTypeAnnos(
-                        pType, mr.paramAnnos[i], className, data, atypeFactory, elementTypes);
-                if (!(ee.isVarArgs() && i == paramTypes.size() - 1)) {
-                    // The text parser does not store an entry for the vararg parameter itself
-                    // (see AnnotationFileParser.processParameters); its annotations are part of
-                    // the stored method type.
-                    storeOrMerge(target, pElt, pType, atypeFactory, fromStubFileAnno);
-                }
-            }
-
-            // Apply method type-parameter annotations (e.g. <T extends @X Object>). The type
-            // variables are annotated in place in aet.getTypeVariables() and also stored keyed
-            // by their TypeParameterElement, matching the text parser.
-            applyMethodTypeParams(
-                    mr.typeParams,
-                    aet,
-                    ee,
-                    className,
-                    data,
-                    atypeFactory,
-                    elementTypes,
-                    target,
-                    fromStubFileAnno);
-            // Propagate class type-parameter bound annotations to type variables in the method
-            // type (e.g. K and V in put(K key, V value) of Hashtable).
-            new BoundPropagator().visit(aet, target);
-            // storeOrMerge's third case -- an entry exists and this is the lazily-loaded JDK --
-            // is unreachable here: the loop already backed off above.
-            storeOrMerge(target, ee, aet, atypeFactory, fromStubFileAnno);
         }
 
         // Presence-only entries: unannotated stub-declared methods, recorded as bare signatures
@@ -1174,7 +1218,14 @@ public class BinaryStubReader {
                     // Accepts whatever the stub spells here; see this method's javadoc.
                     continue;
                 }
-                if (!TypesUtils.simpleTypeName(paramType).equals(sigParams[i])) {
+                // The class of a parameter can be missing from the classpath; then its type has no
+                // simple name, and the method does not match.
+                TypeMirror componentType =
+                        paramType.getKind() == TypeKind.ARRAY
+                                ? TypesUtils.getInnermostComponentType((ArrayType) paramType)
+                                : paramType;
+                if (componentType.getKind() == TypeKind.ERROR
+                        || !TypesUtils.simpleTypeName(paramType).equals(sigParams[i])) {
                     matches = false;
                     break;
                 }
