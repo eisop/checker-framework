@@ -87,8 +87,7 @@ public class EisopIssue3264 {
 
     static void useReversed(@KeyFor("#3") String k, Object other, Map<String, String> m) {}
 
-    static void parameterType(
-            Map<String, String> m, Map<String, String> n, @KeyFor("#1") String keyOfM) {
+    static void parameterType(Map<String, String> m, Map<String, String> n) {
         // :: error: (argument.type.incompatible)
         use(m, anyKey(m = n, null), null);
     }
@@ -135,6 +134,20 @@ public class EisopIssue3264 {
         useAll(m, keyOfM, first(keyOfM, n = m));
         // :: error: (argument.type.incompatible)
         useAll(m, keyOfM, first(keyOfM, m = n));
+    }
+
+    // An argument without a side effect is checked like the argument before it.
+    static void consecutiveVarargs(
+            Map<String, String> m, Map<String, String> n, @KeyFor("#1") String keyOfM) {
+        useAll(m, keyOfM, keyOfM, first(keyOfM, n = m), keyOfM);
+        useAll(
+                m,
+                keyOfM,
+                keyOfM,
+                // :: error: (argument.type.incompatible)
+                first(keyOfM, m = n),
+                // :: error: (argument.type.incompatible)
+                keyOfM);
     }
 
     static void existingArray(

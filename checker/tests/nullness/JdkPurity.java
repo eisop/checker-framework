@@ -40,17 +40,34 @@ public class JdkPurity {
         System.nanoTime();
     }
 
+    // These methods return a value, because a method without one cannot be `@Pure`.
+
     @Pure
-    boolean pure(int i, int[] a, String[] s, @Nullable Object o) {
-        return Math.addExact(i, 1) > 0
-                && Math.nextDown(1.0) > StrictMath.sin(1.0)
-                && Objects.checkIndex(i, 10) == i
+    double math(int i) {
+        return Math.addExact(i, 1) + Math.nextDown(1.0) + StrictMath.sin(1.0);
+    }
+
+    @Pure
+    boolean objects(int i, String s, @Nullable String nullable) {
+        return Objects.checkIndex(i, 10) == i
                 && Objects.requireNonNull(s) == s
                 && Objects.requireNonNull(s, "message") == s
-                && Objects.requireNonNullElse(o, s) == s
-                && Modifier.isPublic(i)
-                && Arrays.compare(s, s) == 0
-                && Arrays.binarySearch(a, i) == Arrays.binarySearch(s, "");
+                && Objects.requireNonNullElse(nullable, s) == s;
+    }
+
+    @Pure
+    int arrays(int[] a, String[] s) {
+        return Arrays.compare(s, s) + Arrays.binarySearch(a, 1) + Arrays.binarySearch(s, "");
+    }
+
+    @Pure
+    boolean modifier(int i) {
+        return Modifier.isPublic(i);
+    }
+
+    @Pure
+    boolean enumConstant(Color c) {
+        return c.ordinal() == 0 && c.getDeclaringClass() == Color.class;
     }
 
     @SideEffectFree

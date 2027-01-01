@@ -45,8 +45,8 @@ class EisopIssue3256 {
         builder.build();
     }
 
-    // `compute` changes the value of the call `builder.a("")`, and the assignment that of
-    // `builder`.
+    // `compute` has no purity annotation, so it might change the value of the call `builder.a("")`.
+    // The assignment changes the value of `builder`.
     void laterInChain(Builder builder, Builder other) {
         builder.a("").a(compute()).b(builder = other);
         // :: error: (finalizer.invocation.invalid)
@@ -58,7 +58,7 @@ class EisopIssue3256 {
         builder.build();
     }
 
-    // `compute` can change the value of the method call `builder.a(...)`, but not that of
+    // `compute` might change the value of the call `builder.a(...)`, but not that of the parameter
     // `builder`.
     void chain(Builder builder) {
         builder.a(compute()).b(compute());

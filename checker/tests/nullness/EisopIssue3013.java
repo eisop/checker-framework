@@ -59,7 +59,7 @@ public class EisopIssue3013 {
         map.get(sizeOf(values)).toString();
     }
 
-    // The method changes something that is neither its receiver nor an argument.
+    // `register` changes a static field, which is neither its receiver nor an argument.
 
     static final Map<Object, String> REGISTRY = new HashMap<>();
 

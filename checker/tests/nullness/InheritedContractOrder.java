@@ -58,15 +58,16 @@ public class InheritedContractOrder {
         }
     }
 
-    static void generalFirst(GeneralFirst g, @Nullable Object x, @Nullable Object y) {
-        if (g.test(x, y)) {
+    static void interfaceOrder(
+            GeneralFirst generalFirst,
+            SpecificFirst specificFirst,
+            @Nullable Object x,
+            @Nullable Object y) {
+        if (generalFirst.test(x, y)) {
             x.toString();
             y.toString();
         }
-    }
-
-    static void specificFirst(SpecificFirst s, @Nullable Object x, @Nullable Object y) {
-        if (s.test(x, y)) {
+        if (specificFirst.test(x, y)) {
             x.toString();
             y.toString();
         }
