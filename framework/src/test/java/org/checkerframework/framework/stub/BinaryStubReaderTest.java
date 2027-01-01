@@ -38,26 +38,10 @@ public class BinaryStubReaderTest {
     /**
      * Skips the calling test unless the JDK running it supports records. A test that compiles a
      * record declaration must call this: on an older JDK, javac does not parse {@code record} and
-     * {@link #compileToTypeElement} gets an erroneous tree rather than a class.
+     * {@link InMemoryJavac#typeElement} does not find the class.
      */
     private static void assumeRecordsSupported() {
         Assume.assumeTrue("records require JDK 16 or later", SystemUtil.jreVersion >= 16);
-    }
-
-    /**
-     * Compiles {@code code} (with attribution, but no annotation processing) and returns the {@link
-     * TypeElement} for its first top-level type declaration.
-     *
-     * @param className the simple name of the type declared in {@code code}
-     * @param code the source text to compile
-     * @return the {@link TypeElement} for the first top-level type declared in {@code code}
-     * @throws Exception if the compiler task cannot be created
-     */
-    private static TypeElement compileToTypeElement(String className, String code)
-            throws Exception {
-        JavacTask task = InMemoryJavac.task(className, code);
-        task.analyze();
-        return task.getElements().getTypeElement(className);
     }
 
     /**
@@ -68,9 +52,9 @@ public class BinaryStubReaderTest {
      */
     @Test
     public void classAndInterfaceMapToClassOrInterface() throws Exception {
-        TypeElement classElt = compileToTypeElement("SomeClass", "class SomeClass {}");
+        TypeElement classElt = InMemoryJavac.typeElement("SomeClass", "class SomeClass {}");
         TypeElement interfaceElt =
-                compileToTypeElement("SomeInterface", "interface SomeInterface {}");
+                InMemoryJavac.typeElement("SomeInterface", "interface SomeInterface {}");
         Assert.assertEquals(
                 BinaryStubData.ClassRecord.KIND_CLASS_OR_INTERFACE,
                 BinaryStubReader.classRecordKind(classElt.getKind()));
@@ -88,7 +72,7 @@ public class BinaryStubReaderTest {
      */
     @Test
     public void enumMapsToEnumNotClassOrInterface() throws Exception {
-        TypeElement enumElt = compileToTypeElement("SomeEnum", "enum SomeEnum { A, B }");
+        TypeElement enumElt = InMemoryJavac.typeElement("SomeEnum", "enum SomeEnum { A, B }");
         Assert.assertEquals(
                 BinaryStubData.ClassRecord.KIND_ENUM,
                 BinaryStubReader.classRecordKind(enumElt.getKind()));
@@ -105,7 +89,7 @@ public class BinaryStubReaderTest {
      */
     @Test
     public void annotationTypeMapsToAnnotationType() throws Exception {
-        TypeElement annoElt = compileToTypeElement("SomeAnno", "@interface SomeAnno {}");
+        TypeElement annoElt = InMemoryJavac.typeElement("SomeAnno", "@interface SomeAnno {}");
         Assert.assertEquals(
                 BinaryStubData.ClassRecord.KIND_ANNOTATION_TYPE,
                 BinaryStubReader.classRecordKind(annoElt.getKind()));
@@ -230,7 +214,7 @@ public class BinaryStubReaderTest {
     @Test
     public void findFieldMatchesTextParserOrderForAmbiguousName() throws Exception {
         TypeElement childElt =
-                compileToTypeElement(
+                InMemoryJavac.typeElement(
                         "Child",
                         "class Child extends Parent implements Iface {}\n"
                                 + "class Parent extends Grandparent {}\n"
@@ -257,7 +241,8 @@ public class BinaryStubReaderTest {
     public void recordMapsToRecordNotClassOrInterface() throws Exception {
         assumeRecordsSupported();
 
-        TypeElement recordElt = compileToTypeElement("SomeRecord", "record SomeRecord(int a) {}");
+        TypeElement recordElt =
+                InMemoryJavac.typeElement("SomeRecord", "record SomeRecord(int a) {}");
         Assert.assertEquals(
                 BinaryStubData.ClassRecord.KIND_RECORD,
                 BinaryStubReader.classRecordKind(recordElt.getKind()));
@@ -342,7 +327,8 @@ public class BinaryStubReaderTest {
     public void recordComponentElementDiffersFromItsBackingField() throws Exception {
         assumeRecordsSupported();
 
-        TypeElement recordElt = compileToTypeElement("SomeRecord", "record SomeRecord(int a) {}");
+        TypeElement recordElt =
+                InMemoryJavac.typeElement("SomeRecord", "record SomeRecord(int a) {}");
         List<? extends Element> components = ElementUtils.getRecordComponents(recordElt);
         Assert.assertEquals(1, components.size());
         Element componentElt = components.get(0);

@@ -1,7 +1,5 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
-import com.sun.source.util.JavacTask;
-
 import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Before;
@@ -50,9 +48,7 @@ public class ContainsInferenceVariableTest {
                         + "class Gen<T> {\n"
                         + "    <U extends T, V extends U, W extends @A U> void m() {}\n"
                         + "}\n";
-        JavacTask task = InMemoryJavac.task("Gen", code);
-        task.analyze();
-        TypeElement gen = task.getElements().getTypeElement("Gen");
+        TypeElement gen = InMemoryJavac.typeElement("Gen", code);
         t = (TypeVariable) gen.getTypeParameters().get(0).asType();
         ExecutableElement m =
                 (ExecutableElement)

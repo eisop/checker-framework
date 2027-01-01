@@ -1,7 +1,5 @@
 package org.checkerframework.framework.stub;
 
-import com.sun.source.util.JavacTask;
-
 import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Test;
@@ -49,25 +47,6 @@ import javax.tools.ToolProvider;
 public class AnnotationFileElementTypesTest {
 
     /**
-     * Compiles {@code code} (with attribution, but no annotation processing) and returns the {@link
-     * TypeElement} for its first top-level class declaration. javac's error recovery attributes an
-     * unresolvable referenced type as {@link TypeKind#ERROR} rather than failing to produce an
-     * element, so this succeeds even for source that does not fully compile (e.g. a method
-     * parameter of a nonexistent type).
-     *
-     * @param className the simple name of the class declared in {@code code}
-     * @param code the source text to compile
-     * @return the {@link TypeElement} for the first top-level class declared in {@code code}
-     * @throws Exception if the compiler task cannot be created
-     */
-    private static TypeElement compileToTypeElement(String className, String code)
-            throws Exception {
-        JavacTask task = InMemoryJavac.task(className, code);
-        task.analyze();
-        return task.getElements().getTypeElement(className);
-    }
-
-    /**
      * Confirms the reproduction: a method parameter whose type is unresolvable is attributed as
      * {@link TypeKind#ERROR}, and {@code TypesUtils.simpleTypeName} (called by {@code
      * ElementUtils.getSimpleSignature}, which {@code buildSigIndex} uses) throws for it. This
@@ -79,7 +58,7 @@ public class AnnotationFileElementTypesTest {
     @Test
     public void unresolvableParameterTypeIsErrorKind() throws Exception {
         TypeElement typeElt =
-                compileToTypeElement(
+                InMemoryJavac.typeElement(
                         "HasUnresolvableParam",
                         "class HasUnresolvableParam {" + " void m(NoSuchType x) {} }");
         List<ExecutableElement> methods = ElementFilter.methodsIn(typeElt.getEnclosedElements());
@@ -99,7 +78,7 @@ public class AnnotationFileElementTypesTest {
     @Test
     public void buildSigIndexSkipsUnresolvableParameterType() throws Exception {
         TypeElement typeElt =
-                compileToTypeElement(
+                InMemoryJavac.typeElement(
                         "HasUnresolvableParam",
                         "class HasUnresolvableParam {"
                                 + " void bad(NoSuchType x) {}"

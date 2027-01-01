@@ -13,7 +13,9 @@ import java.util.Collections;
 import java.util.List;
 
 import javax.annotation.processing.Processor;
+import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
 import javax.tools.DiagnosticListener;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -82,6 +84,27 @@ public final class InMemoryJavac {
     }
 
     /**
+     * Compiles a source file without annotation processing, and returns the element of a class that
+     * it declares. The source file can have errors: javac creates an element for a declaration that
+     * mentions an unknown type, and the kind of that type is {@link
+     * javax.lang.model.type.TypeKind#ERROR}.
+     *
+     * @param className the fully-qualified name of the top-level class to return
+     * @param code the source code
+     * @return the element of the class {@code className}
+     * @throws IOException if javac cannot analyze the source file
+     */
+    public static TypeElement typeElement(String className, String code) throws IOException {
+        JavacTask task = task(className, code);
+        task.analyze();
+        TypeElement result = task.getElements().getTypeElement(className);
+        if (result == null) {
+            throw new AssertionError("no class " + className + " in: " + code);
+        }
+        return result;
+    }
+
+    /**
      * Runs a checker on a source file, which must not have an error. Afterwards, the type factory
      * of the checker can create types.
      *
@@ -101,15 +124,12 @@ public final class InMemoryJavac {
                 "-classpath",
                 System.getProperty("java.class.path"),
                 "-AnoJreVersionCheck");
-        List<Diagnostic<?>> diagnostics = new ArrayList<>();
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         JavacTask task =
-                task(
-                        diagnostics::add,
-                        allOptions,
-                        Collections.singletonList(source(className, code)));
+                task(diagnostics, allOptions, Collections.singletonList(source(className, code)));
         task.setProcessors(Collections.singletonList(checker));
         task.analyze();
-        for (Diagnostic<?> diagnostic : diagnostics) {
+        for (Diagnostic<?> diagnostic : diagnostics.getDiagnostics()) {
             if (diagnostic.getKind() == Diagnostic.Kind.ERROR) {
                 throw new AssertionError("unexpected error: " + diagnostic.getMessage(null));
             }

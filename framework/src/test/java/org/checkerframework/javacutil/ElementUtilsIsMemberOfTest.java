@@ -40,7 +40,7 @@ public class ElementUtilsIsMemberOfTest {
         List<JavaFileObject> sources =
                 Arrays.asList(
                         InMemoryJavac.source(
-                                "a/A",
+                                "a.A",
                                 "package a;\n"
                                         + "public class A {\n"
                                         + "    public int pubF;\n"
@@ -62,7 +62,7 @@ public class ElementUtilsIsMemberOfTest {
                                         + "}\n"
                                         + "class SamePkgSub extends SamePkg {}\n"),
                         InMemoryJavac.source(
-                                "a/I",
+                                "a.I",
                                 "package a;\n"
                                         + "public interface I {\n"
                                         + "    int CONST = 1;\n"
@@ -72,7 +72,7 @@ public class ElementUtilsIsMemberOfTest {
                                         + "    class IC {}\n"
                                         + "}\n"),
                         InMemoryJavac.source(
-                                "b/B",
+                                "b.B",
                                 "package b;\n"
                                         + "public class B extends a.A implements a.I {\n"
                                         + "    public void am() {}\n"
