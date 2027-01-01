@@ -2,9 +2,11 @@ package org.checkerframework.framework.util.dependenttypes;
 
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.LineMap;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -157,7 +159,8 @@ public class DependentTypesHelper {
     /**
      * The error of an expression that mentions the receiver or an argument of an invocation, if
      * evaluating another argument can change its value. This is not reported as an invalid
-     * expression. Instead, the error that the argument has the wrong type shows this string.
+     * expression. Instead, the error that the argument has the wrong type shows this string,
+     * followed by {@link #locationOf}.
      */
     private static final String CHANGED_OPERAND =
             "evaluating another argument can change its value";
@@ -1461,7 +1464,7 @@ public class DependentTypesHelper {
 
     /**
      * Reports an expression.unparsable.type.invalid error for each Java expression in the given
-     * type that is an expression error string.
+     * type that is an expression error string, except for the value of a changed operand.
      *
      * @param atm annotated type to check for expression errors
      * @param errorTree the tree at which to report any found errors
@@ -1471,7 +1474,14 @@ public class DependentTypesHelper {
             return;
         }
 
-        List<DependentTypesError> errors = expressionErrorCollector.visit(atm);
+        List<DependentTypesError> errors = new ArrayList<>();
+        for (DependentTypesError error : expressionErrorCollector.visit(atm)) {
+            // A type that comes from the result of a call, such as that of a lambda parameter, can
+            // contain the value of a changed operand. Nobody wrote an invalid expression.
+            if (!error.error.startsWith(CHANGED_OPERAND)) {
+                errors.add(error);
+            }
+        }
         if (errors.isEmpty()) {
             return;
         }
@@ -1759,13 +1769,12 @@ public class DependentTypesHelper {
             StringToJavaExpression stringToJavaExpr, Tree useSite) {
         return stringExpr -> {
             JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
+            if (OperandChanges.containsChangedOperand(expr)) {
+                return createError(stringExpr, CHANGED_OPERAND + locationOf(useSite));
+            }
             if (!expr.containsOfClass(FieldAccess.class)
                     && !expr.containsOfClass(MethodCall.class)) {
                 // Only the name of a member can denote something else.
-                return expr;
-            }
-            if (OperandChanges.containsChangedOperand(expr)) {
-                // convertAnnotationMirror creates a more specific error for it.
                 return expr;
             }
             TreePath path = atypeFactory.getPath(useSite);
@@ -1777,6 +1786,26 @@ public class DependentTypesHelper {
                     ? new Unknown(expr.getType())
                     : expr;
         };
+    }
+
+    /**
+     * Returns the location of an invocation for an error {@link #CHANGED_OPERAND}. Annotations with
+     * the same error are equal, but the changed operands of two invocations are different values,
+     * so their errors must differ.
+     *
+     * @param invocation an invocation
+     * @return the line and column of {@code invocation}, as the end of an error message
+     */
+    private String locationOf(Tree invocation) {
+        CompilationUnitTree root = atypeFactory.getRoot();
+        long position = ((JCTree) invocation).getPreferredPosition();
+        if (root == null || position < 0) {
+            return " (position " + position + ")";
+        }
+        LineMap lineMap = root.getLineMap();
+        return String.format(
+                " (line %d, column %d)",
+                lineMap.getLineNumber(position), lineMap.getColumnNumber(position));
     }
 
     /**
@@ -1830,7 +1859,8 @@ public class DependentTypesHelper {
      */
     private boolean hasInexpressibleElement(AnnotationMirror am) {
         for (DependentTypesError error : errorElements(am)) {
-            if (error.error.equals(CANNOT_BE_EXPRESSED) || error.error.equals(CHANGED_OPERAND)) {
+            if (error.error.equals(CANNOT_BE_EXPRESSED)
+                    || error.error.startsWith(CHANGED_OPERAND)) {
                 return true;
             }
         }
