@@ -16,6 +16,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- With `-AinvariantArrays`, the checkers no longer crash if the component types of two arrays have
+  different classes, or if one of them is a type variable, as in `Object[] a = new List<?>[1]`. The
+  qualifiers of the component types must be the same.
 
 ### Implementation details
 
@@ -26,6 +29,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3190
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)

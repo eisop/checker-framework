@@ -526,12 +526,52 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             AnnotatedArrayType subtype, AnnotatedArrayType supertype, Void p) {
         return isPrimarySubtype(subtype, supertype)
                 && (invariantArrayComponents
-                        ? areEqualInHierarchy(
+                        ? areComponentsInvariant(
                                 subtype.getComponentType(), supertype.getComponentType())
                         : isSubtype(
                                 subtype.getComponentType(),
                                 supertype.getComponentType(),
                                 currentTop));
+    }
+
+    /**
+     * Returns true if an array whose component type is {@code subtype} can be used as an array
+     * whose component type is {@code supertype}, when arrays are invariant. Only the qualifiers are
+     * invariant: as in Java, the underlying types can be different.
+     *
+     * @param subtype the component type of an array
+     * @param supertype the component type of another array
+     * @return true if the qualifiers of the two component types are the same
+     */
+    private boolean areComponentsInvariant(
+            AnnotatedTypeMirror subtype, AnnotatedTypeMirror supertype) {
+        Types types = subtype.atypeFactory.types;
+        if (types.isSameType(subtype.getUnderlyingType(), supertype.getUnderlyingType())) {
+            return areEqualInHierarchy(subtype, supertype);
+        }
+        // Different types cannot be compared structurally. isSubtype compares the type arguments.
+        // The qualifier of a type variable is known only if its bounds have the same one.
+        AnnotationMirror qualifier = supertype.getEffectiveAnnotationInHierarchy(currentTop);
+        return qualifier != null
+                && hasOnlyQualifier(subtype, qualifier)
+                && hasOnlyQualifier(supertype, qualifier)
+                && isSubtype(subtype, supertype, currentTop);
+    }
+
+    /**
+     * Returns true if the upper and the lower bound of a type have the given qualifier. For a type
+     * other than a type variable, both are its primary annotation.
+     *
+     * @param type a type
+     * @param qualifier a qualifier in the hierarchy that is being checked
+     * @return true if the upper and the lower bound of {@code type} have the given qualifier
+     */
+    private boolean hasOnlyQualifier(AnnotatedTypeMirror type, AnnotationMirror qualifier) {
+        AnnotationMirrorSet lower =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, type);
+        return AnnotationUtils.areSame(
+                        type.getEffectiveAnnotationInHierarchy(currentTop), qualifier)
+                && AnnotationUtils.containsSame(lower, qualifier);
     }
 
     @Override
