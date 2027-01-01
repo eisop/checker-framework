@@ -1,0 +1,7 @@
+import org.checkerframework.dataflow.qual.SideEffectFree;
+
+class SharedPurityAssumption {
+    // This is wrong, like the option -AassumeSideEffectFree.
+    @SideEffectFree
+    static int clear();
+}

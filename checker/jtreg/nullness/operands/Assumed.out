@@ -1,2 +1,2 @@
-SharedPurityAssumption.java:48:14: compiler.err.proc.messager: (dereference.of.nullable)
+SharedPurityAssumption.java:51:14: compiler.err.proc.messager: (dereference.of.nullable)
 1 error

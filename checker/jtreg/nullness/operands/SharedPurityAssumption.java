@@ -1,12 +1,15 @@
 /*
  * @test
  * @summary The Nullness Checker and the Map Key Checker share a control flow graph. Test that an
- * unsound purity assumption for one of them does not hide an error of the other one.
+ * unsound purity assumption for one of them, from an option or a stub file, does not hide an error
+ * of the other one.
  *
  * @compile/fail/ref=Default.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Anomsgtext SharedPurityAssumption.java
  * @compile/fail/ref=Default.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AKeyForSubchecker_assumeSideEffectFree -Anomsgtext SharedPurityAssumption.java
  * @compile/fail/ref=Assumed.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AassumeSideEffectFree -Anomsgtext SharedPurityAssumption.java
  * @compile/fail/ref=Assumed.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -ANullnessChecker_assumeSideEffectFree -Anomsgtext SharedPurityAssumption.java
+ * @compile/fail/ref=Default.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AmergeStubsWithSource -AKeyForSubchecker_stubs=SharedPurityAssumption.astub -Anomsgtext SharedPurityAssumption.java
+ * @compile/fail/ref=Assumed.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AmergeStubsWithSource -Astubs=SharedPurityAssumption.astub -Anomsgtext SharedPurityAssumption.java
  */
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;

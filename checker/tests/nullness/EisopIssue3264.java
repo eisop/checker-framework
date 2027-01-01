@@ -9,7 +9,9 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class EisopIssue3264 {
@@ -107,6 +109,56 @@ public class EisopIssue3264 {
         useAll(m, keyOfM, first(keyOfM, m = n));
     }
 
+    static void existingArray(
+            Map<String, String> m, Map<String, String> n, @KeyFor("#1") String[] keysOfM) {
+        useAll(m, keysOfM);
+        // :: error: (argument.type.incompatible)
+        useAll(m, m == (m = n) ? keysOfM : keysOfM);
+    }
+
+    static void noVariableArguments(Map<String, String> m, Map<String, String> n) {
+        useAll(m = n);
+    }
+
+    // The annotation is on a type argument.
+
+    static List<@KeyFor("#1") String> keys(Map<String, String> m, @Nullable Object other) {
+        return new ArrayList<>(m.keySet());
+    }
+
+    static void typeArgument(Map<String, String> m, Map<String, String> n) {
+        for (String k : keys(m, n = m)) {
+            m.get(k).toString();
+        }
+        for (String k : keys(m, m = n)) {
+            // :: error: (dereference.of.nullable)
+            m.get(k).toString();
+        }
+    }
+
+    // The expression mentions two parameters.
+
+    @Pure
+    static Map<String, String> select(Map<String, String> m, int i) {
+        return m;
+    }
+
+    static void useSelected(
+            Map<String, String> m,
+            int i,
+            @KeyFor("EisopIssue3264.select(#1, #2)") String k,
+            @Nullable Object other) {}
+
+    static void twoParameters(
+            Map<String, String> m,
+            int i,
+            @KeyFor("EisopIssue3264.select(#1, #2)") String k,
+            Map<String, String> n) {
+        useSelected(m, i, k, i = 3);
+        // :: error: (argument.type.incompatible)
+        useSelected(n, i, first(k, n = m), null);
+    }
+
     // The method might assign the field `map`.
     @KeyFor("this.map") String key() {
         map = new HashMap<>();
@@ -155,5 +207,21 @@ public class EisopIssue3264 {
         new EisopIssue3264(m, keyOfM, m = n);
         // :: error: (argument.type.incompatible)
         new EisopIssue3264(n, anyKey(n = new HashMap<>(), null), null);
+    }
+
+    // The enclosing instance of an inner class.
+
+    class Inner {
+        Inner(@KeyFor("map") String k, @Nullable Object other) {}
+    }
+
+    static void enclosingInstance(EisopIssue3264 o, EisopIssue3264 p, @KeyFor("#1.map") String k) {
+        o.new Inner(k, o = p);
+    }
+
+    static void changedEnclosingInstance(
+            EisopIssue3264 o, EisopIssue3264 p, @KeyFor("#1.map") String k) {
+        // :: error: (argument.type.incompatible)
+        o.new Inner((o = p) == p ? k : k, null);
     }
 }
