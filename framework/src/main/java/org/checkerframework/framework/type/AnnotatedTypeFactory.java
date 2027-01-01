@@ -7121,18 +7121,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // supertypes. Checkers that share a control flow graph need declaration annotations to
         // build it, and at that time, some of them do not have the current compilation unit, which
         // an annotated type requires.
-        TypeElement enclosingType = (TypeElement) elt.getEnclosingElement();
-        // A type comes before its supertypes, so the annotations in a subtype take precedence.
-        for (TypeElement superType : ElementUtils.getAllSupertypes(enclosingType, processingEnv)) {
-            for (ExecutableElement superElt :
-                    ElementFilter.methodsIn(
-                            ElementUtils.getEnclosedElementsByName(
-                                    superType, elt.getSimpleName()))) {
-                if (elements.overrides(elt, superElt, superType)) {
-                    inheritDeclAnnosFromOverridden(elt, superElt, results);
-                    break;
-                }
-            }
+        //
+        // A method in a subtype comes before those in its supertypes, so its annotations take
+        // precedence.
+        for (ExecutableElement superElt : ElementUtils.getOverriddenMethods(elt, types)) {
+            inheritDeclAnnosFromOverridden(elt, superElt, results);
         }
     }
 

@@ -1215,7 +1215,8 @@ public class ElementUtils {
      *
      * @param m a method
      * @param types the type utilities
-     * @return the methods that {@code m} overrides or implements
+     * @return the methods that {@code m} overrides or implements; a method in a type comes before
+     *     those in its supertypes
      */
     public static Set<? extends ExecutableElement> getOverriddenMethods(
             ExecutableElement m, Types types) {
