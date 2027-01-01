@@ -1,11 +1,82 @@
-// A method inherits the contract of the most specific method that it overrides, even if its class
-// also implements an interface.
+// A method inherits a contract from the most specific method that has one, no matter in which order
+// the supertypes of its class are written.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 public class InheritedContractOrder {
-    static class Base {
+    interface General {
+        @EnsuresNonNullIf(expression = "#1", result = true)
+        boolean test(@Nullable Object a, @Nullable Object b);
+    }
+
+    interface Specific extends General {
+        @Override
+        @EnsuresNonNullIf(
+                expression = {"#1", "#2"},
+                result = true)
+        boolean test(@Nullable Object a, @Nullable Object b);
+    }
+
+    static class Base implements General {
+        @Override
+        @EnsuresNonNullIf(
+                expression = {"#1", "#2"},
+                result = true)
+        public boolean test(@Nullable Object a, @Nullable Object b) {
+            return a != null && b != null;
+        }
+    }
+
+    static class Middle extends Base {}
+
+    static class RedundantInterface extends Middle implements General {
+        @Override
+        public boolean test(@Nullable Object a, @Nullable Object b) {
+            return a != null && b != null;
+        }
+    }
+
+    static class GeneralFirst implements General, Specific {
+        @Override
+        public boolean test(@Nullable Object a, @Nullable Object b) {
+            return a != null && b != null;
+        }
+    }
+
+    static class SpecificFirst implements Specific, General {
+        @Override
+        public boolean test(@Nullable Object a, @Nullable Object b) {
+            return a != null && b != null;
+        }
+    }
+
+    static void redundantInterface(RedundantInterface r, @Nullable Object x, @Nullable Object y) {
+        if (r.test(x, y)) {
+            x.toString();
+            y.toString();
+        }
+    }
+
+    static void generalFirst(GeneralFirst g, @Nullable Object x, @Nullable Object y) {
+        if (g.test(x, y)) {
+            x.toString();
+            y.toString();
+        }
+    }
+
+    static void specificFirst(SpecificFirst s, @Nullable Object x, @Nullable Object y) {
+        if (s.test(x, y)) {
+            x.toString();
+            y.toString();
+        }
+    }
+
+    // `Object` is a supertype of every interface, but less specific than any other class.
+
+    interface Marker {}
+
+    static class EqualsBase {
         @Nullable Object field;
 
         @Override
@@ -22,11 +93,9 @@ public class InheritedContractOrder {
         }
     }
 
-    static class Middle extends Base {}
+    static class EqualsMiddle extends EqualsBase {}
 
-    interface Marker {}
-
-    static class Sub extends Middle implements Marker {
+    static class EqualsSub extends EqualsMiddle implements Marker {
         @Override
         public boolean equals(@Nullable Object o) {
             return field != null && o != null;
@@ -38,7 +107,7 @@ public class InheritedContractOrder {
         }
     }
 
-    static void test(Sub sub, @Nullable Object o) {
+    static void equalsMethod(EqualsSub sub, @Nullable Object o) {
         if (sub.equals(o)) {
             sub.field.toString();
             o.toString();
