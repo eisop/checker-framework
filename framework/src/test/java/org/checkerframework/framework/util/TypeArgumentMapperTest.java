@@ -2,20 +2,15 @@ package org.checkerframework.framework.util;
 
 import com.sun.source.util.JavacTask;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.javacutil.Pair;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
-
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /** Tests for {@link TypeArgumentMapper}. */
 public class TypeArgumentMapperTest {
@@ -40,24 +35,7 @@ public class TypeArgumentMapperTest {
      * @throws IOException if compilation fails
      */
     private static Set<String> mapToA(String subtype) throws IOException {
-        JavaFileObject source =
-                new SimpleJavaFileObject(
-                        URI.create("string:///A.java"), JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return CODE;
-                    }
-                };
-        JavacTask task =
-                (JavacTask)
-                        ToolProvider.getSystemJavaCompiler()
-                                .getTask(
-                                        null,
-                                        null,
-                                        null,
-                                        Collections.singletonList("-proc:none"),
-                                        null,
-                                        Collections.singletonList(source));
+        JavacTask task = InMemoryJavac.task("A", CODE);
         task.analyze();
         Set<String> result = new HashSet<>();
         for (Pair<Integer, Integer> pair :

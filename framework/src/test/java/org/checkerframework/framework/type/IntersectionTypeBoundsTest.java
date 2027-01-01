@@ -4,6 +4,7 @@ import com.sun.source.util.JavacTask;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.testchecker.h1h2checker.H1H2Checker;
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.javacutil.AnnotationBuilder;
@@ -13,8 +14,6 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.StringWriter;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -25,11 +24,6 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests the annotations of the bounds of intersection types such as {@code B & Named}, for a type
@@ -68,40 +62,15 @@ public class IntersectionTypeBoundsTest {
      */
     @BeforeClass
     public static void createFactory() throws Exception {
-        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         H1H2Checker checker = new H1H2Checker();
-        JavaFileObject file =
-                new SimpleJavaFileObject(
-                        URI.create("string:///IntersectionInput.java"),
-                        JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return SOURCE;
-                    }
-                };
-        JavacTask javacTask =
-                (JavacTask)
-                        ToolProvider.getSystemJavaCompiler()
-                                .getTask(
-                                        new StringWriter(),
-                                        null,
-                                        diagnostics,
-                                        Arrays.asList(
-                                                "-classpath",
-                                                System.getProperty("java.class.path"),
-                                                "-AnoJreVersionCheck",
-                                                // @H2S1 is not permitted on an upper bound.
-                                                "-AignoreTargetLocations"),
-                                        null,
-                                        Collections.singletonList(file));
-        javacTask.setProcessors(Collections.singletonList(checker));
-        javacTask.analyze();
-        for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
-            Assert.assertNotEquals(
-                    "unexpected error: " + d.getMessage(null), Diagnostic.Kind.ERROR, d.getKind());
-        }
+        task =
+                InMemoryJavac.runChecker(
+                        checker,
+                        "IntersectionInput",
+                        SOURCE,
+                        // @H2S1 is not permitted on an upper bound.
+                        "-AignoreTargetLocations");
         factory = checker.getTypeFactory();
-        task = javacTask;
     }
 
     /**
