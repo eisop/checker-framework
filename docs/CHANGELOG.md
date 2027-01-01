@@ -16,6 +16,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The Index Checker no longer assumes that two calls of a method return the same value if the method
+  is not `@Pure`. So for a method `next` without a purity annotation, `a[i + next()]` is an error also
+  after the test `i + next() < a.length`.
 
 ### Implementation details
 
@@ -26,6 +29,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3199
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
