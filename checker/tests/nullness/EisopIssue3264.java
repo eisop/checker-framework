@@ -148,6 +148,26 @@ public class EisopIssue3264 {
         return map;
     }
 
+    // The changed arguments of two calls are different values.
+
+    static void useList(
+            Map<String, String> m, @Nullable Object other, List<@KeyFor("#1") String> l) {}
+
+    static void useLast(Map<String, String> m, @Nullable Object other, @KeyFor("#1") String k) {}
+
+    static void twoCalls(
+            Map<String, String> m,
+            Map<String, String> n,
+            Map<String, String> p,
+            Map<String, String> q) {
+        // :: error: (argument.type.incompatible)
+        useList(m, m = n, keys(p, p = q));
+        for (String k : keys(p, p = q)) {
+            // :: error: (argument.type.incompatible)
+            useLast(m, m = n, k);
+        }
+    }
+
     // The expression mentions two parameters.
 
     @Pure
