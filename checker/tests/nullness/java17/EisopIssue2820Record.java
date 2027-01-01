@@ -22,7 +22,9 @@ public class EisopIssue2820Record {
         class Sub<B> extends Super<B> {}
     }
 
-    record R(Outer<String>.Sub<@Nullable String>.Inner f, Outer<@Nullable String>.Sub<String>.Inner g) {
+    record R(
+            Outer<String>.Sub<@Nullable String>.Inner f,
+            Outer<@Nullable String>.Sub<String>.Inner g) {
         void use(Super<String>.Inner nn, Super<@Nullable String>.Inner nble) {
             // :: error: (dereference.of.nullable)
             f().t.toString();
@@ -39,7 +41,8 @@ public class EisopIssue2820Record {
     }
 
     record Compact(
-            Outer<String>.Sub<@Nullable String>.Inner f, Outer<@Nullable String>.Sub<String>.Inner g) {
+            Outer<String>.Sub<@Nullable String>.Inner f,
+            Outer<@Nullable String>.Sub<String>.Inner g) {
         Compact {
             // :: error: (dereference.of.nullable)
             f.t.toString();

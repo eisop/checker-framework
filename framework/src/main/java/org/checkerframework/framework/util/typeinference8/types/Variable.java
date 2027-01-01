@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.typeinference8.types;
 import com.sun.source.tree.ExpressionTree;
 
 import org.checkerframework.checker.interning.qual.Interned;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.util.typeinference8.types.VariableBounds.BoundKind;
@@ -16,8 +17,10 @@ import java.util.Set;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 
 /**
  * An inference variable. It corresponds to a type argument for a particular method invocation, new
@@ -133,14 +136,14 @@ import javax.lang.model.type.TypeVariable;
                         ((IntersectionType) upperBound).getBounds().iterator();
                 for (AnnotatedTypeMirror bound : typeVariable.getUpperBound().directSupertypes()) {
                     AbstractType t1 = InferenceType.create(bound, iter.next(), map, context);
-                    variableBounds.addBound(null, BoundKind.UPPER, t1);
+                    variableBounds.addDeclaredBound(t1);
                 }
                 break;
             default:
                 AbstractType t1 =
                         InferenceType.create(
                                 typeVariable.getUpperBound(), upperBound, map, context);
-                variableBounds.addBound(null, BoundKind.UPPER, t1);
+                variableBounds.addDeclaredBound(t1);
                 break;
         }
 
@@ -150,6 +153,54 @@ import javax.lang.model.type.TypeVariable;
                         AnnotationMirrorMap.emptyMap(),
                         context);
         variableBounds.addQualifierBound(BoundKind.LOWER, quals);
+    }
+
+    /**
+     * Returns a sentence for an error message that says that {@code bound} is a declared bound of
+     * this variable's type parameter. If instantiations were applied to the bound, the sentence
+     * also has the bound as it is declared, such as {@code Comparable<T>} for {@code
+     * Comparable<String>}.
+     *
+     * @param bound a declared bound of this variable, possibly with instantiations applied to it
+     * @return a sentence that says that {@code bound} is a declared bound
+     */
+    public String describeDeclaredBound(AbstractType bound) {
+        AnnotatedTypeMirror declaredBound = getDeclaredBound(bound);
+        if (!bound.isProper()
+                || declaredBound == null
+                || bound.toString().equals(declaredBound.toString())) {
+            return bound + " is the declared bound of " + this;
+        }
+        // The Java type has type parameters without their bounds. The qualifiers are in `bound`.
+        TypeMirror declaredType = declaredBound.getUnderlyingType();
+        return bound
+                + " is an instantiation of "
+                + declaredType
+                + ", the declared bound of "
+                + this;
+    }
+
+    /**
+     * Returns the declared bound of the type parameter, without any instantiations, that {@code
+     * bound} comes from.
+     *
+     * @param bound a declared bound of this variable, possibly with instantiations applied to it
+     * @return the declared bound that {@code bound} comes from, or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror getDeclaredBound(AbstractType bound) {
+        AnnotatedTypeMirror upperBound = typeVariable.getUpperBound();
+        if (upperBound.getKind() != TypeKind.INTERSECTION) {
+            return upperBound;
+        }
+        // The types in an intersection are different classes or interfaces.
+        Types types = context.modelTypes;
+        TypeMirror erasure = types.erasure(bound.getJavaType());
+        for (AnnotatedTypeMirror component : upperBound.directSupertypes()) {
+            if (types.isSameType(types.erasure(component.getUnderlyingType()), erasure)) {
+                return component;
+            }
+        }
+        return null;
     }
 
     /**

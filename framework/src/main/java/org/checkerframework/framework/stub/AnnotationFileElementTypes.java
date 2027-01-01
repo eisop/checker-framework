@@ -439,13 +439,13 @@ public class AnnotationFileElementTypes {
     /** Parse all JDK files at startup rather than as needed. */
     private final boolean parseAllJdkFiles;
 
-    /** True if -ApermitMissingJdk was passed on the command line. */
+    /** True if -ApermitMissingJdk is enabled. */
     private final boolean permitMissingJdk;
 
-    /** True if -Aignorejdkastub was passed on the command line. */
+    /** True if -Aignorejdkastub is enabled. */
     private final boolean ignorejdkastub;
 
-    /** True if -AstubDebug was passed on the command line. */
+    /** True if -AstubDebug is enabled. */
     private final boolean stubDebug;
 
     /**
@@ -575,11 +575,11 @@ public class AnnotationFileElementTypes {
                 release != null ? release : String.valueOf(SystemUtil.jreVersion);
 
         SourceChecker checker = atypeFactory.getChecker();
-        this.ignorejdkastub = checker.hasOption("ignorejdkastub");
+        this.ignorejdkastub = checker.getBooleanOption("ignorejdkastub");
         this.shouldParseJdk = !ignorejdkastub;
-        this.parseAllJdkFiles = checker.hasOption("parseAllJdk");
-        this.permitMissingJdk = checker.hasOption("permitMissingJdk");
-        this.stubDebug = checker.hasOption("stubDebug");
+        this.parseAllJdkFiles = checker.getBooleanOption("parseAllJdk");
+        this.permitMissingJdk = checker.getBooleanOption("permitMissingJdk");
+        this.stubDebug = checker.getBooleanOption("stubDebug");
     }
 
     /**
@@ -748,7 +748,7 @@ public class AnnotationFileElementTypes {
         applyBinaryStubData(data, annotationFileAnnos);
         if (isStubTypes
                 && textResourceURL != null
-                && atypeFactory.getChecker().hasOption("binaryStubDiffCheck")) {
+                && atypeFactory.getChecker().getBooleanOption("binaryStubDiffCheck")) {
             invokeDiffChecker(
                     "diffBuiltinStub",
                     new Class<?>[] {
@@ -790,11 +790,11 @@ public class AnnotationFileElementTypes {
     private boolean useBinaryForCommandLineStubs() {
         BaseTypeChecker checker = atypeFactory.getChecker();
         return !stubDebug
-                && !checker.hasOption("mergeStubsWithSource")
-                && !checker.hasOption("stubWarnIfNotFound")
-                && !checker.hasOption("stubWarnIfNotFoundIgnoresClasses")
-                && !checker.hasOption("stubWarnIfOverwritesBytecode")
-                && !checker.hasOption("stubWarnIfRedundantWithBytecode");
+                && !checker.getBooleanOption("mergeStubsWithSource")
+                && !checker.getBooleanOption("stubWarnIfNotFound")
+                && !checker.getBooleanOption("stubWarnIfNotFoundIgnoresClasses")
+                && !checker.getBooleanOption("stubWarnIfOverwritesBytecode")
+                && !checker.getBooleanOption("stubWarnIfRedundantWithBytecode");
     }
 
     /**
@@ -1278,7 +1278,7 @@ public class AnnotationFileElementTypes {
             return;
         }
         Diagnostic.Kind kind =
-                atypeFactory.getChecker().hasOption("stubWarnNote")
+                atypeFactory.getChecker().getBooleanOption("stubWarnNote")
                         ? Diagnostic.Kind.NOTE
                         : Diagnostic.Kind.WARNING;
         atypeFactory
@@ -2188,7 +2188,7 @@ public class AnnotationFileElementTypes {
      * (including type arguments, array component types, and wildcard/type-variable bounds), not
      * just the primary annotation: propagating only the primary annotation would silently drop an
      * explicit annotation on a fake override's return-type argument, e.g. {@code List<@Foo
-     * String>}. {@link #RETURN_TYPE_RESETTER} performs that structural clear-then-add. A plain
+     * String>}. {@link #returnTypeResetter} performs that structural clear-then-add. A plain
      * structural <em>replace</em> (only overwriting a position where {@code storedCandidate} has an
      * annotation, e.g. {@link org.checkerframework.framework.type.AnnotatedTypeReplacer}) is not
      * equivalent here and must not be used: {@code storedCandidate}'s return type is <em>not</em>
@@ -2207,7 +2207,7 @@ public class AnnotationFileElementTypes {
     private AnnotatedExecutableType refreshFakeOverride(
             ExecutableElement overridden, AnnotatedExecutableType storedCandidate) {
         AnnotatedExecutableType fresh = atypeFactory.getAnnotatedType(overridden);
-        RETURN_TYPE_RESETTER.visit(storedCandidate.getReturnType(), fresh.getReturnType());
+        returnTypeResetter.visit(storedCandidate.getReturnType(), fresh.getReturnType());
         return fresh;
     }
 
@@ -2223,7 +2223,7 @@ public class AnnotationFileElementTypes {
      * unannotated (which must become bare, not retain {@code to}'s own prior annotation, so that
      * the checker's normal defaulting fills them in when the type is read).
      */
-    private static final DoubleAnnotatedTypeScanner<Void> RETURN_TYPE_RESETTER =
+    private final DoubleAnnotatedTypeScanner<Void> returnTypeResetter =
             new DoubleAnnotatedTypeScanner<Void>() {
                 @Override
                 protected Void defaultAction(AnnotatedTypeMirror from, AnnotatedTypeMirror to) {
@@ -2847,8 +2847,8 @@ public class AnnotationFileElementTypes {
         // a private JDK class. A released jar contains only the binary stub file, which
         // -AmergeStubsWithSource then uses.
         SourceChecker checker = atypeFactory.getChecker();
-        boolean binaryStubDiffCheck = checker.hasOption("binaryStubDiffCheck");
-        boolean mergeStubsWithSource = checker.hasOption("mergeStubsWithSource");
+        boolean binaryStubDiffCheck = checker.getBooleanOption("binaryStubDiffCheck");
+        boolean mergeStubsWithSource = checker.getBooleanOption("mergeStubsWithSource");
         boolean hasSources = true;
         if (binURL != null && (parseAllJdkFiles || binaryStubDiffCheck || mergeStubsWithSource)) {
             hasSources = annotatedJdkHasSources(resourceURL);
@@ -2921,7 +2921,7 @@ public class AnnotationFileElementTypes {
 
         if (binaryLoaded
                 && isStubTypes
-                && atypeFactory.getChecker().hasOption("binaryStubDiffCheck")) {
+                && atypeFactory.getChecker().getBooleanOption("binaryStubDiffCheck")) {
             // Test-only mode: compare, for every class in the binary stub, the annotations the
             // binary path produces against the annotations the text parser produces, and report
             // any disagreement as an error. See BinaryStubDiffChecker.

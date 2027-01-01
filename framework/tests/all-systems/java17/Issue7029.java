@@ -12,15 +12,16 @@ import java.util.stream.Stream;
 @SuppressWarnings("all")
 public class Issue7029 {
 
-  private record Item(String id) {}
+    private record Item(String id) {}
 
-  Map<String, Item> test(Collection<Item> source) {
-    return source.stream()
-        .flatMap(
-            item -> {
-              var id = item.id();
-              return (id == null) ? Stream.empty() : Stream.of(Map.entry(id, item));
-            })
-        .collect(Collectors.toUnmodifiableMap(entry -> entry.getKey(), entry -> entry.getValue()));
-  }
+    Map<String, Item> test(Collection<Item> source) {
+        return source.stream()
+                .flatMap(item -> {
+                    var id = item.id();
+                    return (id == null) ? Stream.empty() : Stream.of(Map.entry(id, item));
+                })
+                .collect(
+                        Collectors.toUnmodifiableMap(
+                                entry -> entry.getKey(), entry -> entry.getValue()));
+    }
 }

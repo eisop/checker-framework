@@ -242,8 +242,10 @@ def verify_with_published_key(gpg: str, signed_files: list[Path]) -> list[str]:
     fingerprint = signing_fingerprint(gpg, Path(f"{signed_files[0]}.asc").read_bytes())
     if fingerprint is None:
         return [f"Could not find the key that made the signature {signed_files[0]}.asc."]
+    # The machines behind the keyserver's name can have different copies of a key for a while.
     upload = (
-        f"Upload your current public key: gpg --keyserver hkps://{KEYSERVER}"
+        "If you just uploaded it, wait a few minutes and try again.  Otherwise, upload your current"
+        f" public key: gpg --keyserver hkps://{KEYSERVER}"
         f" --send-keys {fingerprint}"
     )
     url = f"https://{KEYSERVER}/pks/lookup?op=get&options=mr&search=0x{fingerprint}"

@@ -26,6 +26,12 @@ public class BinaryOperationTest {
     /** The {@code int} type, used as both the operand type and the result type below. */
     private TypeMirror intType;
 
+    /** The {@code long} type. */
+    private TypeMirror longType;
+
+    /** The {@code String} type. */
+    private TypeMirror stringType;
+
     /** A {@code ValueLiteral} operand with value {@code 1}. */
     private JavaExpression one;
 
@@ -53,6 +59,8 @@ public class BinaryOperationTest {
         javac.enterDone();
 
         intType = env.getTypeUtils().getPrimitiveType(TypeKind.INT);
+        longType = env.getTypeUtils().getPrimitiveType(TypeKind.LONG);
+        stringType = env.getElementUtils().getTypeElement("java.lang.String").asType();
         one = new ValueLiteral(intType, 1);
         two = new ValueLiteral(intType, 2);
     }
@@ -98,5 +106,85 @@ public class BinaryOperationTest {
         BinaryOperation oneTwo = new BinaryOperation(intType, Tree.Kind.MINUS, one, two);
         BinaryOperation twoOne = new BinaryOperation(intType, Tree.Kind.MINUS, two, one);
         Assert.assertNotEquals(oneTwo.hashCode(), twoOne.hashCode());
+    }
+
+    /** Checks that a string concatenation is not commutative. */
+    @Test
+    public void stringConcatenationIsNotCommutative() {
+        BinaryOperation oneTwo = new BinaryOperation(stringType, Tree.Kind.PLUS, one, two);
+        BinaryOperation twoOne = new BinaryOperation(stringType, Tree.Kind.PLUS, two, one);
+        Assert.assertNotEquals(oneTwo, twoOne);
+    }
+
+    /** Checks that {@code toString} writes the parentheses that Java needs. */
+    @Test
+    public void toStringHasParentheses() {
+        JavaExpression sum = new BinaryOperation(intType, Tree.Kind.PLUS, one, two);
+        JavaExpression difference = new BinaryOperation(intType, Tree.Kind.MINUS, one, two);
+        assertString("(1 + 2) * 1", Tree.Kind.MULTIPLY, sum, one);
+        assertString("1 * (1 + 2)", Tree.Kind.MULTIPLY, one, sum);
+        assertString("1 - 2 - 1", Tree.Kind.MINUS, difference, one);
+        assertString("1 - (1 - 2)", Tree.Kind.MINUS, one, difference);
+        assertString("1 + 1 + 2", Tree.Kind.PLUS, one, sum);
+        assertString("1 + (1 - 2)", Tree.Kind.PLUS, one, difference);
+        assertString("1 + 2 << 1", Tree.Kind.LEFT_SHIFT, sum, one);
+        Assert.assertEquals(
+                "1 + (1 + 2)",
+                new BinaryOperation(stringType, Tree.Kind.PLUS, one, sum).toString());
+        JavaExpression negation = new UnaryOperation(intType, Tree.Kind.UNARY_MINUS, sum);
+        Assert.assertEquals("-(1 + 2)", negation.toString());
+        Assert.assertEquals(
+                "-(-(1 + 2))",
+                new UnaryOperation(intType, Tree.Kind.UNARY_MINUS, negation).toString());
+    }
+
+    /** Checks that {@code toString} keeps the grouping of products, quotients, and remainders. */
+    @Test
+    public void toStringKeepsGroupingOfProducts() {
+        JavaExpression three = new ValueLiteral(intType, 3);
+        JavaExpression product = new BinaryOperation(intType, Tree.Kind.MULTIPLY, two, three);
+        JavaExpression quotient = new BinaryOperation(intType, Tree.Kind.DIVIDE, two, three);
+        JavaExpression remainder = new BinaryOperation(intType, Tree.Kind.REMAINDER, two, three);
+        assertString("1 * (2 * 3)", Tree.Kind.MULTIPLY, one, product);
+        assertString("1 * (2 / 3)", Tree.Kind.MULTIPLY, one, quotient);
+        assertString("1 / (2 * 3)", Tree.Kind.DIVIDE, one, product);
+        assertString("1 % (2 * 3)", Tree.Kind.REMAINDER, one, product);
+        assertString("2 * 3 / 1", Tree.Kind.DIVIDE, product, one);
+        // The last operator of the right operand is `*`, but another one is not.
+        for (JavaExpression start : new JavaExpression[] {quotient, remainder}) {
+            JavaExpression right = new BinaryOperation(intType, Tree.Kind.MULTIPLY, start, two);
+            assertString("1 * (" + start + " * 2)", Tree.Kind.MULTIPLY, one, right);
+        }
+        for (Tree.Kind kind : new Tree.Kind[] {Tree.Kind.DIVIDE, Tree.Kind.REMAINDER}) {
+            JavaExpression start = new BinaryOperation(intType, kind, product, one);
+            JavaExpression right = new BinaryOperation(intType, Tree.Kind.MULTIPLY, start, two);
+            assertString("1 * (" + start + " * 2)", Tree.Kind.MULTIPLY, one, right);
+        }
+    }
+
+    /** Checks that only the grouping of int additions is dropped. */
+    @Test
+    public void toStringDropsGroupingOfIntSums() {
+        JavaExpression difference = new BinaryOperation(intType, Tree.Kind.MINUS, one, two);
+        JavaExpression sum = new BinaryOperation(intType, Tree.Kind.PLUS, difference, two);
+        assertString("1 + 1 - 2 + 2", Tree.Kind.PLUS, one, sum);
+        assertString("1 - (1 - 2 + 2)", Tree.Kind.MINUS, one, sum);
+        // An int addition can overflow before it is promoted to long.
+        Assert.assertEquals(
+                "1 + (1 - 2 + 2)",
+                new BinaryOperation(longType, Tree.Kind.PLUS, one, sum).toString());
+    }
+
+    /**
+     * Checks the string of an int operation.
+     *
+     * @param expected the expected string
+     * @param kind the operator
+     * @param left the left operand
+     * @param right the right operand
+     */
+    private void assertString(
+            String expected, Tree.Kind kind, JavaExpression left, JavaExpression right) {
+        Assert.assertEquals(expected, new BinaryOperation(intType, kind, left, right).toString());
     }
 }

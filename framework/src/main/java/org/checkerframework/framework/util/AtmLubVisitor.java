@@ -17,6 +17,7 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -109,6 +110,21 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
 
         lub = otherAsLub.deepCopy();
 
+        if (otherAsLub.getKind() == TypeKind.INTERSECTION) {
+            // A type variable among the bounds is not simply annotated with the lub, see below.
+            AnnotatedIntersectionType lubIntersection = (AnnotatedIntersectionType) lub;
+            List<AnnotatedTypeMirror> bounds = new ArrayList<>();
+            for (AnnotatedTypeMirror bound : lubIntersection.getBounds()) {
+                bounds.add(
+                        bound.getKind() == TypeKind.TYPEVAR
+                                ? lubWithNull(nullType, bound, bound.deepCopy())
+                                : bound);
+            }
+            lubIntersection.setBounds(bounds);
+            lubIntersection.restrictBounds(lubOfPrimaryAnnotations(nullType, otherAsLub));
+            return lub;
+        }
+
         if (otherAsLub.getKind() != TypeKind.TYPEVAR && otherAsLub.getKind() != TypeKind.WILDCARD) {
             for (AnnotationMirror nullAnno : nullType.getAnnotations()) {
                 AnnotationMirror otherAnno = otherAsLub.getAnnotationInHierarchy(nullAnno);
@@ -146,20 +162,28 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
      */
     private void lubPrimaryAnnotations(
             AnnotatedTypeMirror type1, AnnotatedTypeMirror type2, AnnotatedTypeMirror lub) {
-        Set<? extends AnnotationMirror> lubSet;
+        lub.replaceAnnotations(lubOfPrimaryAnnotations(type1, type2));
+    }
+
+    /**
+     * Returns the lub of the primary annotations of type1 and type2.
+     *
+     * @param type1 the first type
+     * @param type2 the second type
+     * @return the lub of the primary annotations, or those of the other type if one has none
+     */
+    private Set<? extends AnnotationMirror> lubOfPrimaryAnnotations(
+            AnnotatedTypeMirror type1, AnnotatedTypeMirror type2) {
         if (type1.getAnnotations().isEmpty()) {
-            lubSet = type2.getAnnotations();
+            return type2.getAnnotations();
         } else if (type2.getAnnotations().isEmpty()) {
-            lubSet = type1.getAnnotations();
-        } else {
-            lubSet =
-                    qualHierarchy.leastUpperBoundsShallow(
-                            type1.getAnnotations(),
-                            type1.getUnderlyingType(),
-                            type2.getAnnotations(),
-                            type2.getUnderlyingType());
+            return type1.getAnnotations();
         }
-        lub.replaceAnnotations(lubSet);
+        return qualHierarchy.leastUpperBoundsShallow(
+                type1.getAnnotations(),
+                type1.getUnderlyingType(),
+                type2.getAnnotations(),
+                type2.getUnderlyingType());
     }
 
     /**
@@ -505,9 +529,10 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
     }
 
     /**
-     * Sets the primary annotations of {@code lub}, the lub of two type variables or wildcards, in
-     * each hierarchy in which neither type is below the other: the lub of their effective upper
-     * bounds.
+     * Sets the primary annotations of {@code lub}, the lub of two type variables or wildcards. In
+     * each hierarchy in which one type is below the other, that is the primary annotation of the
+     * other type, as {@code @Nullable} for {@code T} and {@code @Nullable T}; if neither is, it is
+     * the lub of their effective upper bounds.
      *
      * @param type1 a type variable or wildcard
      * @param type2 a type variable or wildcard
@@ -543,11 +568,20 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
                 continue;
             }
 
-            if (!qualHierarchy.isSubtypeShallow(upper2, typeMirror2, lower1, typeMirror1)
-                    && !qualHierarchy.isSubtypeShallow(upper1, typeMirror1, lower2, typeMirror2)) {
-                lub.replaceAnnotation(
+            AnnotationMirror lubAnno;
+            if (qualHierarchy.isSubtypeShallow(upper2, typeMirror2, lower1, typeMirror1)) {
+                // type2 is below type1.
+                lubAnno = type1.getAnnotationInHierarchy(top);
+            } else if (qualHierarchy.isSubtypeShallow(upper1, typeMirror1, lower2, typeMirror2)) {
+                // type1 is below type2.
+                lubAnno = type2.getAnnotationInHierarchy(top);
+            } else {
+                lubAnno =
                         qualHierarchy.leastUpperBoundShallow(
-                                upper1, typeMirror1, upper2, typeMirror2));
+                                upper1, typeMirror1, upper2, typeMirror2);
+            }
+            if (lubAnno != null) {
+                lub.replaceAnnotation(lubAnno);
             }
         }
     }
@@ -558,7 +592,7 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             AnnotatedIntersectionType type2,
             AnnotatedTypeMirror lub) {
         AnnotatedIntersectionType castedLub = castLub(type1, lub);
-        lubPrimaryAnnotations(type1, type2, lub);
+        Set<? extends AnnotationMirror> lubAnnos = lubOfPrimaryAnnotations(type1, type2);
 
         int n = castedLub.getBounds().size();
         if (type1.getBounds().size() != n || type2.getBounds().size() != n) {
@@ -566,12 +600,14 @@ class AtmLubVisitor extends AbstractAtmComboVisitor<Void, AnnotatedTypeMirror> {
             // that it considers members of a raw type: for a type argument ? extends X of the lub,
             // with X extends Comparable<X> & CharSequence, and a known type argument String,
             // AnnotatedTypes#asSuper views String as a use of X whose bound lacks the bounds of X.
+            castedLub.restrictBounds(lubAnnos);
             return null;
         }
         for (int i = 0; i < n; i++) {
             AnnotatedTypeMirror lubST = castedLub.getBounds().get(i);
             visit(type1.getBounds().get(i), type2.getBounds().get(i), lubST);
         }
+        castedLub.restrictBounds(lubAnnos);
 
         return null;
     }

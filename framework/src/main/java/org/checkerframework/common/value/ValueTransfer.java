@@ -81,7 +81,7 @@ public class ValueTransfer extends CFTransfer {
     /** The Value qualifier hierarchy. */
     protected final QualifierHierarchy qualHierarchy;
 
-    /** True if -AnonNullStringsConcatenation was passed on the command line. */
+    /** True if -AnonNullStringsConcatenation is enabled. */
     private final boolean nonNullStringsConcatenation;
 
     /**
@@ -94,7 +94,7 @@ public class ValueTransfer extends CFTransfer {
         atypeFactory = (ValueAnnotatedTypeFactory) analysis.getTypeFactory();
         qualHierarchy = atypeFactory.getQualifierHierarchy();
         nonNullStringsConcatenation =
-                atypeFactory.getChecker().hasOption("nonNullStringsConcatenation");
+                atypeFactory.getChecker().getBooleanOption("nonNullStringsConcatenation");
     }
 
     /** Returns a range of possible lengths for an integer from a range, as casted to a String. */

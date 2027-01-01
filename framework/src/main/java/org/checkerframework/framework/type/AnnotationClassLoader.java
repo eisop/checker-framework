@@ -281,6 +281,8 @@ public class AnnotationClassLoader implements Closeable {
             // try to open up the jar file
             try {
                 JarURLConnection connection = (JarURLConnection) url.openConnection();
+                // Do not share the JarFile, which is closed below, with other compilations.
+                connection.setUseCaches(false);
                 try (JarFile jarFile = connection.getJarFile()) {
                     // check to see if the jar file contains the package
                     return checkJarForPackage(jarFile);

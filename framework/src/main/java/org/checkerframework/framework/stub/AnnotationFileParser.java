@@ -63,6 +63,8 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.tools.javac.processing.JavacProcessingEnvironment;
+import com.sun.tools.javac.util.Context;
 
 import org.checkerframework.checker.formatter.qual.FormatMethod;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
@@ -73,6 +75,7 @@ import org.checkerframework.checker.signature.qual.FullyQualifiedName;
 import org.checkerframework.framework.ajava.DefaultJointVisitor;
 import org.checkerframework.framework.qual.AnnotatedFor;
 import org.checkerframework.framework.qual.FromStubFile;
+import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.stub.AnnotationFileUtil.AnnotationFileType;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
@@ -309,7 +312,7 @@ public class AnnotationFileParser {
     /** The line separator. */
     private static final String LINE_SEPARATOR = System.lineSeparator().intern();
 
-    /** True if the {@code -AmergeStubsWithSource} command-line argument was passed. */
+    /** True if the {@code -AmergeStubsWithSource} command-line argument is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**
@@ -510,9 +513,9 @@ public class AnnotationFileParser {
 
         // The checker's options, not processingEnv.getOptions(): the checker resolves the
         // CheckerName_option prefixes and adds the options a host passes it.
-        Map<String, String> options = atypeFactory.getChecker().getOptions();
-        boolean stubWarnIfNotFoundOption = options.containsKey("stubWarnIfNotFound");
-        boolean stubNoWarnIfNotFoundOption = options.containsKey("stubNoWarnIfNotFound");
+        SourceChecker checker = atypeFactory.getChecker();
+        boolean stubWarnIfNotFoundOption = checker.getBooleanOption("stubWarnIfNotFound");
+        boolean stubNoWarnIfNotFoundOption = checker.getBooleanOption("stubNoWarnIfNotFound");
         if (stubWarnIfNotFoundOption && stubNoWarnIfNotFoundOption) {
             throw new UserError(
                     "Do not supply both -AstubWarnIfNotFound and -AstubNoWarnIfNotFound.");
@@ -521,20 +524,23 @@ public class AnnotationFileParser {
                 stubWarnIfNotFoundOption
                         || (fileType.isCommandLine() && !stubNoWarnIfNotFoundOption);
 
-        this.warnIfNotFoundIgnoresClasses = options.containsKey("stubWarnIfNotFoundIgnoresClasses");
-        this.warnIfStubOverwritesBytecode = options.containsKey("stubWarnIfOverwritesBytecode");
+        this.warnIfNotFoundIgnoresClasses =
+                checker.getBooleanOption("stubWarnIfNotFoundIgnoresClasses");
+        this.warnIfStubOverwritesBytecode =
+                checker.getBooleanOption("stubWarnIfOverwritesBytecode");
         this.warnIfStubRedundantWithBytecode =
-                options.containsKey("stubWarnIfRedundantWithBytecode")
+                checker.getBooleanOption("stubWarnIfRedundantWithBytecode")
                         && atypeFactory.shouldWarnIfStubRedundantWithBytecode();
         this.stubWarnDiagnosticKind =
-                options.containsKey("stubWarnNote")
+                checker.getBooleanOption("stubWarnNote")
                         ? Diagnostic.Kind.NOTE
                         : Diagnostic.Kind.WARNING;
-        this.debugAnnotationFileParser = options.containsKey("stubDebug");
+        this.debugAnnotationFileParser = checker.getBooleanOption("stubDebug");
 
         this.fromStubFileAnno = AnnotationBuilder.fromClass(elements, FromStubFile.class);
 
-        this.mergeStubsWithSource = atypeFactory.getChecker().hasOption("mergeStubsWithSource");
+        this.mergeStubsWithSource =
+                atypeFactory.getChecker().getBooleanOption("mergeStubsWithSource");
     }
 
     /**
@@ -844,7 +850,7 @@ public class AnnotationFileParser {
             ProcessingEnvironment processingEnv,
             AnnotationFileAnnotations stubAnnos,
             AnnotationFileElementTypes fileElementTypes) {
-        boolean debugAnnotationFileParser = atypeFactory.getChecker().hasOption("stubDebug");
+        boolean debugAnnotationFileParser = atypeFactory.getChecker().getBooleanOption("stubDebug");
         if (debugAnnotationFileParser) {
             stubDebugStatic(
                     processingEnv,
@@ -3610,8 +3616,29 @@ public class AnnotationFileParser {
     // Issue warnings
     //
 
-    /** The warnings that have been issued so far. */
-    private static final Set<String> warnings = new HashSet<>();
+    /**
+     * The key used to store and retrieve, from the compilation context, the warnings and debugging
+     * messages that this class has already issued; see {@link #isFirstOccurrence}.
+     */
+    private static final Context.Key<Set<String>> ISSUED_WARNINGS_KEY = new Context.Key<>();
+
+    /**
+     * Returns true the first time it is called for {@code warning} in a compilation. All type
+     * factories of a compilation parse the same stub files, and each would issue the same warnings.
+     *
+     * @param processingEnv the processing environment
+     * @param warning a warning or debugging message that is about to be issued
+     * @return true if {@code warning} has not been issued yet in this compilation
+     */
+    private static boolean isFirstOccurrence(ProcessingEnvironment processingEnv, String warning) {
+        Context context = ((JavacProcessingEnvironment) processingEnv).getContext();
+        Set<String> issuedWarnings = context.get(ISSUED_WARNINGS_KEY);
+        if (issuedWarnings == null) {
+            issuedWarnings = new HashSet<>();
+            context.put(ISSUED_WARNINGS_KEY, issuedWarnings);
+        }
+        return issuedWarnings.add(warning);
+    }
 
     /**
      * Issues the given warning about missing elements, only if it has not been previously issued
@@ -3675,7 +3702,7 @@ public class AnnotationFileParser {
      */
     private void warn(@Nullable NodeWithRange<?> astNode, String warning) {
         if (fileType != AnnotationFileType.JDK_STUB) {
-            if (warnings.add(warning)) {
+            if (isFirstOccurrence(processingEnv, warning)) {
                 processingEnv
                         .getMessager()
                         .printMessage(stubWarnDiagnosticKind, fileAndLine(astNode) + warning);
@@ -3694,7 +3721,7 @@ public class AnnotationFileParser {
     private void stubDebug(String fmt, Object... args) {
         if (debugAnnotationFileParser) {
             String warning = String.format(fmt, args);
-            if (warnings.add(warning)) {
+            if (isFirstOccurrence(processingEnv, warning)) {
                 System.out.flush();
                 SystemPlume.sleep(1);
                 processingEnv
@@ -3720,7 +3747,7 @@ public class AnnotationFileParser {
     /*package-private*/ static void stubDebugStatic(
             ProcessingEnvironment processingEnv, String fmt, Object... args) {
         String warning = String.format(fmt, args);
-        if (warnings.add(warning)) {
+        if (isFirstOccurrence(processingEnv, warning)) {
             System.out.flush();
             SystemPlume.sleep(1);
             processingEnv
@@ -3841,7 +3868,7 @@ public class AnnotationFileParser {
      */
     private String fileAndLine(NodeWithRange<?> astNode) {
         String filenamePrinted =
-                (atypeFactory.getChecker().hasOption("nomsgtext")
+                (atypeFactory.getChecker().getBooleanOption("nomsgtext")
                         ? new File(filename).getName()
                         : filename);
 

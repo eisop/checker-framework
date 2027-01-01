@@ -38,7 +38,7 @@ public class InitializationFieldAccessTreeAnnotator extends TreeAnnotator {
     public InitializationFieldAccessTreeAnnotator(
             GenericAnnotatedTypeFactory<?, ?, ?, ?> atypeFactory) {
         super(atypeFactory);
-        assumeInitialized = atypeFactory.getChecker().hasOption("assumeInitialized");
+        assumeInitialized = atypeFactory.getChecker().getBooleanOption("assumeInitialized");
     }
 
     @Override

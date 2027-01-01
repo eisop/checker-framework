@@ -39,7 +39,6 @@ class NullRedundant {
             case null -> System.out.println("null");
             default -> System.out.println("anything else");
         }
-        ;
 
         switch (o) {
             // :: warning: (nulltest.redundant)
@@ -91,7 +90,6 @@ class NullRedundant {
             case null -> System.out.println("null");
             default -> System.out.println("anything else");
         }
-        ;
 
         switch (o) {
             case null, default -> System.out.println("null");

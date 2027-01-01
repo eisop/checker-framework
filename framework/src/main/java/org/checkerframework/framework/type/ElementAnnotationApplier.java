@@ -108,6 +108,8 @@ public final class ElementAnnotationApplier {
         try {
             typeVarAnnotator.visit(type, typeFactory);
         } finally {
+            // Do not keep the visited types, and so the type factory, in memory.
+            typeVarAnnotator.reset();
             pooledTypeVarAnnotator.set(typeVarAnnotator);
         }
     }
@@ -147,7 +149,7 @@ public final class ElementAnnotationApplier {
         // location, such as a type argument, that doesn't exist. Since Java 8 bytecode
         // might be on the classpath, catch this exception and ignore the type.
         // TODO: Issue an error if this annotation is from Java 9+ bytecode.
-        if (!typeFactory.checker.hasOption("ignoreInvalidAnnotationLocations")) {
+        if (!typeFactory.checker.getBooleanOption("ignoreInvalidAnnotationLocations")) {
             typeFactory.checker.reportWarning(
                     element,
                     "invalid.annotation.location.bytecode",

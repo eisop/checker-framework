@@ -671,7 +671,7 @@ public class UpperBoundTransfer extends IndexAbstractTransfer {
                     Subsequence subsequence =
                             Subsequence.getSubsequenceFromReceiver(je, atypeFactory);
 
-                    if (subsequence != null) {
+                    if (subsequence != null && subsequence.to != null) {
                         String from = subsequence.from;
                         String to = subsequence.to;
                         String a = subsequence.array;

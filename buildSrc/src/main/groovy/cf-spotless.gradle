@@ -65,16 +65,7 @@ spotless {
         if (perProjectDoNotFormat.containsKey(project.name)) {
             doNotFormat += perProjectDoNotFormat[project.name]
         }
-        // if (currentRuntimeJavaVersion < 14) {
-        doNotFormat += ["**/*record*/"]
-        // if (currentRuntimeJavaVersion < 16) {
-        // TODO: directories should be renamed `-switchexpr` or some such,
-        // as they  only contain examples for switch expressions, which were
-        // added in Java 14, not Java 17.
-        doNotFormat += ["**/java17/"]
-        // if (currentRuntimeJavaVersion < 21) {
-        doNotFormat += ["tests/**/java21/"]
-        // TODO: run Gradle on a JDK between 21 and 24.
+        // The build requires JDK 21, so only test directories for newer versions depend on the JDK.
         if (currentRuntimeJavaVersion < 22) {
             doNotFormat += ["tests/**/java22/"]
         }
@@ -98,8 +89,8 @@ spotless {
             // not the root project; format all .java and .ajava files in the sub-project
             target("**/*.java", "**/*.ajava")
         } else {
-            // buildSrc is not a Gradle subproject here, so the root project formats its sources.
-            target("buildSrc/src/**/*.java")
+            // The root project formats the sources that are not in a Gradle subproject.
+            target("buildSrc/src/**/*.java", ".claude/skills/**/*.java")
         }
         targetExclude(doNotFormat)
 

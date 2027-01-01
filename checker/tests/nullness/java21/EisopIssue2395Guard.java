@@ -2,7 +2,6 @@
 
 // A generic method invocation in a guard is not a result expression of the switch expression.
 
-import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;

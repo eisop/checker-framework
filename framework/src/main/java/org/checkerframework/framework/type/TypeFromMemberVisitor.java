@@ -9,7 +9,6 @@ import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
-import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -18,8 +17,6 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
-import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.ElementUtils;
@@ -371,12 +368,7 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
         AnnotatedDeclaredType current = type;
         Tree name = typeTree;
         while (true) {
-            if (name instanceof AnnotatedTypeTree) {
-                name = ((AnnotatedTypeTree) name).getUnderlyingType();
-            }
-            if (name instanceof ParameterizedTypeTree) {
-                name = ((ParameterizedTypeTree) name).getType();
-            }
+            name = SupertypeFinder.withoutAnnotationsAndTypeArguments(name);
             if (!(name instanceof MemberSelectTree)) {
                 return current;
             }
@@ -468,11 +460,9 @@ class TypeFromMemberVisitor extends TypeFromTreeVisitor {
      */
     /*package-private*/ static AnnotatedTypeMirror upperBoundOfCaptures(
             AnnotatedTypeMirror type, AnnotatedTypeFactory f) {
-        if (type.getKind() == TypeKind.WILDCARD) {
-            return upperBoundOfCaptures(((AnnotatedWildcardType) type).getExtendsBound(), f);
-        }
-        if (TypesUtils.isCapturedTypeVariable(type.getUnderlyingType())) {
-            return upperBoundOfCaptures(((AnnotatedTypeVariable) type).getUpperBound(), f);
+        AnnotatedTypeMirror upperBound = AnnotatedTypes.upperBoundOfWildcardOrCapture(type);
+        if (upperBound != null) {
+            type = upperBound;
         }
         if (type.getKind() == TypeKind.ARRAY) {
             AnnotatedTypeMirror component = ((AnnotatedArrayType) type).getComponentType();

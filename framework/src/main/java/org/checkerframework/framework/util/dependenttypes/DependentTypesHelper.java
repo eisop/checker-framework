@@ -3,6 +3,7 @@ package org.checkerframework.framework.util.dependenttypes;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -33,7 +34,9 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeParameterBounds;
+import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeScanner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -45,8 +48,11 @@ import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
+import org.checkerframework.javacutil.InternalUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.BindingPatternUtils;
+import org.checkerframework.javacutil.TreeUtilsAfterJava11.DeconstructionPatternUtils;
 import org.checkerframework.javacutil.TypesUtils;
 import org.checkerframework.javacutil.trees.DetachedVarSymbol;
 import org.plumelib.util.CollectionsPlume;
@@ -69,6 +75,7 @@ import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
@@ -520,6 +527,139 @@ public class DependentTypesHelper {
     }
 
     /**
+     * Viewpoint-adapts the Java expressions in annotations written on a record component to a
+     * record pattern: a component is replaced by the pattern variable that the pattern binds to it.
+     * For {@code record R(Map<String, String> map, @KeyFor("map") String key)}, the type of the
+     * component {@code key} at the pattern {@code R(var m, var k)} is {@code @KeyFor("m") String}.
+     *
+     * <p>{@code type} is the type after type variable substitution. As in {@link #atInvocation}, an
+     * annotation from a type argument of the record type is not viewpoint-adapted: it already
+     * refers to the context of the pattern. For {@code record P<T>(Map<String, String> map, T t)}
+     * and a value of type {@code P<@KeyFor("this.map") String>}, the type of the component {@code
+     * t} keeps {@code @KeyFor("this.map")}.
+     *
+     * <p>An annotation that contains any other expression that depends on the record cannot be
+     * expressed, because there is no expression for the record. In particular, that is the case if
+     * the pattern does not bind a variable to the component, or if the variable is reassigned. A
+     * primary annotation that cannot be expressed is replaced with the top qualifier.
+     *
+     * @param type the type of a component of the record, as a member of the type of the record
+     *     pattern; is side-effected by this method
+     * @param accessor the accessor of that component
+     * @param recordPatternPath the path to the record pattern
+     */
+    public void atRecordPattern(
+            AnnotatedTypeMirror type, ExecutableElement accessor, TreePath recordPatternPath) {
+        if (!hasDependentAnnotations()) {
+            return;
+        }
+        // Only the annotations on the declared type are viewpoint-adapted, and then copied to type.
+        AnnotatedTypeMirror declaredType =
+                atypeFactory.getFrozenAnnotatedType(accessor).getReturnType();
+        if (!hasDependentType(declaredType)) {
+            return;
+        }
+        // convertAnnotatedTypeMirror modifies the type.
+        declaredType = declaredType.deepCopy();
+
+        TypeElement recordElt = ElementUtils.enclosingTypeElement(accessor);
+        JavaExpressionConverter toPatternVariables =
+                new JavaExpressionConverter() {
+                    @Override
+                    protected JavaExpression visitFieldAccess(
+                            FieldAccess fieldAccess, Void unused) {
+                        VariableElement variable =
+                                fieldAccess.getReceiver() instanceof ThisReference
+                                        ? componentVariable(
+                                                fieldAccess.getField(),
+                                                recordElt,
+                                                recordPatternPath.getLeaf())
+                                        : null;
+                        return variable != null
+                                ? new LocalVariable(variable)
+                                : super.visitFieldAccess(fieldAccess, unused);
+                    }
+
+                    @Override
+                    protected JavaExpression visitMethodCall(MethodCall methodCall, Void unused) {
+                        VariableElement variable =
+                                methodCall.getReceiver() instanceof ThisReference
+                                                && methodCall.getArguments().isEmpty()
+                                        ? componentVariable(
+                                                methodCall.getElement(),
+                                                recordElt,
+                                                recordPatternPath.getLeaf())
+                                        : null;
+                        return variable != null
+                                ? new LocalVariable(variable)
+                                : super.visitMethodCall(methodCall, unused);
+                    }
+
+                    @Override
+                    protected JavaExpression visitThisReference(
+                            ThisReference thisReference, Void unused) {
+                        return new Unknown(thisReference.getType());
+                    }
+                };
+        convertAnnotatedTypeMirror(
+                writableAt(
+                        stringExpr ->
+                                toPatternVariables.convert(
+                                        StringToJavaExpression.atMethodDecl(
+                                                stringExpr, accessor, atypeFactory.getChecker())),
+                        recordPatternPath.getLeaf()),
+                declaredType);
+        viewpointAdaptedCopier.visit(declaredType, type);
+        replaceInexpressibleAnnotationsWithTop(type);
+    }
+
+    /**
+     * Returns the variable that a record pattern binds to the record component whose field or
+     * accessor is {@code member}. Returns null if {@code member} is not a field or an accessor of a
+     * component, if the pattern does not bind a variable to the component, or if the variable does
+     * not always have the value of the component, because it is reassigned or because the record
+     * declares the accessor, from which the variable gets its value, explicitly. A class file does
+     * not tell whether an accessor is declared explicitly, so the result is also null for a record
+     * from a class file.
+     *
+     * @param member a field or a method
+     * @param recordElt a record
+     * @param recordPattern a record pattern for {@code recordElt}
+     * @return the variable that is bound to the component of {@code member}, or null
+     */
+    private static @Nullable VariableElement componentVariable(
+            Element member, TypeElement recordElt, Tree recordPattern) {
+        if (!recordElt.equals(member.getEnclosingElement()) || ElementUtils.isStatic(member)) {
+            return null;
+        }
+        Name name = member.getSimpleName();
+        ExecutableElement accessor = ElementUtils.getRecordAccessor(recordElt, name);
+        if (accessor == null || !ElementUtils.isAutoGeneratedRecordMember(accessor)) {
+            return null;
+        }
+        List<? extends Element> components = ElementUtils.getRecordComponents(recordElt);
+        List<? extends Tree> nestedPatterns =
+                DeconstructionPatternUtils.getNestedPatterns(recordPattern);
+        for (int i = 0; i < components.size(); i++) {
+            if (components.get(i).getSimpleName() == name) {
+                Tree nestedPattern = nestedPatterns.get(i);
+                if (!TreeUtils.isBindingPatternTree(nestedPattern)) {
+                    return null;
+                }
+                VariableElement variable =
+                        TreeUtils.elementFromDeclaration(
+                                BindingPatternUtils.getVariable(nestedPattern));
+                return variable != null
+                                && variable.getSimpleName().length() != 0
+                                && ElementUtils.isEffectivelyFinal(variable)
+                        ? variable
+                        : null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Viewpoint-adapts the Java expressions in annotations written on the signature of the method
      * declaration (for example, a return type) to the body of the method. This means the parameter
      * syntax, e.g. "#2", is converted to the names of the parameter.
@@ -571,10 +711,11 @@ public class DependentTypesHelper {
 
     /**
      * Standardize the Java expressions in annotations in a variable declaration. Converts the
-     * parameter syntax, e.g "#1", to the parameter name.
+     * parameter syntax, e.g "#1", to the parameter name. For an unqualified use of an instance
+     * field, also viewpoint-adapts them to the implicit receiver.
      *
      * @param type the type of the variable declaration; is side-effected by this method
-     * @param declarationTree the variable declaration
+     * @param declarationTree the variable declaration, or an identifier that is a use of a field
      * @param variableElt the element of the variable declaration
      */
     public void atVariableDeclaration(
@@ -613,6 +754,16 @@ public class DependentTypesHelper {
         }
         ElementKind variableKind = variableElt.getKind();
         if (ElementUtils.isBindingVariable(variableElt)) {
+            if (declarationTree instanceof VariableTree
+                    && (((VariableTree) declarationTree).getType() == null
+                            || TreeUtils.isVariableTreeDeclaredUsingVar(
+                                    (VariableTree) declarationTree))
+                    && ((VariableTree) declarationTree).getModifiers().getAnnotations().isEmpty()) {
+                // The programmer did not write the type. It is that of the record component, which
+                // atRecordPattern has adapted. Its expressions can contain variables of the same
+                // record pattern, which are not in scope at the declaration.
+                return;
+            }
             // Treat binding variables the same as local variables.
             variableKind = ElementKind.LOCAL_VARIABLE;
         }
@@ -693,6 +844,30 @@ public class DependentTypesHelper {
                             TreeUtils.toStringTruncated(declarationTree, 65),
                             variableElt,
                             stringToJavaExprField);
+                }
+                if (declarationTree instanceof IdentifierTree
+                        && !ElementUtils.isStatic(variableElt)
+                        && !TreeUtils.isExplicitThisDereference((IdentifierTree) declarationTree)
+                        && !InternalUtils.isSuperName(variableElt.getSimpleName())) {
+                    // A use of the field. Its receiver is the `this` of a class that can hide or
+                    // overload the member that the expression names.
+                    IdentifierTree useSite = (IdentifierTree) declarationTree;
+                    JavaExpression receiver =
+                            ((FieldAccess)
+                                            JavaExpression.fromTree(
+                                                    useSite,
+                                                    TreeUtils.typeOf(
+                                                            TreePathUtil.enclosingClass(
+                                                                    pathToVariableDecl))))
+                                    .getReceiver();
+                    StringToJavaExpression atDeclaration = stringToJavaExprField;
+                    stringToJavaExprField =
+                            writableAt(
+                                    stringExpr ->
+                                            atDeclaration
+                                                    .toJavaExpression(stringExpr)
+                                                    .atFieldAccess(receiver, variableElt),
+                                    useSite);
                 }
                 convertAnnotatedTypeMirror(stringToJavaExprField, type);
                 break;
@@ -1180,6 +1355,12 @@ public class DependentTypesHelper {
                 for (AnnotationMirror anno : new AnnotationMirrorSet(primary)) {
                     AnnotationMirror newAnno = func.apply(anno);
                     if (newAnno != null) {
+                        if (type.getKind() == TypeKind.INTERSECTION) {
+                            // Do not add an annotation to a type variable among the bounds.
+                            ((AnnotatedIntersectionType) type)
+                                    .restrictBounds(Collections.singletonList(newAnno));
+                            continue;
+                        }
                         // This code must remove and then add, rather than call `replace`, because
                         // a type may have multiple annotations with the same class, but different
                         // elements.  (This is a bug; see
@@ -1406,7 +1587,7 @@ public class DependentTypesHelper {
      * @param am an annotation
      * @return true if {@code am} is an expression annotation
      */
-    private boolean isExpressionAnno(AnnotationMirror am) {
+    public boolean isExpressionAnno(AnnotationMirror am) {
         if (!hasDependentAnnotations()) {
             return false;
         }
@@ -1493,12 +1674,12 @@ public class DependentTypesHelper {
      * else at {@code useSite}.
      *
      * @param stringToJavaExpr parses a string and viewpoint-adapts the result to {@code useSite}
-     * @param useSite an invocation or a field access
+     * @param useSite an invocation, a field access, or a record pattern
      * @return a view of {@code stringToJavaExpr} that returns only expressions that can be written
      *     at {@code useSite}
      */
     protected StringToJavaExpression writableAt(
-            StringToJavaExpression stringToJavaExpr, ExpressionTree useSite) {
+            StringToJavaExpression stringToJavaExpr, Tree useSite) {
         return stringExpr -> {
             JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
             if (!expr.containsOfClass(FieldAccess.class)
@@ -1616,7 +1797,13 @@ public class DependentTypesHelper {
      * none. An annotation that comes from type variable substitution is reported where it was
      * viewpoint-adapted, such as at the field access or method invocation that is the receiver.
      *
-     * @param methodType the type of the invoked method
+     * <p>A primary annotation of a parameter type is not reported if the corresponding argument has
+     * the bottom qualifier in the hierarchy of the annotation, as {@code null} does in most
+     * hierarchies: such an argument satisfies every requirement. An annotation on a component of a
+     * parameter type, such as a type argument or an array component type, is reported whatever the
+     * argument is.
+     *
+     * @param methodType the type of the invoked method; not modified
      * @param tree a method invocation
      */
     public void checkMethodInvocationForInexpressibleExpressions(
@@ -1628,19 +1815,37 @@ public class DependentTypesHelper {
         if (!hasDependentType(atypeFactory.getFrozenAnnotatedType(element))) {
             return;
         }
+        if (inexpressibleErrors(methodType).isEmpty()) {
+            return;
+        }
+        // An argument with the bottom qualifier satisfies every requirement.
+        QualifierHierarchy qualHierarchy = atypeFactory.getQualifierHierarchy();
+        methodType = methodType.deepCopy();
+        List<AnnotatedTypeMirror> parameterTypes = methodType.getParameterTypes();
+        List<? extends ExpressionTree> arguments = tree.getArguments();
+        for (int i = 0; i < Math.min(parameterTypes.size(), arguments.size()); i++) {
+            ExpressionTree argument = arguments.get(i);
+            replaceAnnotationsWithTop(
+                    parameterTypes.get(i),
+                    am ->
+                            hasInexpressibleElement(am)
+                                    && atypeFactory
+                                            .getAnnotatedType(argument)
+                                            .hasEffectiveAnnotation(
+                                                    qualHierarchy.getBottomAnnotation(am)));
+        }
         reportInexpressibleExpressions(methodType, tree);
     }
 
     /**
      * Reports an error at {@code tree} for each dependent type annotation in the type of the field
-     * access {@code tree}, whose receiver is {@code super}, with an expression that cannot be
-     * expressed at {@code tree}. The caller checks that {@link #hasDependentAnnotations()}. Each of
-     * its annotations, except the primary annotation if the field is only read, can be a
-     * requirement that no type is known to satisfy.
+     * access {@code tree} with an expression that cannot be expressed at {@code tree}. The caller
+     * checks that {@link #hasDependentAnnotations()}. Each of its annotations, except the primary
+     * annotation if the field is only read, can be a requirement that no type is known to satisfy.
      *
-     * <p>{@link #atFieldAccess} viewpoint-adapts both the annotations written on the declaration of
-     * the field and those that replace a type variable in it, so this method reports nothing only
-     * if the declared type of the field has neither.
+     * <p>{@link #atFieldAccess} and {@link #atVariableDeclaration} viewpoint-adapt both the
+     * annotations written on the declaration of the field and those that replace a type variable in
+     * it, so this method reports nothing only if the declared type of the field has neither.
      *
      * @param typeSupplier supplies the type of {@code tree}; it is called only if there can be
      *     something to report
@@ -1650,12 +1855,24 @@ public class DependentTypesHelper {
      */
     public void checkFieldAccessForInexpressibleExpressions(
             Supplier<? extends AnnotatedTypeMirror> typeSupplier,
-            MemberSelectTree tree,
+            ExpressionTree tree,
             boolean isAssigned) {
-        AnnotatedTypeMirror declaredType =
-                atypeFactory.getFrozenAnnotatedType(TreeUtils.elementFromUse(tree));
-        if (!hasDependentType(declaredType) && !typeVariableFinder.visit(declaredType)) {
-            return;
+        Element field = TreeUtils.elementFromUse(tree);
+        AnnotatedTypeMirror declaredType = atypeFactory.getFrozenAnnotatedType(field);
+        if (!hasDependentType(declaredType)) {
+            // Only a type argument can contribute an annotation. In the class that declares the
+            // field, an unqualified access does not replace the type variables.
+            if (tree instanceof IdentifierTree
+                    && field.getEnclosingElement()
+                            .equals(
+                                    TreeUtils.elementFromDeclaration(
+                                            TreePathUtil.enclosingClass(
+                                                    atypeFactory.getPath(tree))))) {
+                return;
+            }
+            if (!typeVariableFinder.visit(declaredType)) {
+                return;
+            }
         }
         // Computing the type of the field access can create the first such error.
         AnnotatedTypeMirror type = typeSupplier.get();
@@ -1677,13 +1894,24 @@ public class DependentTypesHelper {
      * @param tree the tree at which to report
      */
     private void reportInexpressibleExpressions(AnnotatedTypeMirror type, Tree tree) {
+        reportErrors(tree, inexpressibleErrors(type));
+    }
+
+    /**
+     * Returns the errors for the dependent type annotations in {@code type} with an expression that
+     * cannot be expressed here, without duplicates.
+     *
+     * @param type a type
+     * @return the errors for expressions in {@code type} that cannot be expressed here
+     */
+    private List<DependentTypesError> inexpressibleErrors(AnnotatedTypeMirror type) {
         List<DependentTypesError> inexpressible = new ArrayList<>();
         for (DependentTypesError error : expressionErrorCollector.visit(type)) {
             if (error.error.equals(CANNOT_BE_EXPRESSED) && !inexpressible.contains(error)) {
                 inexpressible.add(error);
             }
         }
-        reportErrors(tree, inexpressible);
+        return inexpressible;
     }
 
     /**
