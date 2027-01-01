@@ -9607,8 +9607,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         return TypesUtils.isImmutableTypeInJdk(type);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A subclass can override this method to accept a method whose side effects do not matter to
+     * its type system. See {@link #hasNoVisibleSideEffects}.
+     */
     @Override
     public boolean isSideEffectFree(ExecutableElement methodElement) {
+        return hasNoVisibleSideEffects(methodElement);
+    }
+
+    /**
+     * Returns true if the given method has no visible side effects, as defined by {@link
+     * org.checkerframework.dataflow.qual.SideEffectFree}, according to its annotations and the
+     * command-line options. Unlike {@link #isSideEffectFree}, this does not depend on the type
+     * system.
+     *
+     * @param methodElement a method
+     * @return true if the method has no visible side effects
+     */
+    public final boolean hasNoVisibleSideEffects(ExecutableElement methodElement) {
         if (assumeSideEffectFree || (assumePureGetters && ElementUtils.isGetter(methodElement))) {
             return true;
         }

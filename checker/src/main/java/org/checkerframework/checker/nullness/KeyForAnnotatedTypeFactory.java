@@ -13,6 +13,7 @@ import org.checkerframework.checker.signature.qual.CanonicalName;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -351,14 +352,22 @@ public class KeyForAnnotatedTypeFactory
             // convertAnnotatedTypeMirror modifies the type.
             declaredMethodType = declaredMethodType.deepCopy();
 
-            convertInvocationType(
-                    evaluated ->
+            InvocationActuals actuals =
+                    StringToJavaExpression.invocationActuals(
+                            methodInvocationTree, atypeFactory.getChecker());
+            adaptInvocationType(
+                    declaredMethodType,
+                    methodType,
+                    methodInvocationTree,
+                    actuals,
+                    time ->
                             stringExpr -> {
                                 JavaExpression result =
-                                        StringToJavaExpression.atMethodInvocation(
+                                        StringToJavaExpression.atInvocation(
                                                 stringExpr,
                                                 methodInvocationTree,
-                                                evaluated,
+                                                actuals,
+                                                time,
                                                 atypeFactory.getChecker());
                                 Unknown unknown = result.containedOfClass(Unknown.class);
                                 if (unknown != null && !containsUnwritableUnknown(result)) {
@@ -367,10 +376,7 @@ public class KeyForAnnotatedTypeFactory
                                             "Expression " + unknown.toString() + " is unparsable.");
                                 }
                                 return result;
-                            },
-                    declaredMethodType,
-                    methodInvocationTree);
-            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
+                            });
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }

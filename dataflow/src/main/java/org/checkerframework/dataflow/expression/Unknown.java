@@ -18,6 +18,9 @@ public class Unknown extends JavaExpression {
     /** String representation of the expression that has no corresponding {@code JavaExpression}. */
     private final String originalExpression;
 
+    /** True if this stands for the value of an operand whose expression can have another value. */
+    private final boolean isChangedOperand;
+
     /**
      * Create a new Unknown JavaExpression.
      *
@@ -35,8 +38,45 @@ public class Unknown extends JavaExpression {
      *     {@code JavaExpression}
      */
     public Unknown(TypeMirror type, String originalExpression) {
+        this(type, originalExpression, false);
+    }
+
+    /**
+     * Create a new Unknown JavaExpression.
+     *
+     * @param type the Java type of this
+     * @param originalExpression a String representation of the expression that has no corresponding
+     *     {@code JavaExpression}
+     * @param isChangedOperand true if this stands for the value of an operand whose expression can
+     *     have another value
+     */
+    private Unknown(TypeMirror type, String originalExpression, boolean isChangedOperand) {
         super(type);
         this.originalExpression = originalExpression;
+        this.isChangedOperand = isChangedOperand;
+    }
+
+    /**
+     * Creates an Unknown for the value of an operand whose expression can have another value when
+     * this is used, because evaluating another operand or executing the invoked method can change
+     * it. No expression denotes the value.
+     *
+     * @param type the Java type of the operand
+     * @return an Unknown for the value of an operand
+     */
+    public static Unknown forChangedOperand(TypeMirror type) {
+        return new Unknown(type, "?", true);
+    }
+
+    /**
+     * Returns true if this was created by {@link #forChangedOperand}. Then, {@link
+     * #hasOriginalExpression} returns false.
+     *
+     * @return true if this stands for the value of an operand whose expression can have another
+     *     value
+     */
+    public boolean isChangedOperand() {
+        return isChangedOperand;
     }
 
     /**

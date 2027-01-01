@@ -554,7 +554,9 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                 JavaExpression receiver = JavaExpression.getReceiver(tree);
                 OperandChanges argumentChanges =
                         new OperandChanges(
-                                tree.getArguments(), atypeFactory, atypeFactory.getProcessingEnv());
+                                tree.getArguments(),
+                                atypeFactory::hasNoVisibleSideEffects,
+                                atypeFactory.getProcessingEnv());
                 if ((definitelyIsNotTheEmptyString(argType, vatf)
                                 || definitelyIsNotTheEmptyString(receiverType, vatf))
                         && !argumentChanges.canChange(receiver, 0, argumentChanges.size())) {

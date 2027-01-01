@@ -171,7 +171,7 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
         boolean indexChangesArray =
                 new OperandChanges(
                                 Collections.singletonList(indexTree),
-                                atypeFactory,
+                                atypeFactory::hasNoVisibleSideEffects,
                                 atypeFactory.getProcessingEnv())
                         .canChange(array, 0, 1);
         if ((!indexChangesArray && relaxedCommonAssignmentCheck(lhsQual, indexTree))

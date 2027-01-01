@@ -16,7 +16,6 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreeScanner;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.checkerframework.javacutil.AnnotationProvider;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.trees.TreeBuilder;
@@ -78,16 +77,17 @@ public final class OperandChanges {
      * Creates an OperandChanges.
      *
      * @param operands operands, in the order in which they are evaluated
-     * @param provider determines which methods are side-effect-free
+     * @param isSideEffectFree determines whether a method is side-effect-free, that is, whether it
+     *     has no visible side effects
      * @param env the processing environment
      */
     public OperandChanges(
             List<? extends ExpressionTree> operands,
-            AnnotationProvider provider,
+            Predicate<ExecutableElement> isSideEffectFree,
             ProcessingEnvironment env) {
         this.size = operands.size();
         this.operands = operands;
-        this.isSideEffectFree = provider::isSideEffectFree;
+        this.isSideEffectFree = isSideEffectFree;
         this.env = env;
     }
 
@@ -143,6 +143,28 @@ public final class OperandChanges {
         ChangeFinder finder = new ChangeFinder(null, 0, 0);
         finder.scan(expression, null);
         return finder.found;
+    }
+
+    /**
+     * Returns true if the given expression contains the value of an operand that another operand or
+     * the invoked method can change.
+     *
+     * @param expression an expression
+     * @return true if {@code expression} contains an {@link Unknown} for a changed operand
+     */
+    public static boolean containsChangedOperand(JavaExpression expression) {
+        if (!expression.containsUnknown()) {
+            return false;
+        }
+        boolean[] found = {false};
+        new JavaExpressionScanner<Void>() {
+            @Override
+            protected Void visitUnknown(Unknown unknown, Void p) {
+                found[0] |= unknown.isChangedOperand();
+                return null;
+            }
+        }.scan(expression, null);
+        return found[0];
     }
 
     /**
@@ -476,7 +498,7 @@ public final class OperandChanges {
         protected Void visitUnknown(Unknown unknown, Void p) {
             // No fact is stored for an expression that contains the value of a changed operand, but
             // see OperandValueNode#ofPart: the values of its parts can change, too.
-            found |= effects != null && !unknown.hasOriginalExpression();
+            found |= effects != null && unknown.isChangedOperand();
             return super.visitUnknown(unknown, p);
         }
 

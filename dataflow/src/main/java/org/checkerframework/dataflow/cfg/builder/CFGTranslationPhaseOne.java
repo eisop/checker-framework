@@ -326,6 +326,15 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     /** The list of extended nodes. */
     private final ArrayList<ExtendedNode> nodeList;
 
+    /**
+     * The argument of the last call of {@link #operandChanges(List)}. The arguments of a method
+     * invocation are needed for its receiver and then for the arguments.
+     */
+    private @Nullable List<? extends ExpressionTree> lastOperands;
+
+    /** The result of the last call of {@link #operandChanges(List)}. */
+    private @Nullable OperandChanges lastOperandChanges;
+
     /** The bindings of labels to positions (i.e., indices) in the {@code nodeList}. */
     private final Map<Label, Integer> bindings;
 
@@ -1499,7 +1508,6 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      * @param executableType an ExecutableType representing the type of the method/constructor call;
      *     the type must be viewpoint-adapted to the call
      * @param actualExprs a List of argument expressions to a call
-     * @param actualChanges determines whether {@code actualExprs} change earlier operands
      * @param newClassTree the NewClassTree if the method is the invocation of a constructor
      * @return a List of {@link Node}s representing arguments after conversions required by a call
      *     to this method
@@ -1509,7 +1517,6 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             ExecutableElement executable,
             ExecutableType executableType,
             List<? extends ExpressionTree> actualExprs,
-            OperandChanges actualChanges,
             @Nullable NewClassTree newClassTree) {
         // NOTE: It is important to convert one method argument before generating CFG nodes for the
         // next argument, since label binding expects nodes to be generated in execution order.
@@ -1521,6 +1528,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         ArrayList<Node> convertedNodes = new ArrayList<>(numFormals);
         AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
 
+        OperandChanges actualChanges = operandChanges(actualExprs);
         int numActuals = actualExprs.size();
         if (executable.isVarArgs()) {
             // Create a new array argument if the actuals outnumber the formals, or if the last
@@ -1619,13 +1627,30 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
     }
 
     /**
+     * Returns true if the given method has no visible side effects. This determines which operands
+     * a call of the method can change; see {@link OperandValueNode}. If several analyses use the
+     * control flow graph, the result must hold for all of them.
+     *
+     * @param method a method
+     * @return true if the method has no visible side effects
+     */
+    protected boolean isSideEffectFree(ExecutableElement method) {
+        return annotationProvider.isSideEffectFree(method);
+    }
+
+    /**
      * Returns the changes that evaluating the given operands causes.
      *
      * @param operands operands, in the order in which they are evaluated
      * @return the changes that evaluating {@code operands} causes
      */
+    @SuppressWarnings("interning:not.interned") // is it the same list?
     private OperandChanges operandChanges(List<? extends ExpressionTree> operands) {
-        return new OperandChanges(operands, annotationProvider, env);
+        if (lastOperands != operands || lastOperandChanges == null) {
+            lastOperandChanges = new OperandChanges(operands, this::isSideEffectFree, env);
+            lastOperands = operands;
+        }
+        return lastOperandChanges;
     }
 
     /**
@@ -1651,6 +1676,12 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      */
     @SuppressWarnings("interning:not.interned") // is it the same node?
     private Node operandValue(Node operand, OperandChanges laterChanges, int start) {
+        if (operand instanceof ThisNode
+                || operand instanceof ClassNameNode
+                || operand instanceof ValueLiteralNode) {
+            // Nothing can change it.
+            return operand;
+        }
         Node result = OperandValueNode.of(operand, laterChanges, start);
         if (result != operand) {
             // Do not add the node to the lookup map: the node for the tree is `operand`.
@@ -1851,10 +1882,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         List<? extends ExpressionTree> actualExprs = tree.getArguments();
 
-        OperandChanges actualChanges = operandChanges(actualExprs);
-
         // Look up method to invoke and possibly throw NullPointerException
-        Node receiver = operandValue(getReceiver(methodSelect), actualChanges, 0);
+        Node receiver = getReceiver(methodSelect);
+        receiver = operandValue(receiver, operandChanges(actualExprs), 0);
 
         MethodAccessNode target = new MethodAccessNode(methodSelect, method, receiver);
 
@@ -1877,12 +1907,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         } else {
             arguments =
                     convertCallArguments(
-                            tree,
-                            method,
-                            TreeUtils.typeFromUse(tree),
-                            actualExprs,
-                            actualChanges,
-                            null);
+                            tree, method, TreeUtils.typeFromUse(tree), actualExprs, null);
         }
 
         // TODO: lock the receiver for synchronized methods
@@ -3996,12 +4021,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         List<Node> arguments =
                 convertCallArguments(
-                        tree,
-                        constructor,
-                        TreeUtils.typeFromUse(tree),
-                        actualExprs,
-                        operandChanges(actualExprs),
-                        tree);
+                        tree, constructor, TreeUtils.typeFromUse(tree), actualExprs, tree);
 
         // TODO: for anonymous classes, don't use the identifier alone.
         // See https://github.com/typetools/checker-framework/issues/890 .

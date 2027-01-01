@@ -77,7 +77,6 @@ import org.checkerframework.framework.util.Contract.Postcondition;
 import org.checkerframework.framework.util.Contract.Precondition;
 import org.checkerframework.framework.util.ContractsFromMethod;
 import org.checkerframework.framework.util.StringToJavaExpression;
-import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -1845,7 +1844,7 @@ public abstract class CFAbstractTransfer<
         for (int i = 0; i < actuals.size(); i++) {
             JavaExpression actual = actuals.get(i);
             if (actual != null
-                    && (DependentTypesHelper.containsUnwritableUnknown(actual)
+                    && (OperandChanges.containsChangedOperand(actual)
                             || (hasSideEffects && OperandChanges.containsChangeableCall(actual)))) {
                 if (result.isEmpty()) {
                     result = new HashSet<>();
