@@ -166,15 +166,17 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
         JavaExpression array = JavaExpression.fromTree(arrTree);
         String arrName = array.toString();
         LessThanLengthOf lhsQual = (LessThanLengthOf) UBQualifier.createUBQualifier(arrName, "0");
-        // If evaluating the index can change the value of the array expression, then the type of
-        // the index is about another array.
-        boolean indexChangesArray =
-                new OperandChanges(
-                                Collections.singletonList(indexTree),
-                                atypeFactory::hasNoVisibleSideEffects,
-                                atypeFactory.getProcessingEnv())
-                        .canChange(array, 0, 1);
-        if ((!indexChangesArray && relaxedCommonAssignmentCheck(lhsQual, indexTree))
+        // The type of the index is about another array if evaluating the index can change the value
+        // of the array expression, or if a second evaluation of that expression can have another
+        // value.
+        boolean isOtherArray =
+                !array.isPure(atypeFactory)
+                        || new OperandChanges(
+                                        Collections.singletonList(indexTree),
+                                        atypeFactory::hasNoVisibleSideEffects,
+                                        atypeFactory.getProcessingEnv())
+                                .canChange(array, 0, 1);
+        if ((!isOtherArray && relaxedCommonAssignmentCheck(lhsQual, indexTree))
                 || checkMinLen(indexTree, arrTree)) {
             return;
         } // else issue errors.
