@@ -1510,37 +1510,6 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             ExecutableType executableType,
             List<? extends ExpressionTree> actualExprs,
             @Nullable NewClassTree newClassTree) {
-        return convertCallArguments(
-                tree,
-                executable,
-                executableType,
-                actualExprs,
-                operandChanges(actualExprs),
-                newClassTree);
-    }
-
-    /**
-     * Like {@link #convertCallArguments(ExpressionTree, ExecutableElement, ExecutableType, List,
-     * NewClassTree)}, for a caller that already has the changes that evaluating the arguments
-     * causes.
-     *
-     * @param tree the invocation tree for the call
-     * @param executable an ExecutableElement representing a method/constructor to be called
-     * @param executableType an ExecutableType representing the type of the method/constructor call;
-     *     the type must be viewpoint-adapted to the call
-     * @param actualExprs a List of argument expressions to a call
-     * @param actualChanges the changes that evaluating {@code actualExprs} causes
-     * @param newClassTree the NewClassTree if the method is the invocation of a constructor
-     * @return a List of {@link Node}s representing arguments after conversions required by a call
-     *     to this method
-     */
-    private List<Node> convertCallArguments(
-            ExpressionTree tree,
-            ExecutableElement executable,
-            ExecutableType executableType,
-            List<? extends ExpressionTree> actualExprs,
-            OperandChanges actualChanges,
-            @Nullable NewClassTree newClassTree) {
         // NOTE: It is important to convert one method argument before generating CFG nodes for the
         // next argument, since label binding expects nodes to be generated in execution order.
         // Therefore, this method first determines which conversions need to be applied and then
@@ -1551,6 +1520,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         ArrayList<Node> convertedNodes = new ArrayList<>(numFormals);
         AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
 
+        OperandChanges actualChanges = operandChanges(actualExprs);
         // A list of javac is a linked list; the code below accesses the actuals by index.
         actualExprs = new ArrayList<>(actualExprs);
         int numActuals = actualExprs.size();
@@ -1938,8 +1908,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         List<? extends ExpressionTree> actualExprs = tree.getArguments();
 
         // Look up method to invoke and possibly throw NullPointerException
-        OperandChanges actualChanges = operandChanges(actualExprs);
-        Node receiver = operandValueBefore(getReceiver(methodSelect), actualChanges);
+        Node receiver = operandValueBefore(getReceiver(methodSelect), operandChanges(actualExprs));
 
         MethodAccessNode target = new MethodAccessNode(methodSelect, method, receiver);
 
@@ -1962,12 +1931,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         } else {
             arguments =
                     convertCallArguments(
-                            tree,
-                            method,
-                            TreeUtils.typeFromUse(tree),
-                            actualExprs,
-                            actualChanges,
-                            null);
+                            tree, method, TreeUtils.typeFromUse(tree), actualExprs, null);
         }
 
         // TODO: lock the receiver for synchronized methods
