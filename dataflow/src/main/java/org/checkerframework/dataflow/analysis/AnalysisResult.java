@@ -8,6 +8,7 @@ import org.checkerframework.checker.initialization.qual.UnknownInitialization;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.block.Block;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TreeUtils;
 import org.plumelib.util.UniqueId;
@@ -216,7 +217,7 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      *     available
      */
     public @Nullable V getValue(Node n) {
-        return nodeValues.get(n);
+        return nodeValues.get(OperandValueNode.withoutOperandValue(n));
     }
 
     /**

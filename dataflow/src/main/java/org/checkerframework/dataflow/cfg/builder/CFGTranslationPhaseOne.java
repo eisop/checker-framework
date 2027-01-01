@@ -1670,14 +1670,9 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             // Nothing can change it.
             return operand;
         }
-        Node result = OperandValueNode.of(operand, operandChanges, firstLater);
-        @SuppressWarnings("interning:not.interned") // did `of` create a node?
-        boolean isNewNode = result != operand;
-        if (isNewNode) {
-            // Do not add the node to the lookup map: the node for the tree is `operand`.
-            extendWithExtendedNode(new NodeHolder(result));
-        }
-        return result;
+        // An OperandValueNode is not added to the control flow graph: evaluating the operand is the
+        // only operation.
+        return OperandValueNode.of(operand, operandChanges, firstLater);
     }
 
     /**

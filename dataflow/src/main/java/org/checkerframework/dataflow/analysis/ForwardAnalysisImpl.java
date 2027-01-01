@@ -17,6 +17,7 @@ import org.checkerframework.dataflow.cfg.block.RegularBlock;
 import org.checkerframework.dataflow.cfg.block.SpecialBlock;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 import org.checkerframework.javacutil.BugInCF;
@@ -423,6 +424,7 @@ public class ForwardAnalysisImpl<
      */
     @Override
     public @Nullable V getValue(Node n) {
+        n = OperandValueNode.withoutOperandValue(n);
         V value = super.getValue(n);
         Node current = currentNode;
         if (value == null && isRunning && current != null) {

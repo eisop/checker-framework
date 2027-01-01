@@ -17,6 +17,7 @@ import org.checkerframework.dataflow.cfg.block.SpecialBlock;
 import org.checkerframework.dataflow.cfg.node.AssignmentNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -220,6 +221,7 @@ public abstract class AbstractAnalysis<
 
     @Override
     public @Nullable V getValue(Node n) {
+        n = OperandValueNode.withoutOperandValue(n);
         if (isRunning) {
             // we don't have a org.checkerframework.dataflow fact about the current node yet
             if (currentNode == null

@@ -44,7 +44,6 @@ import org.checkerframework.dataflow.cfg.node.NarrowingConversionNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.NotEqualNode;
 import org.checkerframework.dataflow.cfg.node.ObjectCreationNode;
-import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.cfg.node.StringConversionNode;
 import org.checkerframework.dataflow.cfg.node.SwitchExpressionNode;
@@ -1680,12 +1679,6 @@ public abstract class CFAbstractTransfer<
             VariableDeclarationNode n, TransferInput<V, S> p) {
         S store = p.getRegularStore();
         return new RegularTransferResult<>(finishValue(null, store), store);
-    }
-
-    @Override
-    public TransferResult<V, S> visitOperandValue(OperandValueNode n, TransferInput<V, S> p) {
-        // See the comment on visitWideningConversion for why super is not called.
-        return createTransferResult(p.getValueOfSubNode(n.getOperand()), p);
     }
 
     @Override

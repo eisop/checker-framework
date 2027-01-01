@@ -21,15 +21,17 @@ import java.util.Objects;
  * Unknown}. Therefore, a transfer function does not store a fact about the operand as a fact about
  * the expression.
  *
- * <p>The operand is written once in the source code, but has two nodes. In {@code f(x, x = y)}, the
- * tree of the first argument is {@code x}. Its node is a {@link LocalVariableNode}, which reads the
- * variable. The {@link OperandValueNode} follows that node, and stands for the value that was read.
- * It is an operand of the call, which happens after the assignment.
+ * <p>This node is not an operation, and {@link #getBlock} returns null. In {@code f(x, x = y)}, the
+ * node for the first argument {@code x} is a {@link LocalVariableNode}, which reads the variable
+ * and is in the control flow graph. The operand of the call is an {@link OperandValueNode} for that
+ * node. So an analysis evaluates the argument only once, and the operand keeps the value that was
+ * read.
  *
- * <p>{@link #getTree} returns the tree of the operand for both nodes. In the other direction, the
- * control flow graph maps the tree only to the node that evaluates it, here the {@link
- * LocalVariableNode}. So the value of the tree is that of the expression when it was evaluated,
- * which is also the value of the {@link OperandValueNode}.
+ * <p>An analysis returns the value of the operand as the value of this node, {@link #getTree}
+ * returns the tree of the operand, and {@link #accept} visits the operand. So a visitor or a
+ * transfer function needs no method for this node. Code that tests the class of an operand, or
+ * casts it, can use {@link #withoutOperandValue}, but must not store a fact about the expression of
+ * the result.
  */
 public final class OperandValueNode extends Node {
 
@@ -145,9 +147,10 @@ public final class OperandValueNode extends Node {
         return operand.getTree();
     }
 
+    /** Visits the operand. An analysis does not call this, because this node is in no block. */
     @Override
     public <R, P> R accept(NodeVisitor<R, P> visitor, P p) {
-        return visitor.visitOperandValue(this, p);
+        return operand.accept(visitor, p);
     }
 
     @Override

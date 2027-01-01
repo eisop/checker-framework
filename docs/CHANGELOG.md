@@ -58,15 +58,12 @@
   field `keyForValueElement` was removed.
 - In the control flow graph, an operand of a call, an operation, an array access or creation, or the
   left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
-  value of its expression. It has the abstract value of the operand, but `JavaExpression.fromNode`
-  returns an `Unknown` for it, so a transfer function cannot store a fact about it. This is an
-  incompatible change for type systems and other users of the dataflow framework:
-  - `NodeVisitor` has the new method `visitOperandValue`. Its default implementation visits the
-    operand again, which is correct for a typical transfer function. Override it if visiting a node
-    twice is not correct. In a subclass of `AbstractNodeVisitor`, it calls `visitNode`.
-  - Code that casts an operand node, or tests its class, must expect an `OperandValueNode`. It can
-    use `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of
-    the result.
+  value of its expression. An analysis returns the value of the original operand for it, but
+  `JavaExpression.fromNode` returns an `Unknown`, so a transfer function cannot store a fact about it.
+  It is not an operation of its own: it is in no block, and visiting it visits the original operand.
+  So visitors and transfer functions need no new method. But code that casts an operand node, or tests
+  its class, must expect an `OperandValueNode`. It can use `OperandValueNode.withoutOperandValue`, but
+  must not store a fact about the expression of the result.
 - `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
   checker and its subcheckers share a control flow graph, a method counts as side-effect-free only if
   it is side-effect-free for each of these checkers. The new method
