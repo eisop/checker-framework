@@ -32,9 +32,9 @@
   method calls. Examples are JUnit's `assertNotNull`, `List.of`, `Collections.unmodifiableMap`,
   `Comparator.comparing`, `Stream.of`, `Duration.ofMillis`, and `System.nanoTime`. `Math.addExact`,
   `System.getenv(String)`, `Arrays.compare` for arrays of primitives, `Objects.requireNonNullElse`,
-  and `Objects.requireNonNull` without a `Supplier` are `@Pure`. Methods that run code of an
-  argument, such as `List.copyOf` for an arbitrary collection and `Arrays.compare` with a
-  `Comparator`, are not `@SideEffectFree`. In a `@Pure` method, a `@SuppressWarnings` for a call of
+  `Objects.requireNonNull(T)`, and `Objects.requireNonNull(T, String)` are `@Pure`. Methods that run
+  code of an argument, such as `List.copyOf` for an arbitrary collection and `Arrays.compare` with a
+  `Comparator`, did not get an annotation. In a `@Pure` method, a `@SuppressWarnings` for a call of
   a method that is now `@SideEffectFree` may need the key `purity.not.deterministic.call` instead of
   `purity.not.deterministic.not.sideeffectfree.call`, and one for a method that is now `@Pure` is no
   longer needed.

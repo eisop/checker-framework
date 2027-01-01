@@ -1,5 +1,5 @@
-// A method inherits a contract from the most specific method that has one, no matter in which order
-// the supertypes of its class are written.
+// If a method overrides several methods that have a contract, a contract in a subtype takes
+// precedence over one in its supertypes, no matter in which order the supertypes are written.
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;

@@ -159,8 +159,8 @@ public class DependentTypesHelper {
     /**
      * The error of an expression that mentions the receiver or an argument of an invocation, if
      * evaluating another argument can change its value. This is not reported as an invalid
-     * expression. Instead, the error that the argument has the wrong type shows this string,
-     * followed by {@link #locationOf}.
+     * expression. Instead, the error that an argument has the wrong type, or that a contract is not
+     * satisfied, shows this string. In a type, {@link #locationOf} follows it.
      */
     private static final String CHANGED_OPERAND =
             "evaluating another argument can change its value";
@@ -1576,7 +1576,7 @@ public class DependentTypesHelper {
 
     /**
      * Reports a flowexpr.parse.error error for each Java expression in the given annotation that is
-     * an expression error string.
+     * an expression error string, except for the value of a changed operand.
      *
      * @param annotation annotation to check
      * @param errorTree location at which to issue errors
@@ -1592,7 +1592,10 @@ public class DependentTypesHelper {
         }
         SourceChecker checker = atypeFactory.getChecker();
         for (DependentTypesError error : errors) {
-            checker.reportError(errorTree, "flowexpr.parse.error", error);
+            // The caller reports that the contract is not satisfied.
+            if (!error.error.startsWith(CHANGED_OPERAND)) {
+                checker.reportError(errorTree, "flowexpr.parse.error", error);
+            }
         }
     }
 
