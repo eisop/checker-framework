@@ -11,26 +11,19 @@
   assignment, from left to right. A fact about an operand is no longer used for the expression of
   the operand if a later operand can change the value of that expression. Examples are `k` in
   `map.put(k, k = "b")` and `this.map` in `map.get(key())`, where `key()` might assign the field.
-  This can cause new errors in every checker. It affects:
-  - postconditions, such as `@EnsuresNonNull("#1")` or the `@EnsuresKeyFor` of `Map.put`, and
-    preconditions,
-  - dependent types of parameters and results, such as `@KeyFor("#1")`,
-  - everything else that a checker learns from a call, a comparison, or an assignment.
+  The same holds for a method call in an argument if the invoked method is not `@SideEffectFree`, as
+  in `map.put(getKey(), value)`. This affects postconditions, preconditions, dependent types of
+  parameters and results such as `@KeyFor("#1")`, and everything else that a checker learns from a
+  call, a comparison, or an assignment. It can cause new errors in every checker.
 
-  A later operand can change the value if it assigns a variable that the expression mentions, or if
-  it calls a method that is not `@SideEffectFree` and the expression depends on a field that is not
-  final, an array element, or a method call.
-- A postcondition about an argument or the receiver no longer applies if the expression contains a
-  method call and the invoked method is not `@SideEffectFree`, as in `map.put(getKey(), value)`
-  followed by `map.get(getKey())`, for a `@Pure` method `getKey`.
-
-  To avoid false errors of these two kinds, store the value of the operand or of the later operand
-  in a local variable before the call, or annotate the method as `@SideEffectFree` if it is. The
-  options `-AassumeSideEffectFree` and `-AassumePure` also avoid these errors, but they are unsound.
-  `-AassumePureGetters` helps only if the method with possible side effects is a getter.
+  The new manual section "Order of evaluation and type refinement" has the details and explains how
+  to avoid the errors: annotate a method as `@SideEffectFree` if it is, or use a local variable.
   `getClass()`, `Enum.name()`, and similar methods are exempt, because their results never change,
   and so is the accessor of a record component if the checker knows that it is compiler-generated,
   that is, if the record is compiled together with the code.
+- If a method overrides several methods that have the same kind of contract, it inherits the one of the
+  most specific class. Previously, if its class also implements an interface, an `equals` method
+  could inherit the contract of `Object.equals` instead.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -60,12 +53,20 @@
   field `keyForValueElement` was removed.
 - In the control flow graph, an operand of a call, an operation, an array access or creation, or the
   left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
-  value of its expression. `JavaExpression.fromNode` returns an `Unknown` for it, so a transfer
-  function cannot store a fact about it. Code that tests the class of an operand node or casts it
-  can use `OperandValueNode.withoutOperandValue`, and implementations of `NodeVisitor` must
-  implement `visitOperandValue`.
-- The new class `OperandChanges` determines which operands a later one can change. New overloads of
-  `JavaExpression.atMethodInvocation` and `atConstructorInvocation` use it for trees.
+  value of its expression. It has the abstract value of the operand, but `JavaExpression.fromNode`
+  returns an `Unknown` for it, so a transfer function cannot store a fact about it. Implementations
+  of `NodeVisitor` must implement `visitOperandValue`; the result should have the value of
+  `getOperand()`. Code that tests the class of an operand node can use
+  `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of the
+  result.
+- `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
+  checker and its subcheckers share a control flow graph, a method is side-effect-free only if it is
+  for all of them. The new method `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on
+  the type system, unlike `isSideEffectFree`, which the Lock Checker overrides.
+- The new class `InvocationActuals` viewpoint-adapts an expression to an invocation for a use at a
+  given time, and `StringToJavaExpression.atInvocation` parses and adapts a string.
+  `JavaExpression.atMethodInvocation` and `atConstructorInvocation` for trees ignore that an operand
+  can have another value.
 - The new method `JavaExpression.argumentNodesToJavaExpressions` converts the arguments of an
   invocation as `JavaExpression.atMethodInvocation` does.
 
@@ -80,6 +81,7 @@ eisop#3253
 eisop#3256
 eisop#3264
 eisop#3265
+eisop#3266
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
