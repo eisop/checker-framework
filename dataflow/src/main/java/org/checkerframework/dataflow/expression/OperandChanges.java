@@ -21,9 +21,11 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.trees.TreeBuilder;
 
-import java.util.HashSet;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.function.Predicate;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
@@ -55,17 +57,22 @@ import javax.lang.model.type.TypeKind;
  */
 public final class OperandChanges {
 
-    /** The operands, in the order in which they are evaluated. */
-    private final List<? extends ExpressionTree> operands;
+    /** The number of operands. */
+    private final int size;
 
-    /** Determines which methods are side-effect-free. */
-    private final AnnotationProvider provider;
+    /** The operands, in the order in which they are evaluated; null after they were scanned. */
+    private @Nullable List<? extends ExpressionTree> operands;
+
+    /** Determines which methods are side-effect-free; null after the operands were scanned. */
+    private @Nullable Predicate<ExecutableElement> isSideEffectFree;
 
     /** The processing environment. */
     private final ProcessingEnvironment env;
 
-    /** The side effects of each operand; an element is null if it has not been computed. */
-    private final @Nullable SideEffects[] sideEffects;
+    /**
+     * The side effects of the operands; null if there are none, or if they were not scanned yet.
+     */
+    private @Nullable SideEffects sideEffects;
 
     /**
      * Creates an OperandChanges.
@@ -78,10 +85,10 @@ public final class OperandChanges {
             List<? extends ExpressionTree> operands,
             AnnotationProvider provider,
             ProcessingEnvironment env) {
+        this.size = operands.size();
         this.operands = operands;
-        this.provider = provider;
+        this.isSideEffectFree = provider::isSideEffectFree;
         this.env = env;
-        this.sideEffects = new SideEffects[operands.size()];
     }
 
     /**
@@ -90,47 +97,39 @@ public final class OperandChanges {
      * @return the number of operands
      */
     public int size() {
-        return operands.size();
+        return size;
     }
 
     /**
-     * Returns true if the evaluation of the operands with the indices from {@code start} to {@code
-     * end} has a side effect.
+     * Returns true if the evaluation of some operands has a side effect.
      *
-     * @param start the index of the first operand
-     * @param end the index after that of the last operand
+     * @param start the 0-based index of the first operand, inclusive
+     * @param end the 0-based index of the last operand, exclusive
      * @return true if the evaluation of these operands has a side effect
      */
     public boolean haveSideEffects(int start, int end) {
-        for (int i = start; i < end; i++) {
-            if (!getSideEffects(i).isEmpty()) {
-                return true;
-            }
+        if (start >= end) {
+            return false;
         }
-        return false;
+        SideEffects effects = getSideEffects();
+        return effects != null && containsIndex(effects.all, start, end);
     }
 
     /**
-     * Returns true if the evaluation of the operands with the indices from {@code start} to {@code
-     * end} can change the value of the given expression.
+     * Returns true if the evaluation of some operands can change the value of the given expression.
      *
      * @param expression an expression that is evaluated before these operands
-     * @param start the index of the first operand
-     * @param end the index after that of the last operand
+     * @param start the 0-based index of the first operand, inclusive
+     * @param end the 0-based index of the last operand, exclusive
      * @return true if the evaluation of these operands can change the value of {@code expression}
      */
     public boolean canChange(JavaExpression expression, int start, int end) {
-        for (int i = start; i < end; i++) {
-            SideEffects effects = getSideEffects(i);
-            if (!effects.isEmpty()) {
-                ChangeFinder finder = new ChangeFinder(effects);
-                finder.scan(expression, null);
-                if (finder.found) {
-                    return true;
-                }
-            }
+        if (!haveSideEffects(start, end)) {
+            return false;
         }
-        return false;
+        ChangeFinder finder = new ChangeFinder(getSideEffects(), start, end);
+        finder.scan(expression, null);
+        return finder.found;
     }
 
     /**
@@ -141,25 +140,46 @@ public final class OperandChanges {
      * @return true if {@code expression} contains a method call whose value can change
      */
     public static boolean containsChangeableCall(JavaExpression expression) {
-        ChangeFinder finder = new ChangeFinder(null);
+        ChangeFinder finder = new ChangeFinder(null, 0, 0);
         finder.scan(expression, null);
         return finder.found;
     }
 
     /**
-     * Returns the side effects of an operand.
+     * Returns the side effects of the operands.
      *
-     * @param index the index of the operand
-     * @return the side effects of the operand
+     * @return the side effects of the operands, or null if there are none
      */
-    private SideEffects getSideEffects(int index) {
-        SideEffects result = sideEffects[index];
-        if (result == null) {
-            result = new SideEffects();
-            result.scan(operands.get(index), null);
-            sideEffects[index] = result;
+    private @Nullable SideEffects getSideEffects() {
+        if (operands != null && isSideEffectFree != null) {
+            SideEffectScanner scanner = new SideEffectScanner(isSideEffectFree, env);
+            // javac's lists are linked lists, so do not access the operands by index.
+            for (ExpressionTree operand : operands) {
+                scanner.scan(operand, null);
+                scanner.index++;
+            }
+            sideEffects = scanner.effects;
+            // Do not keep the trees and the type factory in memory.
+            operands = null;
+            isSideEffectFree = null;
         }
-        return result;
+        return sideEffects;
+    }
+
+    /**
+     * Returns true if a set of indices contains one in an interval.
+     *
+     * @param indices a set of indices, or null for the empty set
+     * @param start the start of the interval, inclusive
+     * @param end the end of the interval, exclusive
+     * @return true if {@code indices} contains an index in the interval
+     */
+    private static boolean containsIndex(@Nullable BitSet indices, int start, int end) {
+        if (indices == null) {
+            return false;
+        }
+        int index = indices.nextSetBit(start);
+        return index != -1 && index < end;
     }
 
     /**
@@ -193,31 +213,71 @@ public final class OperandChanges {
         }
     }
 
-    /** Collects the side effects of evaluating a tree. */
-    private final class SideEffects extends TreeScanner<Void, Void> {
+    /** The side effects of operands: for each kind, the indices of the operands that have it. */
+    private static final class SideEffects {
 
-        /** The local variables that are assigned. */
-        private final Set<LocalVariable> assignedLocals = new HashSet<>();
+        /** The indices of the operands that have any side effect. */
+        final BitSet all = new BitSet();
 
-        /** The fields that are assigned. */
-        private final Set<Element> assignedFields = new HashSet<>();
+        /** The indices of the operands that assign a local variable, for each variable. */
+        @Nullable Map<LocalVariable, BitSet> assignedLocals;
 
-        /** True if an array element is assigned. */
-        private boolean assignsArrayElement = false;
-
-        /** True if a method with side effects is called, explicitly or implicitly. */
-        private boolean callsMethodWithSideEffects = false;
+        /** The indices of the operands that assign a field, for each field. */
+        @Nullable Map<Element, BitSet> assignedFields;
 
         /**
-         * Returns true if there is no side effect.
-         *
-         * @return true if there is no side effect
+         * The indices of the operands that assign a field or an array element, or that call a
+         * method with side effects, and thus can change the result of a method call.
          */
-        boolean isEmpty() {
-            return assignedLocals.isEmpty()
-                    && assignedFields.isEmpty()
-                    && !assignsArrayElement
-                    && !callsMethodWithSideEffects;
+        final BitSet heapChanges = new BitSet();
+
+        /** The indices of the operands that assign an array element. */
+        final BitSet arrayAssignments = new BitSet();
+
+        /** The indices of the operands that call a method with side effects. */
+        final BitSet calls = new BitSet();
+    }
+
+    /** Collects the side effects of evaluating trees. */
+    private static final class SideEffectScanner extends TreeScanner<Void, Void> {
+
+        /** Determines which methods are side-effect-free. */
+        private final Predicate<ExecutableElement> isSideEffectFree;
+
+        /** The processing environment. */
+        private final ProcessingEnvironment env;
+
+        /** The index of the operand that is scanned. */
+        int index = 0;
+
+        /** The side effects, or null if there are none. */
+        @Nullable SideEffects effects;
+
+        /**
+         * Creates a SideEffectScanner.
+         *
+         * @param isSideEffectFree determines which methods are side-effect-free
+         * @param env the processing environment
+         */
+        SideEffectScanner(
+                Predicate<ExecutableElement> isSideEffectFree, ProcessingEnvironment env) {
+            this.isSideEffectFree = isSideEffectFree;
+            this.env = env;
+        }
+
+        /**
+         * Records that the current operand has a side effect.
+         *
+         * @return the side effects, to add the details
+         */
+        private SideEffects addSideEffect() {
+            SideEffects result = effects;
+            if (result == null) {
+                result = new SideEffects();
+                effects = result;
+            }
+            result.all.set(index);
+            return result;
         }
 
         /**
@@ -228,17 +288,30 @@ public final class OperandChanges {
         private void addAssignment(ExpressionTree variable) {
             ExpressionTree tree = TreeUtils.withoutParens(variable);
             if (tree instanceof ArrayAccessTree) {
-                assignsArrayElement = true;
+                SideEffects effects = addSideEffect();
+                effects.arrayAssignments.set(index);
+                effects.heapChanges.set(index);
                 return;
             }
             Element element = TreeUtils.elementFromTree(tree);
             if (element == null) {
                 return;
             }
+            SideEffects effects = addSideEffect();
             if (element.getKind().isField()) {
-                assignedFields.add(element);
+                effects.heapChanges.set(index);
+                if (effects.assignedFields == null) {
+                    effects.assignedFields = new HashMap<>();
+                }
+                effects.assignedFields.computeIfAbsent(element, e -> new BitSet()).set(index);
             } else {
-                assignedLocals.add(new LocalVariable((VariableElement) element));
+                if (effects.assignedLocals == null) {
+                    effects.assignedLocals = new HashMap<>();
+                }
+                effects.assignedLocals
+                        .computeIfAbsent(
+                                new LocalVariable((VariableElement) element), e -> new BitSet())
+                        .set(index);
             }
         }
 
@@ -248,7 +321,11 @@ public final class OperandChanges {
          * @param method the method
          */
         private void addCall(ExecutableElement method) {
-            callsMethodWithSideEffects |= !provider.isSideEffectFree(method);
+            if (!isSideEffectFree.test(method)) {
+                SideEffects effects = addSideEffect();
+                effects.calls.set(index);
+                effects.heapChanges.set(index);
+            }
         }
 
         @Override
@@ -340,6 +417,12 @@ public final class OperandChanges {
         /** The side effects, or null to consider only the values of method calls. */
         private final @Nullable SideEffects effects;
 
+        /** The index of the first operand to consider, inclusive. */
+        private final int start;
+
+        /** The index of the last operand to consider, exclusive. */
+        private final int end;
+
         /** True if a scanned expression depends on something that can change. */
         boolean found = false;
 
@@ -347,14 +430,21 @@ public final class OperandChanges {
          * Creates a ChangeFinder.
          *
          * @param effects the side effects, or null to consider only the values of method calls
+         * @param start the index of the first operand to consider, inclusive
+         * @param end the index of the last operand to consider, exclusive
          */
-        ChangeFinder(@Nullable SideEffects effects) {
+        ChangeFinder(@Nullable SideEffects effects, int start, int end) {
             this.effects = effects;
+            this.start = start;
+            this.end = end;
         }
 
         @Override
         protected Void visitLocalVariable(LocalVariable local, Void p) {
-            found |= effects != null && effects.assignedLocals.contains(local);
+            found |=
+                    effects != null
+                            && effects.assignedLocals != null
+                            && containsIndex(effects.assignedLocals.get(local), start, end);
             return super.visitLocalVariable(local, p);
         }
 
@@ -362,9 +452,14 @@ public final class OperandChanges {
         protected Void visitFieldAccess(FieldAccess fieldAccess, Void p) {
             found |=
                     effects != null
-                            && (effects.assignedFields.contains(fieldAccess.getField())
-                                    || (effects.callsMethodWithSideEffects
-                                            && !fieldAccess.isFinal()));
+                            && ((effects.assignedFields != null
+                                            && containsIndex(
+                                                    effects.assignedFields.get(
+                                                            fieldAccess.getField()),
+                                                    start,
+                                                    end))
+                                    || (!fieldAccess.isFinal()
+                                            && containsIndex(effects.calls, start, end)));
             return super.visitFieldAccess(fieldAccess, p);
         }
 
@@ -372,26 +467,24 @@ public final class OperandChanges {
         protected Void visitArrayAccess(ArrayAccess arrayAccess, Void p) {
             found |=
                     effects != null
-                            && (effects.assignsArrayElement || effects.callsMethodWithSideEffects);
+                            && (containsIndex(effects.arrayAssignments, start, end)
+                                    || containsIndex(effects.calls, start, end));
             return super.visitArrayAccess(arrayAccess, p);
         }
 
         @Override
         protected Void visitUnknown(Unknown unknown, Void p) {
-            // No fact is stored for an expression that contains this, but see
-            // OperandValueNode#ofPart: the values of its parts can change, too.
+            // No fact is stored for an expression that contains the value of a changed operand, but
+            // see OperandValueNode#ofPart: the values of its parts can change, too.
             found |= effects != null && !unknown.hasOriginalExpression();
             return super.visitUnknown(unknown, p);
         }
 
         @Override
         protected Void visitMethodCall(MethodCall call, Void p) {
-            boolean changesHeap =
-                    effects == null
-                            || !effects.assignedFields.isEmpty()
-                            || effects.assignsArrayElement
-                            || effects.callsMethodWithSideEffects;
-            found |= changesHeap && !hasConstantResult(call.getElement());
+            found |=
+                    (effects == null || containsIndex(effects.heapChanges, start, end))
+                            && !hasConstantResult(call.getElement());
             return super.visitMethodCall(call, p);
         }
     }
