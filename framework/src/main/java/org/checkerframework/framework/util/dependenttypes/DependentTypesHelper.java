@@ -488,10 +488,13 @@ public class DependentTypesHelper {
         copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
 
         if (varargsComponent != null) {
+            AnnotatedTypeMirror component = null;
             for (int i = varargsIndex; i < params.size(); i++) {
-                AnnotatedTypeMirror component = varargsComponent.deepCopy();
-                convertAnnotatedTypeMirror(
-                        writableAt(stringToJavaExpr.apply(i + 1), tree), component);
+                if (component == null || actuals.argumentHasSideEffect(i + 1)) {
+                    component = varargsComponent.deepCopy();
+                    convertAnnotatedTypeMirror(
+                            writableAt(stringToJavaExpr.apply(i + 1), tree), component);
+                }
                 viewpointAdaptedCopier.visit(component, params.get(i));
             }
         }

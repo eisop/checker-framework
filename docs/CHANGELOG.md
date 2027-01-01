@@ -69,8 +69,9 @@
     the result.
 - `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
   checker and its subcheckers share a control flow graph, a method counts as side-effect-free only if
-  it is side-effect-free for each of these checkers. The new method `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on
-  the type system, unlike `isSideEffectFree`, which the Lock Checker overrides.
+  it is side-effect-free for each of these checkers. The new method
+  `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on the type system, unlike
+  `isSideEffectFree`, which the Lock Checker overrides.
 - `StringToJavaExpression.atMethodInvocation` and `atConstructorInvocation` return an expression that
   contains an `Unknown` if an argument changes the value of an operand that the expression mentions.
 - The new class `InvocationActuals` viewpoint-adapts an expression to an invocation for a use at a

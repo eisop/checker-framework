@@ -157,6 +157,17 @@ public final class InvocationActuals {
     }
 
     /**
+     * Returns true if evaluating the given argument has a side effect. If it has none, then {@link
+     * #adapt} returns the same for the times {@code argument - 1} and {@code argument}.
+     *
+     * @param argument the 1-based index of an argument
+     * @return true if evaluating the argument has a side effect
+     */
+    public boolean argumentHasSideEffect(int argument) {
+        return argumentChanges != null && argumentChanges.haveSideEffects(argument - 1, argument);
+    }
+
+    /**
      * Viewpoint-adapts an expression in the declaration of the invoked method to the invocation.
      *
      * @param expression an expression in the declaration of the invoked method
