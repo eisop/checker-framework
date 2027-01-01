@@ -21,34 +21,40 @@ import java.util.Objects;
  * Unknown}. Therefore, a transfer function does not store a fact about the operand as a fact about
  * the expression.
  *
- * <p>An {@link OperandValueNode} does not correspond to any tree node in the parsed AST. Its tree
- * is that of the operand, but looking up the tree in the control flow graph does not return this
- * node.
+ * <p>The operand is written once in the source code, but has two nodes. In {@code f(x, x = y)}, the
+ * tree of the first argument is {@code x}. Its node is a {@link LocalVariableNode}, which reads the
+ * variable. The {@link OperandValueNode} follows that node, and stands for the value that was read.
+ * It is an operand of the call, which happens after the assignment.
+ *
+ * <p>{@link #getTree} returns the tree of the operand for both nodes. In the other direction, the
+ * control flow graph maps the tree only to the node that evaluates it, here the {@link
+ * LocalVariableNode}. So the value of the tree is that of the expression when it was evaluated,
+ * which is also the value of the {@link OperandValueNode}.
  */
 public class OperandValueNode extends Node {
 
     /** The operand. */
-    protected final Node operand;
+    private final Node operand;
 
     /** The changes that evaluating other operands causes. */
     private final OperandChanges laterChanges;
 
     /** The index in {@link #laterChanges} of the first operand that is evaluated after this one. */
-    private final int start;
+    private final int firstLater;
 
     /**
      * Creates an OperandValueNode.
      *
      * @param operand the operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param start the index in {@code laterChanges} of the first operand that is evaluated after
-     *     {@code operand}
+     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
+     *     after {@code operand}
      */
-    private OperandValueNode(Node operand, OperandChanges laterChanges, int start) {
+    private OperandValueNode(Node operand, OperandChanges laterChanges, int firstLater) {
         super(operand.getType());
         this.operand = operand;
         this.laterChanges = laterChanges;
-        this.start = start;
+        this.firstLater = firstLater;
     }
 
     /**
@@ -57,16 +63,16 @@ public class OperandValueNode extends Node {
      *
      * @param operand the node for an operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param start the index in {@code laterChanges} of the first operand that is evaluated after
-     *     {@code operand}
+     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
+     *     after {@code operand}
      * @return {@code operand}, or an {@link OperandValueNode} for it
      */
-    public static Node of(Node operand, OperandChanges laterChanges, int start) {
-        if (!laterChanges.haveSideEffects(start, laterChanges.size())
-                || !canChange(operand, laterChanges, start)) {
+    public static Node of(Node operand, OperandChanges laterChanges, int firstLater) {
+        if (!laterChanges.haveSideEffects(firstLater, laterChanges.size())
+                || !canChange(operand, laterChanges, firstLater)) {
             return operand;
         }
-        OperandValueNode result = new OperandValueNode(operand, laterChanges, start);
+        OperandValueNode result = new OperandValueNode(operand, laterChanges, firstLater);
         result.setInSource(false);
         return result;
     }
@@ -76,25 +82,27 @@ public class OperandValueNode extends Node {
      *
      * @param operand the node for an operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param start the index in {@code laterChanges} of the first operand that is evaluated after
-     *     {@code operand}
+     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
+     *     after {@code operand}
      * @return true if a later operand can change the value
      */
-    private static boolean canChange(Node operand, OperandChanges laterChanges, int start) {
+    private static boolean canChange(Node operand, OperandChanges laterChanges, int firstLater) {
         // A fact about an assignment is a fact about its target and about the assigned expression.
         while (operand instanceof AssignmentNode) {
             AssignmentNode assignment = (AssignmentNode) operand;
-            if (canChange(assignment.getTarget(), laterChanges, start)) {
+            if (canChange(assignment.getTarget(), laterChanges, firstLater)) {
                 return true;
             }
             operand = assignment.getExpression();
         }
-        return laterChanges.canChange(JavaExpression.fromNode(operand), start, laterChanges.size());
+        return laterChanges.canChange(
+                JavaExpression.fromNode(operand), firstLater, laterChanges.size());
     }
 
     /**
-     * Returns the node to use for a node that is evaluated as part of the operand, such as the
-     * receiver of a method call. The later operands need not change its value.
+     * Returns the node to use for a part of the operand, such as the receiver if the operand is a
+     * method call. A later operand that changes the value of the operand does not necessarily
+     * change the value of each part, so this checks the part separately.
      *
      * @param part a node that is evaluated as part of the operand
      * @return {@code part}, or an {@link OperandValueNode} for it
@@ -104,7 +112,7 @@ public class OperandValueNode extends Node {
                 operand instanceof OperandValueNode
                         ? ((OperandValueNode) operand).ofPart(part)
                         : part;
-        return of(result, laterChanges, start);
+        return of(result, laterChanges, firstLater);
     }
 
     /**

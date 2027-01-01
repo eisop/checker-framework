@@ -105,9 +105,10 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
      * Stores the {@code @KeyFor} annotation in the declared type of each argument that is a field
      * or an array element and has no value in the store.
      *
-     * <p>A postcondition is combined with the value in the store. Without that value, {@code
-     * m2.put(this.f, v)} would give a field of type {@code @KeyFor("m1") String} only the
-     * annotation {@code @KeyFor("m2")}, which would not refine the declared type.
+     * <p>This is needed if the declared type of a field {@code f} is {@code @KeyFor("m1") String}.
+     * After {@code m2.put(this.f, v)}, the value is a key for both maps. The postcondition of
+     * {@code put} says only {@code @KeyFor("m2")}, which is not a subtype of the declared type. It
+     * is combined with the value in the store, so the declared annotation must be there.
      *
      * @param arguments the arguments of an invocation
      * @param store the store to add to

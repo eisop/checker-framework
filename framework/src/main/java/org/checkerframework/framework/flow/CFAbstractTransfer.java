@@ -1828,7 +1828,8 @@ public abstract class CFAbstractTransfer<
      * org.checkerframework.dataflow.cfg.node.OperandValueNode}). If the invoked method is not
      * side-effect-free, it is assumed to change the value of every method call, as in {@code
      * map.put(map.size(), v)}, but not a field or an array element, as in {@code map.put(this.f,
-     * v)}. The side effects of constructors are ignored.
+     * v)}. The latter is unsound, because the method might assign the field. The side effects of
+     * constructors are ignored.
      *
      * @param invocationNode a method call node or an object creation node
      * @param actuals the result of {@link #actuals}

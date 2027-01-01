@@ -306,7 +306,6 @@ class EisopIssue3203Super {
 }
 
 // The accessibility of the overloads determines which one a call selects.
-@SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
 class EisopIssue3203Mixed {
     private final Map<Integer, String> map1 = new HashMap<>();
     private final Map<Integer, String> map2 = new HashMap<>();
@@ -321,6 +320,7 @@ class EisopIssue3203Mixed {
         return map2;
     }
 
+    @SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
     @SideEffectFree
     @KeyFor("map(#1)") Integer key(Integer i) {
         return map(i).keySet().iterator().next();

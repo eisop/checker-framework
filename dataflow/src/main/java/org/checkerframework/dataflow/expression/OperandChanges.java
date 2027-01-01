@@ -103,8 +103,8 @@ public final class OperandChanges {
     /**
      * Returns true if the evaluation of some operands has a side effect.
      *
-     * @param start the 0-based index of the first operand, inclusive
-     * @param end the 0-based index of the last operand, exclusive
+     * @param start the 0-based index of the first operand to consider
+     * @param end the 0-based index after the last operand to consider
      * @return true if the evaluation of these operands has a side effect
      */
     public boolean haveSideEffects(int start, int end) {
@@ -119,8 +119,8 @@ public final class OperandChanges {
      * Returns true if the evaluation of some operands can change the value of the given expression.
      *
      * @param expression an expression that is evaluated before these operands
-     * @param start the 0-based index of the first operand, inclusive
-     * @param end the 0-based index of the last operand, exclusive
+     * @param start the 0-based index of the first operand to consider
+     * @param end the 0-based index after the last operand to consider
      * @return true if the evaluation of these operands can change the value of {@code expression}
      */
     public boolean canChange(JavaExpression expression, int start, int end) {
@@ -133,8 +133,9 @@ public final class OperandChanges {
     }
 
     /**
-     * Returns true if a method that is not side-effect-free can change the value of a method call
-     * in the given expression.
+     * Returns true if the given expression contains a method call whose value can change when a
+     * method that is not side-effect-free is executed. That is every method call, except for a few
+     * methods with a constant result, such as {@code getClass()}.
      *
      * @param expression an expression
      * @return true if {@code expression} contains a method call whose value can change
@@ -439,10 +440,10 @@ public final class OperandChanges {
         /** The side effects, or null to consider only the values of method calls. */
         private final @Nullable SideEffects effects;
 
-        /** The index of the first operand to consider, inclusive. */
+        /** The index of the first operand to consider. */
         private final int start;
 
-        /** The index of the last operand to consider, exclusive. */
+        /** The index after the last operand to consider. */
         private final int end;
 
         /** True if a scanned expression depends on something that can change. */
@@ -452,8 +453,8 @@ public final class OperandChanges {
          * Creates a ChangeFinder.
          *
          * @param effects the side effects, or null to consider only the values of method calls
-         * @param start the index of the first operand to consider, inclusive
-         * @param end the index of the last operand to consider, exclusive
+         * @param start the index of the first operand to consider
+         * @param end the index after the last operand to consider
          */
         ChangeFinder(@Nullable SideEffects effects, int start, int end) {
             this.effects = effects;

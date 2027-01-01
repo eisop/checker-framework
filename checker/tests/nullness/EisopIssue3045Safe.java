@@ -8,8 +8,6 @@ import org.checkerframework.dataflow.qual.SideEffectFree;
 import java.util.Collections;
 import java.util.Map;
 
-// The key methods call `next` on a new iterator, which is not a visible side effect.
-@SuppressWarnings("purity.not.sideeffectfree.call")
 class EisopIssue3045Safe {
     static final Map<String, String> map = Collections.singletonMap("key", "value");
 
@@ -84,6 +82,7 @@ class EisopIssue3045Safe {
         return map;
     }
 
+    @SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
     @SideEffectFree
     @KeyFor("boxed(#1)") String boxedKey(Integer i) {
         return boxed(i).keySet().iterator().next();

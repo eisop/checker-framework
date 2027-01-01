@@ -207,8 +207,9 @@ public class CFCFGBuilder extends CFGBuilder {
          * <p>A checker and its subcheckers share the control flow graph, but they can have
          * different options and stub files. So a method is side-effect-free only if it is for all
          * of them, no matter which of them builds the graph. An unsound assumption that is enabled
-         * for only one of several subcheckers does not affect the graph. (The options of a
-         * subchecker also apply to the outermost checker.)
+         * for only one of several subcheckers does not affect the graph. If there is only one
+         * subchecker, it does, because the options of a subchecker also apply to the outermost
+         * checker.
          */
         @Override
         protected boolean isSideEffectFree(ExecutableElement method) {

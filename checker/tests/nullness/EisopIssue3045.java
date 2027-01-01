@@ -178,8 +178,6 @@ class EisopIssue3045Sub extends EisopIssue3045 {
 }
 
 // The overload is declared in the same class, and is selected for the type of the argument.
-// The key methods call `next` on a new iterator, which is not a visible side effect.
-@SuppressWarnings("purity.not.sideeffectfree.call")
 class EisopIssue3045SameClass {
     private final Map<String, String> good = Collections.singletonMap("key", "value");
     private final Map<String, String> bad = Collections.emptyMap();
@@ -194,6 +192,7 @@ class EisopIssue3045SameClass {
         return bad;
     }
 
+    @SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
     @SideEffectFree
     @KeyFor("map(#1)") String keyFor(Object o) {
         return map(o).keySet().iterator().next();

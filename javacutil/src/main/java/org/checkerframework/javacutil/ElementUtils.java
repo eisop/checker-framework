@@ -1200,9 +1200,8 @@ public class ElementUtils {
      *
      * @param type a type
      * @param env the processing environment
-     * @return list including the type and all its supertypes, with a guarantee that direct
-     *     supertypes (i.e. those that appear in extends or implements clauses) appear before
-     *     indirect supertypes
+     * @return a list of the type and all its supertypes, in which each type appears before its own
+     *     supertypes
      */
     public static List<TypeElement> getAllSupertypes(TypeElement type, ProcessingEnvironment env) {
         Context ctx = ((JavacProcessingEnvironment) env).getContext();

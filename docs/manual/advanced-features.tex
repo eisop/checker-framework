@@ -1233,8 +1233,9 @@ of the \<if> statement.
 \subsectionAndLabel{Order of evaluation and type refinement}{type-refinement-operands}
 
 Java evaluates the receiver and the arguments of a call, and the operands of
-an operation or an assignment, from left to right.  So a later operand can
-change the value of the expression of an earlier one:
+an operation or an assignment, from left to right.  This section calls all of
+them operands.  A later operand can change the value of the expression of an
+earlier one:
 
 \begin{Verbatim}
   map.put(k, k = "b");     // puts the first value of k into the map
@@ -1267,8 +1268,9 @@ makes two unsound assumptions here:
   The invoked method does not assign a field or an array element that is passed
   to it.
 \item
-  In a dependent type, two calls of a method return the same value if there is
-  no side effect in between.  This holds only for a method that is
+  If a dependent type mentions a method call, then two calls of that method
+  return the same value if there is no side effect in between.  This is
+  guaranteed only if the method is
   \refqualclass{dataflow/qual}{Deterministic}.  The annotation
   \<@SideEffectFree> does not imply it: a side-effect-free method can return
   another object each time.  To be safe, store the result of such a method in a

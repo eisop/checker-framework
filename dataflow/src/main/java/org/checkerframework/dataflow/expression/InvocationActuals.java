@@ -35,9 +35,11 @@ import javax.lang.model.type.TypeMirror;
  *   <li><i>n</i> + 1: after the method has been executed.
  * </ul>
  *
- * If the expression of an actual can have another value at that time than the one that is passed,
- * then no expression denotes the actual, and it is replaced by an {@link Unknown} for which {@link
- * Unknown#isChangedOperand} returns true.
+ * <p>Up to <i>n</i>, the time is the number of arguments that have been evaluated so far.
+ *
+ * <p>If the expression of an actual can have another value at that time than the one that is
+ * passed, then no expression denotes the actual, and it is replaced by an {@link Unknown} for which
+ * {@link Unknown#isChangedOperand} returns true.
  */
 public final class InvocationActuals {
 
@@ -246,7 +248,9 @@ public final class InvocationActuals {
         if (argumentChanges == null) {
             return actual;
         }
-        // The arguments that are evaluated between the actual and the use, in either order.
+        // Consider the arguments that are evaluated between the actual and the use. If the use is
+        // later, they are the arguments position + 1 to time; otherwise, time + 1 to position - 1.
+        // The k-th argument has index k - 1 in argumentChanges.
         int start = Math.min(position, time);
         int end = position <= time ? Math.min(time, timeBeforeInvocation()) : position - 1;
         boolean isChanged =

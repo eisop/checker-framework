@@ -7117,61 +7117,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *     the element itself.
      */
     private void inheritOverriddenDeclAnnos(ExecutableElement elt, AnnotationMirrorSet results) {
-        // Do not use AnnotatedTypes#overriddenMethods: the annotated type of a source class can be
-        // computed only when the current compilation unit is set, but a CFG that several checkers
-        // share is built, using the declaration annotations, before it is set for all of them.
+        // Do not use AnnotatedTypes#overriddenMethods, which computes the annotated types of the
+        // supertypes. Checkers that share a control flow graph need declaration annotations to
+        // build it, and at that time, some of them do not have the current compilation unit, which
+        // an annotated type requires.
         TypeElement enclosingType = (TypeElement) elt.getEnclosingElement();
-        List<ExecutableElement> overriddenMethods = new ArrayList<>(2);
-        for (TypeElement superType : ElementUtils.getSuperTypes(enclosingType, elements)) {
+        // A type comes before its supertypes, so the annotations in a subtype take precedence.
+        for (TypeElement superType : ElementUtils.getAllSupertypes(enclosingType, processingEnv)) {
             for (ExecutableElement superElt :
                     ElementFilter.methodsIn(
                             ElementUtils.getEnclosedElementsByName(
                                     superType, elt.getSimpleName()))) {
                 if (elements.overrides(elt, superElt, superType)) {
-                    overriddenMethods.add(superElt);
+                    inheritDeclAnnosFromOverridden(elt, superElt, results);
                     break;
                 }
             }
         }
-        while (!overriddenMethods.isEmpty()) {
-            ExecutableElement superElt = removeMostSpecific(overriddenMethods);
-            inheritDeclAnnosFromOverridden(elt, superElt, results);
-        }
-    }
-
-    /**
-     * Removes and returns the first method in a list, or, if a subtype of its class declares
-     * another method in the list, that method. So a method is returned only after all methods in
-     * subtypes of its class, and the order is otherwise unchanged.
-     *
-     * @param methods a non-empty list of methods that are declared in different types; is
-     *     side-effected by this method
-     * @return the removed method
-     */
-    private ExecutableElement removeMostSpecific(List<ExecutableElement> methods) {
-        int result = 0;
-        // A skipped method is not declared in a subtype of the class of `result`, so it is not
-        // declared in a subtype of any later `result` either, and one pass is enough.
-        for (int i = 1; i < methods.size(); i++) {
-            if (isDeclaredInSubtype(methods.get(i), methods.get(result))) {
-                result = i;
-            }
-        }
-        return methods.remove(result);
-    }
-
-    /**
-     * Returns true if a method is declared in a subtype of the type that declares another method.
-     *
-     * @param method1 a method
-     * @param method2 a method
-     * @return true if {@code method1} is declared in a subtype of the type that declares {@code
-     *     method2}
-     */
-    private boolean isDeclaredInSubtype(ExecutableElement method1, ExecutableElement method2) {
-        return types.isSubtype(
-                types.erasure(method1.getEnclosingElement().asType()),
-                types.erasure(method2.getEnclosingElement().asType()));
     }
 
     /**

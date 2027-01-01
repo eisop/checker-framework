@@ -160,7 +160,7 @@ public class DependentTypesHelper {
      * The error of an expression that mentions the receiver or an argument of an invocation, if
      * evaluating another argument can change its value. This is not reported as an invalid
      * expression. Instead, the error that an argument has the wrong type, or that a contract is not
-     * satisfied, shows this string. In a type, {@link #locationOf} follows it.
+     * satisfied, shows this string. In a type, the result of {@link #locationOf} is appended to it.
      */
     private static final String CHANGED_OPERAND =
             "evaluating another argument can change its value";
@@ -431,7 +431,9 @@ public class DependentTypesHelper {
      * <p>The type of an argument is about the values of expressions right after that argument is
      * evaluated, but an annotation on its parameter is about the values that are passed. So each
      * parameter type is adapted for the time at which its argument has been evaluated, and the
-     * return type for the time after the method has been executed.
+     * return type for the time after the method has been executed. If variable-arity arguments are
+     * passed separately, each of them is treated like this, and the type of the array is adapted
+     * for the time right before the method is executed.
      *
      * @param declaredMethodType the declared type; is side-effected by this method
      * @param methodType the type of the invocation; is side-effected by this method

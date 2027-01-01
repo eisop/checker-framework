@@ -65,6 +65,7 @@ public class Unknown extends JavaExpression {
      * @return an Unknown for the value of an operand
      */
     public static Unknown forChangedOperand(TypeMirror type) {
+        // There is no original expression.
         return new Unknown(type, "?", true);
     }
 

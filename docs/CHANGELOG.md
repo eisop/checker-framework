@@ -25,7 +25,8 @@
   takes precedence over one in its supertypes. Previously, the order in which the supertypes are
   written could give precedence to the supertype. For example, if `Specific` extends `General`, a
   class that `implements General, Specific` inherited the contract in `General`. If the types are
-  unrelated, the order still matters.
+  unrelated, the method still inherits only one of the contracts, but the order in which the types
+  are written no longer determines which one.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -67,8 +68,8 @@
     use `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of
     the result.
 - `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
-  checker and its subcheckers share a control flow graph, a method is side-effect-free only if it is
-  for all of them. The new method `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on
+  checker and its subcheckers share a control flow graph, a method counts as side-effect-free only if
+  it is side-effect-free for each of these checkers. The new method `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on
   the type system, unlike `isSideEffectFree`, which the Lock Checker overrides.
 - `StringToJavaExpression.atMethodInvocation` and `atConstructorInvocation` return an expression that
   contains an `Unknown` if an argument changes the value of an operand that the expression mentions.
