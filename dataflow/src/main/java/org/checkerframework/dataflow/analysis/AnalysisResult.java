@@ -317,7 +317,8 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      * Returns the store immediately before a given {@link Node}.
      *
      * @param node a node
-     * @return the store immediately before a given {@link Node}
+     * @return the store immediately before a given {@link Node}, or null if the node is not in a
+     *     block or cannot be reached
      */
     public @Nullable S getStoreBefore(Node node) {
         return runAnalysisFor(node, Analysis.BeforeOrAfter.BEFORE);
@@ -423,7 +424,8 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      * Returns the store immediately after a given {@link Node}.
      *
      * @param node a node
-     * @return the store immediately after a given {@link Node}
+     * @return the store immediately after a given {@link Node}, or null if the node is not in a
+     *     block or cannot be reached
      */
     public @Nullable S getStoreAfter(Node node) {
         return runAnalysisFor(node, Analysis.BeforeOrAfter.AFTER);
@@ -434,8 +436,8 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      * location of {@code node}. If {@code before} is true, then the store immediately before the
      * {@link Node} {@code node} is returned. Otherwise, the store after {@code node} is returned.
      *
-     * <p>If the given {@link Node} cannot be reached (in the control flow graph), then {@code null}
-     * is returned.
+     * <p>If the given {@link Node} is not in a block, or cannot be reached (in the control flow
+     * graph), then {@code null} is returned.
      *
      * @param node the node to analyze
      * @param preOrPost which store to return: the store immediately before {@code node} or the
@@ -444,9 +446,10 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      *     running the analysis
      */
     protected @Nullable S runAnalysisFor(Node node, Analysis.BeforeOrAfter preOrPost) {
-        // block is null if node is a formal parameter of a method, or is a field access thereof
         Block block = node.getBlock();
-        assert block != null : "@AssumeAssertion(nullness): null block for node " + node;
+        if (block == null) {
+            return null;
+        }
         TransferInput<V, S> transferInput = inputs.get(block);
         if (transferInput == null) {
             return null;

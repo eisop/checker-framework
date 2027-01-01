@@ -7,6 +7,7 @@ import com.sun.source.util.JavacTask;
 import com.sun.tools.javac.api.BasicJavacTask;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 
+import org.checkerframework.dataflow.analysis.AnalysisResult;
 import org.checkerframework.dataflow.analysis.ForwardAnalysis;
 import org.checkerframework.dataflow.analysis.ForwardAnalysisImpl;
 import org.checkerframework.dataflow.cfg.ControlFlowGraph;
@@ -37,13 +38,16 @@ public class OperandValueNodeTest {
         ForwardAnalysis<Constant, ConstantPropagationStore, ConstantPropagationTransfer> analysis =
                 new ForwardAnalysisImpl<>(new ConstantPropagationTransfer());
         analysis.performAnalysis(cfg);
+        AnalysisResult<Constant, ConstantPropagationStore> result = analysis.getResult();
 
         Node argument = onlyCall(cfg).getArgument(0);
         Assert.assertTrue(argument instanceof OperandValueNode);
         Assert.assertNull(argument.getBlock());
         Assert.assertEquals(1, nodesWithTreeOf(argument, cfg));
-        Assert.assertEquals(new Constant(1), analysis.getResult().getValue(argument));
-        Assert.assertEquals(new Constant(1), analysis.getResult().getValue(argument.getTree()));
+        Assert.assertEquals(new Constant(1), result.getValue(argument));
+        Assert.assertEquals(new Constant(1), result.getValue(argument.getTree()));
+        Assert.assertNull(result.getStoreBefore(argument));
+        Assert.assertNull(result.getStoreAfter(argument));
         Assert.assertTrue(JavaExpression.fromNode(argument) instanceof Unknown);
     }
 
