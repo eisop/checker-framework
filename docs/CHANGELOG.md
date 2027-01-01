@@ -16,6 +16,10 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The checkers no longer crash on a lambda expression or a method reference whose target type is an
+  intersection type that is a functional interface although none of its components is one.
+- A method reference is checked if its target type is an intersection type, also as the bound of a type
+  variable. Previously, most of these method references were accepted without a check.
 
 ### Implementation details
 
@@ -26,6 +30,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#3185
 eisop#3253
 
 ## Version 3.55.1-eisop2 (December 29, 2026)

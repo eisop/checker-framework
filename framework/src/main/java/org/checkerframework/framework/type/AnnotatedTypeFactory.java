@@ -146,7 +146,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -7651,13 +7650,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                             return t;
                         }
                     }
-                    // We should never reach here: isFunctionalInterface performs the same check
-                    // and would have raised an error already.
-                    throw new BugInCF(
-                            "Expected the type of a cast tree in an assignment context to contain"
-                                    + " a functional interface bound."
-                                    + " Found type: %s for tree: %s in lambda tree: %s",
-                            castATM, cast, tree);
+                    // None of the components is a functional interface, but the intersection is.
                 }
                 return castATM;
 
@@ -7758,13 +7751,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         if (type.getKind() == TypeKind.INTERSECTION) {
-            IntersectionType itype = (IntersectionType) type;
-            for (TypeMirror t : itype.getBounds()) {
-                if (TypesUtils.isFunctionalInterface(t, processingEnv)) {
-                    // As long as any of the bounds is a functional interface, we should be fine.
-                    return;
-                }
-            }
+            // javac checks that the interfaces together have one function type (JLS 9.9). None of
+            // them needs to be a functional interface itself.
+            return;
         }
 
         throw new BugInCF(
