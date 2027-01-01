@@ -1,0 +1,5 @@
+WrittenEnclosing.java:28:25: compiler.err.proc.messager: (dereference.of.nullable)
+WrittenEnclosing.java:41:25: compiler.err.proc.messager: (dereference.of.nullable)
+WrittenEnclosing.java:50:27: compiler.err.proc.messager: (dereference.of.nullable)
+WrittenEnclosing.java:55:25: compiler.err.proc.messager: (dereference.of.nullable)
+4 errors

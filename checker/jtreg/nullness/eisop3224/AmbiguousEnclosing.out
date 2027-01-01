@@ -1,0 +1,5 @@
+AmbiguousEnclosing.java:16:18: compiler.err.proc.messager: (dereference.of.nullable)
+AmbiguousEnclosing.java:28:16: compiler.err.proc.messager: (dereference.of.nullable)
+AmbiguousEnclosing.java:33:18: compiler.err.proc.messager: (dereference.of.nullable)
+AmbiguousEnclosing.java:35:16: compiler.err.proc.messager: (dereference.of.nullable)
+4 errors
