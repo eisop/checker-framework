@@ -541,7 +541,8 @@ public class DependentTypesHelper {
     /**
      * Copies the viewpoint-adapted dependent type annotations of {@code declaredMethodType} to
      * {@code methodType}, whose varargs parameter has been expanded, except for those of the
-     * expanded parameters.
+     * expanded parameters. The annotations of the declared varargs array are copied to the vararg
+     * type of {@code methodType}.
      *
      * @param declaredMethodType the declared method type, whose dependent type annotations have
      *     been viewpoint-adapted to the invocation

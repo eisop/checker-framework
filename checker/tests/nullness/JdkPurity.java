@@ -67,7 +67,7 @@ public class JdkPurity {
 
     @Pure
     boolean enumConstant(Color c) {
-        return c.ordinal() == 0 && c.getDeclaringClass() == Color.class;
+        return c.ordinal() == 0 && c.name() == c.name() && c.getDeclaringClass() == Color.class;
     }
 
     @SideEffectFree

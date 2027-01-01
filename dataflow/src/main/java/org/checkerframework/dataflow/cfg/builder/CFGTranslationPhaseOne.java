@@ -1521,8 +1521,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         actualExprs = new ArrayList<>(actualExprs);
         int numActuals = actualExprs.size();
 
-        // Create an array for the variable-arity arguments if the actuals outnumber the formals, or
-        // if the last actual is not assignable to the last formal.
+        // Create an array for the variable-arity arguments if the numbers of actuals and formals
+        // differ, or if the last actual is not assignable to the last formal.
         boolean createsVarargsArray =
                 executable.isVarArgs()
                         && (numActuals != numFormals
