@@ -1461,7 +1461,7 @@ public class DependentTypesHelper {
 
     /**
      * Reports an expression.unparsable.type.invalid error for each Java expression in the given
-     * type that is an expression error string.
+     * type that is an expression error string, except for the value of a changed operand.
      *
      * @param atm annotated type to check for expression errors
      * @param errorTree the tree at which to report any found errors
@@ -1471,7 +1471,14 @@ public class DependentTypesHelper {
             return;
         }
 
-        List<DependentTypesError> errors = expressionErrorCollector.visit(atm);
+        List<DependentTypesError> errors = new ArrayList<>();
+        for (DependentTypesError error : expressionErrorCollector.visit(atm)) {
+            // A type that comes from the result of a call, such as that of a lambda parameter, can
+            // contain the value of a changed operand. Nobody wrote an invalid expression.
+            if (!error.error.equals(CHANGED_OPERAND)) {
+                errors.add(error);
+            }
+        }
         if (errors.isEmpty()) {
             return;
         }

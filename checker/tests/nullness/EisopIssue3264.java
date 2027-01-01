@@ -136,6 +136,18 @@ public class EisopIssue3264 {
         }
     }
 
+    // The type of a lambda parameter comes from a result whose annotation mentions a changed value.
+    void lambdaParameter(Map<String, String> m, Map<String, String> n) {
+        keys(m, m = n).forEach(k -> k.toString());
+        keys(unannotated(), null).forEach(k -> k.toString());
+        // :: error: (dereference.of.nullable)
+        keys(getMap(), null).forEach(k -> getMap().get(k).toString());
+    }
+
+    Map<String, String> unannotated() {
+        return map;
+    }
+
     // The expression mentions two parameters.
 
     @Pure
