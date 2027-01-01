@@ -24,7 +24,9 @@ import java.util.stream.Stream;
 
 public class JdkPurity {
     enum Color {
-        RED
+        // The class of this constant is a subclass of Color.
+        RED {},
+        BLUE
     }
 
     @SideEffectFree
