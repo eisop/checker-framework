@@ -22,8 +22,9 @@
   and so is the accessor of a record component if the checker knows that it is compiler-generated,
   that is, if the record is compiled together with the code.
 - If a method overrides several methods that have the same kind of contract, it inherits the one of the
-  most specific class. Previously, if its class also implements an interface, an `equals` method
-  could inherit the contract of `Object.equals` instead.
+  most specific type. Previously, the order of the supertypes mattered. For example, if `Specific`
+  extends `General`, a class that `implements General, Specific` inherited the contract in
+  `General`.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -54,15 +55,20 @@
 - In the control flow graph, an operand of a call, an operation, an array access or creation, or the
   left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
   value of its expression. It has the abstract value of the operand, but `JavaExpression.fromNode`
-  returns an `Unknown` for it, so a transfer function cannot store a fact about it. Implementations
-  of `NodeVisitor` must implement `visitOperandValue`; the result should have the value of
-  `getOperand()`. Code that tests the class of an operand node can use
-  `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of the
-  result.
+  returns an `Unknown` for it, so a transfer function cannot store a fact about it. This is an
+  incompatible change for type systems and other users of the dataflow framework:
+  - A class that implements `NodeVisitor` directly must implement `visitOperandValue`. The result
+    should have the value of `getOperand()`. Subclasses of `AbstractNodeVisitor` and
+    `CFAbstractTransfer` inherit an implementation.
+  - Code that casts an operand node, or tests its class, must expect an `OperandValueNode`. It can
+    use `OperandValueNode.withoutOperandValue`, but must not store a fact about the expression of
+    the result.
 - `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
   checker and its subcheckers share a control flow graph, a method is side-effect-free only if it is
   for all of them. The new method `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on
   the type system, unlike `isSideEffectFree`, which the Lock Checker overrides.
+- `StringToJavaExpression.atMethodInvocation` and `atConstructorInvocation` return an expression that
+  contains an `Unknown` if an argument changes the value of an operand that the expression mentions.
 - The new class `InvocationActuals` viewpoint-adapts an expression to an invocation for a use at a
   given time, and `StringToJavaExpression.atInvocation` parses and adapts a string.
   `JavaExpression.atMethodInvocation` and `atConstructorInvocation` for trees ignore that an operand
