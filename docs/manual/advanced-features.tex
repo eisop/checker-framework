@@ -1260,20 +1260,15 @@ expression in two ways:
 
 In addition, if the invoked method itself is not \<@SideEffectFree>, it can
 change the value of a method call in its receiver or arguments.  The checker
-makes two unsound assumptions here:
+makes the unsound assumption that it does not assign a field or an array
+element that is passed to it.
 
-\begin{itemize}
-\item
-  The invoked method does not assign a field or an array element that is passed
-  to it.
-\item
-  In a dependent type, two calls of a method return the same value if there is
-  no side effect in between.  This holds only for a method that is
-  \refqualclass{dataflow/qual}{Deterministic}.  The annotation
-  \<@SideEffectFree> does not imply it: a side-effect-free method can return
-  another object each time.  To be safe, store the result of such a method in a
-  local variable and pass that variable.
-\end{itemize}
+If the receiver or an argument contains a call of a method that is not
+\refqualclass{dataflow/qual}{Pure}, then a dependent type does not apply to it
+at all, because a second call can return another value.  The annotation
+\<@SideEffectFree> is not enough: a side-effect-free method can return another
+object each time.  Store the result of such a method in a local variable and
+pass that variable, or annotate the method as \<@Pure> if it is.
 
 A dependent type annotation (Section~\ref{java-expressions-as-arguments}),
 such as \<@KeyFor("\#1")>, is about the value that is passed.  A parameter

@@ -25,6 +25,12 @@
   most specific type. Previously, the order of the supertypes mattered. For example, if `Specific`
   extends `General`, a class that `implements General, Specific` inherited the contract in
   `General`.
+- If the receiver or an argument of a call contains a call of a method that is not `@Pure`, a dependent
+  type of a parameter or the result does not apply to it, because a second call can return another
+  value. So `for (String k : getMap().keySet()) { getMap().get(k).toString(); }` is an error unless
+  `getMap` is `@Pure`. Likewise, after the test `i < getArray().length`, the Index Checker reports the
+  use of `i` as an index of a second call of `getArray`. Annotate the method, or store its result in
+  a local variable.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -88,6 +94,8 @@ eisop#3256
 eisop#3264
 eisop#3265
 eisop#3266
+eisop#3270
+eisop#3276
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
