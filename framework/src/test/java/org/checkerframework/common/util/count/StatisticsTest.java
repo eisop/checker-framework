@@ -1,19 +1,16 @@
 package org.checkerframework.common.util.count;
 
+import com.sun.source.util.JavacTask;
+
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Test;
 
-import java.io.StringWriter;
-import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
 
 import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaCompiler.CompilationTask;
 import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests for {@link AnnotationStatistics} and {@link JavaCodeStatistics}.
@@ -26,24 +23,6 @@ import javax.tools.ToolProvider;
 public class StatisticsTest {
 
     /**
-     * Returns an in-memory Java source file.
-     *
-     * @param className the qualified or simple name of the class, used to form the file URI
-     * @param code the source text of the file
-     * @return a {@link JavaFileObject} that yields {@code code} as its content
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className.replace('.', '/') + ".java"),
-                JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
-
-    /**
      * Tests running {@link AnnotationStatistics} on unannotated code.
      *
      * <p>Regression test for issue #2089: verifies that running {@code AnnotationStatistics} on
@@ -51,18 +30,14 @@ public class StatisticsTest {
      */
     @Test
     public void testAnnotationStatisticsOnUnannotatedCode() {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         AnnotationStatistics processor = new AnnotationStatistics();
-        CompilationTask task =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
+        JavacTask task =
+                InMemoryJavac.task(
                         diagnostics,
                         Arrays.asList("-proc:only", "-Aannotations", "-AnoJreVersionCheck"),
-                        null,
                         Collections.singletonList(
-                                source(
+                                InMemoryJavac.source(
                                         "pkg.InPkg",
                                         "package pkg;\npublic class InPkg { Object f; }\n")));
         task.setProcessors(Collections.singletonList(processor));
@@ -82,18 +57,14 @@ public class StatisticsTest {
      */
     @Test
     public void testAnnotationStatisticsCountsAnnotations() {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         AnnotationStatistics processor = new AnnotationStatistics();
-        CompilationTask task =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
+        JavacTask task =
+                InMemoryJavac.task(
                         diagnostics,
                         Arrays.asList("-proc:only", "-Aannotations", "-AnoJreVersionCheck"),
-                        null,
                         Collections.singletonList(
-                                source(
+                                InMemoryJavac.source(
                                         "pkg.AnnotatedClass",
                                         "package pkg;\n"
                                                 + "@Deprecated\n"
@@ -116,18 +87,14 @@ public class StatisticsTest {
      */
     @Test
     public void testJavaCodeStatistics() {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         JavaCodeStatistics processor = new JavaCodeStatistics();
-        CompilationTask task =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
+        JavacTask task =
+                InMemoryJavac.task(
                         diagnostics,
                         Arrays.asList("-proc:only", "-AnoJreVersionCheck"),
-                        null,
                         Collections.singletonList(
-                                source(
+                                InMemoryJavac.source(
                                         "pkg.StatsTest",
                                         "package pkg;\n"
                                                 + "import java.util.List;\n"

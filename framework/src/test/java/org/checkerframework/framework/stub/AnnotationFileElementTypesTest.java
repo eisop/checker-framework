@@ -1,36 +1,28 @@
 package org.checkerframework.framework.stub;
 
-import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
-import com.sun.source.util.Trees;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.io.IOException;
-import java.io.StringWriter;
-import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
-import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
 
 /**
@@ -57,23 +49,6 @@ import javax.tools.ToolProvider;
 public class AnnotationFileElementTypesTest {
 
     /**
-     * Returns an in-memory Java source file.
-     *
-     * @param className the simple name of the class, used only to form the file URI
-     * @param code the source text of the file
-     * @return a {@link JavaFileObject} that yields {@code code} as its content
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
-
-    /**
      * Compiles {@code code} (with attribution, but no annotation processing) and returns the {@link
      * TypeElement} for its first top-level class declaration. javac's error recovery attributes an
      * unresolvable referenced type as {@link TypeKind#ERROR} rather than failing to produce an
@@ -87,22 +62,9 @@ public class AnnotationFileElementTypesTest {
      */
     private static TypeElement compileToTypeElement(String className, String code)
             throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(source(className, code)));
-        JavacTask task = (JavacTask) compilationTask;
-        CompilationUnitTree cu = task.parse().iterator().next();
+        JavacTask task = InMemoryJavac.task(className, code);
         task.analyze();
-        Trees trees = Trees.instance(task);
-        ClassTree classTree = (ClassTree) cu.getTypeDecls().get(0);
-        Element classElt = trees.getElement(trees.getPath(cu, classTree));
-        return (TypeElement) classElt;
+        return task.getElements().getTypeElement(className);
     }
 
     /**

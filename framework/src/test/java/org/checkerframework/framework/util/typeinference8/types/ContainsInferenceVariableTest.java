@@ -2,12 +2,12 @@ package org.checkerframework.framework.util.typeinference8.types;
 
 import com.sun.source.util.JavacTask;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.Collections;
 import java.util.List;
 
@@ -16,10 +16,6 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests for {@link ContainsInferenceVariable#hasAnyTypeVariable(java.util.Collection,
@@ -54,24 +50,7 @@ public class ContainsInferenceVariableTest {
                         + "class Gen<T> {\n"
                         + "    <U extends T, V extends U, W extends @A U> void m() {}\n"
                         + "}\n";
-        JavaFileObject source =
-                new SimpleJavaFileObject(
-                        URI.create("string:///Gen.java"), JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return code;
-                    }
-                };
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavacTask task =
-                (JavacTask)
-                        compiler.getTask(
-                                null,
-                                null,
-                                null,
-                                Collections.singletonList("-proc:none"),
-                                null,
-                                Collections.singletonList(source));
+        JavacTask task = InMemoryJavac.task("Gen", code);
         task.analyze();
         TypeElement gen = task.getElements().getTypeElement("Gen");
         t = (TypeVariable) gen.getTypeParameters().get(0).asType();

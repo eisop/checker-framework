@@ -1,21 +1,16 @@
 package org.checkerframework.framework.stub;
 
-import com.sun.source.tree.ClassTree;
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
-import com.sun.source.util.Trees;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.util.Context;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.SystemUtil;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Test;
 
-import java.io.StringWriter;
-import java.net.URI;
-import java.util.Collections;
 import java.util.List;
 
 import javax.annotation.processing.ProcessingEnvironment;
@@ -25,10 +20,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.ElementFilter;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Unit test for {@link BinaryStubReader#classRecordKind}.
@@ -43,23 +34,6 @@ import javax.tools.ToolProvider;
  * TypeElement}'s kind to the {@code BinaryStubData.ClassRecord.KIND_*} constant it must match.
  */
 public class BinaryStubReaderTest {
-
-    /**
-     * Returns an in-memory Java source file.
-     *
-     * @param className the simple name of the class, used only to form the file URI
-     * @param code the source text of the file
-     * @return a {@link JavaFileObject} that yields {@code code} as its content
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
 
     /**
      * Skips the calling test unless the JDK running it supports records. A test that compiles a
@@ -81,22 +55,9 @@ public class BinaryStubReaderTest {
      */
     private static TypeElement compileToTypeElement(String className, String code)
             throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(source(className, code)));
-        JavacTask task = (JavacTask) compilationTask;
-        CompilationUnitTree cu = task.parse().iterator().next();
+        JavacTask task = InMemoryJavac.task(className, code);
         task.analyze();
-        Trees trees = Trees.instance(task);
-        ClassTree classTree = (ClassTree) cu.getTypeDecls().get(0);
-        Element classElt = trees.getElement(trees.getPath(cu, classTree));
-        return (TypeElement) classElt;
+        return task.getElements().getTypeElement(className);
     }
 
     /**
@@ -165,16 +126,7 @@ public class BinaryStubReaderTest {
      */
     @Test
     public void getModuleElementResolvesRealModule() throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(source("Empty", "class Empty {}")));
-        JavacTask task = (JavacTask) compilationTask;
+        JavacTask task = InMemoryJavac.task("Empty", "class Empty {}");
         task.analyze();
         Element javaBase = ElementUtils.getModuleElement(task.getElements(), "java.base");
         if (SystemUtil.jreVersion >= 9) {
