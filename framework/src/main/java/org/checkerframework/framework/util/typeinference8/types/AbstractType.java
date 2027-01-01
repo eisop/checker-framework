@@ -349,14 +349,33 @@ public abstract class AbstractType {
      */
     Pair<AnnotatedExecutableType, ExecutableType> getFunctionType() {
         if (functionType == null) {
-            ExecutableElement element = TypesUtils.findFunction(getJavaType(), context.env);
-            AnnotatedDeclaredType groundType =
-                    makeGround((AnnotatedDeclaredType) getAnnotatedType(), typeFactory);
-            AnnotatedExecutableType aet =
-                    AnnotatedTypes.asMemberOf(context.modelTypes, typeFactory, groundType, element);
-            functionType = Pair.of(aet, aet.getUnderlyingType());
+            setFunction(TypesUtils.findFunction(getJavaType(), context.env));
         }
         return functionType;
+    }
+
+    /**
+     * Sets {@link #functionType} to the type of the given method as a member of this type. This
+     * type need not be a functional interface: it can be a component of an intersection type that
+     * is one.
+     *
+     * @param function a method of this type
+     */
+    public void setFunction(ExecutableElement function) {
+        AnnotatedDeclaredType groundType =
+                makeGround((AnnotatedDeclaredType) getAnnotatedType(), typeFactory);
+        AnnotatedExecutableType aet =
+                AnnotatedTypes.asMemberOf(context.modelTypes, typeFactory, groundType, function);
+        functionType = Pair.of(aet, aet.getUnderlyingType());
+    }
+
+    /**
+     * Returns true if this type has a function type.
+     *
+     * @return true if this type is a functional interface, or {@link #setFunction} was called
+     */
+    private boolean hasFunctionType() {
+        return functionType != null || TypesUtils.isFunctionalInterface(getJavaType(), context.env);
     }
 
     /**
@@ -371,7 +390,7 @@ public abstract class AbstractType {
      *     functional interface or its function type's result is void
      */
     public @Nullable AbstractType getFunctionTypeReturnType() {
-        if (TypesUtils.isFunctionalInterface(getJavaType(), context.env)) {
+        if (hasFunctionType()) {
             Pair<AnnotatedExecutableType, ExecutableType> pair = getFunctionType();
             ExecutableType elementType = pair.second;
             TypeMirror returnTypeJava = elementType.getReturnType();
@@ -398,7 +417,7 @@ public abstract class AbstractType {
      *     exists
      */
     public List<AbstractType> getFunctionTypeParameterTypes() {
-        if (TypesUtils.isFunctionalInterface(getJavaType(), context.env)) {
+        if (hasFunctionType()) {
             Pair<AnnotatedExecutableType, ExecutableType> pair = getFunctionType();
             List<? extends TypeMirror> paramsTypeMirror = pair.second.getParameterTypes();
             List<AbstractType> params = new ArrayList<>();

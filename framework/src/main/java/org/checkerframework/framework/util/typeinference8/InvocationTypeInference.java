@@ -11,7 +11,10 @@ import com.sun.source.util.TreePath;
 
 import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.framework.util.typeinference8.bound.BoundSet;
 import org.checkerframework.framework.util.typeinference8.bound.CaptureBound;
 import org.checkerframework.framework.util.typeinference8.constraint.AdditionalArgument;
@@ -43,6 +46,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 
@@ -221,6 +225,18 @@ public class InvocationTypeInference {
         target = (ProperType) target1.applyInstantiations();
         if (target == null) {
             throw new BugInCF("Target of method reference should not be null: %s", invocation);
+        }
+        if (target.getTypeKind() == TypeKind.INTERSECTION) {
+            // Use the component that has the function method. It need not be a functional
+            // interface.
+            ExecutableElement function = TreeUtils.findFunction(invocation, context.env);
+            AnnotatedDeclaredType component =
+                    AnnotatedTypes.componentWithMethod(
+                            (AnnotatedIntersectionType) target.getAnnotatedType(),
+                            function,
+                            context.modelTypes);
+            target = new ProperType(component, component.getUnderlyingType(), context);
+            target.setFunction(function);
         }
 
         InvocationType compileTimeDecl =

@@ -5740,25 +5740,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
     }
 
     /**
-     * Returns the first component of an intersection type that has the given method.
-     *
-     * @param intersection an intersection type
-     * @param method a method of {@code intersection}
-     * @return the first component of {@code intersection} that is a subtype of the type that
-     *     declares {@code method}
-     */
-    private AnnotatedTypeMirror componentWithMethod(
-            AnnotatedIntersectionType intersection, ExecutableElement method) {
-        TypeMirror declaringType = types.erasure(method.getEnclosingElement().asType());
-        for (AnnotatedTypeMirror component : intersection.getBounds()) {
-            if (types.isSubtype(types.erasure(component.getUnderlyingType()), declaringType)) {
-                return component;
-            }
-        }
-        throw new BugInCF("No component of %s has the method %s", intersection, method);
-    }
-
-    /**
      * Check that a method reference is allowed. Uses the OverrideChecker class.
      *
      * @param memberReferenceTree the tree for the method reference
@@ -5776,9 +5757,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotatedExecutableType functionType = result.second;
         if (functionalInterface.getKind() == TypeKind.INTERSECTION) {
             functionalInterface =
-                    componentWithMethod(
+                    AnnotatedTypes.componentWithMethod(
                             (AnnotatedIntersectionType) functionalInterface,
-                            functionType.getElement());
+                            functionType.getElement(),
+                            types);
         }
 
         // ========= Overriding Type =========

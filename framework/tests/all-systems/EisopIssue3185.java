@@ -1,3 +1,4 @@
+// @below-java9-jdk-skip-test
 // Test case for https://github.com/eisop/checker-framework/issues/3185 :
 // an intersection type can be a functional interface although none of its components is one.
 

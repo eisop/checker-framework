@@ -19,7 +19,8 @@
 - The checkers no longer crash on a lambda expression or a method reference whose target type is an
   intersection type that is a functional interface although none of its components is one.
 - A method reference is checked if its target type is an intersection type, also as the bound of a type
-  variable. Previously, most of these method references were accepted without a check.
+  variable. Previously, most of these method references were accepted without a check. For a generic
+  method, type argument inference crashed.
 
 ### Implementation details
 
@@ -32,6 +33,7 @@
 eisop#2039
 eisop#3185
 eisop#3253
+eisop#3272
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
