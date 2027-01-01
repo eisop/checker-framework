@@ -1450,6 +1450,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         if (root != null && checker.hasOption("ajava")) {
+            // Another checker that shares the control flow graph can have asked for declaration
+            // annotations before the ajava file for this compilation unit was read.
+            cacheDeclAnnos.clear();
+
             // Search for an ajava file with annotations for the current source file and the current
             // checker. It will be in a directory specified by the "ajava" option in a subdirectory
             // corresponding to this file's package. For example, a file in package a.b would be in
@@ -7113,37 +7117,60 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *     the element itself.
      */
     private void inheritOverriddenDeclAnnos(ExecutableElement elt, AnnotationMirrorSet results) {
-        Map<AnnotatedDeclaredType, ExecutableElement> overriddenMethods =
-                AnnotatedTypes.overriddenMethods(elements, this, elt);
-
-        if (overriddenMethods != null) {
-            for (ExecutableElement superElt : overriddenMethods.values()) {
-                AnnotationMirrorSet superAnnos = getDeclAnnotations(superElt);
-
-                for (AnnotationMirror annotation : superAnnos) {
-                    List<? extends AnnotationMirror> annotationsOnAnnotation;
-                    try {
-                        annotationsOnAnnotation =
-                                annotation.getAnnotationType().asElement().getAnnotationMirrors();
-                    } catch (com.sun.tools.javac.code.Symbol.CompletionFailure cf) {
-                        // Fix for Issue 348: If a CompletionFailure occurs, issue a warning.
-                        checker.reportWarning(
-                                annotation.getAnnotationType().asElement(),
-                                "annotation.not.completed",
-                                ElementUtils.getQualifiedName(elt),
-                                annotation);
-                        continue;
-                    }
-                    if (containsSameByClass(annotationsOnAnnotation, InheritedAnnotation.class)
-                            || AnnotationUtils.containsSameByName(
-                                    inheritedAnnotations, annotation)) {
-                        addOrMerge(results, annotation);
-                    }
+        // Do not use AnnotatedTypes#overriddenMethods: the annotated type of a source class can be
+        // computed only when the current compilation unit is set, but a CFG that several checkers
+        // share is built, using the declaration annotations, before it is set for all of them.
+        TypeElement enclosingType = (TypeElement) elt.getEnclosingElement();
+        for (TypeElement superType : ElementUtils.getSuperTypes(enclosingType, elements)) {
+            for (ExecutableElement superElt :
+                    ElementFilter.methodsIn(
+                            ElementUtils.getEnclosedElementsByName(
+                                    superType, elt.getSimpleName()))) {
+                if (elements.overrides(elt, superElt, superType)) {
+                    inheritDeclAnnosFromOverridden(elt, superElt, results);
+                    break;
                 }
             }
         }
     }
 
+    /**
+     * Adds into {@code results} the declaration annotations that a method inherits from a method
+     * that it overrides.
+     *
+     * @param elt method element
+     * @param superElt a method that {@code elt} overrides
+     * @param results the declaration annotations of {@code elt}
+     */
+    private void inheritDeclAnnosFromOverridden(
+            ExecutableElement elt, ExecutableElement superElt, AnnotationMirrorSet results) {
+        for (AnnotationMirror annotation : getDeclAnnotations(superElt)) {
+            List<? extends AnnotationMirror> annotationsOnAnnotation;
+            try {
+                annotationsOnAnnotation =
+                        annotation.getAnnotationType().asElement().getAnnotationMirrors();
+            } catch (com.sun.tools.javac.code.Symbol.CompletionFailure cf) {
+                // Fix for Issue 348: If a CompletionFailure occurs, issue a warning.
+                checker.reportWarning(
+                        annotation.getAnnotationType().asElement(),
+                        "annotation.not.completed",
+                        ElementUtils.getQualifiedName(elt),
+                        annotation);
+                continue;
+            }
+            if (containsSameByClass(annotationsOnAnnotation, InheritedAnnotation.class)
+                    || AnnotationUtils.containsSameByName(inheritedAnnotations, annotation)) {
+                addOrMerge(results, annotation);
+            }
+        }
+    }
+
+    /**
+     * Adds a declaration annotation to a set, unless the set contains one with the same name.
+     *
+     * @param results the set to add to
+     * @param annotation the annotation to add
+     */
     private void addOrMerge(AnnotationMirrorSet results, AnnotationMirror annotation) {
         if (AnnotationUtils.containsSameByName(results, annotation)) {
             /*
