@@ -114,7 +114,7 @@ public class CalledMethodsAnnotatedTypeFactory extends AccumulationAnnotatedType
                         CalledMethodsChecker.DISABLE_BUILDER_FRAMEWORK_SUPPORTS, ',');
         enableFrameworks(disabledFrameworks);
 
-        this.useValueChecker = checker.hasOption(CalledMethodsChecker.USE_VALUE_CHECKER);
+        this.useValueChecker = checker.getBooleanOption(CalledMethodsChecker.USE_VALUE_CHECKER);
 
         // Lombok generates @CalledMethods annotations using an old package name,
         // so we maintain it as an alias.

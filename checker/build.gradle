@@ -157,6 +157,10 @@ gitProperties {
         "git.commit.time",
         "git.dirty",
     ]
+    // A snapshot is not rebuilt, and the name of the branch helps to recognize it.
+    if (project.version.toString().endsWith("-SNAPSHOT")) {
+        keys += "git.branch"
+    }
 }
 
 tasks.named("jar") {

@@ -40,7 +40,8 @@ public class BooleanCaseGuard {
 
     int oldStyleSwitchExpression(Object o, Boolean b) {
         return switch (o) {
-            case Integer i when b:
+            case Integer i
+            when b:
                 yield 1;
             default:
                 yield 2;
@@ -77,7 +78,8 @@ public class BooleanCaseGuard {
                 break;
             case KindBox(KindB kb):
                 break;
-            case KindBox kb when b:
+            case KindBox kb
+            when b:
                 break;
         }
     }

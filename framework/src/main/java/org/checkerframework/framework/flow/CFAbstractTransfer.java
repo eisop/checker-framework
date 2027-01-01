@@ -91,6 +91,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 /**
@@ -121,13 +122,13 @@ public abstract class CFAbstractTransfer<
      */
     protected final boolean sequentialSemantics;
 
-    /** True if {@code -AassumeSideEffectFree} or {@code -AassumePure} was passed. */
+    /** True if {@code -AassumeSideEffectFree} or {@code -AassumePure} is enabled. */
     protected final boolean assumeSideEffectFree;
 
-    /** True if {@code -AassumeDeterministic} or {@code -AassumePure} was passed. */
+    /** True if {@code -AassumeDeterministic} or {@code -AassumePure} is enabled. */
     protected final boolean assumeDeterministic;
 
-    /** True if {@code -AassumePureGetters} was passed. */
+    /** True if {@code -AassumePureGetters} is enabled. */
     protected final boolean assumePureGetters;
 
     /**
@@ -168,12 +169,14 @@ public abstract class CFAbstractTransfer<
             CFAbstractAnalysis<V, S, T> analysis, boolean forceConcurrentSemantics) {
         this.analysis = analysis;
         this.sequentialSemantics =
-                !(forceConcurrentSemantics || analysis.checker.hasOption("concurrentSemantics"));
-        boolean assumePure = analysis.checker.hasOption("assumePure");
+                !(forceConcurrentSemantics
+                        || analysis.checker.getBooleanOption("concurrentSemantics"));
+        boolean assumePure = analysis.checker.getBooleanOption("assumePure");
         this.assumeSideEffectFree =
-                assumePure || analysis.checker.hasOption("assumeSideEffectFree");
-        this.assumeDeterministic = assumePure || analysis.checker.hasOption("assumeDeterministic");
-        this.assumePureGetters = analysis.checker.hasOption("assumePureGetters");
+                assumePure || analysis.checker.getBooleanOption("assumeSideEffectFree");
+        this.assumeDeterministic =
+                assumePure || analysis.checker.getBooleanOption("assumeDeterministic");
+        this.assumePureGetters = analysis.checker.getBooleanOption("assumePureGetters");
         /* NO-AFU
                this.infer = analysis.checker.hasOption("infer");
         */
@@ -229,6 +232,8 @@ public abstract class CFAbstractTransfer<
      * Returns the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      * AnnotatedTypeFactory}.
      *
+     * @param tree a non-leaf tree
+     * @param node the node for {@code tree}
      * @return the abstract value of a non-leaf tree {@code tree}, as computed by the {@link
      *     AnnotatedTypeFactory}
      */
@@ -265,6 +270,13 @@ public abstract class CFAbstractTransfer<
             // the one javac inferred with the enclosing invocation.
             return analysis.createAbstractValue(
                     standalone.getAnnotations(), TreeUtils.typeOf((ExpressionTree) tree));
+        }
+        if ((at.getKind() == TypeKind.TYPEVAR || at.getKind() == TypeKind.WILDCARD)
+                && TypesUtils.isPrimitive(node.getType())) {
+            // In `for (int i : es)`, where the elements of `es` have type `E extends Integer`,
+            // `node` unboxes an element, but `at` is the type `E` of the element. A primitive value
+            // must have annotations, but `E` may have none, so use those of its upper bound.
+            return analysis.createAbstractValue(at.getEffectiveAnnotations(), node.getType());
         }
         return analysis.createAbstractValue(at);
     }

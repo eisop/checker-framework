@@ -224,4 +224,5 @@ Read that skill before proposing any perf change. The short version:
 - [`docs/developer/performance-notes.md`](docs/developer/performance-notes.md)
   — what's been profiled, optimized, tried-and-rejected.
 - [`.claude/skills/`](.claude/skills/) — task-specific skills for
-  performance work, patch authoring, code review, and jtreg tests.
+  performance work, patch authoring, code review, jtreg tests, and typetools
+  imports.

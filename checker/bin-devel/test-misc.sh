@@ -51,6 +51,10 @@ git diff --exit-code docs/manual/contributors.tex \
 # Check that the table of naming divergences from typetools in README-eisop.md is generated from
 # its data file.
 ./checker/bin-devel/typetools-import-check.py --check-doc docs/developer/README-eisop.md
+./checker/bin-devel/test-typetools-import-check.py
+
+# Test how the script that compares the performance of versions handles failed runs.
+./.claude/skills/cf-performance/test-compare-versions.py
 
 # Check the definition of qualifiers in Checker Framework against the JDK
 ./checker/bin-devel/check-jdk-consistency.sh

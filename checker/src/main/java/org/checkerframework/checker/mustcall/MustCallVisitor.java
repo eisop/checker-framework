@@ -46,7 +46,7 @@ import javax.lang.model.type.TypeMirror;
  */
 public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactory> {
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
     /**
@@ -56,7 +56,7 @@ public class MustCallVisitor extends BaseTypeVisitor<MustCallAnnotatedTypeFactor
      */
     public MustCallVisitor(BaseTypeChecker checker) {
         super(checker);
-        noLightweightOwnership = checker.hasOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
+        noLightweightOwnership = checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
     }
 
     @Override

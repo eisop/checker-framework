@@ -181,10 +181,10 @@ public class MustCallConsistencyAnalyzer {
     /** The Resource Leak Checker, used to issue errors. */
     private final ResourceLeakChecker checker;
 
-    /** True if -AnoLightweightOwnership was passed on the command line. */
+    /** True if -AnoLightweightOwnership is enabled. */
     private final boolean noLightweightOwnership;
 
-    /** True if -AcountMustCall was passed on the command line. */
+    /** True if -AcountMustCall is enabled. */
     private final boolean countMustCall;
 
     /** A description for how a method might exit. */
@@ -396,11 +396,12 @@ public class MustCallConsistencyAnalyzer {
             // of a returns-receiver method on something with a MustCall type; for example,
             // see tests/socket/ZookeeperReport6.java. We should instead use a poly type if we can.
             TypeElement typeElt = TypesUtils.getTypeElement(reference.getType());
-            if (typeElt == null) {
+            if (typeElt == null || reference.getType().getKind() == TypeKind.INTERSECTION) {
                 // typeElt is null if reference.getType() was not a class, interface, annotation
                 // type, or enum -- that is, was not an annotatable type.
-                // That happens rarely, such as when it is a wildcard type. In these cases, fall
-                // back on a safe default: top.
+                // That happens rarely, such as when it is a wildcard type. An intersection type
+                // has no class of its own, either. In these cases, fall back on a safe default:
+                // top.
                 return mcAtf.TOP;
             }
             if (typeElt.asType().getKind() == TypeKind.VOID) {
@@ -574,10 +575,11 @@ public class MustCallConsistencyAnalyzer {
                 (RLCCalledMethodsAnnotatedTypeFactory)
                         ResourceLeakUtils.getRLCCalledMethodsChecker(rlc).getTypeFactory();
         this.checker = rlc;
-        this.permitStaticOwning = checker.hasOption("permitStaticOwning");
-        this.permitInitializationLeak = checker.hasOption("permitInitializationLeak");
-        this.noLightweightOwnership = checker.hasOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
-        this.countMustCall = checker.hasOption(ResourceLeakChecker.COUNT_MUST_CALL);
+        this.permitStaticOwning = checker.getBooleanOption("permitStaticOwning");
+        this.permitInitializationLeak = checker.permitInitializationLeak;
+        this.noLightweightOwnership =
+                checker.getBooleanOption(MustCallChecker.NO_LIGHTWEIGHT_OWNERSHIP);
+        this.countMustCall = checker.countMustCall;
     }
 
     /**

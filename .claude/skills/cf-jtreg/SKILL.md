@@ -145,6 +145,6 @@ that element's declaration line, which is not always where the annotations are.
   same; compare before investigating.
 - `No java executable at java` means `JAVA_HOME` is unset, not a regression;
   see [`cf-patch-style`](../cf-patch-style/SKILL.md).
-- Gradle needs JDK 17+ to run, so select the test JDK with
+- The build needs JDK 21+ to run, so select the test JDK with
   `ORG_GRADLE_PROJECT_useJdkVersion=N` rather than by pointing `JAVA_HOME` at an
   older one — and confirm it took effect by reading `testJDK=` in a `.jtr`.

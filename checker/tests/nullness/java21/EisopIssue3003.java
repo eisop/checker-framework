@@ -168,7 +168,8 @@ class EisopIssue3003 {
         }
     }
 
-    static void repeatedNonNullSecond(Two<? extends @Nullable Object, ? extends @NonNull Object> t) {
+    static void repeatedNonNullSecond(
+            Two<? extends @Nullable Object, ? extends @NonNull Object> t) {
         if (t instanceof Twice(var v)) {
             v.toString();
         }

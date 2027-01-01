@@ -503,7 +503,7 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
                 if (subSeq != null) {
                     String from = subSeq.from;
                     String a = subSeq.array;
-                    if (expQual.hasSequenceWithOffset(a, Subsequence.negateString(from))) {
+                    if (expQual.hasSequenceWithOffset(a, "-(" + from + ")")) {
                         // This cast is safe because LTLs cannot contain duplicates.
                         // Note that this updates newLHS on each iteration from its old value,
                         // so even if there are multiple HSS arrays the result will be correct.

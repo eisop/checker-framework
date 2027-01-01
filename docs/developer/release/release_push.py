@@ -135,32 +135,11 @@ def changelog_section(cf_version: str) -> str:
     return changelog[start:end]
 
 
-def announcement_email(cf_version: str) -> str:
-    """Return the e-mail that announces the given release, with its changelog section.
-
-    Returns:
-        the e-mail, with its recipient and subject
-    """
-    return (
-        "To: checker-framework-discuss@googlegroups.com\n"
-        f"Subject: Release {cf_version} of the Checker Framework\n"
-        "\n"
-        "We have released a new version of the Checker Framework.  The Checker Framework lets you"
-        " create and/or run pluggable type checkers, in order to detect and prevent bugs in your"
-        " code.\n"
-        "\n"
-        "You can find documentation and download links at:\n"
-        "https://eisop.github.io/\n"
-        "\n"
-        f"Changes for Checker Framework version {cf_version}:\n"
-        "\n" + changelog_section(cf_version)
-    )
-
-
 def create_github_release(tag: str, cf_version: str) -> bool:
     """Create the GitHub release for the given tag with gh, with both release files attached.
 
-    Its description is the changelog section of the release.
+    Its description is the changelog section of the release.  GitHub also announces it in a
+    discussion.
 
     Returns:
         true if gh created the release
@@ -181,6 +160,8 @@ def create_github_release(tag: str, cf_version: str) -> bool:
             f"Checker Framework {cf_version}",
             "--notes-file",
             str(notes),
+            "--discussion-category",
+            "Announcements",
             *(str(RELEASE_FILES_DIR / name) for name in release_file_names(cf_version)),
         ]
         return execute_status(command) == 0
@@ -325,8 +306,11 @@ def check_release_commit(tag: str, pushed: bool) -> None:
             raise ReleaseError(msg)
         return
     execute(["git", "fetch", "--quiet", "origin", "master"], CHECKER_FRAMEWORK)
-    parent = execute_output(["git", "rev-parse", "HEAD~1"], CHECKER_FRAMEWORK).strip()
     master = execute_output(["git", "rev-parse", "origin/master"], CHECKER_FRAMEWORK).strip()
+    if head == master:
+        # release_build.py had nothing to commit: master already has the version and the date.
+        return
+    parent = execute_output(["git", "rev-parse", "HEAD~1"], CHECKER_FRAMEWORK).strip()
     if master != parent:
         msg = (
             "master on GitHub has moved since release_build.py, so the release commit cannot be"
@@ -405,7 +389,7 @@ def main(argv: list[str]) -> None:
 
     It asks before each public or irreversible step: the push, the GitHub release, from which the
     web site is generated, the publish on Maven Central, the web site, and the pull request that
-    prepares the next release.  The announcement e-mail is sent by hand.
+    prepares the next release.
     """
     # MANUAL Indicates a manual step
     # AUTO Indicates the step is fully automated.
@@ -466,7 +450,7 @@ def main(argv: list[str]) -> None:
         except ReleaseError as e:
             if not dry_run:
                 raise
-            print(f"Dry run: {e}")
+            print(f"This is ignored in a dry run: {e}")
     print(f"Latest release: {current_cf_version}    this release: {new_cf_version}")
     check_release_commit(tag, pushed)
 
@@ -601,8 +585,8 @@ def main(argv: list[str]) -> None:
     elif not (
         prompt_yes_no(
             f"Create the GitHub release for {tag} with gh, with the changelog section as its"
-            " description and both zip files attached?  It is public, and the web site shows it"
-            " by its next daily update.",
+            " description, both zip files attached, and a discussion that announces it?  It is"
+            " public, and the web site shows it by its next daily update.",
             False,
         )
         and create_github_release(tag, new_cf_version)
@@ -627,6 +611,7 @@ def main(argv: list[str]) -> None:
             'Click on "selecting them" and upload both files from your machine.\n'
             "  The Annotation File Utilities zip must be attached to this release: the web site"
             " takes it from here.\n"
+            '* Select "Create a discussion for this release", with the category "Announcements".\n'
             '* Click on the green "Publish release" button.\n'
         )
         continue_or_exit("Create the release, or fix it, by hand." + msg)
@@ -664,18 +649,11 @@ def main(argv: list[str]) -> None:
             "  https://github.com/eisop/eisop.github.io/actions/workflows/publish-website.yml\n"
         )
 
-    print_step("Push Step 11. Announce the release.")  # MANUAL
-    # Announce only what users can download.
+    print_step("Push Step 11. Wait until Maven Central has published the release.")  # AUTO
     if not on_maven_central(new_cf_version):
         print(f"Waiting until Maven Central has published {new_cf_version}.")
         if deployment_id is None or not wait_until_published(deployment_id):
             continue_or_exit(f"Check that Maven Central has published {new_cf_version}.", False)
-    email = TMP_DIR / f"announcement-{new_cf_version}.txt"
-    email.write_text(announcement_email(new_cf_version), encoding="utf-8")
-    continue_or_exit(
-        f"Send the announcement e-mail in {email}; its first lines are the recipient and the"
-        " subject.\n"
-    )
 
     print_step("Push Step 12. Prepare the next Checker Framework release.")  # SEMIAUTO
     # Until releaseVersion is the next version, snapshots have the version just released.

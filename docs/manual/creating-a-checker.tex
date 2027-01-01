@@ -262,10 +262,13 @@ using a built-in checker (Section~\ref{running}):
 simply pass the fully-qualified name of your \<BaseTypeChecker>
 subclass to the \<-processor> command-line option:
 \begin{alltt}
-  javac -processor \textit{mypackage.MyPropChecker} -processorpath \textit{mychecker.jar}:\textit{framework-all.jar} SourceFile.java
+  javac -processor \textit{mypackage.MyPropChecker} \ttbs
+    -processorpath \textit{mychecker.jar}:\textit{framework-all.jar}:\textit{checker-qual.jar} \ttbs
+    SourceFile.java
 \end{alltt}
 Note that your custom checker's \<.class> files must be on the processorpath
-along with \<framework-all.jar> (or \<checker.jar>).
+along with \<framework-all.jar> and \<checker-qual.jar>, or along with the
+self-contained \<checker/dist/checker.jar> of the release zip.
 Invoking a custom checker that builds on
 the Subtyping Checker is slightly different (Section~\ref{subtyping-using}).
 
@@ -1332,8 +1335,11 @@ A mode is a named group of options.  Declare the modes that a checker supports w
   \refqualclass{framework/source}{SupportedModes}({"sound", "convenience"})
 \end{alltt}
 
-Define the options each mode enables by overriding \code{addOptionsForMode}.  Use
-\code{putIfAbsent}, so that an option written on the command line wins over the mode.
+Define the options each mode enables by overriding \code{addOptionsForMode}.  To turn an
+option on, use \code{putIfAbsent}, so that an option written on the command line wins over
+the mode.  To turn an option off or to give it another value, call \code{put} only if
+\code{containsKey} returns false:  an option written without a value has the value
+\code{null}, which \code{putIfAbsent} would overwrite.
 Call \code{super} and ignore an unrecognized mode:  another checker in the same run
 may have defined it.
 
@@ -1405,7 +1411,8 @@ public class MyParentChecker extends BaseTypeChecker { ... }
 \end{Verbatim}
 
 \noindent
-any subchecker can query \code{checker.hasOption("myOption")} or \code{checker.getOption("myOption")}
+any subchecker can query \code{checker.getBooleanOption("myOption")}, for an on/off option,
+or \code{checker.getOption("myOption")}, for an option that takes a value,
 directly without needing to inspect its parent checker.
 The framework automatically resolves the value with the proper specificity precedence:
 \begin{Verbatim}

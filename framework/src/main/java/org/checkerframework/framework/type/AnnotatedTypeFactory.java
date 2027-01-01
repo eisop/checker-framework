@@ -69,6 +69,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersec
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedPrimitiveType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.visitor.AnnotatedTypeCombiner;
 import org.checkerframework.framework.type.visitor.DoubleAnnotatedTypeScanner;
@@ -486,7 +487,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     private final boolean storeInBytecode;
 
-    /** True if -AmergeStubsWithSource was provided on the command line. */
+    /** True if -AmergeStubsWithSource is enabled. */
     private final boolean mergeStubsWithSource;
 
     /**
@@ -591,6 +592,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected ReflectionResolver reflectionResolver;
 
+    /** Whether {@link #checker} resolves reflection. Computing it parses all options. */
+    private final boolean shouldResolveReflection;
+
     /** This loads type annotation classes via reflective lookup. */
     protected AnnotationClassLoader loader;
 
@@ -601,6 +605,23 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     /* NO-AFU
     public WholeProgramInference.OutputFormat wpiOutputFormat;
     */
+
+    // The following visitors have state, such as the types that they visited last.  They belong to
+    // the factory, rather than being static, so that they do not keep a finished compilation in
+    // memory and are not shared between concurrent compilations.
+
+    /** Implements {@link AnnotatedTypeMirror#equals}. */
+    /*package-private*/ final EqualityAtmComparer equalityComparer = new EqualityAtmComparer();
+
+    /** Implements {@link AnnotatedTypeMirror#hashCode}. */
+    /*package-private*/ final HashcodeAtmVisitor hashcodeVisitor = new HashcodeAtmVisitor();
+
+    /** Implements {@link TypeFromTree#fromTypeTree}. */
+    /*package-private*/ final TypeFromTypeTreeVisitor typeTreeVisitor =
+            new TypeFromTypeTreeVisitor();
+
+    /** The visitor that {@link AsSuperVisitor#of} returns. Null until it is first used. */
+    /*package-private*/ @Nullable AsSuperVisitor asSuperVisitor = null;
 
     /**
      * Should results be cached? This means that ATM.deepCopy() will be called. ATM.deepCopy() used
@@ -812,10 +833,13 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         this.processingEnv = checker.getProcessingEnvironment();
         this.checker = checker;
         this.assumeSideEffectFree =
-                checker.hasOption("assumeSideEffectFree") || checker.hasOption("assumePure");
+                checker.getBooleanOption("assumeSideEffectFree")
+                        || checker.getBooleanOption("assumePure");
         this.assumeDeterministic =
-                checker.hasOption("assumeDeterministic") || checker.hasOption("assumePure");
-        this.assumePureGetters = checker.hasOption("assumePureGetters");
+                checker.getBooleanOption("assumeDeterministic")
+                        || checker.getBooleanOption("assumePure");
+        this.assumePureGetters = checker.getBooleanOption("assumePureGetters");
+        this.shouldResolveReflection = checker.shouldResolveReflection();
 
         this.trees = Trees.instance(processingEnv);
         this.elements = processingEnv.getElementUtils();
@@ -832,7 +856,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         // get the shared instance from the checker
         this.treePathCache = checker.getTreePathCacher();
 
-        this.shouldCache = !checker.hasOption("atfDoNotCache");
+        this.shouldCache = !checker.getBooleanOption("atfDoNotCache");
         if (shouldCache) {
             int cacheSize = getCacheSize();
             this.classAndMethodTreeCache = new IdentityHashMap<>();
@@ -953,10 +977,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                       + inferArg
                       + " should be one of: -Ainfer=jaifs, -Ainfer=stubs, -Ainfer=ajava");
           }
-          boolean showWpiFailedInferences = checker.hasOption("showWpiFailedInferences");
+          boolean showWpiFailedInferences = checker.getBooleanOption("showWpiFailedInferences");
           String inferOutputDirectory =
               checker.getOption("inferOutputDirectory", "build/whole-program-inference");
-          boolean inferOutputOriginal = checker.hasOption("inferOutputOriginal");
+          boolean inferOutputOriginal = checker.getBooleanOption("inferOutputOriginal");
           if (inferOutputOriginal && wpiOutputFormat != WholeProgramInference.OutputFormat.AJAVA) {
             checker.message(
                 Diagnostic.Kind.WARNING,
@@ -976,7 +1000,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                     new WholeProgramInferenceScenesStorage(this, inferOutputDirectory),
                     showWpiFailedInferences);
           }
-          if (!checker.hasOption("warns")) {
+          if (!checker.getBooleanOption("warns")) {
             // Without -Awarns, the inference output may be incomplete, because javac halts
             // after issuing an error.
             checker.message(Diagnostic.Kind.ERROR, "Do not supply -Ainfer without -Awarns");
@@ -988,7 +1012,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         objectGetClass = TreeUtils.getMethod("java.lang.Object", "getClass", 0, processingEnv);
 
-        this.debugStubParser = checker.hasOption("stubDebug");
+        this.debugStubParser = checker.getBooleanOption("stubDebug");
 
         annotatedForValueElement =
                 TreeUtils.getMethod(AnnotatedFor.class, "value", 0, processingEnv);
@@ -1072,7 +1096,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         ensuresQualifierIfListTM =
                 ElementUtils.getTypeElement(processingEnv, EnsuresQualifierIf.List.class).asType();
 
-        mergeStubsWithSource = checker.hasOption("mergeStubsWithSource");
+        mergeStubsWithSource = checker.getBooleanOption("mergeStubsWithSource");
     }
 
     /**
@@ -1562,7 +1586,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 checker,
                 getQualifierHierarchy(),
                 ignoreRawTypeArguments,
-                checker.hasOption("invariantArrays"));
+                checker.getBooleanOption("invariantArrays"));
     }
 
     /**
@@ -2202,11 +2226,11 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      * @return the {@link AnnotatedTypeFormatter} to pass to all {@link AnnotatedTypeMirror}s
      */
     protected AnnotatedTypeFormatter createAnnotatedTypeFormatter() {
-        boolean printVerboseGenerics = checker.hasOption("printVerboseGenerics");
+        boolean printVerboseGenerics = checker.getBooleanOption("printVerboseGenerics");
         return new DefaultAnnotatedTypeFormatter(
                 printVerboseGenerics,
                 // -AprintVerboseGenerics implies -AprintAllQualifiers
-                printVerboseGenerics || checker.hasOption("printAllQualifiers"));
+                printVerboseGenerics || checker.getBooleanOption("printAllQualifiers"));
     }
 
     /**
@@ -2250,7 +2274,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      */
     protected @Nullable TypeInformationPresenter createTypeInformationPresenter() {
         // TODO: look into a similar mechanism as for CFG visualization.
-        if (checker.hasOption("lspTypeInfo")) {
+        if (checker.getBooleanOption("lspTypeInfo")) {
             return new LspTypeInformationPresenter(this);
         } else {
             return null;
@@ -4201,27 +4225,6 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
     }
 
     /**
-     * Returns the {@link AnnotatedTypeMirror} of the enclosing type at the location of {@code tree}
-     * that is a subtype of {@code typeElement}: the innermost of the type of {@code this} at {@code
-     * tree}, which is the class that contains {@code tree} itself, and its enclosing types.
-     *
-     * @param typeElement super type of the enclosing type to return
-     * @param tree location to use
-     * @return the enclosing type at the location of {@code tree} that is a subtype of {@code
-     *     typeElement}
-     * @throws BugInCF if no such enclosing type exists
-     */
-    public AnnotatedDeclaredType getEnclosingSubType(TypeElement typeElement, Tree tree) {
-        AnnotatedDeclaredType result =
-                AnnotatedTypes.innermostEnclosingSubtype(
-                        getSelfType(tree), typeElement.asType(), types);
-        if (result == null) {
-            throw new BugInCF("No enclosing type of %s is a subtype of %s", tree, typeElement);
-        }
-        return result;
-    }
-
-    /**
      * Returns the receiver type of the expression tree, which might be the type of an implicit
      * {@code this}. Returns null if the expression has no explicit or implicit receiver.
      *
@@ -4340,8 +4343,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
 
         ParameterizedExecutableType result =
                 methodFromUse(tree, methodElt, receiverType, inferTypeArgs);
-        if (checker.shouldResolveReflection()
-                && reflectionResolver.isReflectiveMethodInvocation(tree)) {
+        if (shouldResolveReflection && reflectionResolver.isReflectiveMethodInvocation(tree)) {
             result = reflectionResolver.resolveReflectiveCall(this, tree, result);
         }
 
@@ -4998,6 +5000,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             case TYPEVAR:
                 return getIterableElementType(
                         expression, ((AnnotatedTypeVariable) iterableType).getUpperBound());
+            case UNION:
+                return getIterableElementType(
+                        expression,
+                        AnnotatedTypes.leastUpperBound(this, (AnnotatedUnionType) iterableType));
             case DECLARED:
             case INTERSECTION:
                 AnnotatedDeclaredType dt =
@@ -6498,7 +6504,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 // does not contain the declaration.
                 Element enclosing = elt.getEnclosingElement();
                 Tree enclosingTree = null;
-                while (enclosing != null) {
+                while (enclosing != null && enclosing.getKind() != ElementKind.PACKAGE) {
                     // Prefer the enclosing method/class tree from the current visitor path
                     // (cheap, just walking the path), since trees.getTree on a member scans the
                     // enclosing class for it.
@@ -6521,7 +6527,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                                     (com.sun.tools.javac.code.Symbol) elt,
                                     (com.sun.tools.javac.tree.JCTree) enclosingTree);
                 }
-                if (fromElt == null) {
+                // Trees#getTree finds no tree for a class that javac has desugared, nor for its
+                // members. So there is often no enclosing tree for a parameter of another
+                // compilation unit. Do not scan this compilation unit for it.
+                if (fromElt == null && mayBeDeclaredInRoot(elt)) {
                     fromElt =
                             com.sun.tools.javac.tree.TreeInfo.declarationFor(
                                     (com.sun.tools.javac.code.Symbol) elt,
@@ -6533,6 +6542,34 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             elementToTreeCache.put(elt, fromElt);
         }
         return fromElt;
+    }
+
+    /**
+     * Returns false if the current compilation unit cannot contain the declaration of an element,
+     * because the element is in a class of another compilation unit.
+     *
+     * @param elt an element
+     * @return false if {@code elt} is in a class that the current compilation unit does not declare
+     */
+    private boolean mayBeDeclaredInRoot(Element elt) {
+        TypeElement outermostClass = null;
+        for (Element e = elt; e != null; e = e.getEnclosingElement()) {
+            if (e instanceof TypeElement) {
+                outermostClass = (TypeElement) e;
+            }
+        }
+        if (outermostClass == null) {
+            // The element is not in a class, such as a package.
+            return true;
+        }
+        for (Tree typeDecl : root.getTypeDecls()) {
+            if (typeDecl instanceof ClassTree
+                    && outermostClass.equals(
+                            TreeUtils.elementFromDeclaration((ClassTree) typeDecl))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

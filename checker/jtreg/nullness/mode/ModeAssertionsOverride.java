@@ -9,6 +9,8 @@
  * @compile/fail/ref=ModeAssertionsOverride.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumeAssertions=disabled ModeAssertionsOverride.java
  * @compile/fail/ref=ModeAssertionsOverride.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumeAssertions=neither ModeAssertionsOverride.java
  * @compile/fail/ref=ModeAssertionsOverrideDeprecated.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumeAssertionsAreDisabled ModeAssertionsOverride.java
+ * @compile -Werror -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumeAssertionsAreDisabled=false ModeAssertionsOverride.java
+ * @compile/fail/ref=ModeAssertionsInvalid.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AassumeAssertions=false ModeAssertionsOverride.java
  */
 
 import org.checkerframework.checker.nullness.qual.Nullable;
