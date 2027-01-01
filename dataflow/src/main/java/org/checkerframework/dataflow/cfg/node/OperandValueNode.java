@@ -21,11 +21,11 @@ import java.util.Objects;
  * Unknown}. Therefore, a transfer function does not store a fact about the operand as a fact about
  * the expression.
  *
- * <p>This node is not an operation, and {@link #getBlock} returns null. In {@code f(x, x = y)}, the
- * node for the first argument {@code x} is a {@link LocalVariableNode}, which reads the variable
- * and is in the control flow graph. The operand of the call is an {@link OperandValueNode} for that
- * node. So an analysis evaluates the argument only once, and the operand keeps the value that was
- * read.
+ * <p>This node is not an operation: it is in no block, so {@link #getBlock} returns null, and an
+ * analysis has no store before or after it. In {@code f(x, x = y)}, the node for the first argument
+ * {@code x} is a {@link LocalVariableNode}, which reads the variable and is in the control flow
+ * graph. The operand of the call is an {@link OperandValueNode} for that node. So an analysis
+ * evaluates the argument only once, and the operand keeps the value that was read.
  *
  * <p>An analysis returns the value of the operand as the value of this node, {@link #getTree}
  * returns the tree of the operand, and {@link #accept} visits the operand. So a visitor or a
