@@ -485,9 +485,11 @@ public class DependentTypesHelper {
         for (AnnotatedTypeMirror typeVariable : declaredMethodType.getTypeVariables()) {
             convertAnnotatedTypeMirror(afterInvocation, typeVariable);
         }
-        copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
 
-        if (varargsComponent != null) {
+        if (varargsComponent == null) {
+            viewpointAdaptedCopier.visit(declaredMethodType, methodType);
+        } else {
+            copyAllButExpandedVarargs(declaredMethodType, methodType);
             AnnotatedTypeMirror component = null;
             for (int i = varargsIndex; i < params.size(); i++) {
                 if (component == null || actuals.argumentHasSideEffect(i + 1)) {
@@ -521,14 +523,36 @@ public class DependentTypesHelper {
             AnnotatedExecutableType declaredMethodType,
             AnnotatedExecutableType methodType,
             ExpressionTree tree) {
-        AnnotatedArrayType varargType = methodType.getVarargType();
         List<AnnotatedTypeMirror> declaredParams = declaredMethodType.getParameterTypes();
-        int varargsIndex = declaredParams.size() - 1;
         List<AnnotatedTypeMirror> params = methodType.getParameterTypes();
-        if (!hasExpandedVarargs(declaredParams, params, varargType, tree)) {
+        if (!hasExpandedVarargs(declaredParams, params, methodType.getVarargType(), tree)) {
             viewpointAdaptedCopier.visit(declaredMethodType, methodType);
             return;
         }
+        copyAllButExpandedVarargs(declaredMethodType, methodType);
+        int varargsIndex = declaredParams.size() - 1;
+        AnnotatedTypeMirror declaredComponentType =
+                ((AnnotatedArrayType) declaredParams.get(varargsIndex)).getComponentType();
+        for (int i = varargsIndex; i < params.size(); i++) {
+            viewpointAdaptedCopier.visit(declaredComponentType, params.get(i));
+        }
+    }
+
+    /**
+     * Copies the viewpoint-adapted dependent type annotations of {@code declaredMethodType} to
+     * {@code methodType}, whose varargs parameter has been expanded, except for those of the
+     * expanded parameters.
+     *
+     * @param declaredMethodType the declared method type, whose dependent type annotations have
+     *     been viewpoint-adapted to the invocation
+     * @param methodType type of the method or constructor invocation; is side-effected by this
+     *     method
+     */
+    private void copyAllButExpandedVarargs(
+            AnnotatedExecutableType declaredMethodType, AnnotatedExecutableType methodType) {
+        List<AnnotatedTypeMirror> declaredParams = declaredMethodType.getParameterTypes();
+        List<AnnotatedTypeMirror> params = methodType.getParameterTypes();
+        int varargsIndex = declaredParams.size() - 1;
         // Visiting the method types pairs the declared varargs array with the first expanded
         // parameter, and copies the annotations of the array to it. Undo that.
         AnnotatedTypeMirror firstExpanded =
@@ -538,13 +562,7 @@ public class DependentTypesHelper {
             new org.checkerframework.framework.type.AnnotatedTypeReplacer()
                     .visit(firstExpanded, params.get(varargsIndex));
         }
-        AnnotatedArrayType declaredVarargType =
-                (AnnotatedArrayType) declaredParams.get(varargsIndex);
-        viewpointAdaptedCopier.visit(declaredVarargType, varargType);
-        AnnotatedTypeMirror declaredComponentType = declaredVarargType.getComponentType();
-        for (int i = varargsIndex; i < params.size(); i++) {
-            viewpointAdaptedCopier.visit(declaredComponentType, params.get(i));
-        }
+        viewpointAdaptedCopier.visit(declaredParams.get(varargsIndex), methodType.getVarargType());
     }
 
     /**
@@ -1483,7 +1501,7 @@ public class DependentTypesHelper {
         for (DependentTypesError error : expressionErrorCollector.visit(atm)) {
             // A type that comes from the result of a call, such as that of a lambda parameter, can
             // contain the value of a changed operand. Nobody wrote an invalid expression.
-            if (!error.error.startsWith(CHANGED_OPERAND)) {
+            if (!isChangedOperandError(error)) {
                 errors.add(error);
             }
         }
@@ -1598,7 +1616,7 @@ public class DependentTypesHelper {
         SourceChecker checker = atypeFactory.getChecker();
         for (DependentTypesError error : errors) {
             // The caller reports that the contract is not satisfied.
-            if (!error.error.startsWith(CHANGED_OPERAND)) {
+            if (!isChangedOperandError(error)) {
                 checker.reportError(errorTree, "flowexpr.parse.error", error);
             }
         }
@@ -1797,6 +1815,17 @@ public class DependentTypesHelper {
     }
 
     /**
+     * Returns true if an error is {@link #CHANGED_OPERAND}. The result of {@link #locationOf} can
+     * follow the message.
+     *
+     * @param error an error
+     * @return true if {@code error} is about the value of a changed operand
+     */
+    private static boolean isChangedOperandError(DependentTypesError error) {
+        return error.error.startsWith(CHANGED_OPERAND);
+    }
+
+    /**
      * Returns the location of an invocation for an error {@link #CHANGED_OPERAND}. Annotations with
      * the same error are equal, but the changed operands of two invocations are different values,
      * so their errors must differ. In one method body, the preferred positions of two invocations
@@ -1870,8 +1899,7 @@ public class DependentTypesHelper {
      */
     private boolean hasInexpressibleElement(AnnotationMirror am) {
         for (DependentTypesError error : errorElements(am)) {
-            if (error.error.equals(CANNOT_BE_EXPRESSED)
-                    || error.error.startsWith(CHANGED_OPERAND)) {
+            if (error.error.equals(CANNOT_BE_EXPRESSED) || isChangedOperandError(error)) {
                 return true;
             }
         }

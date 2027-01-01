@@ -1516,105 +1516,70 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         // iterates over the actual arguments.
         List<? extends TypeMirror> formals = executableType.getParameterTypes();
         int numFormals = formals.size();
-
-        ArrayList<Node> convertedNodes = new ArrayList<>(numFormals);
-        AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
-
         OperandChanges actualChanges = operandChanges(actualExprs);
         // A list of javac is a linked list; the code below accesses the actuals by index.
         actualExprs = new ArrayList<>(actualExprs);
         int numActuals = actualExprs.size();
-        if (executable.isVarArgs()) {
-            // Create a new array argument if the actuals outnumber the formals, or if the last
-            // actual is not assignable to the last formal.
-            int lastArgIndex = numFormals - 1;
-            TypeMirror lastParamType = formals.get(lastArgIndex);
-            if (numActuals == numFormals
-                    && types.isAssignable(
-                            TreeUtils.typeOf(actualExprs.get(numActuals - 1)), lastParamType)) {
-                // Normal call with no array creation, apply method
-                // invocation conversion to all arguments.
-                for (int i = 0; i < numActuals; i++) {
-                    Node actualVal = scan(actualExprs.get(i), null);
-                    if (i == assertMethodTuple.booleanParam) {
-                        treatMethodAsAssert(
-                                (MethodInvocationTree) tree, assertMethodTuple, actualVal);
-                    }
-                    if (actualVal == null) {
-                        throw new BugInCF(
-                                "CFGBuilder: scan returned null for %s [%s]",
-                                actualExprs.get(i), actualExprs.get(i).getClass());
-                    }
-                    convertedNodes.add(
-                            operandValueAt(
-                                    methodInvocationConvert(actualVal, formals.get(i)),
-                                    actualChanges,
-                                    i));
-                }
-            } else {
-                assert lastParamType instanceof ArrayType
-                        : "variable argument formal must be an array";
-                // Handle anonymous constructors with an explicit enclosing expression.
-                // The parameters of an anonymous constructor with an explicit enclosing
-                // expression have the enclosing instance as their first parameter, while the
-                // arguments do not. Hence, decrease the lastArgIndex to organize the arguments
-                // from the correct index later.
-                if (newClassTree != null
-                        && TreeUtils.hasEnclosingInstanceParameter(executable, newClassTree)) {
-                    lastArgIndex--;
-                }
 
-                // Apply method invocation conversion to lastArgIndex arguments and use the
-                // remaining ones to initialize an array.
-                for (int i = 0; i < lastArgIndex; i++) {
-                    Node actualVal = scan(actualExprs.get(i), null);
-                    if (i == assertMethodTuple.booleanParam) {
-                        treatMethodAsAssert(
-                                (MethodInvocationTree) tree, assertMethodTuple, actualVal);
-                    }
-                    convertedNodes.add(
-                            operandValueAt(
-                                    methodInvocationConvert(actualVal, formals.get(i)),
-                                    actualChanges,
-                                    i));
-                }
-
-                TypeMirror elemType = ((ArrayType) lastParamType).getComponentType();
-
-                List<ExpressionTree> inits = new ArrayList<>(numActuals - lastArgIndex);
-                List<Node> initializers = new ArrayList<>(numActuals - lastArgIndex);
-                for (int i = lastArgIndex; i < numActuals; i++) {
-                    inits.add(actualExprs.get(i));
-                    Node actualVal = scan(actualExprs.get(i), null);
-                    initializers.add(
-                            operandValueAt(assignConvert(actualVal, elemType), actualChanges, i));
-                }
-
-                NewArrayTree wrappedVarargs = treeBuilder.buildNewArray(elemType, inits);
-                handleArtificialTree(wrappedVarargs);
-
-                Node lastArgument =
-                        new ArrayCreationNode(
-                                wrappedVarargs,
-                                lastParamType,
-                                /* dimensions= */ Collections.emptyList(),
-                                initializers);
-                extendWithNode(lastArgument);
-
-                convertedNodes.add(lastArgument);
+        // Create an array for the variable-arity arguments if the actuals outnumber the formals, or
+        // if the last actual is not assignable to the last formal.
+        boolean createsVarargsArray =
+                executable.isVarArgs()
+                        && (numActuals != numFormals
+                                || !types.isAssignable(
+                                        TreeUtils.typeOf(actualExprs.get(numActuals - 1)),
+                                        formals.get(numFormals - 1)));
+        // The number of arguments that are not elements of that array.
+        int numConverted = numActuals;
+        if (createsVarargsArray) {
+            numConverted = numFormals - 1;
+            if (newClassTree != null
+                    && TreeUtils.hasEnclosingInstanceParameter(executable, newClassTree)) {
+                // The first parameter of an anonymous constructor with an explicit enclosing
+                // expression is the enclosing instance, which is not among the arguments.
+                numConverted--;
             }
-        } else {
-            for (int i = 0; i < numActuals; i++) {
-                Node actualVal = scan(actualExprs.get(i), null);
-                if (i == assertMethodTuple.booleanParam) {
-                    treatMethodAsAssert((MethodInvocationTree) tree, assertMethodTuple, actualVal);
-                }
-                convertedNodes.add(
-                        operandValueAt(
-                                methodInvocationConvert(actualVal, formals.get(i)),
-                                actualChanges,
-                                i));
+        }
+
+        List<Node> convertedNodes = new ArrayList<>(numFormals);
+        AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
+        for (int i = 0; i < numConverted; i++) {
+            ExpressionTree actualExpr = actualExprs.get(i);
+            Node actualVal = scan(actualExpr, null);
+            if (actualVal == null) {
+                throw new BugInCF(
+                        "CFGBuilder: scan returned null for %s [%s]",
+                        actualExpr, actualExpr.getClass());
             }
+            if (i == assertMethodTuple.booleanParam) {
+                treatMethodAsAssert((MethodInvocationTree) tree, assertMethodTuple, actualVal);
+            }
+            Node converted = methodInvocationConvert(actualVal, formals.get(i));
+            convertedNodes.add(operandValueAt(converted, actualChanges, i));
+        }
+
+        if (createsVarargsArray) {
+            TypeMirror arrayType = formals.get(numFormals - 1);
+            assert arrayType instanceof ArrayType : "variable argument formal must be an array";
+            TypeMirror elemType = ((ArrayType) arrayType).getComponentType();
+            List<ExpressionTree> inits = new ArrayList<>(numActuals - numConverted);
+            List<Node> initializers = new ArrayList<>(numActuals - numConverted);
+            for (int i = numConverted; i < numActuals; i++) {
+                inits.add(actualExprs.get(i));
+                Node converted = assignConvert(scan(actualExprs.get(i), null), elemType);
+                initializers.add(operandValueAt(converted, actualChanges, i));
+            }
+
+            NewArrayTree wrappedVarargs = treeBuilder.buildNewArray(elemType, inits);
+            handleArtificialTree(wrappedVarargs);
+            Node array =
+                    new ArrayCreationNode(
+                            wrappedVarargs,
+                            arrayType,
+                            /* dimensions= */ Collections.emptyList(),
+                            initializers);
+            extendWithNode(array);
+            convertedNodes.add(array);
         }
 
         return convertedNodes;
@@ -1648,7 +1613,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      *
      * @param operand the node for the operand
      * @param operandChanges the changes that evaluating all of the operands causes
-     * @param index the index of {@code operand} in {@code operandChanges}
+     * @param index the 0-based index of {@code operand} in {@code operandChanges}
      * @return {@code operand}, or an {@link OperandValueNode} for it
      */
     private Node operandValueAt(Node operand, OperandChanges operandChanges, int index) {
@@ -1693,8 +1658,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
      *
      * @param operand the node for an operand
      * @param operandChanges the changes that evaluating operands causes
-     * @param firstLater the index in {@code operandChanges} of the first operand that is evaluated
-     *     after {@code operand}
+     * @param firstLater the 0-based index in {@code operandChanges} of the first operand that is
+     *     evaluated after {@code operand}
      * @return {@code operand}, or an {@link OperandValueNode} for it
      */
     private Node operandValue(Node operand, OperandChanges operandChanges, int firstLater) {
@@ -3994,9 +3959,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
 
         OperandChanges dimensionChanges = operandChanges(dimensions);
         List<Node> dimensionNodes = new ArrayList<>(dimensions.size());
-        for (int i = 0; i < dimensions.size(); i++) {
-            Node dimension = unaryNumericPromotion(scan(dimensions.get(i), p));
-            dimensionNodes.add(operandValueAt(dimension, dimensionChanges, i));
+        int index = 0;
+        for (ExpressionTree dimension : dimensions) {
+            Node dimensionNode = unaryNumericPromotion(scan(dimension, p));
+            dimensionNodes.add(operandValueAt(dimensionNode, dimensionChanges, index));
+            index++;
         }
 
         List<Node> initializerNodes;

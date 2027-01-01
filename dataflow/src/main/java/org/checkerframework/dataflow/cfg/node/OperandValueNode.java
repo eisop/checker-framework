@@ -31,7 +31,7 @@ import java.util.Objects;
  * LocalVariableNode}. So the value of the tree is that of the expression when it was evaluated,
  * which is also the value of the {@link OperandValueNode}.
  */
-public class OperandValueNode extends Node {
+public final class OperandValueNode extends Node {
 
     /** The operand. */
     private final Node operand;
@@ -39,7 +39,10 @@ public class OperandValueNode extends Node {
     /** The changes that evaluating other operands causes. */
     private final OperandChanges laterChanges;
 
-    /** The index in {@link #laterChanges} of the first operand that is evaluated after this one. */
+    /**
+     * The 0-based index in {@link #laterChanges} of the first operand that is evaluated after this
+     * one.
+     */
     private final int firstLater;
 
     /**
@@ -47,8 +50,8 @@ public class OperandValueNode extends Node {
      *
      * @param operand the operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
-     *     after {@code operand}
+     * @param firstLater the 0-based index in {@code laterChanges} of the first operand that is
+     *     evaluated after {@code operand}
      */
     private OperandValueNode(Node operand, OperandChanges laterChanges, int firstLater) {
         super(operand.getType());
@@ -63,8 +66,8 @@ public class OperandValueNode extends Node {
      *
      * @param operand the node for an operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
-     *     after {@code operand}
+     * @param firstLater the 0-based index in {@code laterChanges} of the first operand that is
+     *     evaluated after {@code operand}
      * @return {@code operand}, or an {@link OperandValueNode} for it
      */
     public static Node of(Node operand, OperandChanges laterChanges, int firstLater) {
@@ -82,8 +85,8 @@ public class OperandValueNode extends Node {
      *
      * @param operand the node for an operand
      * @param laterChanges the changes that evaluating other operands causes
-     * @param firstLater the index in {@code laterChanges} of the first operand that is evaluated
-     *     after {@code operand}
+     * @param firstLater the 0-based index in {@code laterChanges} of the first operand that is
+     *     evaluated after {@code operand}
      * @return true if a later operand can change the value
      */
     private static boolean canChange(Node operand, OperandChanges laterChanges, int firstLater) {
@@ -149,7 +152,7 @@ public class OperandValueNode extends Node {
 
     @Override
     public String toString() {
-        return "OperandValue(" + getOperand() + ")";
+        return "OperandValue(" + operand + ")";
     }
 
     @Override
@@ -160,17 +163,17 @@ public class OperandValueNode extends Node {
         if (!(obj instanceof OperandValueNode)) {
             return false;
         }
-        return getOperand().equals(((OperandValueNode) obj).getOperand());
+        return operand.equals(((OperandValueNode) obj).operand);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(OperandValueNode.class, getOperand());
+        return Objects.hash(OperandValueNode.class, operand);
     }
 
     @Override
     @SideEffectFree
     public Collection<Node> getOperands() {
-        return Collections.singletonList(getOperand());
+        return Collections.singletonList(operand);
     }
 }
