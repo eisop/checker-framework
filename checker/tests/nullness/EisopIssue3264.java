@@ -4,7 +4,9 @@
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.checker.nullness.qual.PolyKeyFor;
 import org.checkerframework.checker.nullness.qual.RequiresNonNull;
+import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.HashMap;
@@ -28,6 +30,27 @@ public class EisopIssue3264 {
         m.get(k2).toString();
     }
 
+    // The invoked method can change the value of a method call in an argument.
+
+    @Pure
+    Map<String, String> getMap() {
+        return map;
+    }
+
+    @KeyFor("#1") String replaceMap(Map<String, String> m) {
+        map = new HashMap<>();
+        return m.keySet().iterator().next();
+    }
+
+    void invokedMethod() {
+        String k = replaceMap(getMap());
+        // :: error: (dereference.of.nullable)
+        getMap().get(k).toString();
+        Map<String, String> saved = getMap();
+        String k2 = replaceMap(saved);
+        saved.get(k2).toString();
+    }
+
     // Parameter types.  The type of an argument is about the time at which it is evaluated.
 
     static void use(Map<String, String> m, @KeyFor("#1") String k, @Nullable Object other) {}
@@ -36,7 +59,7 @@ public class EisopIssue3264 {
 
     static void parameterType(
             Map<String, String> m, Map<String, String> n, @KeyFor("#1") String keyOfM) {
-        // :: error: (expression.unparsable.type.invalid) :: error: (argument.type.incompatible)
+        // :: error: (argument.type.incompatible)
         use(m, anyKey(m = n, null), null);
     }
 
@@ -47,8 +70,41 @@ public class EisopIssue3264 {
 
     static void changedInBetween(
             Map<String, String> m, Map<String, String> n, @KeyFor("#1") String keyOfM) {
-        // :: error: (expression.unparsable.type.invalid) :: error: (argument.type.incompatible)
+        // :: error: (argument.type.incompatible)
         useReversed(keyOfM, m = n, m);
+    }
+
+    // An expression that contains the changed value.
+
+    static void useField(EisopIssue3264 o, @Nullable Object other, @KeyFor("#1.map") String k) {}
+
+    void useOwnField(@Nullable Object other, @KeyFor("this.map") String k) {}
+
+    static void field(EisopIssue3264 o, EisopIssue3264 p, @KeyFor("#1.map") String k) {
+        useField(o, p = o, k);
+        // :: error: (argument.type.incompatible)
+        useField(o, o = p, k);
+    }
+
+    static void receiver(EisopIssue3264 o, EisopIssue3264 p, @KeyFor("#1.map") String k) {
+        o.useOwnField(p = o, k);
+        // :: error: (argument.type.incompatible)
+        o.useOwnField(o = p, k);
+    }
+
+    // Each variable-arity argument is checked for the time at which it is evaluated.
+
+    static void useAll(Map<String, String> m, @KeyFor("#1") String... keys) {}
+
+    @SideEffectFree
+    static @PolyKeyFor String first(@PolyKeyFor String key, Map<String, String> ignored) {
+        return key;
+    }
+
+    static void varargs(Map<String, String> m, Map<String, String> n, @KeyFor("#1") String keyOfM) {
+        useAll(m, keyOfM, first(keyOfM, n = m));
+        // :: error: (argument.type.incompatible)
+        useAll(m, keyOfM, first(keyOfM, m = n));
     }
 
     // The method might assign the field `map`.
