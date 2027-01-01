@@ -11,6 +11,7 @@ import org.checkerframework.framework.testchecker.h1h2checker.H1H2Checker;
 import org.checkerframework.framework.testchecker.h1h2checker.quals.H1S1;
 import org.checkerframework.framework.testchecker.h1h2checker.quals.H1S2;
 import org.checkerframework.framework.testchecker.h1h2checker.quals.H1Top;
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedNullType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedUnionType;
@@ -24,11 +25,7 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.StringWriter;
 import java.lang.annotation.Annotation;
-import java.net.URI;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -38,12 +35,6 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests {@link StructuralEqualityComparer} on the null type and on union types. Each comparison
@@ -90,37 +81,9 @@ public class StructuralEqualityComparerTest {
      */
     @BeforeClass
     public static void createFactory() throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         H1H2Checker checker = new H1H2Checker();
-        JavaFileObject file =
-                new SimpleJavaFileObject(
-                        URI.create("string:///Fields.java"), JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return SOURCE;
-                    }
-                };
-        JavacTask javacTask =
-                (JavacTask)
-                        compiler.getTask(
-                                new StringWriter(),
-                                null,
-                                diagnostics,
-                                Arrays.asList(
-                                        "-classpath",
-                                        System.getProperty("java.class.path"),
-                                        "-AnoJreVersionCheck"),
-                                null,
-                                Collections.singletonList(file));
-        javacTask.setProcessors(Collections.singletonList(checker));
-        javacTask.analyze();
-        for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
-            Assert.assertNotEquals(
-                    "unexpected error: " + d.getMessage(null), Diagnostic.Kind.ERROR, d.getKind());
-        }
+        task = InMemoryJavac.runChecker(checker, "Fields", SOURCE);
         factory = checker.getTypeFactory();
-        task = javacTask;
     }
 
     /**
