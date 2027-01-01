@@ -379,7 +379,8 @@ public interface StringToJavaExpression {
 
     /**
      * Parses a string as if it were written at the declaration of the invoked method or constructor
-     * and then viewpoint-adapts the result to the invocation, for a use at the given time.
+     * and then viewpoint-adapts the result to the invocation, for a use at the given time. For an
+     * anonymous class, that is the declaration of the superclass constructor.
      *
      * @param expression a Java expression to parse
      * @param invocation a method or constructor invocation
@@ -396,7 +397,12 @@ public interface StringToJavaExpression {
             int time,
             SourceChecker checker)
             throws JavaExpressionParseException {
-        ExecutableElement ee = (ExecutableElement) TreeUtils.elementFromUse(invocation);
+        // The declaration that `expression` is written in. The constructor of an anonymous class
+        // can have the enclosing instance as an additional parameter.
+        ExecutableElement ee =
+                invocation instanceof NewClassTree
+                        ? TreeUtils.getSuperConstructor((NewClassTree) invocation)
+                        : (ExecutableElement) TreeUtils.elementFromUse(invocation);
         return actuals.adapt(StringToJavaExpression.atMethodDecl(expression, ee, checker), time);
     }
 

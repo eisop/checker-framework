@@ -1532,8 +1532,11 @@ public abstract class CFAbstractTransfer<
         List<@Nullable JavaExpression> actuals = actuals(invocationNode);
         List<JavaExpression> impureActuals = impureExpressions(actuals);
         Set<Integer> changedActuals = changedActuals(invocationNode, actuals);
+        // For an anonymous class, the contracts are those of the superclass constructor.
         ExecutableElement invokedMethod =
-                (ExecutableElement) TreeUtils.elementFromUse(invocationTree);
+                invocationTree instanceof NewClassTree
+                        ? TreeUtils.getSuperConstructor((NewClassTree) invocationTree)
+                        : (ExecutableElement) TreeUtils.elementFromUse(invocationTree);
 
         for (Contract p : postconditions) {
             if (!changedActuals.isEmpty() && mentionsActual(p, invokedMethod, changedActuals)) {

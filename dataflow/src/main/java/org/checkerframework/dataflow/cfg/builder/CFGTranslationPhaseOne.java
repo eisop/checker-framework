@@ -1523,6 +1523,11 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         // Therefore, this method first determines which conversions need to be applied and then
         // iterates over the actual arguments.
         List<? extends TypeMirror> formals = executableType.getParameterTypes();
+        if (newClassTree != null
+                && TreeUtils.hasEnclosingInstanceParameter(executable, newClassTree)) {
+            // The first parameter is the enclosing instance, which is not among the arguments.
+            formals = formals.subList(1, formals.size());
+        }
         int numFormals = formals.size();
 
         ArrayList<Node> convertedNodes = new ArrayList<>(numFormals);
@@ -1562,16 +1567,6 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             } else {
                 assert lastParamType instanceof ArrayType
                         : "variable argument formal must be an array";
-                // Handle anonymous constructors with an explicit enclosing expression.
-                // The parameters of an anonymous constructor with an explicit enclosing
-                // expression have the enclosing instance as their first parameter, while the
-                // arguments do not. Hence, decrease the lastArgIndex to organize the arguments
-                // from the correct index later.
-                if (newClassTree != null
-                        && TreeUtils.hasEnclosingInstanceParameter(executable, newClassTree)) {
-                    lastArgIndex--;
-                }
-
                 // Apply method invocation conversion to lastArgIndex arguments and use the
                 // remaining ones to initialize an array.
                 for (int i = 0; i < lastArgIndex; i++) {
