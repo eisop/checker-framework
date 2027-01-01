@@ -44,6 +44,11 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- On JDK 11 and later, a contract of the superclass constructor of an anonymous class with an
+  enclosing expression, as in `outer.new Inner(arg) {}`, no longer causes a crash if the constructor
+  has a variable number of arguments, nor a false `flowexpr.parse.error.postcondition` if the
+  contract mentions a member of a parameter. The Nullness Checker now reports
+  `unboxing.of.nullable` for a possibly-null argument of such a call for a primitive parameter.
 
 ### Implementation details
 
@@ -85,6 +90,7 @@ eisop#3204
 eisop#3205
 eisop#3253
 eisop#3256
+eisop#3261
 eisop#3264
 eisop#3265
 eisop#3266

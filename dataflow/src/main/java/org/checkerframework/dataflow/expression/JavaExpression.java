@@ -1127,6 +1127,14 @@ public abstract class JavaExpression {
                         ? TreeUtils.typeFromUse((MethodInvocationTree) invocation)
                         : TreeUtils.typeFromUse((NewClassTree) invocation);
         List<? extends TypeMirror> paramTypes = invocationType.getParameterTypes();
+        if (invocation instanceof NewClassTree) {
+            NewClassTree newClass = (NewClassTree) invocation;
+            if (TreeUtils.hasEnclosingInstanceParameter(
+                    TreeUtils.elementFromUse(newClass), newClass)) {
+                // The first parameter is the enclosing instance, which is not among the arguments.
+                paramTypes = paramTypes.subList(1, paramTypes.size());
+            }
+        }
         int varargsIndex = paramTypes.size() - 1;
         List<JavaExpression> args =
                 CollectionsPlume.mapList(argTree -> fromTree(argTree, enclosingType), argTrees);
