@@ -36,16 +36,18 @@ public class JdkPurity {
         Comparator.comparing(f);
         Stream.iterate(s, x -> x);
         Collectors.groupingBy(f);
-        Objects.requireNonNull(s);
         Duration.ofSeconds(1);
         System.nanoTime();
     }
 
     @Pure
-    boolean pure(int i, int[] a, String[] s) {
+    boolean pure(int i, int[] a, String[] s, @Nullable Object o) {
         return Math.addExact(i, 1) > 0
                 && Math.nextDown(1.0) > StrictMath.sin(1.0)
                 && Objects.checkIndex(i, 10) == i
+                && Objects.requireNonNull(s) == s
+                && Objects.requireNonNull(s, "message") == s
+                && Objects.requireNonNullElse(o, s) == s
                 && Modifier.isPublic(i)
                 && Arrays.compare(s, s) == 0
                 && Arrays.binarySearch(a, i) == Arrays.binarySearch(s, "");

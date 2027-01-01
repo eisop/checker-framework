@@ -1791,18 +1791,21 @@ public class DependentTypesHelper {
     /**
      * Returns the location of an invocation for an error {@link #CHANGED_OPERAND}. Annotations with
      * the same error are equal, but the changed operands of two invocations are different values,
-     * so their errors must differ.
+     * so their errors must differ. In one method body, the preferred positions of two invocations
+     * that are written in the source code differ.
      *
      * @param invocation an invocation
-     * @return the line and column of {@code invocation}, as the end of an error message
+     * @return the line and column of {@code invocation}, or its offset in the file if javac does
+     *     not have line numbers, as the end of an error message
      */
     private String locationOf(Tree invocation) {
         CompilationUnitTree root = atypeFactory.getRoot();
         long position = ((JCTree) invocation).getPreferredPosition();
-        if (root == null || position < 0) {
+        // The line map is null if the -g option excludes line numbers, as -g:none does.
+        LineMap lineMap = root == null ? null : root.getLineMap();
+        if (lineMap == null || position < 0) {
             return " (position " + position + ")";
         }
-        LineMap lineMap = root.getLineMap();
         return String.format(
                 " (line %d, column %d)",
                 lineMap.getLineNumber(position), lineMap.getColumnNumber(position));
