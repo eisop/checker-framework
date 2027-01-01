@@ -18,6 +18,23 @@ class EisopIssue3256 {
         void build(@CalledMethods({"a", "b"}) Builder this) {}
     }
 
+    static class Setter {
+        void set(Object o) {}
+
+        void build(@CalledMethods("set") Setter this) {}
+    }
+
+    void receiver(Setter setter, Setter other) {
+        setter.set(setter = other);
+        // :: error: (finalizer.invocation.invalid)
+        setter.build();
+    }
+
+    void receiverUnchanged(Setter setter, Setter other) {
+        setter.set(other = setter);
+        setter.build();
+    }
+
     Object compute() {
         return "";
     }

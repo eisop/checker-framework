@@ -53,6 +53,34 @@ public class EisopIssue3264 {
         saved.get(k2).toString();
     }
 
+    // The same for a method call in the receiver.
+
+    static EisopIssue3264 current = new EisopIssue3264();
+
+    @Pure
+    static EisopIssue3264 getCurrent() {
+        return current;
+    }
+
+    void invokedMethodOnCall() {
+        String k = getCurrent().key();
+        // :: error: (dereference.of.nullable)
+        getCurrent().map.get(k).toString();
+        String k2 = getCurrent().keyWithoutSideEffects();
+        getCurrent().map.get(k2).toString();
+    }
+
+    // The type mentions another argument, which contains no method call.
+
+    static @KeyFor("#2") String keyOfSecond(Object o, Map<String, String> m) {
+        return m.keySet().iterator().next();
+    }
+
+    void otherArgument(Map<String, String> m) {
+        String k = keyOfSecond(getMap(), m);
+        m.get(k).toString();
+    }
+
     // Parameter types.  The type of an argument is about the time at which it is evaluated.
 
     static void use(Map<String, String> m, @KeyFor("#1") String k, @Nullable Object other) {}

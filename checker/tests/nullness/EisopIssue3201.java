@@ -43,6 +43,9 @@ public class EisopIssue3201 {
         m.put(s, s += "b");
         // :: error: (dereference.of.nullable)
         m.get(s).toString();
+        m.putIfAbsent(s, s = "b");
+        // :: error: (dereference.of.nullable)
+        m.get(s).toString();
         n.put(i, "" + i++);
         // :: error: (dereference.of.nullable)
         n.get(i).toString();
@@ -91,6 +94,51 @@ public class EisopIssue3201 {
         a.field.toString();
         a.ensureField(b = a);
         a.field.toString();
+    }
+
+    // A postcondition about a field or an array element of an argument.
+
+    @EnsuresNonNull("#1.field")
+    static void ensureFieldOf(EisopIssue3201 e, @Nullable Object other) {
+        e.field = "";
+    }
+
+    static void fieldOfArgument(EisopIssue3201 a, EisopIssue3201 b) {
+        ensureFieldOf(a, a = b);
+        // :: error: (dereference.of.nullable)
+        a.field.toString();
+        ensureFieldOf(a, b = a);
+        a.field.toString();
+    }
+
+    @EnsuresNonNull("#1[#2]")
+    static void ensureElement(@Nullable Object[] a, int i, int other) {
+        a[i] = "";
+    }
+
+    static void elementOfArgument(@Nullable Object[] a, int i, int j) {
+        ensureElement(a, i, i = 3);
+        // :: error: (dereference.of.nullable)
+        a[i].toString();
+        ensureElement(a, i, j = 3);
+        a[i].toString();
+    }
+
+    // A conditional postcondition about an argument.
+
+    @EnsuresNonNullIf(expression = "#1", result = true)
+    static boolean isNonNull(@Nullable Object o, @Nullable Object other) {
+        return o != null;
+    }
+
+    static void conditionalArgument(@Nullable Object o, @Nullable Object p) {
+        if (isNonNull(o, p = o)) {
+            o.toString();
+        }
+        if (isNonNull(o, o = p)) {
+            // :: error: (dereference.of.nullable)
+            o.toString();
+        }
     }
 
     // A conditional postcondition, for which the argument is part of the expression.

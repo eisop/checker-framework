@@ -128,8 +128,30 @@ public class EisopIssue3013 {
         map.get(o.getClass()).toString();
         map.put(c.name(), "");
         map.get(c.name()).toString();
+        map.put(c.getDeclaringClass(), "");
+        map.get(c.getDeclaringClass()).toString();
         map.put(entry.getKey(), "");
         // :: error: (dereference.of.nullable)
         map.get(entry.getKey()).toString();
+    }
+
+    @EnsuresNonNull("#1[#2]")
+    static void ensureElement(@Nullable Object[] a, int i) {
+        a[i] = "";
+    }
+
+    static void ordinal(@Nullable Object[] a, Color c) {
+        ensureElement(a, c.ordinal());
+        a[c.ordinal()].toString();
+    }
+
+    // A later argument changes the receiver of such a call.
+    void changedReceiver(Object o, Object p, Color c, Color d) {
+        map.put(o.getClass(), "" + (o = p));
+        // :: error: (dereference.of.nullable)
+        map.get(o.getClass()).toString();
+        map.put(c.name(), "" + (c = d));
+        // :: error: (dereference.of.nullable)
+        map.get(c.name()).toString();
     }
 }
