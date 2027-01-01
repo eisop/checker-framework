@@ -1128,14 +1128,10 @@ public abstract class JavaExpression {
                         : TreeUtils.typeFromUse((NewClassTree) invocation);
         List<? extends TypeMirror> paramTypes = invocationType.getParameterTypes();
         int varargsIndex = paramTypes.size() - 1;
-        List<JavaExpression> result = new ArrayList<>(paramTypes.size());
-        for (int i = 0; i < varargsIndex; i++) {
-            result.add(fromTree(argTrees.get(i), enclosingType));
-        }
-        List<JavaExpression> varargArgs = new ArrayList<>(argTrees.size() - varargsIndex);
-        for (int i = varargsIndex; i < argTrees.size(); i++) {
-            varargArgs.add(fromTree(argTrees.get(i), enclosingType));
-        }
+        List<JavaExpression> args =
+                CollectionsPlume.mapList(argTree -> fromTree(argTree, enclosingType), argTrees);
+        List<JavaExpression> result = new ArrayList<>(args.subList(0, varargsIndex));
+        List<JavaExpression> varargArgs = args.subList(varargsIndex, args.size());
         result.add(
                 new ArrayCreation(
                         paramTypes.get(varargsIndex), Collections.emptyList(), varargArgs));

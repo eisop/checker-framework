@@ -10,7 +10,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 
-import java.util.ArrayList;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -49,6 +49,9 @@ public final class InvocationActuals {
 
     /** The arguments, without the enclosing expression of a constructor invocation. */
     private final List<? extends ExpressionTree> argumentTrees;
+
+    /** The number of arguments. (The size of a list of javac takes linear time.) */
+    private final int argumentCount;
 
     /** The changes that evaluating the arguments causes; null to ignore all changes. */
     private final @Nullable OperandChanges argumentChanges;
@@ -97,6 +100,7 @@ public final class InvocationActuals {
                     TreeUtils.hasSyntheticArgument(newClass) ? all.subList(1, all.size()) : all;
             this.invokedHasSideEffects = false;
         }
+        this.argumentCount = argumentTrees.size();
         this.argumentChanges =
                 isSideEffectFree == null || env == null
                         ? null
@@ -109,7 +113,7 @@ public final class InvocationActuals {
      * @return the time right before the method is executed
      */
     public int timeBeforeInvocation() {
-        return argumentTrees.size();
+        return argumentCount;
     }
 
     /**
@@ -118,7 +122,7 @@ public final class InvocationActuals {
      * @return the time after the method has been executed
      */
     public int timeAfterInvocation() {
-        return argumentTrees.size() + 1;
+        return argumentCount + 1;
     }
 
     /**
@@ -162,10 +166,20 @@ public final class InvocationActuals {
             computeActuals();
         }
         JavaExpression receiverAtTime = receiver == null ? null : valueAt(receiver, 0, time);
-        List<JavaExpression> argumentsAtTime = new ArrayList<>(arguments.size());
-        for (JavaExpression argument : arguments) {
-            argumentsAtTime.add(valueAt(argument, argumentsAtTime.size() + 1, time));
-        }
+        List<JavaExpression> actualArguments = arguments;
+        // Compute only the values of the arguments that `expression` mentions.
+        List<JavaExpression> argumentsAtTime =
+                new AbstractList<JavaExpression>() {
+                    @Override
+                    public JavaExpression get(int index) {
+                        return valueAt(actualArguments.get(index), index + 1, time);
+                    }
+
+                    @Override
+                    public int size() {
+                        return actualArguments.size();
+                    }
+                };
         if (invocation instanceof MethodInvocationTree) {
             TypeElement declaringClass =
                     ElementUtils.enclosingTypeElement(
@@ -213,7 +227,7 @@ public final class InvocationActuals {
                             TreeUtils.elementFromUse(newClass),
                             newClass.getArguments(),
                             enclosingType);
-            if (argumentTrees.size() != newClass.getArguments().size()) {
+            if (TreeUtils.hasSyntheticArgument(newClass)) {
                 arguments = arguments.subList(1, arguments.size());
             }
         }

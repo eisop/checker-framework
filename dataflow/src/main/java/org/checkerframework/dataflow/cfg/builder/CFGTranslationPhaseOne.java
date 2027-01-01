@@ -1529,6 +1529,8 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
 
         OperandChanges actualChanges = operandChanges(actualExprs);
+        // A list of javac is a linked list; the code below accesses the actuals by index.
+        actualExprs = new ArrayList<>(actualExprs);
         int numActuals = actualExprs.size();
         if (executable.isVarArgs()) {
             // Create a new array argument if the actuals outnumber the formals, or if the last
