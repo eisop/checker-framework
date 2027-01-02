@@ -114,7 +114,8 @@ public class LockStore extends CFAbstractStore<CFValue, LockStore> {
                 arrayValues.put(arrayAccess, value);
             }
         } else if (je instanceof ThisReference) {
-            thisValue = changeLockAnnoToTop(je, thisValue);
+            ThisReference thisRef = (ThisReference) je;
+            thisValues.put(thisRef, changeLockAnnoToTop(je, thisValues.get(thisRef)));
         } else if (je instanceof ClassName) {
             ClassName className = (ClassName) je;
             CFValue current = classValues.get(className);
@@ -166,9 +167,7 @@ public class LockStore extends CFAbstractStore<CFValue, LockStore> {
         forgetHeldLocks(methodCallExpressions);
         forgetHeldLocks(arrayValues);
         forgetHeldLocks(classValues);
-        if (thisValue != null) {
-            thisValue = changeLockAnnoToTop(null, thisValue);
-        }
+        forgetHeldLocks(thisValues);
     }
 
     /**
@@ -250,9 +249,8 @@ public class LockStore extends CFAbstractStore<CFValue, LockStore> {
                 }
             }
 
-            if (thisValue != null) {
-                thisValue = changeLockAnnoToTop(null, thisValue);
-            }
+            // The method may also release the lock of `this` or of an enclosing instance.
+            forgetHeldLocks(thisValues);
         }
     }
 
