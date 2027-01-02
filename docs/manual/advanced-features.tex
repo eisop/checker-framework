@@ -1230,6 +1230,110 @@ of the \<if> statement.
 
 
 
+\subsectionAndLabel{Order of evaluation and type refinement}{type-refinement-operands}
+
+Java evaluates the receiver and the arguments of a call, and the operands of
+an operation or an assignment, from left to right.  This section calls all of
+them operands.  A later operand can change the value of the expression of an
+earlier one:
+
+\begin{Verbatim}
+  map.put(k, k = "b");     // puts the first value of k into the map
+  map.get(k).toString();   // error: the second value of k need not be a key
+\end{Verbatim}
+
+A checker distinguishes the \emph{value} of an operand, which is what the
+method receives, from its \emph{expression}, which can have another value
+after the call.  What a checker learns about the value, for example from the
+postcondition \<@EnsuresKeyFor> of \<Map.put>, holds for the expression only if
+no later operand can change it.  A later operand can change the value of an
+expression in two ways:
+
+\begin{itemize}
+\item
+  It assigns a variable, a field, or an array element that the expression
+  mentions.
+\item
+  It calls a method that is not
+  \refqualclass{dataflow/qual}{SideEffectFree}, and the expression depends on
+  a field that is not final, an array element, or a method call.
+\end{itemize}
+
+In addition, if the invoked method itself is not \<@SideEffectFree>, it can
+change the value of a method call in its receiver or arguments.  The checker
+makes two unsound assumptions here:
+
+\begin{itemize}
+\item
+  The invoked method does not assign a field or an array element that is passed
+  to it.
+\item
+  If a dependent type mentions a method call, then two calls of that method
+  return the same value if there is no side effect in between.  This is
+  guaranteed only if the method is
+  \refqualclass{dataflow/qual}{Deterministic}.  The annotation
+  \<@SideEffectFree> does not imply it: a side-effect-free method can return
+  another object each time.  To be safe, store the result of such a method in a
+  local variable and pass that variable.
+\end{itemize}
+
+A dependent type annotation (Section~\ref{java-expressions-as-arguments}),
+such as \<@KeyFor("\#1")>, is about the value that is passed.  A parameter
+type is checked right after the corresponding argument is evaluated, a
+precondition right before the method is executed, and the result has the
+annotation after the method was executed.  If the expression of the argument
+can have another value at that time, then the annotation cannot be expressed:
+the checker reports an error for a parameter or a precondition, and assumes
+nothing about the result.
+
+For example, consider a class with a field \<map> that is not final, and a
+method that returns a key of that map:
+
+\begin{Verbatim}
+  @KeyFor("this.map") String key() { ... }
+  ...
+  map.get(key()).toString();   // error
+\end{Verbatim}
+
+\noindent
+Java reads the field \<map> before it calls \<key>.  The checker reports an
+error, because \<key> might assign the field and then return a key of the
+new map.  You can do one of the following:
+
+\begin{itemize}
+\item
+  Annotate \<key> as \<@SideEffectFree>, if it has no side effects.
+\item
+  If you want to use the map that the field contains \emph{after} the call,
+  call the method first.  This changes the order of evaluation:
+\begin{Verbatim}
+  String k = key();
+  map.get(k).toString();
+\end{Verbatim}
+\item
+  If you want to use the map that the field contains \emph{before} the call,
+  store it in a local variable.  This does not change the order of evaluation.
+  The checker might still report an error, if it knows only that the result is
+  a key of the new map:
+\begin{Verbatim}
+  Map<String, String> savedMap = map;
+  savedMap.get(key()).toString();
+\end{Verbatim}
+\item
+  Use an unsound command-line option, such as \<-AassumeSideEffectFree>.
+\end{itemize}
+
+\noindent
+The same holds for the left-hand side of an assignment, such as
+\<state.result = compute()> or \<cache[i] = compute()>.
+
+A checker and its subcheckers share an analysis of the operands.  That
+analysis uses an unsound option such as \<-AassumeSideEffectFree> only if it is
+enabled for all of them.  So \<-AKeyForSubchecker\_assumeSideEffectFree> does
+not affect it, but does affect the types that the Map Key Checker computes for
+calls.  That can also hide an error of the Nullness Checker.
+
+
 % This is a slightly funny place for this section, but I cannot decide on a
 % better one.
 \subsectionAndLabel{Assertions}{type-refinement-assertions}
