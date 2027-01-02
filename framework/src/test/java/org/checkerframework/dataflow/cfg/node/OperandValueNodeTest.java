@@ -10,6 +10,8 @@ import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import org.checkerframework.dataflow.analysis.AnalysisResult;
 import org.checkerframework.dataflow.analysis.ForwardAnalysis;
 import org.checkerframework.dataflow.analysis.ForwardAnalysisImpl;
+import org.checkerframework.dataflow.analysis.TransferInput;
+import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.ControlFlowGraph;
 import org.checkerframework.dataflow.cfg.builder.CFGBuilder;
 import org.checkerframework.dataflow.constantpropagation.Constant;
@@ -22,6 +24,9 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** Tests {@link OperandValueNode}. */
 public class OperandValueNodeTest {
@@ -35,8 +40,19 @@ public class OperandValueNodeTest {
     @Test
     public void operandIsEvaluatedOnceAndKeepsItsValue() throws IOException {
         ControlFlowGraph cfg = cfg("class C { void m(int x, int y) { x = 1; m(x, x = 2); } }");
+        List<Constant> valuesAtCall = new ArrayList<>();
+        ConstantPropagationTransfer transfer =
+                new ConstantPropagationTransfer() {
+                    @Override
+                    public TransferResult<Constant, ConstantPropagationStore> visitMethodInvocation(
+                            MethodInvocationNode n,
+                            TransferInput<Constant, ConstantPropagationStore> p) {
+                        valuesAtCall.add(p.getValueOfSubNode(n.getArgument(0)));
+                        return super.visitMethodInvocation(n, p);
+                    }
+                };
         ForwardAnalysis<Constant, ConstantPropagationStore, ConstantPropagationTransfer> analysis =
-                new ForwardAnalysisImpl<>(new ConstantPropagationTransfer());
+                new ForwardAnalysisImpl<>(transfer);
         analysis.performAnalysis(cfg);
         AnalysisResult<Constant, ConstantPropagationStore> result = analysis.getResult();
 
@@ -44,6 +60,7 @@ public class OperandValueNodeTest {
         Assert.assertTrue(argument instanceof OperandValueNode);
         Assert.assertNull(argument.getBlock());
         Assert.assertEquals(1, nodesWithTreeOf(argument, cfg));
+        Assert.assertEquals(Collections.singletonList(new Constant(1)), valuesAtCall);
         Assert.assertEquals(new Constant(1), result.getValue(argument));
         Assert.assertEquals(new Constant(1), result.getValue(argument.getTree()));
         Assert.assertNull(result.getStoreBefore(argument));

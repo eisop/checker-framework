@@ -424,10 +424,10 @@ public class ForwardAnalysisImpl<
      */
     @Override
     public @Nullable V getValue(Node n) {
-        n = OperandValueNode.withoutOperandValue(n);
         V value = super.getValue(n);
         Node current = currentNode;
         if (value == null && isRunning && current != null) {
+            n = OperandValueNode.withoutOperandValue(n);
             Block block = n.getBlock();
             @SuppressWarnings("interning:not.interned") // Looking for the exact block.
             boolean isOtherBlock = block != current.getBlock();

@@ -221,7 +221,6 @@ public abstract class AbstractAnalysis<
 
     @Override
     public @Nullable V getValue(Node n) {
-        n = OperandValueNode.withoutOperandValue(n);
         if (isRunning) {
             // we don't have a org.checkerframework.dataflow fact about the current node yet
             if (currentNode == null
@@ -257,7 +256,7 @@ public abstract class AbstractAnalysis<
             }
             // Fall through when 'n' is a (transitive) subnode of currentNode.
         }
-        return nodeValues.get(n);
+        return nodeValues.get(OperandValueNode.withoutOperandValue(n));
     }
 
     /**

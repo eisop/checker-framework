@@ -1544,13 +1544,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         List<Node> convertedNodes = new ArrayList<>(numFormals);
         AssertMethodTuple assertMethodTuple = getAssertMethodTuple(executable);
         for (int i = 0; i < numConverted; i++) {
-            ExpressionTree actualExpr = actualExprs.get(i);
-            Node actualVal = scan(actualExpr, null);
-            if (actualVal == null) {
-                throw new BugInCF(
-                        "CFGBuilder: scan returned null for %s [%s]",
-                        actualExpr, actualExpr.getClass());
-            }
+            Node actualVal = scanArgument(actualExprs.get(i));
             if (i == assertMethodTuple.booleanParam) {
                 treatMethodAsAssert((MethodInvocationTree) tree, assertMethodTuple, actualVal);
             }
@@ -1566,7 +1560,7 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
             List<Node> initializers = new ArrayList<>(numActuals - numConverted);
             for (int i = numConverted; i < numActuals; i++) {
                 inits.add(actualExprs.get(i));
-                Node converted = assignConvert(scan(actualExprs.get(i), null), elemType);
+                Node converted = assignConvert(scanArgument(actualExprs.get(i)), elemType);
                 initializers.add(operandValueAt(converted, actualChanges, i));
             }
 
@@ -1583,6 +1577,21 @@ public class CFGTranslationPhaseOne extends TreeScanner<Node, Void> {
         }
 
         return convertedNodes;
+    }
+
+    /**
+     * Scans an argument of a call.
+     *
+     * @param argument an argument
+     * @return the node for the argument
+     */
+    private Node scanArgument(ExpressionTree argument) {
+        Node result = scan(argument, null);
+        if (result == null) {
+            throw new BugInCF(
+                    "CFGBuilder: scan returned null for %s [%s]", argument, argument.getClass());
+        }
+        return result;
     }
 
     /**
