@@ -1,0 +1,7 @@
+import org.checkerframework.checker.signedness.qual.Signed;
+
+package org.junit.jupiter.api;
+
+public class Assertions {
+    static @Signed int size(Object o);
+}

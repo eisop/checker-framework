@@ -29,6 +29,8 @@
   are written no longer determines which one.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
+- The Nullness and Signedness Checkers no longer crash if JUnit 5 is on the classpath, but a library
+  that it needs, such as `opentest4j`, is not.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
   method calls. Examples are JUnit's `assertNotNull`, `List.of`, `Collections.unmodifiableMap`,
   `Comparator.comparing`, `Stream.of`, `Duration.ofMillis`, and `System.nanoTime`. `Math.addExact`,
@@ -102,6 +104,7 @@ eisop#3256
 eisop#3264
 eisop#3265
 eisop#3266
+eisop#3280
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 
