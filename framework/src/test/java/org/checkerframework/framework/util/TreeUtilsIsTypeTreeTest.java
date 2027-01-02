@@ -6,38 +6,15 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.javacutil.TreeUtils;
 import org.junit.Assert;
 import org.junit.Test;
 
-import java.net.URI;
-import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
-
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /** Tests for {@link TreeUtils#isTypeTree(Tree)}. */
 public class TreeUtilsIsTypeTreeTest {
-
-    /**
-     * Creates a {@link JavaFileObject} with the given class name and code.
-     *
-     * @param className the class name
-     * @param code the Java source code
-     * @return a {@link JavaFileObject} representing the source code
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
 
     /**
      * Tests that {@link TreeUtils#isTypeTree(Tree)} returns true for uses of type variables (e.g.
@@ -55,16 +32,7 @@ public class TreeUtilsIsTypeTreeTest {
                         + "        field = null;\n"
                         + "    }\n"
                         + "}\n";
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        null,
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(source("Gen", code)));
-        JavacTask task = (JavacTask) compilationTask;
+        JavacTask task = InMemoryJavac.task("Gen", code);
         CompilationUnitTree root = task.parse().iterator().next();
         task.analyze();
 

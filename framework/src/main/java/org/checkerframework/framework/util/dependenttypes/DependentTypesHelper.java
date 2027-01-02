@@ -2,9 +2,11 @@ package org.checkerframework.framework.util.dependenttypes;
 
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.LineMap;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -19,12 +21,14 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.FormalParameter;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionConverter;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.SuperReference;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -67,6 +71,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -150,6 +155,15 @@ public class DependentTypesHelper {
      * of two different ones are equal, so the expression is not written into the annotation.
      */
     private static final String CANNOT_BE_EXPRESSED = "cannot be expressed here";
+
+    /**
+     * The error of an expression that mentions the receiver or an argument of an invocation, if
+     * evaluating another argument can change its value. This is not reported as an invalid
+     * expression. Instead, the error that an argument has the wrong type, or that a contract is not
+     * satisfied, shows this string. In a type, the result of {@link #locationOf} is appended to it.
+     */
+    private static final String CHANGED_OPERAND =
+            "evaluating another argument can change its value";
 
     /**
      * True if this has created an error {@link #CANNOT_BE_EXPRESSED}. Until then, there is nothing
@@ -381,34 +395,25 @@ public class DependentTypesHelper {
         // convertAnnotatedTypeMirror modifies the type.
         declaredMethodType = declaredMethodType.deepCopy();
 
-        StringToJavaExpression stringToJavaExpr;
-        if (tree instanceof MethodInvocationTree) {
-            stringToJavaExpr =
-                    stringExpr ->
-                            StringToJavaExpression.atMethodInvocation(
-                                    stringExpr,
-                                    (MethodInvocationTree) tree,
-                                    atypeFactory.getChecker());
-            if (debugStringToJavaExpression) {
-                System.out.printf(
-                        "atInvocation(%s, %s) 1 created %s%n",
-                        methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
-            }
-        } else if (tree instanceof NewClassTree) {
-            stringToJavaExpr =
-                    stringExpr ->
-                            StringToJavaExpression.atConstructorInvocation(
-                                    stringExpr, (NewClassTree) tree, atypeFactory.getChecker());
-            if (debugStringToJavaExpression) {
-                System.out.printf(
-                        "atInvocation(%s, %s) 2 created %s%n",
-                        methodType, TreeUtils.toStringTruncated(tree, 65), stringToJavaExpr);
-            }
-        } else {
-            throw new BugInCF("Unexpected tree: %s kind: %s", tree, tree.getKind());
+        InvocationActuals actuals =
+                StringToJavaExpression.invocationActuals(tree, atypeFactory.getChecker());
+        if (debugStringToJavaExpression) {
+            System.out.printf(
+                    "atInvocation(%s, %s)%n", methodType, TreeUtils.toStringTruncated(tree, 65));
         }
-        convertAnnotatedTypeMirror(writableAt(stringToJavaExpr, tree), declaredMethodType);
-        copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
+        adaptInvocationType(
+                declaredMethodType,
+                methodType,
+                tree,
+                actuals,
+                time ->
+                        stringExpr ->
+                                StringToJavaExpression.atInvocation(
+                                        stringExpr,
+                                        tree,
+                                        actuals,
+                                        time,
+                                        atypeFactory.getChecker()));
         // The result guarantees nothing about an expression that cannot be expressed here.  Any
         // other annotation with such an expression, of a parameter or a type argument of the
         // result, can be a requirement; checkMethodInvocationForInexpressibleExpressions reports it
@@ -416,6 +421,84 @@ public class DependentTypesHelper {
         // annotation that is written in the class instance creation is compared with it.
         if (tree instanceof MethodInvocationTree) {
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
+        }
+    }
+
+    /**
+     * Viewpoint-adapts the dependent type annotations in the declared type of a method or
+     * constructor to an invocation, and copies them to the type of the invocation.
+     *
+     * <p>The type of an argument is about the values of expressions right after that argument is
+     * evaluated, but an annotation on its parameter is about the values that are passed. So each
+     * parameter type is adapted for the time at which its argument has been evaluated, and the
+     * return type for the time after the method has been executed. If variable-arity arguments are
+     * passed separately, each of them is treated like this, and the type of the array is adapted
+     * for the time right before the method is executed.
+     *
+     * @param declaredMethodType the declared type; is side-effected by this method
+     * @param methodType the type of the invocation; is side-effected by this method
+     * @param tree invocation of the method or constructor
+     * @param actuals the actual receiver and arguments of {@code tree}
+     * @param stringToJavaExpr maps a time, as defined by {@link InvocationActuals}, to the function
+     *     that converts an expression for a use at that time
+     */
+    protected final void adaptInvocationType(
+            AnnotatedExecutableType declaredMethodType,
+            AnnotatedExecutableType methodType,
+            ExpressionTree tree,
+            InvocationActuals actuals,
+            IntFunction<StringToJavaExpression> stringToJavaExpr) {
+        int beforeInvocation = actuals.timeBeforeInvocation();
+        if (!actuals.dependsOnTime()) {
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr.apply(beforeInvocation), tree), declaredMethodType);
+            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, tree);
+            return;
+        }
+
+        if (declaredMethodType.getReceiverType() != null) {
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr.apply(0), tree),
+                    declaredMethodType.getReceiverType());
+        }
+        List<AnnotatedTypeMirror> declaredParams = declaredMethodType.getParameterTypes();
+        List<AnnotatedTypeMirror> params = methodType.getParameterTypes();
+        int varargsIndex = declaredParams.size() - 1;
+        AnnotatedTypeMirror varargsComponent =
+                hasExpandedVarargs(declaredParams, params, methodType.getVarargType(), tree)
+                        ? ((AnnotatedArrayType) declaredParams.get(varargsIndex))
+                                .getComponentType()
+                                .deepCopy()
+                        : null;
+        for (int i = 0; i < declaredParams.size(); i++) {
+            // The array of expanded varargs is created after all arguments have been evaluated.
+            int time = varargsComponent != null && i == varargsIndex ? beforeInvocation : i + 1;
+            convertAnnotatedTypeMirror(
+                    writableAt(stringToJavaExpr.apply(time), tree), declaredParams.get(i));
+        }
+        StringToJavaExpression afterInvocation =
+                writableAt(stringToJavaExpr.apply(actuals.timeAfterInvocation()), tree);
+        convertAnnotatedTypeMirror(afterInvocation, declaredMethodType.getReturnType());
+        for (AnnotatedTypeMirror thrownType : declaredMethodType.getThrownTypes()) {
+            convertAnnotatedTypeMirror(afterInvocation, thrownType);
+        }
+        for (AnnotatedTypeMirror typeVariable : declaredMethodType.getTypeVariables()) {
+            convertAnnotatedTypeMirror(afterInvocation, typeVariable);
+        }
+
+        if (varargsComponent == null) {
+            viewpointAdaptedCopier.visit(declaredMethodType, methodType);
+        } else {
+            copyAllButExpandedVarargs(declaredMethodType, methodType);
+            AnnotatedTypeMirror component = null;
+            for (int i = varargsIndex; i < params.size(); i++) {
+                if (component == null || actuals.argumentHasSideEffect(i + 1)) {
+                    component = varargsComponent.deepCopy();
+                    convertAnnotatedTypeMirror(
+                            writableAt(stringToJavaExpr.apply(i + 1), tree), component);
+                }
+                viewpointAdaptedCopier.visit(component, params.get(i));
+            }
         }
     }
 
@@ -440,14 +523,37 @@ public class DependentTypesHelper {
             AnnotatedExecutableType declaredMethodType,
             AnnotatedExecutableType methodType,
             ExpressionTree tree) {
-        AnnotatedArrayType varargType = methodType.getVarargType();
         List<AnnotatedTypeMirror> declaredParams = declaredMethodType.getParameterTypes();
-        int varargsIndex = declaredParams.size() - 1;
         List<AnnotatedTypeMirror> params = methodType.getParameterTypes();
-        if (!hasExpandedVarargs(declaredParams, params, varargType, tree)) {
+        if (!hasExpandedVarargs(declaredParams, params, methodType.getVarargType(), tree)) {
             viewpointAdaptedCopier.visit(declaredMethodType, methodType);
             return;
         }
+        copyAllButExpandedVarargs(declaredMethodType, methodType);
+        int varargsIndex = declaredParams.size() - 1;
+        AnnotatedTypeMirror declaredComponentType =
+                ((AnnotatedArrayType) declaredParams.get(varargsIndex)).getComponentType();
+        for (int i = varargsIndex; i < params.size(); i++) {
+            viewpointAdaptedCopier.visit(declaredComponentType, params.get(i));
+        }
+    }
+
+    /**
+     * Copies the viewpoint-adapted dependent type annotations of {@code declaredMethodType} to
+     * {@code methodType}, whose varargs parameter has been expanded, except for those of the
+     * expanded parameters. The annotations of the declared varargs array are copied to the vararg
+     * type of {@code methodType}.
+     *
+     * @param declaredMethodType the declared method type, whose dependent type annotations have
+     *     been viewpoint-adapted to the invocation
+     * @param methodType type of the method or constructor invocation; is side-effected by this
+     *     method
+     */
+    private void copyAllButExpandedVarargs(
+            AnnotatedExecutableType declaredMethodType, AnnotatedExecutableType methodType) {
+        List<AnnotatedTypeMirror> declaredParams = declaredMethodType.getParameterTypes();
+        List<AnnotatedTypeMirror> params = methodType.getParameterTypes();
+        int varargsIndex = declaredParams.size() - 1;
         // Visiting the method types pairs the declared varargs array with the first expanded
         // parameter, and copies the annotations of the array to it. Undo that.
         AnnotatedTypeMirror firstExpanded =
@@ -457,13 +563,7 @@ public class DependentTypesHelper {
             new org.checkerframework.framework.type.AnnotatedTypeReplacer()
                     .visit(firstExpanded, params.get(varargsIndex));
         }
-        AnnotatedArrayType declaredVarargType =
-                (AnnotatedArrayType) declaredParams.get(varargsIndex);
-        viewpointAdaptedCopier.visit(declaredVarargType, varargType);
-        AnnotatedTypeMirror declaredComponentType = declaredVarargType.getComponentType();
-        for (int i = varargsIndex; i < params.size(); i++) {
-            viewpointAdaptedCopier.visit(declaredComponentType, params.get(i));
-        }
+        viewpointAdaptedCopier.visit(declaredParams.get(varargsIndex), methodType.getVarargType());
     }
 
     /**
@@ -1179,8 +1279,12 @@ public class DependentTypesHelper {
                     try {
                         result = stringToJavaExpr.toJavaExpression(expression);
                         if (result != null && containsUnwritableUnknown(result)) {
-                            result = createError(expression, CANNOT_BE_EXPRESSED);
-                            createdInexpressibleError = true;
+                            if (OperandChanges.containsChangedOperand(result)) {
+                                result = createError(expression, CHANGED_OPERAND);
+                            } else {
+                                result = createError(expression, CANNOT_BE_EXPRESSED);
+                                createdInexpressibleError = true;
+                            }
                         }
                     } catch (JavaExpressionParseException e) {
                         result = createError(expression, e);
@@ -1384,7 +1488,7 @@ public class DependentTypesHelper {
 
     /**
      * Reports an expression.unparsable.type.invalid error for each Java expression in the given
-     * type that is an expression error string.
+     * type that is an expression error string, except for the value of a changed operand.
      *
      * @param atm annotated type to check for expression errors
      * @param errorTree the tree at which to report any found errors
@@ -1394,7 +1498,14 @@ public class DependentTypesHelper {
             return;
         }
 
-        List<DependentTypesError> errors = expressionErrorCollector.visit(atm);
+        List<DependentTypesError> errors = new ArrayList<>();
+        for (DependentTypesError error : expressionErrorCollector.visit(atm)) {
+            // A type that comes from the result of a call, such as that of a lambda parameter, can
+            // contain the value of a changed operand. Nobody wrote an invalid expression.
+            if (!isChangedOperandError(error)) {
+                errors.add(error);
+            }
+        }
         if (errors.isEmpty()) {
             return;
         }
@@ -1489,7 +1600,7 @@ public class DependentTypesHelper {
 
     /**
      * Reports a flowexpr.parse.error error for each Java expression in the given annotation that is
-     * an expression error string.
+     * an expression error string, except for the value of a changed operand.
      *
      * @param annotation annotation to check
      * @param errorTree location at which to issue errors
@@ -1505,7 +1616,10 @@ public class DependentTypesHelper {
         }
         SourceChecker checker = atypeFactory.getChecker();
         for (DependentTypesError error : errors) {
-            checker.reportError(errorTree, "flowexpr.parse.error", error);
+            // The caller reports that the contract is not satisfied.
+            if (!isChangedOperandError(error)) {
+                checker.reportError(errorTree, "flowexpr.parse.error", error);
+            }
         }
     }
 
@@ -1682,6 +1796,9 @@ public class DependentTypesHelper {
             StringToJavaExpression stringToJavaExpr, Tree useSite) {
         return stringExpr -> {
             JavaExpression expr = stringToJavaExpr.toJavaExpression(stringExpr);
+            if (OperandChanges.containsChangedOperand(expr)) {
+                return createError(stringExpr, CHANGED_OPERAND + locationOf(useSite));
+            }
             if (!expr.containsOfClass(FieldAccess.class)
                     && !expr.containsOfClass(MethodCall.class)) {
                 // Only the name of a member can denote something else.
@@ -1696,6 +1813,40 @@ public class DependentTypesHelper {
                     ? new Unknown(expr.getType())
                     : expr;
         };
+    }
+
+    /**
+     * Returns true if an error is {@link #CHANGED_OPERAND}. The result of {@link #locationOf} can
+     * follow the message.
+     *
+     * @param error an error
+     * @return true if {@code error} is about the value of a changed operand
+     */
+    private static boolean isChangedOperandError(DependentTypesError error) {
+        return error.error.startsWith(CHANGED_OPERAND);
+    }
+
+    /**
+     * Returns the location of an invocation for an error {@link #CHANGED_OPERAND}. Annotations with
+     * the same error are equal, but the changed operands of two invocations are different values,
+     * so their errors must differ. In one method body, the preferred positions of two invocations
+     * that are written in the source code differ.
+     *
+     * @param invocation an invocation
+     * @return the line and column of {@code invocation}, or its offset in the file if javac does
+     *     not have line numbers, as the end of an error message
+     */
+    private String locationOf(Tree invocation) {
+        CompilationUnitTree root = atypeFactory.getRoot();
+        long position = ((JCTree) invocation).getPreferredPosition();
+        // The line map is null if the -g option excludes line numbers, as -g:none does.
+        LineMap lineMap = root == null ? null : root.getLineMap();
+        if (lineMap == null || position < 0) {
+            return " (position " + position + ")";
+        }
+        return String.format(
+                " (line %d, column %d)",
+                lineMap.getLineNumber(position), lineMap.getColumnNumber(position));
     }
 
     /**
@@ -1749,7 +1900,7 @@ public class DependentTypesHelper {
      */
     private boolean hasInexpressibleElement(AnnotationMirror am) {
         for (DependentTypesError error : errorElements(am)) {
-            if (error.error.equals(CANNOT_BE_EXPRESSED)) {
+            if (error.error.equals(CANNOT_BE_EXPRESSED) || isChangedOperandError(error)) {
                 return true;
             }
         }

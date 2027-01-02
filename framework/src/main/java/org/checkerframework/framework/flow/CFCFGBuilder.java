@@ -9,6 +9,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.tools.javac.tree.JCTree;
 
+import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.ControlFlowGraph;
 import org.checkerframework.dataflow.cfg.UnderlyingAST;
@@ -18,6 +19,7 @@ import org.checkerframework.dataflow.cfg.builder.CFGTranslationPhaseThree;
 import org.checkerframework.dataflow.cfg.builder.CFGTranslationPhaseTwo;
 import org.checkerframework.dataflow.cfg.builder.PhaseOneResult;
 import org.checkerframework.framework.source.AssumeAssertions;
+import org.checkerframework.framework.source.SourceChecker;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -25,10 +27,13 @@ import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypesUtils;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.TypeKind;
@@ -135,6 +140,22 @@ public class CFCFGBuilder extends CFGBuilder {
         /** Type factory to provide types used during CFG building. */
         protected final AnnotatedTypeFactory atypeFactory;
 
+        /**
+         * The type factories of all checkers that use the control flow graph; null until it is
+         * needed.
+         */
+        private @MonotonicNonNull List<AnnotatedTypeFactory> factoriesOfSharedCFG;
+
+        /**
+         * Creates a CFCFGTranslationPhaseOne.
+         *
+         * @param builder builder for new AST nodes
+         * @param checker the checker that builds the control flow graph
+         * @param atypeFactory the type factory of {@code checker}
+         * @param assumeAssertionsEnabled whether to assume that assertions are enabled
+         * @param assumeAssertionsDisabled whether to assume that assertions are disabled
+         * @param env the processing environment
+         */
         public CFCFGTranslationPhaseOne(
                 CFTreeBuilder builder,
                 BaseTypeChecker checker,
@@ -178,6 +199,59 @@ public class CFCFGBuilder extends CFGBuilder {
             if (tree instanceof JCTree && sourceTree instanceof JCTree) {
                 ((JCTree) tree).pos = ((JCTree) sourceTree).pos;
             }
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>A checker and its subcheckers share the control flow graph, but they can have
+         * different options and stub files. So a method is side-effect-free only if it is for all
+         * of them, no matter which of them builds the graph. An unsound assumption that is enabled
+         * for only one of several subcheckers does not affect the graph. If there is only one
+         * subchecker, it does, because the options of a subchecker also apply to the outermost
+         * checker.
+         */
+        @Override
+        protected boolean isSideEffectFree(ExecutableElement method) {
+            if (factoriesOfSharedCFG == null) {
+                factoriesOfSharedCFG = factoriesOfSharedCFG();
+            }
+            for (AnnotatedTypeFactory factory : factoriesOfSharedCFG) {
+                if (!factory.hasNoVisibleSideEffects(method)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Returns the type factories of all checkers that use the control flow graph: those with
+         * the same ultimate parent checker, where the graph is stored. The factories exist already,
+         * because they are created before the first compilation unit is checked. But the current
+         * compilation unit might not be set for them.
+         *
+         * @return the type factories of all checkers that use the control flow graph
+         */
+        private List<AnnotatedTypeFactory> factoriesOfSharedCFG() {
+            List<AnnotatedTypeFactory> result = new ArrayList<>();
+            BaseTypeChecker ultimateParent = checker.getUltimateParentChecker();
+            result.add(ultimateParent.getTypeFactory());
+            // Only the outermost checker, which can be an AggregateChecker, has a list of all
+            // subcheckers.
+            SourceChecker outermost = ultimateParent;
+            while (outermost.getParentChecker() != null) {
+                outermost = outermost.getParentChecker();
+            }
+            for (SourceChecker subchecker : outermost.getSubcheckers()) {
+                if (!subchecker.equals(ultimateParent)
+                        && subchecker instanceof BaseTypeChecker
+                        && ((BaseTypeChecker) subchecker)
+                                .getUltimateParentChecker()
+                                .equals(ultimateParent)) {
+                    result.add(((BaseTypeChecker) subchecker).getTypeFactory());
+                }
+            }
+            return result;
         }
 
         @Override

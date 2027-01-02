@@ -4,9 +4,11 @@
 import org.checkerframework.checker.index.qual.IndexFor;
 import org.checkerframework.checker.index.qual.LengthOf;
 import org.checkerframework.checker.index.qual.SameLen;
+import org.checkerframework.dataflow.qual.Pure;
 
 public class Issue194 {
     class Custom {
+        @Pure
         public @LengthOf("this") int length() {
             throw new RuntimeException();
         }
