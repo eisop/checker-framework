@@ -21,6 +21,10 @@
   `getClass()`, `Enum.name()`, and similar methods are exempt, because their results never change,
   and so is the accessor of a record component if the checker knows that it is compiler-generated,
   that is, if the record is compiled together with the code.
+- Newly reported: the Index Checker does not assume that the result of an arithmetic operation has a
+  bound that its operands have. For example, `-x` and `~x` are not `@NonNegative` for a
+  `@NonNegative int x`, and neither `x + y` nor `x += y` is `@LessThan("z")` if `x` and `y` are.
+  On the other hand, `x | y`, `x ^ y`, and `x % 3` are now `@NonNegative` if `x` and `y` are.
 - If a method overrides several methods that have the same kind of contract, a contract in a subtype
   takes precedence over one in its supertypes. Previously, the order in which the supertypes are
   written could give precedence to the supertype. For example, if `Specific` extends `General`, a
@@ -94,6 +98,7 @@
 eisop#2039
 eisop#2923
 eisop#3013
+eisop#3197
 eisop#3201
 eisop#3204
 eisop#3205

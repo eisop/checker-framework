@@ -1,5 +1,6 @@
 package org.checkerframework.checker.index.substringindex;
 
+import org.checkerframework.checker.index.ArithmeticTreeAnnotator;
 import org.checkerframework.checker.index.IndexChecker;
 import org.checkerframework.checker.index.OffsetDependentTypesHelper;
 import org.checkerframework.checker.index.qual.SubstringIndexBottom;
@@ -11,6 +12,8 @@ import org.checkerframework.common.basetype.BaseAnnotatedTypeFactory;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.framework.type.ElementQualifierHierarchy;
 import org.checkerframework.framework.type.QualifierHierarchy;
+import org.checkerframework.framework.type.treeannotator.ListTreeAnnotator;
+import org.checkerframework.framework.type.treeannotator.TreeAnnotator;
 import org.checkerframework.framework.util.dependenttypes.DependentTypesHelper;
 import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationUtils;
@@ -63,6 +66,12 @@ public class SubstringIndexAnnotatedTypeFactory extends BaseAnnotatedTypeFactory
                         SubstringIndexUnknown.class,
                         SubstringIndexFor.class,
                         SubstringIndexBottom.class));
+    }
+
+    @Override
+    public TreeAnnotator createTreeAnnotator() {
+        return new ListTreeAnnotator(
+                new ArithmeticTreeAnnotator(this, UNKNOWN), super.createTreeAnnotator());
     }
 
     @Override

@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 // A compound assignment, increment, or decrement creates artificial trees in the CFG (the
 // operation and a cast). The dependent-type expressions in the type of such a tree must be
 // resolved in the scope of the expression it was created for, which includes the local variables
-// declared before it. Except for the one marked, none of the operations below is an error.
+// declared before it. Except for the ones marked, none of the operations below is an error.
 public class ArtificialTreeScope {
 
     int[] field = new int[10];
@@ -19,6 +19,8 @@ public class ArtificialTreeScope {
     void indexOrHigh(@NonNegative int n) {
         int[] b = new int[n];
         @IndexOrHigh("b") int j = b.length;
+        // The length can be 0.
+        // :: error: (compound.assignment.type.incompatible)
         j -= 1;
     }
 
@@ -37,7 +39,8 @@ public class ArtificialTreeScope {
         j = b.length;
         j += 0;
         j = b.length;
-        // The Upper Bound Checker does not know that multiplying by 1 is the identity.
+        // The Upper Bound Checker does not know that the operations marked as errors are the
+        // identity.
         // :: error: (compound.assignment.type.incompatible)
         j *= 1;
         j = b.length;
@@ -45,6 +48,7 @@ public class ArtificialTreeScope {
         j = b.length;
         j %= 1;
         j = b.length;
+        // :: error: (compound.assignment.type.incompatible)
         j <<= 0;
         j = b.length;
         j >>= 1;
@@ -53,8 +57,10 @@ public class ArtificialTreeScope {
         j = b.length;
         j &= 1;
         j = b.length;
+        // :: error: (compound.assignment.type.incompatible)
         j |= 0;
         j = b.length;
+        // :: error: (compound.assignment.type.incompatible)
         j ^= 0;
     }
 

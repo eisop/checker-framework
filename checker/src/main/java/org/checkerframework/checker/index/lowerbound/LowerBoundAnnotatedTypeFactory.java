@@ -1,6 +1,7 @@
 package org.checkerframework.checker.index.lowerbound;
 
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -336,6 +337,10 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                                     .getAnnotatedType(tree.getExpression()),
                             typeDst);
                     break;
+                case UNARY_MINUS:
+                    // The Value Checker handles an operand whose value is known.
+                    typeDst.addMissingAnnotation(UNKNOWN);
+                    break;
                 default:
                     break;
             }
@@ -345,7 +350,7 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
         /**
          * Bitwise complement converts between {@code @NegativeIndexFor} and {@code @IndexOrHigh}.
          * This handles the lowerbound part of that type, so the result is converted to
-         * {@code @NonNegative}.
+         * {@code @NonNegative}. The complement of any other value can be negative.
          *
          * @param searchIndexType the type of an expression in a bitwise complement. For instance,
          *     in {@code ~x}, this is the type of {@code x}.
@@ -356,6 +361,8 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                 AnnotatedTypeMirror searchIndexType, AnnotatedTypeMirror typeDst) {
             if (containsSameByClass(searchIndexType.getAnnotations(), NegativeIndexFor.class)) {
                 typeDst.addAnnotation(NN);
+            } else {
+                typeDst.addMissingAnnotation(UNKNOWN);
             }
         }
 
@@ -399,6 +406,13 @@ public class LowerBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
         public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
             type.addAnnotation(UNKNOWN);
             return super.visitBinary(tree, type);
+        }
+
+        /** As for a binary operation, the transfer function computes a more precise type. */
+        @Override
+        public Void visitCompoundAssignment(CompoundAssignmentTree tree, AnnotatedTypeMirror type) {
+            type.addMissingAnnotation(UNKNOWN);
+            return super.visitCompoundAssignment(tree, type);
         }
     }
 
