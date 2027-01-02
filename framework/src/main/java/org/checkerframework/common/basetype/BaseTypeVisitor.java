@@ -3875,10 +3875,10 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                 // When -AcheckCastElementType is enabled, array components must be invariant,
                 // because arrays are mutable and component qualifiers are not reified at run
                 // time, so a cast cannot check them and two differently-qualified references can
-                // alias one array.  This is the same rule DefaultTypeHierarchy#visitArray_Array
-                // applies under -AinvariantArrays, but it cannot be delegated to the type
-                // hierarchy here.  That method's equality test, areEqualInHierarchy, is protected
-                // and depends on the visitor's currentTop, so it is not reachable through the
+                // alias one array.  DefaultTypeHierarchy#visitArray_Array applies a similar rule
+                // under -AinvariantArrays, but it cannot be delegated to the type hierarchy here.
+                // The comparison of the components there is not accessible and depends on the
+                // visitor's currentTop, so it is not reachable through the
                 // TypeHierarchy interface, and the interface's isSubtype may only be called when
                 // the underlying Java types are already in a subtype relationship -- which two
                 // array components in a cast need not be, as in "(String[]) objectArray".  What

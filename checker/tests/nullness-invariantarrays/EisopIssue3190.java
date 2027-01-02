@@ -1,6 +1,6 @@
 // Test case for https://github.com/eisop/checker-framework/issues/3190 :
-// with invariant arrays, the qualifiers of the component types must be the same, but the underlying
-// types can differ.
+// with invariant arrays, the qualifiers of the component types must be the same, but the classes of
+// the component types can differ.
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -29,10 +29,36 @@ public class EisopIssue3190 {
         Collection<@Nullable String>[] c3 = nullableElements;
     }
 
+    // If `l2[0] = new ArrayList<@Nullable String>()` were permitted, `lists[0]` could contain null.
     <T> void sameClass(List<T>[] variable, List<String>[] lists, List<?>[] wildcards) {
         List<? extends T>[] l1 = variable;
+        // :: error: (assignment.type.incompatible)
         List<?>[] l2 = lists;
         List<?>[] l3 = wildcards;
+    }
+
+    void sameQualifiers(List<String>[] lists, Map<String, ?>[] maps) {
+        List<? extends String>[] l1 = lists;
+        List<? extends CharSequence>[] l2 = lists;
+        Map<? extends String, ?>[] m = maps;
+        // :: error: (assignment.type.incompatible)
+        List<? extends @Nullable String>[] l3 = lists;
+        // :: error: (assignment.type.incompatible)
+        List<? super String>[] l4 = lists;
+    }
+
+    void superBound(List<@Nullable Object>[] nullable, List<Object>[] nonNull) {
+        // :: error: (assignment.type.incompatible)
+        List<? super String>[] l1 = nullable;
+        List<? super @Nullable String>[] l2 = nullable;
+        // :: error: (assignment.type.incompatible)
+        List<? super String>[] l3 = nonNull;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void raw(List<String>[] lists) {
+        List<String>[] l1 = new List[1];
+        List[] l2 = lists;
     }
 
     <T extends Comparable<T>> void recursiveBound(List<T>[] lists) {

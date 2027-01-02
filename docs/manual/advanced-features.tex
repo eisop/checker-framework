@@ -42,6 +42,13 @@ accepts.  The guarantee and the compile-time checks are about your
 extended type system.  The Checker Framework does not reject the example
 code above, which contains no type annotations.
 
+For two parameterizations of the same class, the qualifiers of the type
+arguments must be the same, too:  a \<List<String>[]> cannot be used as a
+\<List<?>[]>, in which a \<List<@Nullable String>{}> could be stored, but it
+can be used as a \<List<? extends String>[]>.  There is no such check if the
+element types are different classes:  a \<List<String>[]> can be used as an
+\<Object[]>, which does not restrict the type arguments of its elements.
+
 Java's covariant array typing is sound if the array is used in a read-only
 fashion:  that is, if the array's elements are accessed but the array is
 not modified.  However, facts about read-only usage are not built into any of
