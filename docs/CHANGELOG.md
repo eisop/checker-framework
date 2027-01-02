@@ -55,6 +55,12 @@
   a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
   `Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
   generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
+- Type argument inference keeps the lower bound of a captured wildcard, as `? super T`, in the return
+  type of a generic method invocation that is an argument of another generic method, and resolves an
+  F-bounded type parameter in such an invocation. This fixes false `argument.type.incompatible`
+  errors, as for `id(sup("a")).add("b")` with a return type `List<? super T>`, and false
+  `type.argument.inference.crashed` errors, as for `use(fb(), x -> x.toString())` with
+  `<T extends Comparable<T>> Coll<T, ?, List<T>> fb()` and a parameter type `Coll<? extends U, A, R>`.
 - `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
   no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
   not refine the result of another `get(Math.random())`.
@@ -92,6 +98,9 @@
 ### Closed issues
 
 eisop#2039
+eisop#2740
+eisop#2741
+eisop#2742
 eisop#2923
 eisop#3013
 eisop#3201

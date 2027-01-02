@@ -265,25 +265,22 @@ public class Resolution {
         // no work ever counted against the budget.
         context.recordIncorporationWork(as.size());
 
-        if (boundSet.containsCapture(as)) {
-            BoundSet resolvedBounds = resolveWithoutCapture(as, boundSet);
-            as.removeAll(boundSet.getInstantiatedVariables());
-            // Then resolve the capture variables
-            return resolveWithCapture(as, resolvedBounds, context);
-        } else {
-            BoundSet copy = new BoundSet(boundSet);
-            // Save the current bounds in case the first attempt at resolution fails.
-            copy.saveBounds();
-            BoundSet resolvedBounds = tryResolveWithoutCapture(as, boundSet);
-            if (resolvedBounds != null) {
-                return resolvedBounds;
-            }
-            boundSet = copy;
-            // If resolveWithoutCapture fails, then undo all resolved variables from the failed
-            // attempt.
-            boundSet.restore();
-            return resolveWithCapture(as, boundSet, context);
+        boolean hasCapture = boundSet.containsCapture(as);
+        // Save the current bounds in case the first attempt at resolution fails.
+        BoundSet copy = new BoundSet(boundSet);
+        copy.saveBounds();
+        BoundSet resolvedBounds = tryResolveWithoutCapture(as, boundSet);
+        if (resolvedBounds == null) {
+            // Undo all resolved variables from the failed attempt.
+            copy.restore();
+            return resolveWithCapture(as, copy, context);
         }
+        if (!hasCapture) {
+            return resolvedBounds;
+        }
+        as.removeAll(boundSet.getInstantiatedVariables());
+        // Then resolve the capture variables
+        return resolveWithCapture(as, resolvedBounds, context);
     }
 
     /**
@@ -579,6 +576,30 @@ public class Resolution {
     }
 
     /**
+     * Returns the lower bound of the wildcard that {@code ai} captures, if {@code ai} is a capture
+     * variable and that bound is a proper type once the instantiations are applied. It is the lower
+     * bound of the fresh type variable of {@code ai}, as of a captured type variable (JLS 5.1.10).
+     *
+     * <p>Returns null for a lower bound that contains a captured type variable. The type variable
+     * can be a fresh one from the resolution of an F-bounded type parameter, which differs from the
+     * one in the type of the invocation, so the two types would not be recognized as equal.
+     *
+     * @param ai a variable
+     * @return the lower bound of the wildcard that {@code ai} captures, or null
+     */
+    private static @Nullable ProperType wildcardLowerBound(Variable ai) {
+        AbstractType wildcard =
+                ai.isCaptureVariable() ? ((CaptureVariable) ai).getCapturedWildcard() : null;
+        if (wildcard == null || !wildcard.isLowerBoundedWildcard()) {
+            return null;
+        }
+        AbstractType bound = wildcard.getWildcardLowerBound().applyInstantiations();
+        return bound.isProper() && !bound.getAnnotatedType().containsCapturedTypes()
+                ? (ProperType) bound
+                : null;
+    }
+
+    /**
      * Returns true if {@code type} is a captured type variable with a lower bound, such as the
      * capture of {@code ? super Integer}.
      *
@@ -630,6 +651,10 @@ public class Resolution {
      * Instantiates the variables in {@code as} by creating fresh type variables using the bounds of
      * the variables.
      *
+     * <p>Two kinds of variables do not get a fresh type variable: a capture variable whose type
+     * argument is not a wildcard, which is equal to that type argument, and a variable for which no
+     * bound requires a fresh type variable. The latter are resolved after the other variables.
+     *
      * @param as a set of variables to resolve
      * @param boundSet the bounds set to use
      * @param context the contest
@@ -644,26 +669,92 @@ public class Resolution {
         List<TypeVariable> typeVar = new ArrayList<>();
         List<AbstractType> typeArg = new ArrayList<>();
 
+        // The variables that get a fresh type variable.
+        Set<Variable> candidates = new LinkedHashSet<>();
+        // The variables that an upper bound of a fresh type variable can mention, because they are
+        // replaced by their instantiation or fresh type variable.
+        Set<Variable> substituted = new LinkedHashSet<>(as);
         for (Variable ai : as) {
+            if (ai.isCaptureVariable() && ((CaptureVariable) ai).getCapturedWildcard() == null) {
+                // ai is on the left-hand side of a capture bound, but its type argument Ai is not
+                // a wildcard, so ai = Ai.  It is instantiated once the variables in Ai are; a
+                // fresh type variable of its own would contradict that bound.
+                substituted.remove(ai);
+                continue;
+            }
             ai.getBounds().applyInstantiationsToBounds();
             if (ai.getBounds().hasInstantiation()) {
                 // If ai is equal to a variable that was resolved previously,
                 // ai would now have an instantiation.
                 continue;
             }
+            candidates.add(ai);
+        }
+        // The variables that are not capture variables and have no upper bound that mentions a
+        // variable in as, unless a type argument of an upper bound of another variable mentions
+        // them.  Nothing requires a fresh type variable for them: they are resolved, as in the
+        // first attempt, after the other variables have their fresh type variables, which are
+        // then proper lower bounds.  A fresh type variable for such a variable would have no
+        // lower bound.
+        Set<Variable> deferred = new LinkedHashSet<>();
+        for (Variable ai : candidates) {
+            if (ai.isCaptureVariable()) {
+                continue;
+            }
+            boolean mentionsAs = false;
+            for (AbstractType bound : ai.getBounds().upperBounds()) {
+                if (!bound.isProper() && !Collections.disjoint(bound.getInferenceVariables(), as)) {
+                    mentionsAs = true;
+                    break;
+                }
+            }
+            if (!mentionsAs) {
+                deferred.add(ai);
+            }
+        }
+        for (Variable ai : candidates) {
+            if (deferred.isEmpty()) {
+                break;
+            }
+            if (!deferred.contains(ai)) {
+                for (AbstractType bound : ai.getBounds().upperBounds()) {
+                    if (!bound.isProper() && !bound.isUseOfVariable()) {
+                        deferred.removeAll(bound.getInferenceVariables());
+                    }
+                }
+            }
+        }
+        if (deferred.size() == candidates.size()) {
+            // No variable needs a fresh type variable for its bounds, so all of them get one.
+            deferred.clear();
+        }
+
+        for (Variable ai : candidates) {
+            if (deferred.contains(ai)) {
+                continue;
+            }
             asList.add(ai);
-            Set<ProperType> lowerBounds = ai.getBounds().findProperLowerBounds();
-            ProperType lowerBound = context.inferenceTypeFactory.lub(lowerBounds);
+            // The lower bound of a wildcard is used as it is. If a lower bound of ai raised it, a
+            // value that the type argument does not permit would be accepted; the argument check
+            // reports such a value.
+            ProperType wildcardBound = wildcardLowerBound(ai);
+            ProperType lowerBound =
+                    wildcardBound != null
+                            ? wildcardBound
+                            : context.inferenceTypeFactory.lub(
+                                    ai.getBounds().findProperLowerBounds());
 
             QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
             // The fresh type variable of a capture variable without a proper lower bound, as for
             // a `? extends` wildcard, has the lower bound of the captured type variable, whatever
             // the lower bounds of the type parameters that it is inferred for; the type argument
             // check compares it with those.
-            Set<? extends AnnotationMirror> lowerBoundAnnos =
-                    lowerBound == null && ai.isCaptureVariable()
-                            ? ((CaptureVariable) ai).getCapturedLowerBoundAnnotations()
-                            : null;
+            Set<? extends AnnotationMirror> lowerBoundAnnos = null;
+            if (wildcardBound != null) {
+                lowerBoundAnnos = Collections.emptySet();
+            } else if (lowerBound == null && ai.isCaptureVariable()) {
+                lowerBoundAnnos = ((CaptureVariable) ai).getCapturedLowerBoundAnnotations();
+            }
             if (lowerBoundAnnos == null) {
                 Set<AbstractQualifier> qualifierLowerBounds =
                         ai.getBounds().qualifierBounds.get(BoundKind.LOWER);
@@ -678,8 +769,12 @@ public class Resolution {
                 }
             }
 
-            AbstractType upperBound =
-                    glbOfUpperBounds(upperBoundsWithWildcard(ai, as), as, context);
+            Set<AbstractType> upperBounds = upperBoundsWithWildcard(ai, substituted);
+            // The bound ai <: beta for a deferred beta becomes a lower bound of beta.
+            upperBounds.removeIf(bound ->
+                    bound.isUseOfVariable()
+                            && deferred.contains(((UseOfVariable) bound).getVariable()));
+            AbstractType upperBound = glbOfUpperBounds(upperBounds, substituted, context);
             Set<? extends AnnotationMirror> upperBoundAnnos;
             Set<AbstractQualifier> qualifierUpperBounds =
                     ai.getBounds().qualifierBounds.get(BoundKind.UPPER);
@@ -709,6 +804,11 @@ public class Resolution {
         }
 
         boundSet.incorporateToFixedPoint(resolvedBoundSet);
+        deferred.removeAll(boundSet.getInstantiatedVariables());
+        if (!deferred.isEmpty()) {
+            return new Resolution(context, boundSet.getDependencies())
+                    .resolveSmallestSet(deferred, boundSet);
+        }
         return boundSet;
     }
 

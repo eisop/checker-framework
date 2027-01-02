@@ -187,12 +187,12 @@ public class BoundSet implements ReductionResult {
     }
 
     /**
-     * Does the bound set contain a bound of the form {@code G<..., ai, ...> = capture(G<...>)} for
-     * any variable in {@code as}?
+     * Does the bound set contain a bound of the form {@code G<..., ai, ...> = capture(G<...>)}, for
+     * any variable {@code ai} in {@code as} that captures a wildcard?
      *
-     * @param as a collection of varialbes
-     * @return true if the bound set contain a bound of the form {@code G<..., ai, ...> =
-     *     capture(G<...>)} for any variable in {@code as}
+     * @param as a collection of variables
+     * @return true if the bound set contains a bound of the form {@code G<..., ai, ...> =
+     *     capture(G<...>)}, for any variable {@code ai} in {@code as} that captures a wildcard
      */
     public boolean containsCapture(Collection<Variable> as) {
         if (as.isEmpty() || captures.isEmpty()) {
@@ -200,7 +200,7 @@ public class BoundSet implements ReductionResult {
         }
         Set<Variable> asSet = (as instanceof Set) ? (Set<Variable>) as : new HashSet<>(as);
         for (CaptureBound c : captures) {
-            for (Variable v : c.getAllVariablesOnLHS()) {
+            for (Variable v : c.getWildcardVariablesOnLHS()) {
                 if (asSet.contains(v)) {
                     return true;
                 }
@@ -429,7 +429,7 @@ public class BoundSet implements ReductionResult {
     }
 
     /**
-     * Remove any capture bound that mentions any variable in {@code as}.
+     * Remove any capture bound in which a variable in {@code as} captures a wildcard.
      *
      * @param as a set of variables
      */
