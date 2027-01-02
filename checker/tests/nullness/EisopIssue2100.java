@@ -7,6 +7,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.nullness.qual.RequiresNonNull;
 import org.checkerframework.dataflow.qual.Deterministic;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 public class EisopIssue2100 {
     @Nullable Object f = new Object();
@@ -56,6 +57,7 @@ public class EisopIssue2100 {
     }
 
     @SuppressWarnings("contracts.postcondition") // the body is irrelevant to this test
+    @SideEffectFree
     @EnsuresNonNull("#1")
     void check(@Nullable Object o) {}
 

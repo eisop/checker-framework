@@ -4,6 +4,7 @@ import com.sun.source.util.JavacTask;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.testchecker.h1h2checker.H1H2Checker;
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
@@ -14,8 +15,6 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.StringWriter;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,12 +30,6 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeVariable;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests the substitution of annotated type variable uses by {@link
@@ -128,43 +121,16 @@ public class TypeVariableUseSubstitutionTest {
      */
     @BeforeClass
     public static void createFactory() throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         H1H2Checker checker = new H1H2Checker();
-        String code = source();
-        JavaFileObject file =
-                new SimpleJavaFileObject(
-                        URI.create("string:///SubstitutionInput.java"),
-                        JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return code;
-                    }
-                };
-        JavacTask javacTask =
-                (JavacTask)
-                        compiler.getTask(
-                                new StringWriter(),
-                                null,
-                                diagnostics,
-                                Arrays.asList(
-                                        "-classpath",
-                                        System.getProperty("java.class.path"),
-                                        "-AnoJreVersionCheck",
-                                        // Type-checking these classes takes time exponential
-                                        // in the number of type parameters; the tests only
-                                        // need their types.
-                                        "-AskipDefs=^Recursive"),
-                                null,
-                                Collections.singletonList(file));
-        javacTask.setProcessors(Collections.singletonList(checker));
-        javacTask.analyze();
-        for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
-            Assert.assertNotEquals(
-                    "unexpected error: " + d.getMessage(null), Diagnostic.Kind.ERROR, d.getKind());
-        }
+        task =
+                InMemoryJavac.runChecker(
+                        checker,
+                        "SubstitutionInput",
+                        source(),
+                        // Type-checking these classes takes time exponential in the number of type
+                        // parameters; the tests only need their types.
+                        "-AskipDefs=^Recursive");
         factory = checker.getTypeFactory();
-        task = javacTask;
     }
 
     /**

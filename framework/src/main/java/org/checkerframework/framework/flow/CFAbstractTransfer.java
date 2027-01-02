@@ -51,10 +51,15 @@ import org.checkerframework.dataflow.cfg.node.TernaryExpressionNode;
 import org.checkerframework.dataflow.cfg.node.ThisNode;
 import org.checkerframework.dataflow.cfg.node.VariableDeclarationNode;
 import org.checkerframework.dataflow.cfg.node.WideningConversionNode;
+import org.checkerframework.dataflow.expression.FormalParameter;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
+import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.MethodCall;
+import org.checkerframework.dataflow.expression.OperandChanges;
+import org.checkerframework.dataflow.expression.SuperReference;
+import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 import org.checkerframework.dataflow.util.NodeUtils;
@@ -81,6 +86,7 @@ import org.checkerframework.javacutil.TypesUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1522,9 +1528,17 @@ public abstract class CFAbstractTransfer<
                             + invocationNode.getClass().getSimpleName());
         }
 
-        List<JavaExpression> impureActuals = impureActuals(invocationNode);
+        List<@Nullable JavaExpression> actuals = actuals(invocationNode);
+        List<JavaExpression> impureActuals = impureExpressions(actuals);
+        Set<Integer> changedActuals = changedActuals(invocationNode, actuals);
+        ExecutableElement invokedMethod =
+                (ExecutableElement) TreeUtils.elementFromUse(invocationTree);
 
         for (Contract p : postconditions) {
+            if (!changedActuals.isEmpty() && mentionsActual(p, invokedMethod, changedActuals)) {
+                continue;
+            }
+
             // Viewpoint-adapt to the method use (the call site).
             AnnotationMirror anno =
                     p.viewpointAdaptDependentTypeAnnotation(
@@ -1559,9 +1573,7 @@ public abstract class CFAbstractTransfer<
                 // report errors here
                 if (e.isFlowParseError()) {
                     Object[] args = new Object[e.args.length + 1];
-                    args[0] =
-                            ElementUtils.getSimpleSignature(
-                                    (ExecutableElement) TreeUtils.elementFromUse(invocationTree));
+                    args[0] = ElementUtils.getSimpleSignature(invokedMethod);
                     System.arraycopy(e.args, 0, args, 1, e.args.length);
                     analysis.checker.reportError(
                             invocationTree, "flowexpr.parse.error.postcondition", args);
@@ -1774,27 +1786,149 @@ public abstract class CFAbstractTransfer<
     }
 
     /**
-     * Returns the actual receiver and arguments of the given invocation that are not pure.
+     * Returns the expressions of the actual receiver and arguments of the given invocation, as they
+     * occur in a viewpoint-adapted contract.
      *
      * @param invocationNode a method call node or an object creation node
-     * @return the actual receiver and arguments of the invocation that are not pure
+     * @return the receiver, or null for an object creation, followed by the arguments
      */
-    private List<JavaExpression> impureActuals(Node invocationNode) {
-        List<Node> actuals = new ArrayList<>();
+    private static List<@Nullable JavaExpression> actuals(Node invocationNode) {
+        List<@Nullable JavaExpression> actuals = new ArrayList<>();
+        List<Node> arguments;
         if (invocationNode instanceof MethodInvocationNode) {
             MethodInvocationNode call = (MethodInvocationNode) invocationNode;
-            actuals.add(call.getTarget().getReceiver());
-            actuals.addAll(call.getArguments());
+            actuals.add(JavaExpression.fromNode(call.getTarget().getReceiver()));
+            arguments = call.getArguments();
         } else {
-            actuals.addAll(((ObjectCreationNode) invocationNode).getArguments());
+            ObjectCreationNode creation = (ObjectCreationNode) invocationNode;
+            actuals.add(null);
+            arguments = creation.getArguments();
+            if (TreeUtils.hasSyntheticArgument(creation.getTree())) {
+                // Before Java 11, the first argument is the enclosing expression.
+                arguments = arguments.subList(1, arguments.size());
+            }
         }
+        actuals.addAll(JavaExpression.argumentNodesToJavaExpressions(arguments));
+        return actuals;
+    }
+
+    /**
+     * Returns the indices of the actual receiver and arguments whose expressions can have another
+     * value after the invocation than the one that was passed. A postcondition is about the passed
+     * values, so no postcondition that mentions such an actual holds for its expression.
+     *
+     * <p>A later argument can change the value; then no expression denotes the actual (see {@link
+     * org.checkerframework.dataflow.cfg.node.OperandValueNode}). If the invoked method is not
+     * side-effect-free, it is assumed to change the value of every method call, as in {@code
+     * map.put(map.size(), v)}, but not a field or an array element, as in {@code map.put(this.f,
+     * v)}. The latter is unsound, because the method might assign the field. The side effects of
+     * constructors are ignored.
+     *
+     * @param invocationNode a method call node or an object creation node
+     * @param actuals the result of {@link #actuals}
+     * @return the indices in {@code actuals} of the actuals whose value can change
+     */
+    private Set<Integer> changedActuals(
+            Node invocationNode, List<@Nullable JavaExpression> actuals) {
+        boolean hasSideEffects =
+                invocationNode instanceof MethodInvocationNode
+                        && !analysis.atypeFactory.isSideEffectFree(
+                                ((MethodInvocationNode) invocationNode).getTarget().getMethod());
+        Set<Integer> result = Collections.emptySet();
+        for (int i = 0; i < actuals.size(); i++) {
+            JavaExpression actual = actuals.get(i);
+            if (actual != null
+                    && (OperandChanges.containsChangedOperand(actual)
+                            || (hasSideEffects && OperandChanges.containsChangeableCall(actual)))) {
+                if (result.isEmpty()) {
+                    result = new HashSet<>();
+                }
+                result.add(i);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns the given expressions that are not pure.
+     *
+     * @param expressions Java expressions; null elements are ignored
+     * @return the elements of {@code expressions} that are not pure
+     */
+    private List<JavaExpression> impureExpressions(List<@Nullable JavaExpression> expressions) {
         List<JavaExpression> result = new ArrayList<>();
-        for (Node actual : actuals) {
-            JavaExpression je = JavaExpression.fromNode(actual);
-            if (!je.isPure(analysis.atypeFactory)) {
+        for (JavaExpression je : expressions) {
+            if (je != null && !je.isPure(analysis.atypeFactory)) {
                 result.add(je);
             }
         }
         return result;
+    }
+
+    /**
+     * Returns true if a contract mentions one of the given actuals, in its expression or in its
+     * annotation.
+     *
+     * @param contract a contract
+     * @param method the method or constructor that has the contract
+     * @param actuals indices of actuals: 0 is the receiver, and 1 is the first argument
+     * @return true if {@code contract} mentions one of {@code actuals}
+     */
+    private boolean mentionsActual(
+            Contract contract, ExecutableElement method, Set<Integer> actuals) {
+        ActualFinder finder = new ActualFinder(actuals);
+        StringToJavaExpression parseAndScan =
+                expression -> {
+                    JavaExpression je =
+                            StringToJavaExpression.atMethodDecl(
+                                    expression, method, analysis.checker);
+                    finder.scan(je, null);
+                    return je;
+                };
+        contract.viewpointAdaptDependentTypeAnnotation(
+                analysis.atypeFactory, parseAndScan, /* errorTree= */ null);
+        try {
+            parseAndScan.toJavaExpression(contract.expressionString);
+        } catch (JavaExpressionParseException e) {
+            // The caller parses the expression again and reports the error.
+        }
+        return finder.found;
+    }
+
+    /** Determines whether an expression at a method declaration mentions one of some actuals. */
+    private static final class ActualFinder extends JavaExpressionScanner<Void> {
+
+        /** The indices of the actuals: 0 is the receiver, and 1 is the first argument. */
+        private final Set<Integer> actuals;
+
+        /** True if a scanned expression mentions one of the actuals. */
+        boolean found = false;
+
+        /**
+         * Creates an ActualFinder.
+         *
+         * @param actuals the indices of the actuals to find
+         */
+        ActualFinder(Set<Integer> actuals) {
+            this.actuals = actuals;
+        }
+
+        @Override
+        protected Void visitFormalParameter(FormalParameter parameter, Void p) {
+            found |= actuals.contains(parameter.getIndex());
+            return super.visitFormalParameter(parameter, p);
+        }
+
+        @Override
+        protected Void visitThisReference(ThisReference thisExpr, Void p) {
+            found |= actuals.contains(0);
+            return super.visitThisReference(thisExpr, p);
+        }
+
+        @Override
+        protected Void visitSuperReference(SuperReference superExpr, Void p) {
+            found |= actuals.contains(0);
+            return super.visitSuperReference(superExpr, p);
+        }
     }
 }
