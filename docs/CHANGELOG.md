@@ -58,6 +58,13 @@
 - `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
   no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
   not refine the result of another `get(Math.random())`.
+- The GuiEffect Checker checks the effect of the method that a method reference refers to, as it does
+  for a lambda expression: `Runnable r = q::ui` for a `@UIEffect` method `ui` is now reported as
+  `call.invalid.ui`. The receiver of such a method reference is no longer checked as a type, as for
+  a method invocation. Constructor references are not checked, as object creations are not.
+- The target type of a lambda expression or method reference that initializes a variable or is
+  returned from a method now has the annotations written before the type of the variable or the
+  return type of the method, as `@UI` in `@UI Runnable r = q::ui`.
 
 ### Implementation details
 
@@ -92,6 +99,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#2869
 eisop#2923
 eisop#3013
 eisop#3201

@@ -3,6 +3,7 @@ package org.checkerframework.checker.guieffect;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -32,6 +33,7 @@ import org.checkerframework.javacutil.AnnotationBuilder;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreeUtils;
+import org.checkerframework.javacutil.TreeUtils.MemberReferenceKind;
 import org.checkerframework.javacutil.TypeSystemError;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -299,15 +301,27 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
                 throw new TypeSystemError("Unexpected getMethodSelect() kind at callsite " + tree);
             }
 
-            // Instantiate type-polymorphic effects
-            if (srcType.hasAnnotation(AlwaysSafe.class)) {
-                targetEffect = new Effect(SafeEffect.class);
-            } else if (srcType.hasAnnotation(UI.class)) {
-                targetEffect = new Effect(UIEffect.class);
-            }
-            // Poly substitution would be a noop.
+            targetEffect = instantiatePolyEffect(targetEffect, srcType);
         }
         return targetEffect;
+    }
+
+    /**
+     * Instantiates a polymorphic effect by the type of the receiver: the safe effect for an
+     * {@code @AlwaysSafe} receiver and the UI effect for a {@code @UI} receiver. For a
+     * {@code @PolyUI} receiver, the effect stays polymorphic.
+     *
+     * @param polyEffect a polymorphic effect
+     * @param receiverType the type of the receiver
+     * @return the instantiated effect
+     */
+    private Effect instantiatePolyEffect(Effect polyEffect, AnnotatedTypeMirror receiverType) {
+        if (receiverType.hasAnnotation(AlwaysSafe.class)) {
+            return new Effect(SafeEffect.class);
+        } else if (receiverType.hasAnnotation(UI.class)) {
+            return new Effect(UIEffect.class);
+        }
+        return polyEffect;
     }
 
     /**
@@ -332,6 +346,37 @@ public class GuiEffectTypeFactory extends BaseAnnotatedTypeFactory {
             System.err.println("functionalInterfaceMethodElt found for lambda");
         }
         return getDeclaredEffect(functionalInterfaceMethodElt);
+    }
+
+    /**
+     * Returns the effect of the method that a method reference refers to. A polymorphic effect is
+     * instantiated by the type of the receiver, as for a method invocation: the receiver expression
+     * of a bound or {@code super} method reference, or the first parameter of the function type of
+     * an unbound one. For a static method, it stays polymorphic. A constructor reference has the
+     * safe effect, because the effect of a constructor is not checked at an object creation.
+     *
+     * @param tree a method reference
+     * @return the effect of the referenced method
+     */
+    public Effect getComputedEffectOfMemberReference(MemberReferenceTree tree) {
+        if (tree.getMode() == MemberReferenceTree.ReferenceMode.NEW) {
+            return new Effect(SafeEffect.class);
+        }
+        Effect effect = getDeclaredEffect(TreeUtils.elementFromUse(tree));
+        if (!effect.isPoly()) {
+            return effect;
+        }
+        switch (MemberReferenceKind.getMemberReferenceKind(tree)) {
+            case BOUND:
+            case SUPER:
+                return instantiatePolyEffect(
+                        effect, getAnnotatedType(tree.getQualifierExpression()));
+            case UNBOUND:
+                return instantiatePolyEffect(
+                        effect, getFunctionTypeFromTree(tree).getParameterTypes().get(0));
+            default:
+                return effect;
+        }
     }
 
     /**
