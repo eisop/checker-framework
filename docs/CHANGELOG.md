@@ -58,12 +58,13 @@
   field `keyForValueElement` was removed.
 - In the control flow graph, an operand of a call, an operation, an array access or creation, or the
   left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
-  value of its expression. An analysis returns the value of the original operand for it, but
-  `JavaExpression.fromNode` returns an `Unknown`, so a transfer function cannot store a fact about it.
-  It is not an operation of its own: it is in no block, and visiting it visits the original operand.
-  So visitors and transfer functions need no new method. But code that casts an operand node, or tests
-  its class, must expect an `OperandValueNode`. It can use `OperandValueNode.withoutOperandValue`, but
-  must not store a fact about the expression of the result.
+  value of its expression. It represents the value that the original operand had when it was
+  evaluated. An analysis returns that value for it, but `JavaExpression.fromNode` returns an
+  `Unknown`, so a transfer function cannot store a fact about the expression. The node causes no
+  additional evaluation: it is in no basic block, and has no store before or after it. Visitors and
+  transfer functions need no new method. But code that casts an operand node, or tests its class,
+  must expect an `OperandValueNode`. It can use `OperandValueNode.withoutOperandValue`, but must not
+  store a fact about the expression of the result.
 - `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
   checker and its subcheckers share a control flow graph, a method counts as side-effect-free only if
   it is side-effect-free for each of these checkers. The new method

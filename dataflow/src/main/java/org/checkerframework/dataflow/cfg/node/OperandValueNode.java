@@ -13,25 +13,32 @@ import java.util.Collections;
 import java.util.Objects;
 
 /**
- * A node for the value of an operand whose expression can have another value when the operand is
- * used, because a later operand can change it. An example is the first argument in {@code f(x, x =
- * y)}.
+ * Represents the value of an operand whose expression can have another value when the operand is
+ * used.
  *
- * <p>No expression denotes this value, so {@link JavaExpression#fromNode} returns an {@link
- * Unknown}. Therefore, a transfer function does not store a fact about the operand as a fact about
- * the expression.
+ * <p>For example, in {@code f(x, x = y)}, the first argument keeps the original value of {@code x},
+ * although {@code x} has been reassigned when {@code f} is invoked. Two nodes distinguish the
+ * evaluation from its result:
  *
- * <p>This node is not an operation: it is in no block, so {@link #getBlock} returns null, and an
- * analysis has no store before or after it. In {@code f(x, x = y)}, the node for the first argument
- * {@code x} is a {@link LocalVariableNode}, which reads the variable and is in the control flow
- * graph. The operand of the call is an {@link OperandValueNode} for that node. So an analysis
- * evaluates the argument only once, and the operand keeps the value that was read.
+ * <ul>
+ *   <li>A {@link LocalVariableNode} evaluates {@code x}. It is in a basic block, and the tree
+ *       {@code x} maps to it.
+ *   <li>An {@link OperandValueNode} for that node is the operand of the call. It represents the
+ *       value that the evaluation produced. It evaluates nothing, so it is in no basic block, and
+ *       an analysis has no store before or after it.
+ * </ul>
  *
- * <p>An analysis returns the value of the operand as the value of this node, {@link #getTree}
- * returns the tree of the operand, and {@link #accept} visits the operand. So a visitor or a
- * transfer function needs no method for this node. Code that tests the class of an operand, or
- * casts it, can use {@link #withoutOperandValue}, but must not store a fact about the expression of
- * the result.
+ * <p>The abstract value of this node is that of the original operand: {@code getValue} of an
+ * analysis and of its result look it up there. But {@link JavaExpression#fromNode} returns an
+ * {@link Unknown}, because the original expression might denote another value when the operand is
+ * used. So a transfer function that learns something about the argument does not refine the current
+ * value of {@code x}.
+ *
+ * <p>{@link #getTree} returns the tree of the original operand, and {@link #accept} visits the
+ * original operand. Visitors and transfer functions need no method for this node, because an
+ * analysis visits only nodes in basic blocks. Code that tests the class of an operand, or casts it,
+ * can call {@link #withoutOperandValue} to get the original operand, but must not store a fact
+ * about the expression of that operand.
  */
 public final class OperandValueNode extends Node {
 
