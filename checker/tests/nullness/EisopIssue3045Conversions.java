@@ -8,10 +8,13 @@ import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.Collections;
 import java.util.Map;
 
+// The key methods call `next` on a new iterator, which is not a visible side effect.
+@SuppressWarnings("purity.not.sideeffectfree.call")
 class EisopIssue3045Conversions {
     static class BParent {
         private final Map<String, String> good = Collections.singletonMap("key", "value");
@@ -25,10 +28,12 @@ class EisopIssue3045Conversions {
 
     // In `key`, a `long` is boxed to a `Long`.
     static class Boxing extends BParent {
+        @SideEffectFree
         @KeyFor("super.map(#1)") String key(long n) {
             return super.map(n).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("this.map(#1)") String thisKey(long n) {
             return this.map(n).keySet().iterator().next();
         }
@@ -102,22 +107,27 @@ class EisopIssue3045Conversions {
             return good;
         }
 
+        @SideEffectFree
         @KeyFor("map(#1)") String key(long n) {
             return map(n).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("arrayMap(new Object[] {#1})") String arrayKey(long n) {
             return arrayMap(new Object[] {n}).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("varargsMap(#1)") String varargsKey(long n) {
             return varargsMap(n).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("map(#1)") String referenceKey(Object n) {
             return map(n).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("primitiveMap(#1)") String primitiveKey(long n) {
             return primitiveMap(n).keySet().iterator().next();
         }
@@ -195,6 +205,7 @@ class EisopIssue3045Conversions {
     }
 
     static class SuperIdentity extends SuperIdentityParent {
+        @SideEffectFree
         @KeyFor("super.map(#1)") String key(long n) {
             return super.map(n).keySet().iterator().next();
         }
@@ -227,24 +238,29 @@ class EisopIssue3045Conversions {
 
     // In `key`, the operation is evaluated in `long`, and does not overflow.
     static class Width extends WParent {
+        @SideEffectFree
         @KeyFor("super.map(#1 + 1)") String key(long n) {
             return super.map(n + 1).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("map(-#1)") String negatedKey(long n) {
             return map(-n).keySet().iterator().next();
         }
 
         // The type of the comparison is always `boolean`.
+        @SideEffectFree
         @KeyFor("isNegative(#1 + 1 < 0)") String comparisonKey(long n) {
             return isNegative(n + 1 < 0).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("map(#1)") String forwardedKey(long n) {
             return map(n).keySet().iterator().next();
         }
 
         // The conversion of an `int` to `float` rounds; that to `double` does not.
+        @SideEffectFree
         @KeyFor("precise(#1)") String floatKey(float f) {
             return precise(f).keySet().iterator().next();
         }
@@ -283,6 +299,7 @@ class EisopIssue3045Conversions {
             return b ? good : bad;
         }
 
+        @SideEffectFree
         @KeyFor("map(#1 == #2)") String key(int i, int j) {
             return map(i == j).keySet().iterator().next();
         }
@@ -303,10 +320,12 @@ class EisopIssue3045Conversions {
             return map;
         }
 
+        @SideEffectFree
         @KeyFor("map(#1)") String key(Object o) {
             return map(o).keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("map(\"a\" + #1)")
         String concatenationKey(Object o) {
             return map("a" + o).keySet().iterator().next();
