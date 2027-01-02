@@ -13,6 +13,7 @@ import org.checkerframework.checker.signature.qual.CanonicalName;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.UnderlyingAST.CFGMethod;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.Unknown;
@@ -282,16 +283,6 @@ public class KeyForAnnotatedTypeFactory
     }
 
     /**
-     * Returns true if {@code node} is an invocation of {@code Map.containsKey}.
-     *
-     * @param node a node
-     * @return true if {@code node} is an invocation of {@code Map.containsKey}
-     */
-    boolean isMapContainsKey(Node node) {
-        return NodeUtils.isMethodInvocation(node, mapContainsKey, getProcessingEnv());
-    }
-
-    /**
      * Returns true if {@code node} is an invocation of {@code Map.get}.
      *
      * @param node a node
@@ -299,16 +290,6 @@ public class KeyForAnnotatedTypeFactory
      */
     boolean isMapGet(Node node) {
         return NodeUtils.isMethodInvocation(node, mapGet, getProcessingEnv());
-    }
-
-    /**
-     * Returns true if {@code node} is an invocation of {@code Map.put}.
-     *
-     * @param node a node
-     * @return true if {@code node} is an invocation of {@code Map.put}
-     */
-    boolean isMapPut(Node node) {
-        return NodeUtils.isMethodInvocation(node, mapPut, getProcessingEnv());
     }
 
     /** Returns false. Redundancy in the KeyFor hierarchy is not worth warning about. */
@@ -371,26 +352,31 @@ public class KeyForAnnotatedTypeFactory
             // convertAnnotatedTypeMirror modifies the type.
             declaredMethodType = declaredMethodType.deepCopy();
 
-            StringToJavaExpression stringToJavaExpr;
-            stringToJavaExpr =
-                    stringExpr -> {
-                        JavaExpression result =
-                                StringToJavaExpression.atMethodInvocation(
-                                        stringExpr,
-                                        methodInvocationTree,
-                                        atypeFactory.getChecker());
-                        Unknown unknown = result.containedOfClass(Unknown.class);
-                        if (unknown != null && !containsUnwritableUnknown(result)) {
-                            throw JavaExpressionParseException.construct(
-                                    result.toString(),
-                                    "Expression " + unknown.toString() + " is unparsable.");
-                        }
-                        return result;
-                    };
-
-            convertAnnotatedTypeMirror(
-                    writableAt(stringToJavaExpr, methodInvocationTree), declaredMethodType);
-            copyViewpointAdaptedAnnotations(declaredMethodType, methodType, methodInvocationTree);
+            InvocationActuals actuals =
+                    StringToJavaExpression.invocationActuals(
+                            methodInvocationTree, atypeFactory.getChecker());
+            adaptInvocationType(
+                    declaredMethodType,
+                    methodType,
+                    methodInvocationTree,
+                    actuals,
+                    time ->
+                            stringExpr -> {
+                                JavaExpression result =
+                                        StringToJavaExpression.atInvocation(
+                                                stringExpr,
+                                                methodInvocationTree,
+                                                actuals,
+                                                time,
+                                                atypeFactory.getChecker());
+                                Unknown unknown = result.containedOfClass(Unknown.class);
+                                if (unknown != null && !containsUnwritableUnknown(result)) {
+                                    throw JavaExpressionParseException.construct(
+                                            result.toString(),
+                                            "Expression " + unknown.toString() + " is unparsable.");
+                                }
+                                return result;
+                            });
             replaceInexpressibleAnnotationsWithTop(methodType.getReturnType());
             this.errorAnnoReplacer.visit(methodType.getReturnType());
         }

@@ -8,6 +8,7 @@ import org.checkerframework.checker.initialization.qual.UnknownInitialization;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.cfg.block.Block;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.TreeUtils;
 import org.plumelib.util.UniqueId;
@@ -216,7 +217,7 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      *     available
      */
     public @Nullable V getValue(Node n) {
-        return nodeValues.get(n);
+        return nodeValues.get(OperandValueNode.withoutOperandValue(n));
     }
 
     /**
@@ -316,7 +317,8 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      * Returns the store immediately before a given {@link Node}.
      *
      * @param node a node
-     * @return the store immediately before a given {@link Node}
+     * @return the store immediately before {@code node}, or {@code null} if the node is in no basic
+     *     block or is unreachable
      */
     public @Nullable S getStoreBefore(Node node) {
         return runAnalysisFor(node, Analysis.BeforeOrAfter.BEFORE);
@@ -422,30 +424,27 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
      * Returns the store immediately after a given {@link Node}.
      *
      * @param node a node
-     * @return the store immediately after a given {@link Node}
+     * @return the store immediately after {@code node}, or {@code null} if the node is in no basic
+     *     block or is unreachable
      */
     public @Nullable S getStoreAfter(Node node) {
         return runAnalysisFor(node, Analysis.BeforeOrAfter.AFTER);
     }
 
     /**
-     * Runs the analysis again within the block of {@code node} and returns the store at the
-     * location of {@code node}. If {@code before} is true, then the store immediately before the
-     * {@link Node} {@code node} is returned. Otherwise, the store after {@code node} is returned.
-     *
-     * <p>If the given {@link Node} cannot be reached (in the control flow graph), then {@code null}
-     * is returned.
+     * Returns the store immediately before or after a node. Runs the analysis again within the
+     * block of the node if necessary.
      *
      * @param node the node to analyze
-     * @param preOrPost which store to return: the store immediately before {@code node} or the
-     *     store after {@code node}
-     * @return the store before or after {@code node} (depends on the value of {@code before}) after
-     *     running the analysis
+     * @param preOrPost whether to return the store before or after {@code node}
+     * @return the requested store, or {@code null} if the node is in no basic block or is
+     *     unreachable
      */
     protected @Nullable S runAnalysisFor(Node node, Analysis.BeforeOrAfter preOrPost) {
-        // block is null if node is a formal parameter of a method, or is a field access thereof
         Block block = node.getBlock();
-        assert block != null : "@AssumeAssertion(nullness): null block for node " + node;
+        if (block == null) {
+            return null;
+        }
         TransferInput<V, S> transferInput = inputs.get(block);
         if (transferInput == null) {
             return null;
@@ -459,25 +458,20 @@ public class AnalysisResult<V extends AbstractValue<V>, S extends Store<S>> impl
     }
 
     /**
-     * Runs the analysis again within the block of {@code node} and returns the store at the
-     * location of {@code node}. If {@code before} is true, then the store immediately before the
-     * {@link Node} {@code node} is returned. Otherwise, the store immediately after {@code node} is
-     * returned. If {@code analysisCaches} is not null, this method uses a cache. {@code
-     * analysisCaches} is a map of a block of node to the cached analysis result. If the cache for
-     * {@code transferInput} is not in {@code analysisCaches}, this method creates new cache and
-     * stores it in {@code analysisCaches}. The cache is a map of nodes to the analysis results of
-     * the nodes.
+     * Returns the store immediately before or after a node that is in a basic block. Runs the
+     * analysis again within that block, except for nodes whose result is in the cache.
+     *
+     * <p>The cache maps the transfer input of a block to a map from each node in the block that has
+     * been analyzed to its transfer result. This method adds the results that it computes.
      *
      * @param <V> the abstract value type to be tracked by the analysis
      * @param <S> the store type used in the analysis
-     * @param node the node to analyze
-     * @param preOrPost which store to return: the store immediately before {@code node} or the
-     *     store after {@code node}
-     * @param transferInput a transfer input
+     * @param node the node to analyze; must be in a basic block
+     * @param preOrPost whether to return the store before or after {@code node}
+     * @param transferInput the transfer input of the block of {@code node}
      * @param nodeValues {@link #nodeValues}
-     * @param analysisCaches {@link #analysisCaches}
-     * @return the store before or after {@code node} (depends on the value of {@code before}) after
-     *     running the analysis
+     * @param analysisCaches the cache, or {@code null} to not use one
+     * @return the requested store
      */
     public static <V extends AbstractValue<V>, S extends Store<S>> S runAnalysisFor(
             Node node,
