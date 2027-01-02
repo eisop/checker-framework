@@ -2565,7 +2565,13 @@ public class AnnotationFileParser {
     private void processFakeOverride(
             ExecutableElement element, CallableDeclaration<?> decl, TypeElement fakeLocation) {
         // This is a fresh type, which this code may side-effect.
-        AnnotatedExecutableType methodType = atypeFactory.getAnnotatedType(element);
+        AnnotatedExecutableType methodType;
+        try {
+            methodType = atypeFactory.getAnnotatedType(element);
+        } catch (ErrorTypeKindException e) {
+            stubWarnNotFound(decl, "Error type kind occurred: " + e.getLocalizedMessage());
+            return;
+        }
 
         // Here is a hacky solution that does not use the visitor.  It just handles the return type.
         // TODO: Walk the type and the declaration, copying annotations from the declaration to the

@@ -1111,7 +1111,13 @@ public class BinaryStubReader {
             // The text parser reports a "not found" warning here and skips the declaration.
             return;
         }
-        AnnotatedTypeMirror methodType = atypeFactory.getAnnotatedType(overridden);
+        AnnotatedTypeMirror methodType;
+        try {
+            methodType = atypeFactory.getAnnotatedType(overridden);
+        } catch (ErrorTypeKindException e) {
+            // A class in the signature of the method is missing from the classpath.
+            return;
+        }
         if (!(methodType instanceof AnnotatedExecutableType)) {
             return;
         }
