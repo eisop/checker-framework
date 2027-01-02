@@ -673,7 +673,7 @@ More sound (strict) checking: enable errors that are disabled by default
   Section~\ref{type-refinement-purity}.
 \item \<-AinvariantArrays>
   Make array subtyping invariant; that is, two arrays are subtypes of one
-  another only if they have exactly the same element type.  By default,
+  another only if their element types have the same qualifiers.  By default,
   the Checker Framework unsoundly permits covariant array subtyping, just
   as Java does.  See Section~\ref{invariant-arrays}.
 \item \<-AwarnBytecodeConflicts>

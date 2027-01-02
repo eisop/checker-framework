@@ -49,6 +49,10 @@
   an error. Previously, most of these options ignored their value, so `-AassumePure=false` turned the
   option on. `=false` also turns off an option that `-Amode` enables, as in
   `-Amode=jspecify -AassumeInitialized=false`.
+- With `-AinvariantArrays`, the checkers no longer crash if the component types of two arrays have
+  different classes, or if one of them is a type variable, as in `Object[] a = new List<?>[1]`. The
+  qualifiers of the component types must be the same, and so must those of their type arguments if the
+  component types have the same class.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
 - The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
@@ -94,6 +98,7 @@
 eisop#2039
 eisop#2923
 eisop#3013
+eisop#3190
 eisop#3201
 eisop#3204
 eisop#3205

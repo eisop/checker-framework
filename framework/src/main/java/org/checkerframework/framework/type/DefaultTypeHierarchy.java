@@ -526,12 +526,104 @@ public class DefaultTypeHierarchy extends AbstractAtmComboVisitor<Boolean, Void>
             AnnotatedArrayType subtype, AnnotatedArrayType supertype, Void p) {
         return isPrimarySubtype(subtype, supertype)
                 && (invariantArrayComponents
-                        ? areEqualInHierarchy(
+                        ? areComponentsInvariant(
                                 subtype.getComponentType(), supertype.getComponentType())
                         : isSubtype(
                                 subtype.getComponentType(),
                                 supertype.getComponentType(),
                                 currentTop));
+    }
+
+    /**
+     * Returns true if an array whose component type is {@code subtype} can be used as an array
+     * whose component type is {@code supertype}, when arrays are invariant. As in Java, the
+     * component types can be different classes, but their primary qualifiers must be the same. For
+     * two parameterizations of the same class, so must the qualifiers of the type arguments.
+     *
+     * @param subtype the component type of an array
+     * @param supertype the component type of another array
+     * @return true if an array of {@code subtype} can be used as an array of {@code supertype}
+     */
+    private boolean areComponentsInvariant(
+            AnnotatedTypeMirror subtype, AnnotatedTypeMirror supertype) {
+        Types types = subtype.atypeFactory.types;
+        if (types.isSameType(subtype.getUnderlyingType(), supertype.getUnderlyingType())) {
+            return areEqualInHierarchy(subtype, supertype);
+        }
+        if (subtype.getKind() == TypeKind.DECLARED
+                && supertype.getKind() == TypeKind.DECLARED
+                && !((AnnotatedDeclaredType) subtype).isUnderlyingTypeRaw()
+                && !((AnnotatedDeclaredType) supertype).isUnderlyingTypeRaw()
+                && types.isSameType(
+                        types.erasure(subtype.getUnderlyingType()),
+                        types.erasure(supertype.getUnderlyingType()))) {
+            // A List<String>[] is not a List<?>[]: a List<@Nullable String> could be stored in it,
+            // which the array store check at run time cannot detect.
+            List<AnnotatedTypeMirror> subArgs =
+                    ((AnnotatedDeclaredType) subtype).getTypeArguments();
+            List<AnnotatedTypeMirror> superArgs =
+                    ((AnnotatedDeclaredType) supertype).getTypeArguments();
+            for (int i = 0; i < subArgs.size(); i++) {
+                if (!haveSameQualifiers(subArgs.get(i), superArgs.get(i), types)) {
+                    return false;
+                }
+            }
+        }
+        // Different types cannot be compared structurally. isSubtype compares the type arguments.
+        // The qualifier of a type variable is known only if its bounds have the same one.
+        AnnotationMirror qualifier = supertype.getEffectiveAnnotationInHierarchy(currentTop);
+        return qualifier != null
+                && hasOnlyQualifier(subtype, qualifier)
+                && hasOnlyQualifier(supertype, qualifier)
+                && isSubtype(subtype, supertype, currentTop);
+    }
+
+    /**
+     * Returns true if two type arguments have the same qualifier. This holds for {@code String} and
+     * {@code ? extends String}, but not for {@code String} and {@code ?}, whose upper bound is
+     * {@code @Nullable Object}.
+     *
+     * <p>A wildcard with a {@code super} bound has a qualifier only if both of its bounds have it.
+     * For other type arguments, only the upper bound is compared: the lower bound is usually a
+     * default, which in some type systems differs from the qualifier of an unannotated type.
+     *
+     * @param arg1 a type argument
+     * @param arg2 a type argument
+     * @param types the type utilities
+     * @return true if the two type arguments have the same qualifier
+     */
+    private boolean haveSameQualifiers(
+            AnnotatedTypeMirror arg1, AnnotatedTypeMirror arg2, Types types) {
+        TypeMirror javaType1 = arg1.getUnderlyingType();
+        TypeMirror javaType2 = arg2.getUnderlyingType();
+        if (types.contains(javaType1, javaType2) && types.contains(javaType2, javaType1)) {
+            return areEqualInHierarchy(arg1, arg2);
+        }
+        AnnotationMirror qualifier1 = arg1.getEffectiveAnnotationInHierarchy(currentTop);
+        AnnotationMirror qualifier2 = arg2.getEffectiveAnnotationInHierarchy(currentTop);
+        return qualifier1 != null
+                && qualifier2 != null
+                && AnnotationUtils.areSame(qualifier1, qualifier2)
+                && (!TypesUtils.hasExplicitSuperBound(javaType1)
+                        || hasOnlyQualifier(arg1, qualifier1))
+                && (!TypesUtils.hasExplicitSuperBound(javaType2)
+                        || hasOnlyQualifier(arg2, qualifier2));
+    }
+
+    /**
+     * Returns true if the upper and the lower bound of a type have the given qualifier. For a type
+     * other than a type variable, both are its primary annotation.
+     *
+     * @param type a type
+     * @param qualifier a qualifier in the hierarchy that is being checked
+     * @return true if the upper and the lower bound of {@code type} have the given qualifier
+     */
+    private boolean hasOnlyQualifier(AnnotatedTypeMirror type, AnnotationMirror qualifier) {
+        AnnotationMirrorSet lower =
+                AnnotatedTypes.findEffectiveLowerBoundAnnotations(qualHierarchy, type);
+        return AnnotationUtils.areSame(
+                        type.getEffectiveAnnotationInHierarchy(currentTop), qualifier)
+                && AnnotationUtils.containsSame(lower, qualifier);
     }
 
     @Override
