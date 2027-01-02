@@ -25,6 +25,10 @@ public class MethodOverloadingContractsKeyFor {
     @EnsuresKeyFor(value = "name(#1)", map = "map")
     void put(ClassA classA) {
         map.put(name(classA), "");
+        // `put` might change what `name` returns.
+        if (!map.containsKey(name(classA))) {
+            throw new Error();
+        }
     }
 
     void test(ClassA classA, ClassB classB) {

@@ -7,6 +7,41 @@
 
 ### User-visible changes
 
+- Java evaluates the receiver and the arguments of a call, and the operands of an operation or an
+  assignment, from left to right. A fact about an operand is no longer used for the expression of
+  the operand if a later operand can change the value of that expression. Examples are `k` in
+  `map.put(k, k = "b")` and `this.map` in `map.get(key())`, where `key()` might assign the field.
+  The same holds for a method call in an argument if the invoked method is not `@SideEffectFree`, as
+  in `map.put(getKey(), value)`. This affects postconditions, preconditions, dependent types of
+  parameters and results such as `@KeyFor("#1")`, and everything else that a checker learns from a
+  call, a comparison, or an assignment. It can cause new errors in every checker.
+
+  The new manual section "Order of evaluation and type refinement" has the details and explains how
+  to avoid the errors: annotate a method as `@SideEffectFree` if it is, or use a local variable.
+  `getClass()`, `Enum.name()`, and similar methods are exempt, because their results never change,
+  and so is the accessor of a record component if the checker knows that it is compiler-generated,
+  that is, if the record is compiled together with the code.
+- If a method overrides several methods that have the same kind of contract, a contract in a subtype
+  takes precedence over one in its supertypes. Previously, the order in which the supertypes are
+  written could give precedence to the supertype. For example, if `Specific` extends `General`, a
+  class that `implements General, Specific` inherited the contract in `General`. If the types are
+  unrelated, the method still inherits only one of the contracts, but the order in which the types
+  are written no longer determines which one.
+- With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
+  key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
+- More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
+  method calls. Examples are JUnit's `assertNotNull`, `List.of`, `Collections.unmodifiableMap`,
+  `Comparator.comparing`, `Stream.of`, `Duration.ofMillis`, and `System.nanoTime`. `Math.addExact`,
+  `System.getenv(String)`, `Arrays.compare` for arrays of primitives, `Objects.requireNonNullElse`,
+  `Objects.requireNonNull(T)`, and `Objects.requireNonNull(T, String)` are `@Pure`. Methods that run
+  code of an argument, such as `List.copyOf` for an arbitrary collection and `Arrays.compare` with a
+  `Comparator`, did not get an annotation. In a `@Pure` method, a `@SuppressWarnings` for a call of
+  a method that is now `@SideEffectFree` may need the key `purity.not.deterministic.call` instead of
+  `purity.not.deterministic.not.sideeffectfree.call`, and one for a method that is now `@Pure` is no
+  longer needed.
+- More static JDK methods are `@SideEffectFree` or `@Pure`, for example factory methods in `java.time`
+  and `java.util.function`, and `Runtime.getRuntime`. A call no longer discards what is known about
+  fields and method calls.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
@@ -14,23 +49,63 @@
   an error. Previously, most of these options ignored their value, so `-AassumePure=false` turned the
   option on. `=false` also turns off an option that `-Amode` enables, as in
   `-Amode=jspecify -AassumeInitialized=false`.
-- `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
-  without `=true`. Without a value, they were ignored.
 - With `-AinvariantArrays`, the checkers no longer crash if the component types of two arrays have
   different classes, or if one of them is a type variable, as in `Object[] a = new List<?>[1]`. The
   qualifiers of the component types must be the same.
+- `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
+  without `=true`. Without a value, they were ignored.
+- The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
+  a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
+  `Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
+  generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
+- `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
+  no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
+  not refine the result of another `get(Math.random())`.
 
 ### Implementation details
 
 - To read an on/off option, a checker calls `getBooleanOption` or the new
   `getBooleanOptionNoSubcheckers`. `hasOption` is for options that take a value: it returns true also
   for `-Amyopt=false`.
+- `KeyForTransfer` relies on the contracts of `Map.put` and `Map.containsKey` in the annotated JDK. Its
+  field `keyForValueElement` was removed.
+- In the control flow graph, an operand of a call, an operation, an array access or creation, or the
+  left-hand side of an assignment is the new `OperandValueNode` if a later operand can change the
+  value of its expression. It represents the value that the original operand had when it was
+  evaluated. An analysis returns that value for it, but `JavaExpression.fromNode` returns an
+  `Unknown`, so a transfer function cannot store a fact about the expression. The node causes no
+  additional evaluation: it is in no basic block, and has no store before or after it. Visitors and
+  transfer functions need no new method. But code that casts an operand node, or tests its class,
+  must expect an `OperandValueNode`. It can use `OperandValueNode.withoutOperandValue`, but must not
+  store a fact about the expression of the result.
+- `CFGTranslationPhaseOne.isSideEffectFree` determines which methods can change an operand. If a
+  checker and its subcheckers share a control flow graph, a method counts as side-effect-free only if
+  it is side-effect-free for each of these checkers. The new method
+  `AnnotatedTypeFactory.hasNoVisibleSideEffects` does not depend on the type system, unlike
+  `isSideEffectFree`, which the Lock Checker overrides.
+- `StringToJavaExpression.atMethodInvocation` and `atConstructorInvocation` return an expression that
+  contains an `Unknown` if an argument changes the value of an operand that the expression mentions.
+- The new class `InvocationActuals` viewpoint-adapts an expression to an invocation for a use at a
+  given time, and `StringToJavaExpression.atInvocation` parses and adapts a string.
+  `JavaExpression.atMethodInvocation` and `atConstructorInvocation` for trees ignore that an operand
+  can have another value.
+- The new method `JavaExpression.argumentNodesToJavaExpressions` converts the arguments of an
+  invocation as `JavaExpression.atMethodInvocation` does.
 
 ### Closed issues
 
 eisop#2039
+eisop#2923
+eisop#3013
 eisop#3190
+eisop#3201
+eisop#3204
+eisop#3205
 eisop#3253
+eisop#3256
+eisop#3264
+eisop#3265
+eisop#3266
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 

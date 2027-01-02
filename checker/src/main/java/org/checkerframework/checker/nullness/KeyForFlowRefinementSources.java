@@ -42,7 +42,7 @@ final class KeyForFlowRefinementSources extends FlowRefinementSources<KeyForValu
 
     @Override
     protected boolean isRelevantInvocation(MethodInvocationTree tree) {
-        // KeyForTransfer refines the argument of these methods.
+        // The contracts of these methods refine the argument.
         return atypeFactory.isMapPut(tree) || atypeFactory.isMapContainsKey(tree);
     }
 }

@@ -17,6 +17,7 @@ import org.checkerframework.dataflow.cfg.block.RegularBlock;
 import org.checkerframework.dataflow.cfg.block.SpecialBlock;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.qual.SideEffectFree;
 import org.checkerframework.javacutil.BugInCF;
@@ -426,6 +427,7 @@ public class ForwardAnalysisImpl<
         V value = super.getValue(n);
         Node current = currentNode;
         if (value == null && isRunning && current != null) {
+            n = OperandValueNode.withoutOperandValue(n);
             Block block = n.getBlock();
             @SuppressWarnings("interning:not.interned") // Looking for the exact block.
             boolean isOtherBlock = block != current.getBlock();

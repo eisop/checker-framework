@@ -5,11 +5,11 @@ import com.sun.tools.javac.api.BasicJavacTask;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Types;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -19,10 +19,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /** Tests for {@link ElementUtils#isMemberOf(Element, TypeElement)}. */
 public class ElementUtilsIsMemberOfTest {
@@ -34,23 +31,6 @@ public class ElementUtilsIsMemberOfTest {
     private static Types javacTypes;
 
     /**
-     * Creates a {@link JavaFileObject} with the given class name and code.
-     *
-     * @param className the binary name of the top-level class, with slashes
-     * @param code the Java source code
-     * @return a {@link JavaFileObject} representing the source code
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
-
-    /**
      * Compiles the test classes.
      *
      * @throws Exception if Java compilation fails
@@ -59,8 +39,8 @@ public class ElementUtilsIsMemberOfTest {
     public static void compile() throws Exception {
         List<JavaFileObject> sources =
                 Arrays.asList(
-                        source(
-                                "a/A",
+                        InMemoryJavac.source(
+                                "a.A",
                                 "package a;\n"
                                         + "public class A {\n"
                                         + "    public int pubF;\n"
@@ -81,8 +61,8 @@ public class ElementUtilsIsMemberOfTest {
                                         + "    class MemberC {}\n"
                                         + "}\n"
                                         + "class SamePkgSub extends SamePkg {}\n"),
-                        source(
-                                "a/I",
+                        InMemoryJavac.source(
+                                "a.I",
                                 "package a;\n"
                                         + "public interface I {\n"
                                         + "    int CONST = 1;\n"
@@ -91,8 +71,8 @@ public class ElementUtilsIsMemberOfTest {
                                         + "    void am();\n"
                                         + "    class IC {}\n"
                                         + "}\n"),
-                        source(
-                                "b/B",
+                        InMemoryJavac.source(
+                                "b.B",
                                 "package b;\n"
                                         + "public class B extends a.A implements a.I {\n"
                                         + "    public void am() {}\n"
@@ -100,16 +80,7 @@ public class ElementUtilsIsMemberOfTest {
                                         + "class C extends B {}\n"
                                         + "interface J extends a.I {}\n"
                                         + "interface K {}\n"));
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavacTask task =
-                (JavacTask)
-                        compiler.getTask(
-                                null,
-                                null,
-                                null,
-                                Collections.singletonList("-proc:none"),
-                                null,
-                                sources);
+        JavacTask task = InMemoryJavac.task(null, Collections.singletonList("-proc:none"), sources);
         task.analyze();
         elements = task.getElements();
         javacTypes = Types.instance(((BasicJavacTask) task).getContext());
