@@ -40,6 +40,8 @@ public class JdkPurity {
         Collectors.groupingBy(f);
         Duration.ofSeconds(1);
         System.nanoTime();
+        Math.random();
+        StrictMath.random();
     }
 
     // These methods return a value, because a method without one cannot be `@Pure`.
@@ -70,6 +72,14 @@ public class JdkPurity {
     @Pure
     boolean enumConstant(Color c) {
         return c.ordinal() == 0 && c.name() == c.name() && c.getDeclaringClass() == Color.class;
+    }
+
+    @Pure
+    double notDeterministic() {
+        // :: error: (purity.not.deterministic.call)
+        double d = Math.random();
+        // :: error: (purity.not.deterministic.call)
+        return d + StrictMath.random();
     }
 
     @SideEffectFree
@@ -112,6 +122,27 @@ public class JdkPurity {
             System.getenv();
             field.toString();
             System.getenv("HOME").toString();
+        }
+    }
+
+    @Pure
+    static @Nullable String nullIfLarge(double d) {
+        return d < 0.5 ? "small" : null;
+    }
+
+    // Two calls of `random` can return different values, so testing one does not
+    // refine the other.
+    void random(double d) {
+        if (nullIfLarge(d) != null) {
+            nullIfLarge(d).toString();
+        }
+        if (nullIfLarge(Math.random()) != null) {
+            // :: error: (dereference.of.nullable)
+            nullIfLarge(Math.random()).toString();
+        }
+        if (nullIfLarge(StrictMath.random()) != null) {
+            // :: error: (dereference.of.nullable)
+            nullIfLarge(StrictMath.random()).toString();
         }
     }
 

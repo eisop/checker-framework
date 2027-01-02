@@ -52,6 +52,9 @@
   a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
   `Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
   generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
+- `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
+  no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
+  not refine the result of another `get(Math.random())`.
 
 ### Implementation details
 
