@@ -1,5 +1,7 @@
 package org.checkerframework.checker.test.junit;
 
+import com.sun.source.util.JavacTask;
+
 import org.checkerframework.checker.calledmethods.CalledMethodsChecker;
 import org.checkerframework.checker.lock.LockChecker;
 import org.checkerframework.checker.nullness.NullnessChecker;
@@ -7,21 +9,16 @@ import org.checkerframework.checker.resourceleak.ResourceLeakChecker;
 import org.checkerframework.checker.tainting.TaintingChecker;
 import org.checkerframework.common.value.ValueChecker;
 import org.checkerframework.framework.source.SourceChecker;
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Test;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 import javax.tools.Diagnostic;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.JavaFileObject.Kind;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Tests that the compiler reports an invalid value of an on/off option as one error, whenever and
@@ -115,22 +112,11 @@ public class InvalidBooleanOptionTest {
         List<String> options = new ArrayList<>(Arrays.asList(otherOptions));
         Collections.addAll(options, option, "-proc:only", "-AnoJreVersionCheck");
         List<Diagnostic<?>> diagnostics = new ArrayList<>();
-        JavaFileObject file =
-                new SimpleJavaFileObject(URI.create("string:///Test.java"), Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return source;
-                    }
-                };
-        JavaCompiler.CompilationTask task =
-                ToolProvider.getSystemJavaCompiler()
-                        .getTask(
-                                null,
-                                null,
-                                diagnostics::add,
-                                options,
-                                null,
-                                Collections.singletonList(file));
+        JavacTask task =
+                InMemoryJavac.task(
+                        diagnostics::add,
+                        options,
+                        Collections.singletonList(InMemoryJavac.source("Test", source)));
         task.setProcessors(Collections.singletonList(checker));
         boolean success = task.call();
         Assert.assertEquals(diagnostics.toString(), success, diagnostics.isEmpty());

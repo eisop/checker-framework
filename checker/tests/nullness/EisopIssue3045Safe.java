@@ -3,6 +3,7 @@
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.Collections;
 import java.util.Map;
@@ -81,6 +82,8 @@ class EisopIssue3045Safe {
         return map;
     }
 
+    @SuppressWarnings("purity.not.sideeffectfree.call") // `next` on a new iterator
+    @SideEffectFree
     @KeyFor("boxed(#1)") String boxedKey(Integer i) {
         return boxed(i).keySet().iterator().next();
     }
