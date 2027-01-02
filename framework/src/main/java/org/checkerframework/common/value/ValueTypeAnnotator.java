@@ -56,9 +56,10 @@ class ValueTypeAnnotator extends TypeAnnotator {
      * {@link ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree, Void)} raises an
      * error to users if the annotation was user-written.
      *
-     * <p>If any @ArrayLen annotation has a negative number, replaces the annotation by {@code
-     * BottomVal}. The {@link ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree,
-     * Void)} raises an error to users if the annotation was user-written.
+     * <p>If any @ArrayLen annotation has a negative number, or the value "to" of an @ArrayLenRange
+     * annotation is negative, replaces the annotation by {@code BottomVal}. The {@link
+     * ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree, Void)} raises an error to
+     * users if the annotation was user-written.
      *
      * <p>If a user only writes one side of an {@code IntRange} annotation, this method also
      * computes an appropriate default based on the underlying type for the other side of the range.
@@ -128,6 +129,10 @@ class ValueTypeAnnotator extends TypeAnnotator {
                 // `from > to` either indicates a user error when writing an annotation or an error
                 // in the checker's implementation `-from` should always be <= to.
                 // ValueVisitor#validateType will issue an error.
+                atm.replaceAnnotation(typeFactory.BOTTOMVAL);
+            } else if (to < 0) {
+                // An expression that would have such a length throws an exception, as in
+                // Arrays.copyOf(a, -1).
                 atm.replaceAnnotation(typeFactory.BOTTOMVAL);
             } else if (from < 0) {
                 // No array can have a length less than 0. Any time the type includes a from

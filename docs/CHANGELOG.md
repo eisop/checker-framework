@@ -45,6 +45,8 @@
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
+- Fixed a crash of the Value Checker, and so of the Index Checker, for a call of `Arrays.copyOf` with a
+  negative length and for a negative `@ArrayLenRange`.
 - An on/off option accepts the values `true`, `on`, `false`, and `off`, and reports any other value as
   an error. Previously, most of these options ignored their value, so `-AassumePure=false` turned the
   option on. `=false` also turns off an option that `-Amode` enables, as in
@@ -94,6 +96,7 @@
 eisop#2039
 eisop#2923
 eisop#3013
+eisop#3184
 eisop#3201
 eisop#3204
 eisop#3205
