@@ -88,6 +88,40 @@ public class EisopIssue3197 {
         y -= 1;
     }
 
+    void nonNegativeOperands(@NonNegative int n, @NonNegative int m, int i) {
+        @NonNegative int or = n | 1;
+        @NonNegative int xor = n ^ m;
+        @NonNegative int remainder = n % 3;
+        n |= m;
+        n ^= 1;
+        n %= 3;
+
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int orUnknown = n | i;
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int xorUnknown = i ^ n;
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int remainderUnknown = i % 3;
+        // A bit that is shifted into the sign bit makes the result negative.
+        // :: error: (compound.assignment.type.incompatible)
+        n <<= 1;
+    }
+
+    void increments(@LessThan("#2") int x, int z, @NonNegative Integer boxed) {
+        @LessThan("z") int decrement = --x;
+        // :: error: (assignment.type.incompatible)
+        @NonNegative int minus = -boxed;
+        // :: error: (unary.increment.type.incompatible)
+        ++x;
+    }
+
+    void upperBoundCompound(int[] a, @LTLengthOf("#1") int x, @LTLengthOf("#1") int y) {
+        // :: error: (compound.assignment.type.incompatible)
+        x |= y;
+        // :: error: (compound.assignment.type.incompatible)
+        y <<= 1;
+    }
+
     // Suppress the error of the Lower Bound Checker.
     @SuppressWarnings("lowerbound")
     void substringIndex(String s, @SubstringIndexFor(value = "#1", offset = "0") int x) {

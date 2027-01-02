@@ -24,6 +24,7 @@
 - Newly reported: the Index Checker does not assume that the result of an arithmetic operation has a
   bound that its operands have. For example, `-x` and `~x` are not `@NonNegative` for a
   `@NonNegative int x`, and neither `x + y` nor `x += y` is `@LessThan("z")` if `x` and `y` are.
+  On the other hand, `x | y`, `x ^ y`, and `x % 3` are now `@NonNegative` if `x` and `y` are.
 - If a method overrides several methods that have the same kind of contract, a contract in a subtype
   takes precedence over one in its supertypes. Previously, the order in which the supertypes are
   written could give precedence to the supertype. For example, if `Specific` extends `General`, a

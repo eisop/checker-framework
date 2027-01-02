@@ -754,7 +754,8 @@ public class UpperBoundAnnotatedTypeFactory extends BaseAnnotatedTypeFactoryForI
                 }
                 type.addAnnotation(annotation);
             } else {
-                // The unsigned right shift of a negative number is positive.
+                // The unsigned right shift of a negative number is positive, and the signed right
+                // shift can be greater than the number, which violates a bound with an offset.
                 type.addAnnotation(UNKNOWN);
             }
         }

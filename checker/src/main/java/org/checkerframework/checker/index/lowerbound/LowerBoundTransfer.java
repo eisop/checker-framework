@@ -19,6 +19,8 @@ import org.checkerframework.dataflow.analysis.TransferResult;
 import org.checkerframework.dataflow.cfg.UnderlyingAST;
 import org.checkerframework.dataflow.cfg.node.BinaryOperationNode;
 import org.checkerframework.dataflow.cfg.node.BitwiseAndNode;
+import org.checkerframework.dataflow.cfg.node.BitwiseOrNode;
+import org.checkerframework.dataflow.cfg.node.BitwiseXorNode;
 import org.checkerframework.dataflow.cfg.node.IntegerDivisionNode;
 import org.checkerframework.dataflow.cfg.node.IntegerRemainderNode;
 import org.checkerframework.dataflow.cfg.node.Node;
@@ -159,6 +161,7 @@ import javax.lang.model.type.TypeKind;
  *   <li>31. anything bitwise-anded by a non-negative is non-negative
  *   <li>32. If a and b are non-negative and {@code a <= b} and {@code a != b}, then b is pos.
  *   <li>33. A char is always non-negative
+ *   <li>34. a non-negative bitwise-ored or xored with a non-negative is non-negative
  * </ul>
  */
 public class LowerBoundTransfer extends IndexAbstractTransfer {
@@ -705,14 +708,6 @@ public class LowerBoundTransfer extends IndexAbstractTransfer {
         return UNKNOWN;
     }
 
-    /** A remainder with 1 or -1 as the divisor always results in zero. */
-    private AnnotationMirror addAnnotationForLiteralRemainder(int val) {
-        if (val == 1 || val == -1) {
-            return NN;
-        }
-        return UNKNOWN;
-    }
-
     /** Adds a default NonNegative annotation to every character. Implements case 33. */
     @Override
     protected void addInformationFromPreconditions(
@@ -753,8 +748,8 @@ public class LowerBoundTransfer extends IndexAbstractTransfer {
                 ValueCheckerUtils.getExactValue(
                         node.getRightOperand().getTree(),
                         atypeFactory.getValueAnnotatedTypeFactory());
-        if (valRight != null) {
-            return addAnnotationForLiteralRemainder(valRight.intValue());
+        if (valRight != null && (valRight == 1 || valRight == -1)) {
+            return NN;
         }
 
         /* This section handles generic annotations:
@@ -813,6 +808,22 @@ public class LowerBoundTransfer extends IndexAbstractTransfer {
             return NN;
         }
         return UNKNOWN;
+    }
+
+    /**
+     * Handles bitwise or and exclusive or (case 34). The sign bit of the result is not set if it is
+     * not set in either operand: NonNegative | NonNegative &rarr; NonNegative, and the same for ^.
+     *
+     * @param node the bitwise or, or the bitwise exclusive or
+     * @param p the transfer input
+     * @return the lower bound annotation for the result
+     */
+    private AnnotationMirror getAnnotationForOrXor(
+            BinaryOperationNode node, TransferInput<CFValue, CFStore> p) {
+        return isNonNegative(getLowerBoundAnnotation(node.getLeftOperand(), p))
+                        && isNonNegative(getLowerBoundAnnotation(node.getRightOperand(), p))
+                ? NN
+                : UNKNOWN;
     }
 
     /**
@@ -928,5 +939,19 @@ public class LowerBoundTransfer extends IndexAbstractTransfer {
         TransferResult<CFValue, CFStore> transferResult = super.visitBitwiseAnd(n, p);
         AnnotationMirror resultAnno = getAnnotationForAnd(n, p);
         return recreateTransferResult(resultAnno, transferResult);
+    }
+
+    @Override
+    public TransferResult<CFValue, CFStore> visitBitwiseOr(
+            BitwiseOrNode n, TransferInput<CFValue, CFStore> p) {
+        TransferResult<CFValue, CFStore> transferResult = super.visitBitwiseOr(n, p);
+        return recreateTransferResult(getAnnotationForOrXor(n, p), transferResult);
+    }
+
+    @Override
+    public TransferResult<CFValue, CFStore> visitBitwiseXor(
+            BitwiseXorNode n, TransferInput<CFValue, CFStore> p) {
+        TransferResult<CFValue, CFStore> transferResult = super.visitBitwiseXor(n, p);
+        return recreateTransferResult(getAnnotationForOrXor(n, p), transferResult);
     }
 }
