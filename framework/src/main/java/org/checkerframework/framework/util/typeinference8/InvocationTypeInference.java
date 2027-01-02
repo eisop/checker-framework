@@ -338,11 +338,19 @@ public class InvocationTypeInference {
             // For a member type of a raw type, such as Outer.Inner, the type arguments of the
             // enclosing types are inferred, too, so the enclosing types are captured as well.
             AbstractType receiver = args.remove(0);
+            if (receiver.getTypeKind() != TypeKind.DECLARED) {
+                // A type variable or an intersection type is not a parameterization itself, but its
+                // bound is.
+                AbstractType parameterization = receiver.asSuper(formals.get(0).getJavaType());
+                if (parameterization != null) {
+                    receiver = parameterization;
+                }
+            }
             args.add(0, receiver.captureWithEnclosingTypes(context));
         }
 
         for (int i = 0; i < formals.size(); i++) {
-            AbstractType ei = args.get(i);
+            AbstractType ei = args.get(i).capturedTypeVarUpperBound(context);
             AbstractType fi = formals.get(i);
             String source =
                     String.format(

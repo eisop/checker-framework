@@ -42,6 +42,9 @@
 - More static JDK methods are `@SideEffectFree` or `@Pure`, for example factory methods in `java.time`
   and `java.util.function`, and `Runtime.getRuntime`. A call no longer discards what is known about
   fields and method calls.
+- Fixed crashes, such as "StructuralEqualityComparer: unexpected combination", and false errors in
+  type argument inference, for an argument, or a result of a lambda expression or method reference,
+  whose type is a type variable with a bound such as `Bar<? extends T>`.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
@@ -97,6 +100,7 @@ eisop#3013
 eisop#3201
 eisop#3204
 eisop#3205
+eisop#3248
 eisop#3253
 eisop#3256
 eisop#3264

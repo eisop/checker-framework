@@ -209,6 +209,25 @@ public abstract class AbstractType {
     }
 
     /**
+     * If this type is a captured type variable, returns the capture of its upper bound. Otherwise,
+     * returns this type.
+     *
+     * <p>javac uses this type for an argument whose type is a captured type variable, see {@code
+     * com.sun.tools.javac.comp.Resolve.MethodResultInfo#check}.
+     *
+     * @param context the context object
+     * @return the capture of the upper bound of this type if this type is a captured type variable,
+     *     and this type otherwise
+     */
+    public AbstractType capturedTypeVarUpperBound(Java8InferenceContext context) {
+        AbstractType result = this;
+        while (TypesUtils.isCapturedTypeVariable(result.getJavaType())) {
+            result = result.getTypeVarUpperBound().capture(context);
+        }
+        return result;
+    }
+
+    /**
      * Returns a new type that is the capture of this type.
      *
      * @param context the context object

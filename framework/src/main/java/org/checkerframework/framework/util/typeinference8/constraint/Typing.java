@@ -297,7 +297,14 @@ public class Typing extends TypeConstraint {
             // against the type arguments, which causes crashes. Like javac, do not capture S if
             // it is not the type of an expression: for Bar<? extends V> <: Bar<? extends alpha>,
             // capturing would infer a fresh capture variable for alpha where javac infers V.
-            if (!noCapture) {
+            // Capture conversion does not change a type variable or an intersection type (JLS
+            // 5.1.10), so do not capture its bound, in which javac finds the supertype. The
+            // exception is a wildcard whose counterpart is not a wildcard. That would be false,
+            // so it does not occur for an argument, but for the declared bound Enum<E> of the type
+            // parameter of a raw type such as in Enum::name, which javac does not check.
+            if (!noCapture
+                    && (S.getTypeKind() == TypeKind.DECLARED
+                            || containsWildcardForNonWildcard(sAsSuper, T))) {
                 sAsSuper = sAsSuper.capture(context);
             }
             if (sAsSuper.isRaw() || T.isRaw()) {
@@ -311,9 +318,22 @@ public class Typing extends TypeConstraint {
                             .getTypeHierarchy()
                             .getCovariantArgIndexes((AnnotatedDeclaredType) T.getAnnotatedType());
             ConstraintSet set = new ConstraintSet();
+            List<AbstractType> capturedBs = null;
             int index = 0;
             for (AbstractType b : Bs) {
                 AbstractType a = As.next();
+                if (b.getTypeKind() == TypeKind.WILDCARD
+                        && !b.isUpperBoundedWildcard()
+                        && a.getTypeKind() == TypeKind.WILDCARD
+                        && a.isUpperBoundedWildcard()) {
+                    // The upper bound of a wildcard without an extends bound is the bound of its
+                    // type parameter, as in javac's Types.containsType.  The upper bound of its
+                    // capture is that bound.
+                    if (capturedBs == null) {
+                        capturedBs = sAsSuper.capture(context).getTypeArguments();
+                    }
+                    b = capturedBs.get(index).getTypeVarUpperBound();
+                }
                 boolean convarArg = covariantArgIndexes.contains(index);
                 set.add(new Typing(this, b, a, Kind.CONTAINED, convarArg));
                 index++;
@@ -343,6 +363,29 @@ public class Typing extends TypeConstraint {
             // otherwise.
             return ((InferenceType) S).isSubType((ProperType) T);
         }
+    }
+
+    /**
+     * Returns true if a type argument of {@code type1} is a wildcard and the corresponding type
+     * argument of {@code type2} is not.
+     *
+     * @param type1 a type; can be raw
+     * @param type2 a type of the same class as {@code type1}; can be raw
+     * @return true if a wildcard in {@code type1} corresponds to a type in {@code type2} that is
+     *     not a wildcard
+     */
+    private static boolean containsWildcardForNonWildcard(AbstractType type1, AbstractType type2) {
+        if (type1.isRaw() || type2.isRaw()) {
+            return false;
+        }
+        Iterator<AbstractType> args2 = type2.getTypeArguments().iterator();
+        for (AbstractType arg1 : type1.getTypeArguments()) {
+            if (args2.next().getTypeKind() != TypeKind.WILDCARD
+                    && arg1.getTypeKind() == TypeKind.WILDCARD) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -481,11 +524,8 @@ public class Typing extends TypeConstraint {
         } else if (T.isUpperBoundedWildcard()) {
             AbstractType bound = T.getWildcardUpperBound();
             if (S.getTypeKind() == TypeKind.WILDCARD) {
-                if (S.isUnboundWildcard() || S.isUpperBoundedWildcard()) {
-                    return subtypeNoCapture(S.getWildcardUpperBound(), bound);
-                } else {
-                    return new Typing(this, S.getWildcardLowerBound(), bound, Kind.TYPE_EQUALITY);
-                }
+                // S has an extends bound; see reduceSubtypeClass.
+                return subtypeNoCapture(S.getWildcardUpperBound(), bound);
             } else {
                 return subtypeNoCapture(S, bound);
             }

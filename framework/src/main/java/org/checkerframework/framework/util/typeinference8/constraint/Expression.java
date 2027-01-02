@@ -46,16 +46,28 @@ public class Expression extends TypeConstraint {
     private final ExpressionTree expression;
 
     /**
+     * True if {@link #expression} is a result expression of a lambda body, false if it is an
+     * argument of an invocation.
+     */
+    private final boolean isLambdaResult;
+
+    /**
      * Creates an expression constraint.
      *
      * @param parent the constraint whose reduction created this constraint
      * @param expressionTree the expression for the constraint
      * @param t the type that the expression is compatible in a loose invocation context
+     * @param isLambdaResult true if the expression is a result expression of a lambda body
      */
-    public Expression(Constraint parent, ExpressionTree expressionTree, AbstractType t) {
+    private Expression(
+            Constraint parent,
+            ExpressionTree expressionTree,
+            AbstractType t,
+            boolean isLambdaResult) {
         super(parent, t);
         assert expressionTree != null;
         this.expression = expressionTree;
+        this.isLambdaResult = isLambdaResult;
     }
 
     /**
@@ -68,6 +80,7 @@ public class Expression extends TypeConstraint {
     public Expression(String source, ExpressionTree expressionTree, AbstractType t) {
         super(source, t);
         this.expression = expressionTree;
+        this.isLambdaResult = false;
         assert expression != null;
     }
 
@@ -102,6 +115,9 @@ public class Expression extends TypeConstraint {
                 AnnotatedTypeMirror atm = context.typeFactory.getAnnotatedType(expression);
                 s = getT().create(atm, atm.getUnderlyingType(), false);
             }
+            if (!isLambdaResult) {
+                s = s.capturedTypeVarUpperBound(context);
+            }
             return new Typing(this, s, T, TypeConstraint.Kind.TYPE_COMPATIBILITY);
         }
         ReductionResult results = reduceResultExpressions();
@@ -132,13 +148,13 @@ public class Expression extends TypeConstraint {
      */
     private @Nullable ReductionResult reduceResultExpressions() {
         if (expression instanceof ParenthesizedTree) {
-            return new Expression(this, TreeUtils.withoutParens(expression), T);
+            return new Expression(this, TreeUtils.withoutParens(expression), T, isLambdaResult);
         }
         if (expression instanceof ConditionalExpressionTree
                 || TreeUtils.isSwitchExpression(expression)) {
             ConstraintSet set = new ConstraintSet();
             for (ExpressionTree result : TreeUtils.getResultExpressions(expression)) {
-                set.add(new Expression(this, result, T));
+                set.add(new Expression(this, result, T, isLambdaResult));
             }
             return set;
         }
@@ -228,7 +244,11 @@ public class Expression extends TypeConstraint {
 
             for (int i = 0; i < ps.size(); i++) {
                 constraintSet.add(
-                        new Typing(this, ps.get(i), fs.get(i), TypeConstraint.Kind.SUBTYPE));
+                        new Typing(
+                                this,
+                                ps.get(i).capturedTypeVarUpperBound(context),
+                                fs.get(i),
+                                TypeConstraint.Kind.SUBTYPE));
             }
             ProperType arrayReceiverBound = typeOfPoAppMethod.getUnboundArrayReceiverBound();
             if (arrayReceiverBound != null) {
@@ -424,7 +444,7 @@ public class Expression extends TypeConstraint {
                         return ReductionResultPair.of(constraintSet, boundSet);
                     }
                 } else {
-                    constraintSet.add(new Expression(this, e, R));
+                    constraintSet.add(new Expression(this, e, R, true));
                 }
             }
         }
