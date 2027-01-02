@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 class MapGetNullKey {
-    static HashMap<String, Integer> hm = new HashMap<>();
+    static final HashMap<String, Integer> hm = new HashMap<>();
 
     void poll(Deque<@KeyFor("MapGetNullKey.hm") String> dq) {
         // :: error: (dereference.of.nullable)

@@ -58,10 +58,12 @@ import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
 import org.checkerframework.dataflow.cfg.node.ReturnNode;
 import org.checkerframework.dataflow.cfg.node.TypeCastNode;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionScanner;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.dataflow.qual.Deterministic;
@@ -3112,8 +3114,11 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             return;
         }
 
+        InvocationActuals actuals = StringToJavaExpression.invocationActuals(tree, checker);
         StringToJavaExpression stringToJavaExpr =
-                stringExpr -> StringToJavaExpression.atMethodInvocation(stringExpr, tree, checker);
+                stringExpr ->
+                        StringToJavaExpression.atInvocation(
+                                stringExpr, tree, actuals, actuals.timeBeforeInvocation(), checker);
         for (Contract c : preconditions) {
             Precondition p = (Precondition) c;
             String expressionString = p.expressionString;
@@ -3121,7 +3126,7 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
                     c.viewpointAdaptDependentTypeAnnotation(atypeFactory, stringToJavaExpr, tree);
             JavaExpression exprJe;
             try {
-                exprJe = StringToJavaExpression.atMethodInvocation(expressionString, tree, checker);
+                exprJe = stringToJavaExpr.toJavaExpression(expressionString);
             } catch (JavaExpressionParseException e) {
                 // report errors here
                 checker.report(tree, new DiagMessage(e));
@@ -3149,14 +3154,20 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
             }
 
             if (!checkContract(exprJe, anno, inferredAnno, store)) {
+                String foundString = expressionString;
                 if (exprJe != null) {
-                    expressionString = exprJe.toString();
+                    if (OperandChanges.containsChangedOperand(exprJe)) {
+                        foundString += " (evaluating another argument can change its value)";
+                    } else {
+                        expressionString = exprJe.toString();
+                        foundString = expressionString;
+                    }
                 }
                 checker.reportError(
                         tree,
                         "contracts.precondition.not.satisfied",
                         tree.getMethodSelect().toString(),
-                        contractExpressionAndType(expressionString, inferredAnno),
+                        contractExpressionAndType(foundString, inferredAnno),
                         contractExpressionAndType(expressionString, anno));
             }
         }

@@ -60,6 +60,14 @@ positive rate.  In the future, after a new purity-checking analysis is
 implemented, the Checker Framework will default to checking purity
 annotations.
 
+The purity annotations in the annotated JDK assume that the permission checks
+of a security manager have no visible side effects.  For example, the methods
+\<System.getProperty>, \<System.getenv>, and \<File.exists> have purity
+annotations, but they call the security manager if one is installed, and a
+custom security manager might have side effects, such as updating a counter.
+The assumption always holds for JDK 24 and later, which do not support
+security managers.
+
 
 \sectionAndLabel{Overriding methods must respect specifications in superclasses}{purity-override}
 
