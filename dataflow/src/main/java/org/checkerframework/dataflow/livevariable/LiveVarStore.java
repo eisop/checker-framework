@@ -7,6 +7,7 @@ import org.checkerframework.dataflow.cfg.node.FieldAccessNode;
 import org.checkerframework.dataflow.cfg.node.InstanceOfNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.node.TernaryExpressionNode;
 import org.checkerframework.dataflow.cfg.node.TypeCastNode;
 import org.checkerframework.dataflow.cfg.node.UnaryOperationNode;
@@ -64,6 +65,7 @@ public class LiveVarStore implements Store<LiveVarStore> {
      * @param expression a node
      */
     public void addUseInExpression(Node expression) {
+        expression = OperandValueNode.withoutOperandValue(expression);
         // TODO Do we need a AbstractNodeScanner to do the following job?
         if (expression instanceof LocalVariableNode || expression instanceof FieldAccessNode) {
             LiveVarNode liveVarValue = new LiveVarNode(expression);

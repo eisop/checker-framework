@@ -4,22 +4,16 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Test;
 
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Unit tests for {@link TreePathCacher}, checked against the JDK reference implementation {@link
@@ -39,23 +33,6 @@ import javax.tools.ToolProvider;
 public class TreePathCacherTest {
 
     /**
-     * Returns an in-memory Java source file.
-     *
-     * @param className the simple name of the class, used only to form the file URI
-     * @param code the source text of the file
-     * @return a {@link JavaFileObject} that yields {@code code} as its content
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
-
-    /**
      * Parses {@code code} (no annotation processing, no attribution) and returns its compilation
      * unit.
      *
@@ -65,19 +42,7 @@ public class TreePathCacherTest {
      * @throws Exception if the compiler task cannot be created or parsing fails
      */
     private static CompilationUnitTree parse(String className, String code) throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        // Assign to CompilationTask before downcasting: a direct cast on getTask(...) is flagged
-        // as a redundant cast by compilers whose getTask is declared to return JavacTask.
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        null,
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(source(className, code)));
-        JavacTask task = (JavacTask) compilationTask;
-        return task.parse().iterator().next();
+        return InMemoryJavac.task(className, code).parse().iterator().next();
     }
 
     /**

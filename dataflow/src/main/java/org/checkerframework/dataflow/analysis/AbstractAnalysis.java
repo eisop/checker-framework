@@ -17,6 +17,7 @@ import org.checkerframework.dataflow.cfg.block.SpecialBlock;
 import org.checkerframework.dataflow.cfg.node.AssignmentNode;
 import org.checkerframework.dataflow.cfg.node.LocalVariableNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.qual.Pure;
 import org.checkerframework.javacutil.BugInCF;
 import org.checkerframework.javacutil.ElementUtils;
@@ -255,7 +256,7 @@ public abstract class AbstractAnalysis<
             }
             // Fall through when 'n' is a (transitive) subnode of currentNode.
         }
-        return nodeValues.get(n);
+        return nodeValues.get(OperandValueNode.withoutOperandValue(n));
     }
 
     /**

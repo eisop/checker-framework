@@ -4,6 +4,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.dataflow.analysis.Store;
 import org.checkerframework.dataflow.cfg.node.BinaryOperationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.OperandValueNode;
 import org.checkerframework.dataflow.cfg.visualize.CFGVisualizer;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.javacutil.BugInCF;
@@ -77,6 +78,7 @@ public class BusyExprStore implements Store<BusyExprStore> {
      * @param e the expression to be added
      */
     public void addUseInExpression(Node e) {
+        e = OperandValueNode.withoutOperandValue(e);
         if (e instanceof BinaryOperationNode) {
             BinaryOperationNode binaryNode = (BinaryOperationNode) e;
             putBusyExpr(new BusyExprValue(binaryNode));

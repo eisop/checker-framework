@@ -2,6 +2,7 @@ package org.checkerframework.framework.util;
 
 import com.sun.source.util.JavacTask;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.SystemUtil;
 import org.junit.Assert;
@@ -11,19 +12,14 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /** Tests for {@link ElementUtils#getEnclosedElementsByName}. */
 public class ElementUtilsEnclosedElementsByNameTest {
@@ -138,40 +134,12 @@ public class ElementUtilsEnclosedElementsByNameTest {
      */
     private List<Elements> fromSourceAndClassFiles(String code) throws IOException {
         String directory = classFiles.getRoot().getPath();
-        JavacTask fromSource = task(code);
+        JavacTask fromSource = InMemoryJavac.task("Test", code);
         fromSource.analyze();
-        Assert.assertTrue(task(code, "-d", directory).call());
-        JavacTask fromClassFiles = task("class Client {}", "-classpath", directory);
+        Assert.assertTrue(InMemoryJavac.task("Test", code, "-d", directory).call());
+        JavacTask fromClassFiles =
+                InMemoryJavac.task("Client", "class Client {}", "-classpath", directory);
         fromClassFiles.analyze();
         return Arrays.asList(fromSource.getElements(), fromClassFiles.getElements());
-    }
-
-    /**
-     * Creates a compilation task without annotation processing.
-     *
-     * @param code the source code
-     * @param options additional options
-     * @return a compilation task
-     */
-    private static JavacTask task(String code, String... options) {
-        JavaFileObject source =
-                new SimpleJavaFileObject(
-                        URI.create("string:///Test.java"), JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return code;
-                    }
-                };
-        List<String> allOptions = new ArrayList<>(Arrays.asList(options));
-        allOptions.add("-proc:none");
-        return (JavacTask)
-                ToolProvider.getSystemJavaCompiler()
-                        .getTask(
-                                null,
-                                null,
-                                null,
-                                allOptions,
-                                null,
-                                Collections.singletonList(source));
     }
 }

@@ -71,21 +71,18 @@ public interface Analysis<
     void performAnalysisBlock(Block b);
 
     /**
-     * Runs the analysis again within the block of {@code node} and returns the store at the
-     * location of {@code node}. If {@code before} is true, then the store immediately before the
-     * {@link Node} {@code node} is returned. Otherwise, the store immediately after {@code node} is
-     * returned.
+     * Returns the store immediately before or after a node that is in a basic block. Runs the
+     * analysis again within that block, except for nodes whose result is in the cache.
      *
-     * @param node the node to analyze
-     * @param preOrPost which store to return: the store immediately before {@code node} or the
-     *     store after {@code node}
-     * @param blockTransferInput the transfer input of the block of this node
+     * <p>The cache maps the transfer input of a block to a map from each node in the block that has
+     * been analyzed to its transfer result. This method adds the results that it computes.
+     *
+     * @param node the node to analyze; must be in a basic block
+     * @param preOrPost whether to return the store before or after {@code node}
+     * @param blockTransferInput the transfer input of the block of {@code node}
      * @param nodeValues abstract values of nodes
-     * @param analysisCaches caches of analysis results. If it is not null, this method uses and
-     *     updates it. It is a map from a TransferInput for a Block to a map. The inner map is from
-     *     a node within the block to a TransferResult.
-     * @return the store before or after {@code node} (depends on the value of {@code before}) after
-     *     running the analysis
+     * @param analysisCaches the cache, or {@code null} to not use one
+     * @return the requested store
      */
     S runAnalysisFor(
             Node node,

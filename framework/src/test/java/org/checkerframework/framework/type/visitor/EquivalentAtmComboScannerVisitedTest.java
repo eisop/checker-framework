@@ -4,28 +4,20 @@ import com.sun.source.util.JavacTask;
 
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.testchecker.h1h2checker.H1H2Checker;
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.StringWriter;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Random;
 
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Unit tests for {@link EquivalentAtmComboScanner.Visited}, the recursion guard of {@code
@@ -95,23 +87,6 @@ public class EquivalentAtmComboScannerVisitedTest {
     private static @Nullable TypeMirror stringType;
 
     /**
-     * Returns an in-memory Java source file.
-     *
-     * @param className the simple name of the class, used only to form the file URI
-     * @param code the source text of the file
-     * @return a {@link JavaFileObject} that yields {@code code} as its content
-     */
-    private static JavaFileObject source(String className, String code) {
-        return new SimpleJavaFileObject(
-                URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return code;
-            }
-        };
-    }
-
-    /**
      * Runs a checker on a trivial class so that its type factory can create annotated types. {@link
      * AnnotatedTypeMirror#createType} needs a factory; which checker provides it is irrelevant to
      * these tests, which use the types only as identity keys.
@@ -120,30 +95,11 @@ public class EquivalentAtmComboScannerVisitedTest {
      */
     @BeforeClass
     public static void createFactory() throws Exception {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         H1H2Checker checker = new H1H2Checker();
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        new StringWriter(),
-                        null,
-                        diagnostics,
-                        Arrays.asList(
-                                "-classpath",
-                                System.getProperty("java.class.path"),
-                                "-AnoJreVersionCheck"),
-                        null,
-                        Collections.singletonList(
-                                source("VisitedTestInput", "class VisitedTestInput {}\n")));
-        JavacTask javacTask = (JavacTask) compilationTask;
-        javacTask.setProcessors(Collections.singletonList(checker));
-        javacTask.analyze();
-        for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
-            Assert.assertNotEquals(
-                    "unexpected error: " + d.getMessage(null), Diagnostic.Kind.ERROR, d.getKind());
-        }
+        JavacTask task =
+                InMemoryJavac.runChecker(checker, "VisitedTestInput", "class VisitedTestInput {}");
         factory = checker.getTypeFactory();
-        stringType = javacTask.getElements().getTypeElement("java.lang.String").asType();
+        stringType = task.getElements().getTypeElement("java.lang.String").asType();
     }
 
     /**
