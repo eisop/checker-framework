@@ -39,6 +39,9 @@
   a method that is now `@SideEffectFree` may need the key `purity.not.deterministic.call` instead of
   `purity.not.deterministic.not.sideeffectfree.call`, and one for a method that is now `@Pure` is no
   longer needed.
+- More static JDK methods are `@SideEffectFree` or `@Pure`, for example factory methods in `java.time`
+  and `java.util.function`, and `Runtime.getRuntime`. A call no longer discards what is known about
+  fields and method calls.
 - `-Aversion` and the message about a crash show the version of a release again. In 3.55.1-eisop2,
   `-Aversion` printed `Checker Framework null`, and the message about a crash had no version.
   For a snapshot, they show the name of the branch again.
