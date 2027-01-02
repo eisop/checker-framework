@@ -48,6 +48,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
+  no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
+  not refine the result of another `get(Math.random())`.
 
 ### Implementation details
 
