@@ -103,11 +103,10 @@ public abstract class Node implements UniqueId {
     }
 
     /**
-     * Returns the basic block this node belongs to (or {@code null} if it represents the parameter
-     * of a method).
+     * Returns the basic block this node belongs to, or {@code null} if it is in no block, such as a
+     * node for the parameter of a method or an {@link OperandValueNode}.
      *
-     * @return the basic block this node belongs to (or {@code null} if it represents the parameter
-     *     of a method)
+     * @return the basic block this node belongs to, or {@code null}
      */
     @Pure
     public @Nullable Block getBlock() {
