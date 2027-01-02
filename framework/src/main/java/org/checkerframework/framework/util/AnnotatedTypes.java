@@ -1524,6 +1524,28 @@ public class AnnotatedTypes {
     }
 
     /**
+     * Returns the first component of an intersection type that has the given method.
+     *
+     * @param intersection an intersection type
+     * @param method a method of {@code intersection}
+     * @param types the type utilities
+     * @return the first component of {@code intersection} that is a subtype of the type that
+     *     declares {@code method}
+     */
+    public static AnnotatedDeclaredType componentWithMethod(
+            AnnotatedIntersectionType intersection, ExecutableElement method, Types types) {
+        TypeMirror declaringType = method.getEnclosingElement().asType();
+        for (AnnotatedTypeMirror component : intersection.getBounds()) {
+            if (component.getKind() == TypeKind.DECLARED
+                    && TypesUtils.isErasedSubtype(
+                            component.getUnderlyingType(), declaringType, types)) {
+                return (AnnotatedDeclaredType) component;
+            }
+        }
+        throw new BugInCF("No component of %s has the method %s", intersection, method);
+    }
+
+    /**
      * Returns all the supertypes (direct or indirect) of the given declared type.
      *
      * @param type a declared type

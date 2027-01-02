@@ -51,6 +51,11 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The checkers no longer crash on a lambda expression or a method reference whose target type is an
+  intersection type that is a functional interface although none of its components is one.
+- A method reference is checked if its target type is an intersection type, also as the bound of a type
+  variable. Previously, most of these method references were accepted without a check. For a generic
+  method, type argument inference crashed.
 - The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
   a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
   `Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
@@ -94,6 +99,7 @@
 eisop#2039
 eisop#2923
 eisop#3013
+eisop#3185
 eisop#3201
 eisop#3204
 eisop#3205
@@ -102,6 +108,7 @@ eisop#3256
 eisop#3264
 eisop#3265
 eisop#3266
+eisop#3272
 
 ## Version 3.55.1-eisop2 (December 29, 2026)
 

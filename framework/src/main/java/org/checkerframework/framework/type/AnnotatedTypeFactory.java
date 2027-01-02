@@ -146,7 +146,6 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -7625,15 +7624,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             rawType.addAnnotations(functionalInterfaceType.getEffectiveAnnotations());
             functionalInterfaceType = rawType;
         }
+
+        // Functional method
+        ExecutableElement fnElement = TreeUtils.findFunction(tree, processingEnv);
+
+        if (functionalInterfaceType.getKind() == TypeKind.INTERSECTION) {
+            // Use the component that has the function method, which need not be a functional
+            // interface.
+            functionalInterfaceType =
+                    AnnotatedTypes.componentWithMethod(
+                            (AnnotatedIntersectionType) functionalInterfaceType, fnElement, types);
+            // The type of the tree is the intersection type. For a type without type arguments,
+            // makeGroundTargetType computes them from the bounds of the wildcards.
+            javaType = types.erasure(functionalInterfaceType.getUnderlyingType());
+        }
         if (functionalInterfaceType.getKind() == TypeKind.DECLARED) {
             functionalInterfaceType =
                     makeGroundTargetType(
                             (AnnotatedDeclaredType) functionalInterfaceType,
                             (DeclaredType) javaType);
         }
-
-        // Functional method
-        ExecutableElement fnElement = TreeUtils.findFunction(tree, processingEnv);
 
         // Function type
         AnnotatedExecutableType functionType =
@@ -7651,7 +7661,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
      *     expression that has it as a result
-     * @return the functional interface type or a type argument from a raw type
+     * @return the functional interface type, an intersection type that is a functional interface,
+     *     or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
         TreePath parentPath = getPath(tree).getParentPath();
@@ -7664,24 +7675,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 TypeCastTree cast = (TypeCastTree) parentTree;
                 assertIsFunctionalInterface(
                         trees.getTypeMirror(getPath(cast.getType())), parentTree, tree);
-                AnnotatedTypeMirror castATM = getAnnotatedTypeFromTypeTree(cast.getType());
-                if (castATM.getKind() == TypeKind.INTERSECTION) {
-                    AnnotatedIntersectionType itype = (AnnotatedIntersectionType) castATM;
-                    for (AnnotatedTypeMirror t : itype.directSupertypes()) {
-                        if (TypesUtils.isFunctionalInterface(
-                                t.getUnderlyingType(), getProcessingEnv())) {
-                            return t;
-                        }
-                    }
-                    // We should never reach here: isFunctionalInterface performs the same check
-                    // and would have raised an error already.
-                    throw new BugInCF(
-                            "Expected the type of a cast tree in an assignment context to contain"
-                                    + " a functional interface bound."
-                                    + " Found type: %s for tree: %s in lambda tree: %s",
-                            castATM, cast, tree);
-                }
-                return castATM;
+                return getAnnotatedTypeFromTypeTree(cast.getType());
 
             case NEW_CLASS:
                 NewClassTree newClass = (NewClassTree) parentTree;
@@ -7780,13 +7774,9 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         if (type.getKind() == TypeKind.INTERSECTION) {
-            IntersectionType itype = (IntersectionType) type;
-            for (TypeMirror t : itype.getBounds()) {
-                if (TypesUtils.isFunctionalInterface(t, processingEnv)) {
-                    // As long as any of the bounds is a functional interface, we should be fine.
-                    return;
-                }
-            }
+            // javac checks that the interfaces together have one function type (JLS 9.9). None of
+            // them needs to be a functional interface itself.
+            return;
         }
 
         throw new BugInCF(
