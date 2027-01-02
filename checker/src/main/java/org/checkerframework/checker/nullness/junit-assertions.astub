@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 
 import org.checkerframework.checker.nullness.qual.EnsuresNonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 public class Assertions {
 
@@ -54,12 +55,16 @@ public class Assertions {
 
 	public static void assertNull(@Nullable Object actual, Supplier<String> messageSupplier);
 
+	@SideEffectFree
 	@EnsuresNonNull("#1")
 	public static void assertNotNull(Object actual);
 
+	@SideEffectFree
 	@EnsuresNonNull("#1")
 	public static void assertNotNull(Object actual, String message);
 
+	// The supplier is called only if the assertion fails, so not if the method returns normally.
+	@SideEffectFree
 	@EnsuresNonNull("#1")
 	public static void assertNotNull(Object actual, Supplier<String> messageSupplier);
 

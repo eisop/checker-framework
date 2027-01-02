@@ -100,6 +100,7 @@ public class ShadowedCheckerQual {
                         "comp",
                         "file",
                         "main",
+                        "model",
                         "parser",
                         "processing",
                         "tree",

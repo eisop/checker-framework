@@ -1,31 +1,31 @@
 package org.checkerframework.checker.nullness;
 
+import com.sun.source.tree.ExpressionTree;
+
 import org.checkerframework.checker.nullness.qual.KeyFor;
-import org.checkerframework.dataflow.analysis.TransferInput;
-import org.checkerframework.dataflow.analysis.TransferResult;
+import org.checkerframework.dataflow.cfg.node.ArrayAccessNode;
+import org.checkerframework.dataflow.cfg.node.FieldAccessNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.cfg.node.ObjectCreationNode;
 import org.checkerframework.dataflow.expression.JavaExpression;
+import org.checkerframework.framework.flow.CFAbstractStore;
 import org.checkerframework.framework.flow.CFAbstractTransfer;
-import org.checkerframework.javacutil.AnnotationUtils;
-import org.checkerframework.javacutil.TreeUtils;
 
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.List;
 
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.ExecutableElement;
 
 /**
- * KeyForTransfer ensures that java.util.Map.put and containsKey cause the appropriate @KeyFor
- * annotation to be added to the key.
+ * The transfer function of the Map Key Checker. The contracts of {@code java.util.Map.put} and
+ * {@code java.util.Map.containsKey} in the annotated JDK add a {@code @KeyFor} annotation to the
+ * key.
  */
 public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore, KeyForTransfer> {
 
-    /** The KeyFor.value element/field. */
-    protected final ExecutableElement keyForValueElement;
+    /** The type factory. */
+    private final KeyForAnnotatedTypeFactory factory;
 
     /**
      * Creates a new KeyForTransfer.
@@ -34,71 +34,100 @@ public class KeyForTransfer extends CFAbstractTransfer<KeyForValue, KeyForStore,
      */
     public KeyForTransfer(KeyForAnalysis analysis) {
         super(analysis);
-
-        ProcessingEnvironment processingEnv =
-                ((KeyForAnnotatedTypeFactory) analysis.getTypeFactory()).getProcessingEnv();
-        keyForValueElement = TreeUtils.getMethod(KeyFor.class, "value", 0, processingEnv);
+        this.factory = (KeyForAnnotatedTypeFactory) analysis.getTypeFactory();
     }
 
-    /*
-     * Provided that m is of a type that implements interface java.util.Map:
-     * <ul>
-     * <li>Given a call m.containsKey(k), ensures that k is @KeyFor("m") in the thenStore of the transfer result.
-     * <li>Given a call m.put(k, ...), ensures that k is @KeyFor("m") in the thenStore and elseStore of the transfer result.
-     * </ul>
-     */
     @Override
-    public TransferResult<KeyForValue, KeyForStore> visitMethodInvocation(
-            MethodInvocationNode node, TransferInput<KeyForValue, KeyForStore> in) {
-
-        TransferResult<KeyForValue, KeyForStore> result = super.visitMethodInvocation(node, in);
-        KeyForAnnotatedTypeFactory factory = (KeyForAnnotatedTypeFactory) analysis.getTypeFactory();
-        if (factory.isMapContainsKey(node) || factory.isMapPut(node)) {
-
-            Node receiver = node.getTarget().getReceiver();
-            JavaExpression receiverJe = JavaExpression.fromNode(receiver);
-            String mapName = receiverJe.toString();
-            JavaExpression keyExpr = JavaExpression.fromNode(node.getArgument(0));
-
-            LinkedHashSet<String> keyForMaps = new LinkedHashSet<>();
-            keyForMaps.add(mapName);
-
-            KeyForValue previousKeyValue = in.getValueOfSubNode(node.getArgument(0));
-            if (previousKeyValue != null) {
-                for (AnnotationMirror prevAm : previousKeyValue.getAnnotations()) {
-                    if (prevAm != null && factory.areSameByClass(prevAm, KeyFor.class)) {
-                        keyForMaps.addAll(getKeys(prevAm));
-                    }
-                }
-            }
-
-            AnnotationMirror am = factory.createKeyForAnnotationMirrorWithValue(keyForMaps);
-
-            if (factory.isMapContainsKey(node)) {
-                // method is Map.containsKey
-                result.getThenStore().insertValue(keyExpr, am);
-            } else {
-                // method is Map.put
-                result.getThenStore().insertValue(keyExpr, am);
-                result.getElseStore().insertValue(keyExpr, am);
-            }
+    protected void processPostconditions(
+            Node invocationNode,
+            KeyForStore store,
+            ExecutableElement executableElement,
+            ExpressionTree invocationTree) {
+        List<Node> arguments =
+                invocationNode instanceof MethodInvocationNode
+                        ? ((MethodInvocationNode) invocationNode).getArguments()
+                        : ((ObjectCreationNode) invocationNode).getArguments();
+        if (containsFieldOrArrayElement(arguments)
+                && !factory.getContractsFromMethod()
+                        .getPostconditions(executableElement)
+                        .isEmpty()) {
+            storeDeclaredKeys(arguments, store);
         }
+        super.processPostconditions(invocationNode, store, executableElement, invocationTree);
+    }
 
-        return result;
+    @Override
+    protected void processConditionalPostconditions(
+            MethodInvocationNode invocationNode,
+            ExecutableElement methodElement,
+            ExpressionTree invocationTree,
+            KeyForStore thenStore,
+            KeyForStore elseStore) {
+        List<Node> arguments = invocationNode.getArguments();
+        if (containsFieldOrArrayElement(arguments)
+                && !factory.getContractsFromMethod()
+                        .getConditionalPostconditions(methodElement)
+                        .isEmpty()) {
+            storeDeclaredKeys(arguments, thenStore);
+            storeDeclaredKeys(arguments, elseStore);
+        }
+        super.processConditionalPostconditions(
+                invocationNode, methodElement, invocationTree, thenStore, elseStore);
     }
 
     /**
-     * Returns the elements/arguments of a {@code @KeyFor} annotation.
+     * Returns true if one of the given arguments is a field or an array element. This cheap check
+     * avoids looking up the contracts of the invoked method for most invocations.
      *
-     * @param keyFor a {@code @KeyFor} annotation
-     * @return the elements/arguments of a {@code @KeyFor} annotation
+     * @param arguments the arguments of an invocation
+     * @return true if one of {@code arguments} is a field or an array element
      */
-    private Set<String> getKeys(AnnotationMirror keyFor) {
-        if (keyFor.getElementValues().isEmpty()) {
-            return Collections.emptySet();
+    private static boolean containsFieldOrArrayElement(List<Node> arguments) {
+        for (Node argument : arguments) {
+            if (isFieldOrArrayElement(argument)) {
+                return true;
+            }
         }
+        return false;
+    }
 
-        return new LinkedHashSet<>(
-                AnnotationUtils.getElementValueArray(keyFor, keyForValueElement, String.class));
+    /**
+     * Returns true if {@code node} is a field or an array element.
+     *
+     * @param node a node
+     * @return true if {@code node} is a field or an array element
+     */
+    private static boolean isFieldOrArrayElement(Node node) {
+        return node instanceof FieldAccessNode || node instanceof ArrayAccessNode;
+    }
+
+    /**
+     * Stores the {@code @KeyFor} annotation in the declared type of each argument that is a field
+     * or an array element and has no value in the store.
+     *
+     * <p>This is needed if the declared type of a field {@code f} is {@code @KeyFor("m1") String}.
+     * After {@code m2.put(this.f, v)}, the value is a key for both maps. The postcondition of
+     * {@code put} says only {@code @KeyFor("m2")}, which is not a subtype of the declared type. It
+     * is combined with the value in the store, so the declared annotation must be there.
+     *
+     * @param arguments the arguments of an invocation
+     * @param store the store to add to
+     */
+    private void storeDeclaredKeys(List<Node> arguments, KeyForStore store) {
+        for (Node argument : arguments) {
+            if (!isFieldOrArrayElement(argument) || argument.getTree() == null) {
+                continue;
+            }
+            JavaExpression je = JavaExpression.fromNode(argument);
+            if (!CFAbstractStore.canInsertJavaExpression(je) || store.getValue(je) != null) {
+                continue;
+            }
+            AnnotationMirror keyFor =
+                    factory.getAnnotatedTypeLhs(argument.getTree())
+                            .getEffectiveAnnotation(KeyFor.class);
+            if (keyFor != null) {
+                store.insertValue(je, keyFor);
+            }
+        }
     }
 }
