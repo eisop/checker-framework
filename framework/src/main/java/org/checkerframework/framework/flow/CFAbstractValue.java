@@ -305,6 +305,16 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
             } else {
                 mostSpecifTypeMirror = thisType;
             }
+            if (mostSpecifTypeMirror.getKind() == TypeKind.INTERSECTION) {
+                // One value is that of a type variable B, and the other one has the type
+                // `B & Named`. The result is a value of B, too, whose annotations can be missing,
+                // unlike those of an intersection type.
+                if (thisType.getKind() == TypeKind.TYPEVAR) {
+                    mostSpecifTypeMirror = thisType;
+                } else if (otherType.getKind() == TypeKind.TYPEVAR) {
+                    mostSpecifTypeMirror = otherType;
+                }
+            }
         }
 
         MostSpecificVisitor ms = new MostSpecificVisitor(backup);
@@ -488,17 +498,40 @@ public abstract class CFAbstractValue<V extends CFAbstractValue<V>> implements A
     /**
      * Compute the least upper bound of two abstract values. The returned value has a Java type of
      * {@code typeMirror}. {@code typeMirror} should be an upper bound of the Java types of {@code
-     * this} an {@code other}, but it does not have be to the least upper bound.
+     * this} and {@code other}, but it does not have to be the least upper bound.
+     *
+     * <p>If {@code typeMirror} is an intersection type or a captured type variable, and both values
+     * are values of the same type variable, or one is and the other is null, then the returned
+     * value has the type variable as its Java type.
      *
      * <p>Subclasses should override {@link #upperBound(CFAbstractValue, TypeMirror, boolean)}
      * instead of this method.
      *
      * @param other another value
-     * @param typeMirror the underlying Java type of the returned value, which may or may not be the
-     *     least upper bound
+     * @param typeMirror an upper bound of the Java types of the two values, which may or may not be
+     *     the least upper bound
      * @return the least upper bound of two abstract values
      */
     public final V leastUpperBound(@Nullable V other, TypeMirror typeMirror) {
+        if (other != null
+                && (typeMirror.getKind() == TypeKind.INTERSECTION
+                        || TypesUtils.isCapturedTypeVariable(typeMirror))) {
+            // For example, for a conditional expression whose type is `B & Named`, or a captured
+            // type variable with that upper bound. If each operand is a value of the type variable
+            // B or null, the result is a value of B, too, whose annotations can be missing, unlike
+            // those of an intersection type.
+            TypeMirror otherType = other.getUnderlyingType();
+            if (underlyingType.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(underlyingType)
+                    && (otherType.getKind() == TypeKind.NULL
+                            || analysis.getTypes().isSameType(underlyingType, otherType))) {
+                typeMirror = underlyingType;
+            } else if (otherType.getKind() == TypeKind.TYPEVAR
+                    && !TypesUtils.isCapturedTypeVariable(otherType)
+                    && underlyingType.getKind() == TypeKind.NULL) {
+                typeMirror = otherType;
+            }
+        }
         return upperBound(other, typeMirror, false);
     }
 

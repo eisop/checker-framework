@@ -55,6 +55,8 @@ GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae)"
 export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 export CF_RELEASE_SIGNING_KEY="$SIGNING_KEY"
+# Keep the output of the scripts, their error messages, and the programs they run in order.
+export PYTHONUNBUFFERED=1
 python3 "$SCRIPTS_CLONE/docs/developer/release/release_build.py" --dry-run
 python3 "$SCRIPTS_CLONE/docs/developer/release/release_push.py" --dry-run
 git -C "$CF_RELEASE_DIR/build/checker-framework" tag --verify "checker-framework-${VERSION}" \

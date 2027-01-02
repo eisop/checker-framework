@@ -138,6 +138,12 @@ public class UnaryOperation extends JavaExpression {
     @Override
     public String toString() {
         String operandString = operand.toString();
+        if (operand instanceof BinaryOperation
+                // `--x` would be a decrement.
+                || (operationKind == Tree.Kind.UNARY_MINUS && operandString.startsWith("-"))
+                || (operationKind == Tree.Kind.UNARY_PLUS && operandString.startsWith("+"))) {
+            operandString = "(" + operandString + ")";
+        }
         switch (operationKind) {
             case BITWISE_COMPLEMENT:
                 return "~" + operandString;

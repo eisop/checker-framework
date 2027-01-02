@@ -147,7 +147,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
     private final boolean noInitForMonotonicNonNull;
 
     /**
-     * True if {@code -AjspecifyUnrecognizedLocations} was supplied.
+     * True if {@code -AjspecifyUnrecognizedLocations} is enabled.
      *
      * <p>JSpecify defines the locations at which a nullness annotation carries meaning and gives an
      * annotation written anywhere else none. Some of those locations are meaningful to the Checker
@@ -193,7 +193,7 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
                 checker.getLintOption(
                         NullnessChecker.LINT_MONOTONICNONNULLONSTATIC,
                         NullnessChecker.LINT_DEFAULT_MONOTONICNONNULLONSTATIC);
-        jspecifyUnrecognizedLocations = checker.hasOption("jspecifyUnrecognizedLocations");
+        jspecifyUnrecognizedLocations = checker.getBooleanOption("jspecifyUnrecognizedLocations");
     }
 
     @Override
@@ -325,28 +325,6 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
                     kind == ElementKind.RESOURCE_VARIABLE
                             ? "jspecify.unrecognized.location.resource"
                             : "jspecify.unrecognized.location.local");
-        }
-        if (ElementUtils.isBindingVariable(varElt)) {
-            // The variable of a nested pattern that matches null is bound to the value of a record
-            // component, which must be compatible with the nullness written on the pattern.
-            AnnotatedTypeMirror componentType =
-                    AnnotatedTypes.getNullMatchingComponentType(atypeFactory, tree);
-            if (componentType != null) {
-                AnnotatedTypeMirror varType = atypeFactory.getAnnotatedTypeLhs(tree);
-                AnnotationMirror componentAnno =
-                        componentType.getEffectiveAnnotationInHierarchy(NULLABLE);
-                AnnotationMirror varAnno = varType.getEffectiveAnnotationInHierarchy(NULLABLE);
-                if (componentAnno != null
-                        && varAnno != null
-                        && !qualHierarchy.isSubtypeShallow(
-                                componentAnno,
-                                componentType.getUnderlyingType(),
-                                varAnno,
-                                varType.getUnderlyingType())) {
-                    checker.reportError(
-                            tree, "assignment.type.incompatible", componentType, varType);
-                }
-            }
         }
 
         return super.visitVariable(tree, p);
@@ -946,22 +924,25 @@ public class NullnessNoInitVisitor extends BaseTypeVisitor<NullnessNoInitAnnotat
         return super.visitBinary(tree, p);
     }
 
-    /**
-     * Case 7: unboxing case: casting to a primitive. The CFG unboxes the expression with a
-     * synthetic call, which {@link #checkSyntheticMethodInvocation} checks.
-     */
     @Override
     public Void visitTypeCast(TypeCastTree tree, Void p) {
-        if (isPrimitive(tree)
-                && !isPrimitive(tree.getExpression())
-                && !atypeFactory
-                        .getAnnotatedType(tree.getExpression())
-                        .hasEffectiveAnnotation(NONNULL)) {
-            // The unboxing of a nullable expression is reported; don't issue any other errors.
-            return null;
-        }
         checkJSpecifyLocation(tree, null, tree.getType(), "jspecify.unrecognized.location.cast");
         return super.visitTypeCast(tree, p);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Case 7: unboxing case: casting to a primitive. The CFG unboxes the expression with a
+     * synthetic call, which {@link #checkSyntheticMethodInvocation} checks, so this method does not
+     * also report the cast of a possibly-null expression.
+     */
+    @Override
+    protected void checkTypecastSafety(TypeCastTree typeCastTree) {
+        if (isPrimitive(typeCastTree) && !isPrimitive(typeCastTree.getExpression())) {
+            return;
+        }
+        super.checkTypecastSafety(typeCastTree);
     }
 
     @Override

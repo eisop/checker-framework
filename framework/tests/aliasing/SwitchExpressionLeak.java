@@ -20,6 +20,16 @@ public class SwitchExpressionLeak {
                 };
     }
 
+    void leakVar(@Unique Object u, @Unique Object v, int k) {
+        var o =
+                switch (k) {
+                    // :: error: (unique.leaked)
+                    case 1 -> u;
+                    // :: error: (unique.leaked)
+                    default -> v;
+                };
+    }
+
     void leakConditional(boolean c) {
         @Unique Object u = new Object();
         // :: error: (unique.leaked)

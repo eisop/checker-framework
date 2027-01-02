@@ -1,7 +1,9 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
+import org.checkerframework.checker.interning.qual.FindDistinct;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror;
+import org.checkerframework.framework.type.QualifierHierarchy;
 import org.checkerframework.framework.util.typeinference8.constraint.Constraint;
 import org.checkerframework.framework.util.typeinference8.constraint.Constraint.Kind;
 import org.checkerframework.framework.util.typeinference8.constraint.ConstraintSet;
@@ -9,6 +11,7 @@ import org.checkerframework.framework.util.typeinference8.constraint.QualifierTy
 import org.checkerframework.framework.util.typeinference8.constraint.TypeConstraint;
 import org.checkerframework.framework.util.typeinference8.constraint.Typing;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
+import org.checkerframework.framework.util.typeinference8.util.Resolution;
 import org.checkerframework.javacutil.Pair;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -88,6 +91,15 @@ public class VariableBounds {
      * {@link AbstractType}s.
      */
     public final EnumMap<BoundKind, Set<AbstractType>> bounds = new EnumMap<>(BoundKind.class);
+
+    /**
+     * The number of declared bounds of the type parameter. They are the first upper bounds in
+     * {@link #bounds}: {@link Variable#initialBounds} adds them before any other bound, and
+     * everything that replaces the bounds keeps their order. Two of them never become equal,
+     * because the bounds of a type parameter are different classes or interfaces. Used only in
+     * error messages.
+     */
+    private int numDeclaredBounds = 0;
 
     /**
      * Qualifier bounds on this variable. Stored as a map from kind of bound (upper, lower, equal)
@@ -173,11 +185,6 @@ public class VariableBounds {
         // of everything that depended on its previous instantiation.
         dirty = true;
         markDependentsDirty();
-        for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
-            if (t.isProper()) {
-                instantiation = (ProperType) t;
-            }
-        }
         qualifierBounds.clear();
         qualifierBounds.put(
                 BoundKind.EQUAL, new LinkedHashSet<>(savedQualifierBounds.get(BoundKind.EQUAL)));
@@ -185,6 +192,12 @@ public class VariableBounds {
                 BoundKind.UPPER, new LinkedHashSet<>(savedQualifierBounds.get(BoundKind.UPPER)));
         qualifierBounds.put(
                 BoundKind.LOWER, new LinkedHashSet<>(savedQualifierBounds.get(BoundKind.LOWER)));
+        // After the qualifier bounds are restored: they can determine the qualifiers.
+        for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
+            if (t.isProper()) {
+                setInstantiation((ProperType) t);
+            }
+        }
     }
 
     /**
@@ -218,8 +231,7 @@ public class VariableBounds {
             return false;
         }
         if (kind == BoundKind.EQUAL && otherType.isProper()) {
-            instantiation = ((ProperType) otherType).boxType();
-            markDependentsDirty();
+            setInstantiation(((ProperType) otherType).boxType());
         }
         if (bounds.get(kind).add(otherType)) {
             // This variable's own bounds just changed, so it must be (re-)scanned.
@@ -235,11 +247,53 @@ public class VariableBounds {
             addConstraintsFromComplementaryBounds(parent, kind, otherType);
             if (!otherType.ignoreAnnotations) {
                 Set<AbstractQualifier> aQuals = otherType.getQualifiers();
-                addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                if (otherType.isUseOfVariable()) {
+                    // The primary annotations of a use of another variable bound this variable
+                    // whatever the other variable is instantiated to. Record them: this variable
+                    // may be resolved before the use becomes a proper type.
+                    addQualifierBound(kind, aQuals);
+                } else {
+                    addConstraintsFromComplementaryQualifierBounds(kind, aQuals);
+                }
             }
             return true;
         }
         return false;
+    }
+
+    /**
+     * Adds a declared bound of the type parameter as an upper bound of this variable. All declared
+     * bounds must be added before any other upper bound.
+     *
+     * @param declaredBound a declared bound of the type parameter
+     */
+    /*package-private*/ void addDeclaredBound(AbstractType declaredBound) {
+        assert bounds.get(BoundKind.UPPER).size() == numDeclaredBounds
+                : "Declared bound added after another upper bound: " + declaredBound;
+        if (addBound(null, BoundKind.UPPER, declaredBound)) {
+            numDeclaredBounds++;
+        }
+    }
+
+    /**
+     * Adds the constraint that {@code boundType}, an equal or lower bound of this variable, is a
+     * subtype of each upper bound of this variable.
+     *
+     * @param parent the constraint whose reduction created the bound {@code boundType}
+     * @param boundType the type of an equal or lower bound
+     */
+    private void addUpperBoundConstraints(Constraint parent, @FindDistinct AbstractType boundType) {
+        int index = 0;
+        for (AbstractType upperBound : bounds.get(BoundKind.UPPER)) {
+            if (boundType != upperBound) {
+                Typing constraint = new Typing(parent, boundType, upperBound, Kind.SUBTYPE);
+                if (index < numDeclaredBounds) {
+                    constraint.declaredBoundOf = variable;
+                }
+                constraints.add(constraint);
+            }
+            index++;
+        }
     }
 
     /**
@@ -297,6 +351,20 @@ public class VariableBounds {
     }
 
     /**
+     * Adds the constraint that each {@link QualifierVar} in {@code qualifiers} is a supertype of
+     * the qualifier in {@code lowerBounds} in the same hierarchy.
+     *
+     * @param lowerBounds the primary qualifiers of a subtype of a use of this variable
+     * @param qualifiers the primary qualifiers of that use
+     */
+    /*package-private*/ void addQualifierVarLowerBounds(
+            Set<AbstractQualifier> lowerBounds, Set<AbstractQualifier> qualifiers) {
+        Set<AbstractQualifier> qualifierVars = new LinkedHashSet<>(qualifiers);
+        qualifierVars.removeIf(q -> !(q instanceof QualifierVar));
+        addQualifierConstraint(lowerBounds, qualifierVars, Kind.QUALIFIER_SUBTYPE);
+    }
+
+    /**
      * Add a {@link QualifierTyping} constraint for a qualifier in {@code setT} and the qualifier in
      * {@code setS} in the same hierarchy.
      *
@@ -312,7 +380,7 @@ public class VariableBounds {
         for (AbstractQualifier t : setT) {
             for (AbstractQualifier s : setS) {
                 if (s != t && s.sameHierarchy(t)) {
-                    constraints.add(new QualifierTyping(t, s, kind));
+                    constraints.add(new QualifierTyping(t, s, kind, variable));
                 }
             }
         }
@@ -329,7 +397,7 @@ public class VariableBounds {
     public void addConstraintsFromComplementaryBounds(
             Constraint parent, BoundKind kind, AbstractType boundType) {
         if (parent instanceof TypeConstraint) {
-            ((TypeConstraint) parent).source = "From complementary bound.";
+            ((TypeConstraint) parent).source = "complementary bound";
         }
         switch (kind) {
             case EQUAL:
@@ -343,11 +411,7 @@ public class VariableBounds {
                         constraints.add(new Typing(parent, t, boundType, Kind.SUBTYPE));
                     }
                 }
-                for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                    if (boundType != t) {
-                        constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
-                    }
-                }
+                addUpperBoundConstraints(parent, boundType);
                 break;
             case LOWER:
                 for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
@@ -355,11 +419,7 @@ public class VariableBounds {
                         constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
                     }
                 }
-                for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                    if (boundType != t) {
-                        constraints.add(new Typing(parent, boundType, t, Kind.SUBTYPE));
-                    }
-                }
+                addUpperBoundConstraints(parent, boundType);
                 break;
             case UPPER:
                 for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
@@ -426,28 +486,41 @@ public class VariableBounds {
             BoundKind kind, Set<? extends AbstractQualifier> s) {
         // Copy bound to equal variables
         for (AbstractType t : bounds.get(BoundKind.EQUAL)) {
-            if (t.isUseOfVariable()) {
-                VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                otherBounds.qualifierBounds.get(kind).addAll(s);
-            }
+            copyQualifierBound(t, kind, s);
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.UPPER) {
             for (AbstractType t : bounds.get(BoundKind.LOWER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.UPPER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.UPPER, s);
             }
         }
 
         if (kind == BoundKind.EQUAL || kind == BoundKind.LOWER) {
             for (AbstractType t : bounds.get(BoundKind.UPPER)) {
-                if (t.isUseOfVariable()) {
-                    VariableBounds otherBounds = ((UseOfVariable) t).getVariable().getBounds();
-                    otherBounds.qualifierBounds.get(BoundKind.LOWER).addAll(s);
-                }
+                copyQualifierBound(t, BoundKind.LOWER, s);
             }
+        }
+    }
+
+    /**
+     * If {@code type} is a use of a variable, adds {@code qualifiers} as a qualifier bound of that
+     * variable, unless {@link UseOfVariable#hasPrimaryAnno}: the primary annotation of the use
+     * replaces the qualifier of the variable, so a bound of such a use says nothing about the
+     * variable.
+     *
+     * @param type a type
+     * @param kind the kind of bound
+     * @param qualifiers the qualifiers
+     */
+    private static void copyQualifierBound(
+            AbstractType type, BoundKind kind, Set<? extends AbstractQualifier> qualifiers) {
+        if (type.isUseOfVariable() && !((UseOfVariable) type).hasPrimaryAnno()) {
+            ((UseOfVariable) type)
+                    .getVariable()
+                    .getBounds()
+                    .qualifierBounds
+                    .get(kind)
+                    .addAll(qualifiers);
         }
     }
 
@@ -676,12 +749,99 @@ public class VariableBounds {
         if (changed && instantiation == null) {
             for (AbstractType bound : bounds.get(BoundKind.EQUAL)) {
                 if (bound.isProper()) {
-                    instantiation = ((ProperType) bound).boxType();
-                    markDependentsDirty();
+                    setInstantiation(((ProperType) bound).boxType());
                 }
             }
         }
         return changed;
+    }
+
+    /**
+     * Sets the instantiation of this variable to {@code type}, an equal bound of this variable.
+     *
+     * <p>If the annotations of {@code type} are ignored, its primary qualifiers are placeholders.
+     * For example, {@code alpha = @NonNull gamma} and {@code beta = @NonNull gamma} imply {@code
+     * alpha = beta} for the Java types only; that bound has the top qualifier. Such a type does not
+     * replace an instantiation whose annotations are not ignored, and its qualifiers are adjusted
+     * to the other bounds of this variable.
+     *
+     * @param type a proper type that is an equal bound of this variable
+     */
+    private void setInstantiation(ProperType type) {
+        if (type.ignoreAnnotations) {
+            if (instantiation != null && !instantiation.ignoreAnnotations) {
+                return;
+            }
+            type = adjustQualifiers(type);
+        }
+        instantiation = type;
+        markDependentsDirty();
+    }
+
+    /**
+     * Returns {@code type} with its primary qualifiers lowered to those of the upper bounds of this
+     * variable, such as the declared bound of the type parameter, then raised to those of the lower
+     * bounds, and then replaced by those that this variable must have; see {@link
+     * #withEqualQualifiers}. This is the precedence that resolution gives the bounds, too.
+     *
+     * @param type a type whose annotations are ignored
+     * @return {@code type} with qualifiers that satisfy the bounds of this variable as far as
+     *     possible
+     */
+    private ProperType adjustQualifiers(ProperType type) {
+        QualifierHierarchy qh = context.typeFactory.getQualifierHierarchy();
+        for (ProperType bound : findProperUpperBounds()) {
+            if (!bound.ignoreAnnotations) {
+                type =
+                        Resolution.boundQualifiers(
+                                qh,
+                                type,
+                                bound.getAnnotatedType().getEffectiveAnnotations(),
+                                BoundKind.UPPER);
+            }
+        }
+        for (ProperType bound : findProperLowerBounds()) {
+            if (!bound.ignoreAnnotations) {
+                type =
+                        Resolution.boundQualifiers(
+                                qh,
+                                type,
+                                bound.getAnnotatedType().getEffectiveAnnotations(),
+                                BoundKind.LOWER);
+            }
+        }
+        Set<AbstractQualifier> lowerQualifiers = qualifierBounds.get(BoundKind.LOWER);
+        if (!lowerQualifiers.isEmpty()) {
+            type =
+                    Resolution.boundQualifiers(
+                            qh,
+                            type,
+                            AbstractQualifier.lub(lowerQualifiers, context),
+                            BoundKind.LOWER);
+        }
+        return withEqualQualifiers(type);
+    }
+
+    /**
+     * Returns {@code type} with the qualifiers that this variable must have, such as
+     * {@code @Nullable} for a bound {@code alpha = @Nullable beta} of this variable {@code alpha}.
+     * The other bounds of this variable do not determine them: in {@code type}, the qualifiers that
+     * come from a bound on such a {@code beta} are ignored.
+     *
+     * @param type the type to instantiate this variable to
+     * @return {@code type} with the qualifier bounds of this variable for equality
+     */
+    public ProperType withEqualQualifiers(ProperType type) {
+        Set<AbstractQualifier> equalBounds =
+                new LinkedHashSet<>(qualifierBounds.get(BoundKind.EQUAL));
+        // The instantiation of a polymorphic qualifier is not known yet.
+        equalBounds.removeIf(q -> q instanceof QualifierVar);
+        if (equalBounds.isEmpty()) {
+            return type;
+        }
+        AnnotatedTypeMirror copy = type.getAnnotatedType().deepCopy();
+        copy.replaceAnnotations(AbstractQualifier.lub(equalBounds, context));
+        return (ProperType) type.create(copy, type.getJavaType(), type.ignoreAnnotations);
     }
 
     /**

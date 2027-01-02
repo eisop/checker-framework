@@ -1941,6 +1941,16 @@ To improve performance:
   determine where to write them, temporarily set
   \<-AslowTypecheckingSeconds> to a small value, such as 1.  Write type
   arguments where \<slow.typechecking> warnings are issued.
+\item
+  When running the Nullness Checker, consider turning off the checks that you
+  do not need.  The Nullness Checker also runs the Initialization Checker and
+  the Map Key Checker.  \<-AassumeInitialized> turns off the former:  the
+  Nullness Checker then does not warn about using a field before it is
+  initialized.  \<-AassumeKeyFor> turns off the latter:  the Nullness Checker
+  then assumes that the argument to every call to \<Map.get> is a key for the
+  map.  On one project with 350,000 lines of code, each option reduced the
+  compile time by about 20\%, and both together reduced it by about 40\%.
+  Both options are unsound; see Section~\ref{nullness-lint}.
 \end{itemize}
 
 If the Checker Framework is still too slow for you to run on every compilation,

@@ -337,7 +337,8 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                             JavaExpressionParseException.construct(
                                     "super", enclosingType + " has no superclass"));
                 }
-                return new SuperReference(superclass);
+                return new SuperReference(
+                        superclass, (TypeElement) ((DeclaredType) enclosingType).asElement());
             }
         }
 
@@ -762,9 +763,9 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             returnType = ElementUtils.getType(methodElement);
         }
 
-        // As JavaExpression.fromTree and fromNode do, keep boxed and unboxed arguments as they
-        // are, and pass the arguments of a variable-arity invocation that correspond to the
-        // variable-arity parameter in an array.
+        // As JavaExpression.fromTree does, keep boxed and unboxed arguments as they are, and pass
+        // the arguments of a variable-arity invocation that correspond to the variable-arity
+        // parameter in an array.
         if (isVariableArityInvocation(methodElement, arguments)) {
             int varargsIndex = methodElement.getParameters().size() - 1;
             List<JavaExpression> varargs =
@@ -895,20 +896,18 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
             return element;
         }
 
+        TypeElement accessingClass = TypesUtils.getTypeElement(enclosingType);
+
         // Search for method in each enclosing class.
         while (receiverType.getKind() == TypeKind.DECLARED) {
             ExecutableElement element =
                     resolver.findMethod(
-                            methodName, receiverType, pathToCompilationUnit, argumentTypes);
-            if (element == null) {
-                element =
-                        resolver.findMethod(
-                                methodName,
-                                receiverType,
-                                pathToCompilationUnit,
-                                argumentTypes,
-                                true);
-            }
+                            methodName,
+                            receiverType,
+                            pathToCompilationUnit,
+                            accessingClass,
+                            argumentTypes,
+                            true);
             if (element != null) {
                 return element;
             }
@@ -1031,9 +1030,28 @@ class ExpressionTreeToJavaExpressionVisitor extends SimpleTreeVisitor<JavaExpres
                 return operand;
             case UNARY_MINUS:
                 if (operand instanceof ValueLiteral) {
+                    Object value = ((ValueLiteral) operand).getValue();
+                    if (value instanceof Character) {
+                        // Unary numeric promotion: the negation of a char is an int.
+                        return new ValueLiteral(
+                                types.getPrimitiveType(TypeKind.INT), -(Character) value);
+                    }
+                    if (!TypesUtils.isNumeric(operand.getType())) {
+                        throw new JavaExpressionParseExceptionUnchecked(
+                                JavaExpressionParseException.construct(
+                                        exprTree.toString(), "cannot negate " + operand));
+                    }
                     return ((ValueLiteral) operand).negate();
                 }
                 break;
+            case PREFIX_INCREMENT:
+            case PREFIX_DECREMENT:
+            case POSTFIX_INCREMENT:
+            case POSTFIX_DECREMENT:
+                // As for an assignment, the value of the expression would change with each use.
+                throw new JavaExpressionParseExceptionUnchecked(
+                        JavaExpressionParseException.construct(
+                                exprTree.toString(), "the expression has a side effect"));
             default:
                 // Not optimization for this operand
                 break;

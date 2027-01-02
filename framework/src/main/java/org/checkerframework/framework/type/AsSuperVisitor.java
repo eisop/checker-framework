@@ -1,6 +1,6 @@
 package org.checkerframework.framework.type;
 
-import org.checkerframework.checker.interning.qual.FindDistinct;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
@@ -56,6 +56,21 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         this.atypeFactory = atypeFactory;
         this.types = atypeFactory.types;
         this.qualHierarchy = atypeFactory.getQualifierHierarchy();
+    }
+
+    /**
+     * Returns the AsSuperVisitor of {@code atypeFactory}, creating it on the first call.
+     *
+     * @param atypeFactory the type factory
+     * @return the AsSuperVisitor of {@code atypeFactory}
+     */
+    public static AsSuperVisitor of(AnnotatedTypeFactory atypeFactory) {
+        AsSuperVisitor result = atypeFactory.asSuperVisitor;
+        if (result == null) {
+            result = new AsSuperVisitor(atypeFactory);
+            atypeFactory.asSuperVisitor = result;
+        }
+        return result;
     }
 
     /**
@@ -148,6 +163,8 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
                     lubs = newLubs;
                 }
             }
+            // This also replaces the annotations of the alternatives. No information is lost, since
+            // the type is a copy and the result of asSuper has the annotations of the union type.
             type.replaceAnnotations(lubs);
         }
     }
@@ -172,17 +189,8 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         // annotations.
         // TODO: Use from.getAnnotations() to avoid a concurrent modification problem.
         to.replaceAnnotations(from.getAnnotations());
-        // if to is a Typevar or Wildcard, then replaceAnnotations also sets primary annotations on
-        // the bounds to from.getAnnotations()
-
-        if (to.getKind() == TypeKind.UNION) {
-            // Make sure that the alternatives have a primary annotations
-            // Alternatives cannot have type arguments, so asSuper isn't called recursively
-            AnnotatedUnionType unionType = (AnnotatedUnionType) to;
-            for (AnnotatedDeclaredType altern : unionType.getAlternatives()) {
-                altern.addMissingAnnotations(unionType.getAnnotationsField());
-            }
-        }
+        // if to is a Typevar, Wildcard, or Union, then replaceAnnotations also sets primary
+        // annotations on the bounds or alternatives to from.getAnnotations()
         return to;
     }
 
@@ -452,8 +460,7 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         for (AnnotatedTypeMirror bound : type.getBounds()) {
             // Find the directSuperType that is a subtype of superType, then recur on that type so
             // that type arguments in superType are annotated correctly.
-            if (bound.getKind() == TypeKind.DECLARED
-                    && isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType)) {
+            if (isBoundSubtype(bound, superType)) {
                 AnnotatedTypeMirror asSuper = visit(bound, superType, p);
 
                 // The directSuperType might have a primary annotation that is a supertype of
@@ -465,6 +472,25 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         return errorTypeNotErasedSubtypeOfSuperType(type, superType, p);
     }
 
+    /**
+     * Returns true if a bound of an intersection type is a subtype of the erasure of {@code
+     * superType}.
+     *
+     * @param bound a bound of an intersection type; it can be a type variable, because the upper
+     *     bound of the capture of {@code ? extends B} can be {@code B & Named}
+     * @param superType a declared type
+     * @return true if {@code bound} is a subtype of the erasure of {@code superType}
+     */
+    private boolean isBoundSubtype(AnnotatedTypeMirror bound, AnnotatedDeclaredType superType) {
+        if (bound.getKind() == TypeKind.DECLARED) {
+            return isErasedJavaSubtype((AnnotatedDeclaredType) bound, superType);
+        }
+        // Do not erase a type variable: its erasure is only that of its first bound.
+        return bound.getKind() == TypeKind.TYPEVAR
+                && types.isSubtype(
+                        bound.getUnderlyingType(), types.erasure(superType.getUnderlyingType()));
+    }
+
     @Override
     public AnnotatedTypeMirror visitIntersection_Intersection(
             AnnotatedIntersectionType type, AnnotatedIntersectionType superType, Void p) {
@@ -472,6 +498,14 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         for (AnnotatedTypeMirror superBound : superType.getBounds()) {
             AnnotatedTypeMirror found = null;
             TypeMirror javaSupertype = types.erasure(superBound.getUnderlyingType());
+            if (superBound.getKind() == TypeKind.TYPEVAR) {
+                AnnotatedTypeMirror typeVarBound =
+                        typeVariableBound(type, (AnnotatedTypeVariable) superBound);
+                if (typeVarBound != null) {
+                    newDirectSupertypes.add(visit(typeVarBound, superBound, p));
+                    continue;
+                }
+            }
             for (AnnotatedTypeMirror bound : type.getBounds()) {
                 TypeMirror javaSubtype = types.erasure(bound.getUnderlyingType());
                 if (types.isSubtype(javaSubtype, javaSupertype)) {
@@ -487,7 +521,29 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
             }
         }
         superType.setBounds(newDirectSupertypes);
-        return copyPrimaryAnnos(type, superType);
+        superType.restrictBounds(type.getAnnotations());
+        return superType;
+    }
+
+    /**
+     * Returns the bound of {@code type} that is a type variable and a subtype of {@code superType}.
+     * The bounds of a declared intersection type are not type variables, but those of the upper
+     * bound of a captured type variable can be.
+     *
+     * @param type an intersection type
+     * @param superType a type variable
+     * @return the bound of {@code type} that is a type variable and a subtype of {@code superType},
+     *     or null if there is none
+     */
+    private @Nullable AnnotatedTypeMirror typeVariableBound(
+            AnnotatedIntersectionType type, AnnotatedTypeVariable superType) {
+        for (AnnotatedTypeMirror bound : type.getBounds()) {
+            if (bound.getKind() == TypeKind.TYPEVAR
+                    && types.isSubtype(bound.getUnderlyingType(), superType.getUnderlyingType())) {
+                return bound;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -514,6 +570,10 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
     @Override
     public AnnotatedTypeMirror visitIntersection_Typevar(
             AnnotatedIntersectionType type, AnnotatedTypeVariable superType, Void p) {
+        AnnotatedTypeMirror typeVarBound = typeVariableBound(type, superType);
+        if (typeVarBound != null) {
+            return visit(typeVarBound, superType, p);
+        }
         AnnotatedTypeMirror upperBound = visit(type, superType.getUpperBound(), p);
         superType.setUpperBound(upperBound);
 
@@ -759,9 +819,6 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
     @Override
     public AnnotatedTypeMirror visitUnion_Union(
             AnnotatedUnionType type, AnnotatedUnionType superType, Void p) {
-        for (AnnotatedTypeMirror superAltern : superType.getAlternatives()) {
-            copyPrimaryAnnos(type, superAltern);
-        }
         return copyPrimaryAnnos(type, superType);
     }
 
@@ -896,16 +953,6 @@ public class AsSuperVisitor extends AbstractAtmComboVisitor<AnnotatedTypeMirror,
         atypeFactory.addDefaultAnnotations(superType);
 
         return copyPrimaryAnnos(type, superType);
-    }
-
-    /**
-     * Returns true if the atypeFactory for this is the given value.
-     *
-     * @param atypeFactory a factory to compare to that of this
-     * @return true if the atypeFactory for this is the given value
-     */
-    public boolean sameAnnotatedTypeFactory(@FindDistinct AnnotatedTypeFactory atypeFactory) {
-        return this.atypeFactory == atypeFactory;
     }
     // </editor-fold>
 }

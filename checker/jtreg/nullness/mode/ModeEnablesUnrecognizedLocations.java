@@ -6,6 +6,7 @@
  *
  * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyAnnotatedFor ModeEnablesUnrecognizedLocations.java
  * @compile/fail/ref=ModeEnablesUnrecognizedLocations.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify ModeEnablesUnrecognizedLocations.java
+ * @compile -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -Amode=jspecify -AjspecifyUnrecognizedLocations=false ModeEnablesUnrecognizedLocations.java
  */
 
 import org.checkerframework.checker.nullness.qual.Nullable;

@@ -420,7 +420,7 @@ public class Resolution {
         if (useRuntimeEx) {
             ti = context.inferenceTypeFactory.getRuntimeException();
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, ti);
+        ai.getBounds().addBound(null, BoundKind.EQUAL, ai.getBounds().withEqualQualifiers(ti));
     }
 
     /**
@@ -440,7 +440,8 @@ public class Resolution {
             Set<AnnotationMirror> lubAnnos = AbstractQualifier.lub(qualifierLowerBounds, context);
             lubProperType = boundQualifiers(qh, lubProperType, lubAnnos, BoundKind.LOWER);
         }
-        ai.getBounds().addBound(null, BoundKind.EQUAL, lubProperType);
+        ai.getBounds()
+                .addBound(null, BoundKind.EQUAL, ai.getBounds().withEqualQualifiers(lubProperType));
     }
 
     /**
@@ -747,7 +748,7 @@ public class Resolution {
         "rlccalledmethods:return.type.incompatible",
         "signature:return.type.incompatible"
     })
-    private static <T extends AbstractType> T boundQualifiers(
+    public static <T extends AbstractType> T boundQualifiers(
             QualifierHierarchy qualHierarchy,
             T type,
             Set<? extends AnnotationMirror> quals,

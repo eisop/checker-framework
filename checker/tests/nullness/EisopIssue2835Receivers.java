@@ -111,6 +111,9 @@ public class EisopIssue2835Receivers {
             if (m() != null) {
                 m().toString();
                 this.m().toString();
+                // super.m() calls the implementation of the superclass without dynamic dispatch;
+                // m() dispatches to an override in a subclass of this class, if there is one.
+                // :: error: (dereference.of.nullable)
                 super.m().toString();
                 needM();
                 this.needM();
@@ -120,12 +123,28 @@ public class EisopIssue2835Receivers {
                 needM();
             }
             if (super.m() != null) {
+                // :: error: (dereference.of.nullable)
                 m().toString();
             }
             if (hasM()) {
                 m().toString();
                 this.m().toString();
                 needM();
+            }
+            if (m() != null) {
+                super.needM();
+            }
+            if (super.m() != null) {
+                // :: error: (contracts.precondition.not.satisfied)
+                super.needM();
+            }
+            // The contract of super.hasM() is about m(), which dispatches dynamically.
+            if (super.hasM()) {
+                m().toString();
+                needM();
+                super.needM();
+                // :: error: (dereference.of.nullable)
+                super.m().toString();
             }
         }
 

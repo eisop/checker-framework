@@ -60,16 +60,20 @@ public class RLCCalledMethodsChecker extends CalledMethodsChecker {
      * ResourceLeakChecker#ENABLE_RETURNS_RECEIVER} option.
      */
     @Override
-    protected boolean isReturnsReceiverDisabled() {
-        return !getResourceLeakChecker().hasOption(ResourceLeakChecker.ENABLE_RETURNS_RECEIVER)
-                || super.isReturnsReceiverDisabled();
+    protected boolean computeReturnsReceiverDisabled() {
+        // Read both options, so that an invalid value of either of them is reported.
+        boolean disabled = super.computeReturnsReceiverDisabled();
+        boolean enabledForRlc =
+                getResourceLeakChecker()
+                        .getBooleanOptionNoSubcheckers(ResourceLeakChecker.ENABLE_RETURNS_RECEIVER);
+        return disabled || !enabledForRlc;
     }
 
     @Override
     protected Set<Class<? extends SourceChecker>> getImmediateSubcheckerClasses() {
         Set<Class<? extends SourceChecker>> checkers = super.getImmediateSubcheckerClasses();
 
-        if (hasOptionNoSubcheckers(MustCallChecker.NO_CREATES_MUSTCALLFOR)) {
+        if (getBooleanOptionNoSubcheckers(MustCallChecker.NO_CREATES_MUSTCALLFOR)) {
             checkers.add(MustCallNoCreatesMustCallForChecker.class);
         } else {
             checkers.add(MustCallChecker.class);

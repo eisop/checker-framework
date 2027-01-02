@@ -23,6 +23,7 @@ import org.checkerframework.dataflow.expression.FieldAccess;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.LocalVariable;
+import org.checkerframework.dataflow.expression.OperandChanges;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.ValueLiteral;
 import org.checkerframework.framework.source.DiagMessage;
@@ -162,9 +163,19 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
      */
     private void visitAccess(ExpressionTree indexTree, ExpressionTree arrTree) {
 
-        String arrName = JavaExpression.fromTree(arrTree).toString();
+        JavaExpression array = JavaExpression.fromTree(arrTree);
+        String arrName = array.toString();
         LessThanLengthOf lhsQual = (LessThanLengthOf) UBQualifier.createUBQualifier(arrName, "0");
-        if (relaxedCommonAssignmentCheck(lhsQual, indexTree) || checkMinLen(indexTree, arrTree)) {
+        // If evaluating the index can change the value of the array expression, then the type of
+        // the index is about another array.
+        boolean indexChangesArray =
+                new OperandChanges(
+                                Collections.singletonList(indexTree),
+                                atypeFactory::hasNoVisibleSideEffects,
+                                atypeFactory.getProcessingEnv())
+                        .canChange(array, 0, 1);
+        if ((!indexChangesArray && relaxedCommonAssignmentCheck(lhsQual, indexTree))
+                || checkMinLen(indexTree, arrTree)) {
             return;
         } // else issue errors.
 
@@ -503,7 +514,7 @@ public class UpperBoundVisitor extends BaseTypeVisitor<UpperBoundAnnotatedTypeFa
                 if (subSeq != null) {
                     String from = subSeq.from;
                     String a = subSeq.array;
-                    if (expQual.hasSequenceWithOffset(a, Subsequence.negateString(from))) {
+                    if (expQual.hasSequenceWithOffset(a, "-(" + from + ")")) {
                         // This cast is safe because LTLs cannot contain duplicates.
                         // Note that this updates newLHS on each iteration from its old value,
                         // so even if there are multiple HSS arrays the result will be correct.

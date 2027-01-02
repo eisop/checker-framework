@@ -105,11 +105,17 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     private @MonotonicNonNull Map<@CanonicalName String, UnitsRelations> unitsRel;
 
     /** Map from canonical name of external qualifiers, to their Class. */
-    private static final Map<@CanonicalName String, Class<? extends Annotation>> externalQualsMap =
+    private final Map<@CanonicalName String, Class<? extends Annotation>> externalQualsMap =
             new HashMap<>();
 
-    private static final Map<String, AnnotationMirror> aliasMap = new HashMap<>();
+    /** Map from the name of an alias, such as {@code @kg}, to its base unit with a prefix. */
+    private final Map<String, AnnotationMirror> aliasMap = new HashMap<>();
 
+    /**
+     * Creates a UnitsAnnotatedTypeFactory.
+     *
+     * @param checker the Units Checker
+     */
     @SuppressWarnings("this-escape")
     public UnitsAnnotatedTypeFactory(BaseTypeChecker checker) {
         // use true to enable flow inference, false to disable it
@@ -669,6 +675,15 @@ public class UnitsAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
                 AnnotationMirror a2,
                 QualifierKind qualifierKind2,
                 QualifierKind glbKind) {
+            if (qualifierKind1 == qualifierKind2) {
+                return AnnotationUtils.areSame(a1, a2) ? a1 : UnitsAnnotatedTypeFactory.this.BOTTOM;
+            } else if (glbKind == qualifierKind1 && !qualifierKind2.hasElements()) {
+                return a1;
+            } else if (glbKind == qualifierKind2 && !qualifierKind1.hasElements()) {
+                return a2;
+            }
+            // This is possible only for user-defined units: both qualifiers have elements, or a
+            // qualifier that has elements is below two incomparable ones.
             return UnitsAnnotatedTypeFactory.this.BOTTOM;
         }
     }

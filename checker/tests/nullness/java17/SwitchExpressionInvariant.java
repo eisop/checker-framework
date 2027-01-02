@@ -22,7 +22,8 @@ public class SwitchExpressionInvariant {
 
         List<@Nullable String> list2 =
                 switch (fenum) {
-                    // :: error: (switch.expression.type.incompatible) :: error: (assignment.type.incompatible)
+                    // :: error: (switch.expression.type.incompatible)
+                    // :: error: (assignment.type.incompatible)
                     case 1 -> nonnullStrings;
                     default -> nullableStrings;
                 };

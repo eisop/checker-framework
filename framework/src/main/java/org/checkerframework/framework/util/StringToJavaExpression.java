@@ -3,6 +3,7 @@ package org.checkerframework.framework.util;
 // This class uses SourceChecker, so it must be in the framework project.
 
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -15,6 +16,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.expression.FormalParameter;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.dataflow.expression.JavaExpressionParseUtil;
@@ -22,6 +24,7 @@ import org.checkerframework.dataflow.expression.LocalVariable;
 import org.checkerframework.dataflow.expression.ThisReference;
 import org.checkerframework.dataflow.expression.ViewpointAdaptJavaExpression;
 import org.checkerframework.framework.source.SourceChecker;
+import org.checkerframework.framework.type.AnnotatedTypeFactory;
 import org.checkerframework.javacutil.ElementUtils;
 import org.checkerframework.javacutil.TreePathUtil;
 import org.checkerframework.javacutil.TreeUtils;
@@ -196,16 +199,9 @@ public interface StringToJavaExpression {
     static JavaExpression atMethodInvocation(
             String expression, MethodInvocationTree methodInvocationTree, SourceChecker checker)
             throws JavaExpressionParseException {
-        ExecutableElement ee = TreeUtils.elementFromUse(methodInvocationTree);
-        JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        // An implicit receiver depends on the class that encloses the invocation.
-        TreePath path =
-                checker instanceof BaseTypeChecker
-                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(methodInvocationTree)
-                        : null;
-        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
-        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
-        return javaExpr.atMethodInvocation(methodInvocationTree, enclosingType);
+        InvocationActuals actuals = invocationActuals(methodInvocationTree, checker);
+        return atInvocation(
+                expression, methodInvocationTree, actuals, actuals.timeBeforeInvocation(), checker);
     }
 
     /**
@@ -243,20 +239,13 @@ public interface StringToJavaExpression {
     static JavaExpression atConstructorInvocation(
             String expression, NewClassTree newClassTree, SourceChecker checker)
             throws JavaExpressionParseException {
-        ExecutableElement ee = TreeUtils.elementFromUse(newClassTree);
-        JavaExpression javaExpr = StringToJavaExpression.atMethodDecl(expression, ee, checker);
-        // An implicit receiver in an argument depends on the class that encloses the invocation.
-        TreePath path =
-                checker instanceof BaseTypeChecker
-                        ? ((BaseTypeChecker) checker).getTypeFactory().getPath(newClassTree)
-                        : null;
-        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
-        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
-        return javaExpr.atConstructorInvocation(newClassTree, enclosingType);
+        InvocationActuals actuals = invocationActuals(newClassTree, checker);
+        return atInvocation(
+                expression, newClassTree, actuals, actuals.timeBeforeInvocation(), checker);
     }
 
     /**
-     * uf found Parses a string as if it were written at the declaration of the field and then
+     * Parses a string as if it were written at the declaration of the field and then
      * viewpoint-adapts the result to the use.
      *
      * @param expression a Java expression to parse
@@ -274,7 +263,7 @@ public interface StringToJavaExpression {
         VariableElement fieldEle = TreeUtils.variableElementFromUse(fieldAccess);
         JavaExpression receiver = JavaExpression.fromTree(fieldAccess.getExpression());
         JavaExpression javaExpr = StringToJavaExpression.atFieldDecl(expression, fieldEle, checker);
-        return javaExpr.atFieldAccess(receiver);
+        return javaExpr.atFieldAccess(receiver, fieldEle);
     }
 
     /**
@@ -386,5 +375,51 @@ public interface StringToJavaExpression {
         List<JavaExpression> paramsAsLocals =
                 JavaExpression.getParametersAsLocalVariables(methodEle);
         return ViewpointAdaptJavaExpression.viewpointAdapt(javaExpr, paramsAsLocals);
+    }
+
+    /**
+     * Parses a string as if it were written at the declaration of the invoked method or constructor
+     * and then viewpoint-adapts the result to the invocation, for a use at the given time.
+     *
+     * @param expression a Java expression to parse
+     * @param invocation a method or constructor invocation
+     * @param actuals the actual receiver and arguments of {@code invocation}
+     * @param time the time at which the result is used; see {@link InvocationActuals}
+     * @param checker checker used to parse the expression
+     * @return a {@link JavaExpression} for {@code expression}
+     * @throws JavaExpressionParseException if {@code expression} cannot be parsed
+     */
+    static JavaExpression atInvocation(
+            String expression,
+            ExpressionTree invocation,
+            InvocationActuals actuals,
+            int time,
+            SourceChecker checker)
+            throws JavaExpressionParseException {
+        ExecutableElement ee = (ExecutableElement) TreeUtils.elementFromUse(invocation);
+        return actuals.adapt(StringToJavaExpression.atMethodDecl(expression, ee, checker), time);
+    }
+
+    /**
+     * Returns the actual receiver and arguments of an invocation.
+     *
+     * @param invocation a method or constructor invocation
+     * @param checker the checker, which determines which methods are side-effect-free
+     * @return the actual receiver and arguments of {@code invocation}
+     */
+    static InvocationActuals invocationActuals(ExpressionTree invocation, SourceChecker checker) {
+        AnnotatedTypeFactory atypeFactory =
+                checker instanceof BaseTypeChecker
+                        ? ((BaseTypeChecker) checker).getTypeFactory()
+                        : null;
+        // An implicit receiver depends on the class that encloses the invocation.
+        TreePath path = atypeFactory == null ? null : atypeFactory.getPath(invocation);
+        ClassTree enclosingClass = path == null ? null : TreePathUtil.enclosingClass(path);
+        TypeMirror enclosingType = enclosingClass == null ? null : TreeUtils.typeOf(enclosingClass);
+        return new InvocationActuals(
+                invocation,
+                enclosingType,
+                atypeFactory == null ? null : atypeFactory::hasNoVisibleSideEffects,
+                checker.getProcessingEnvironment());
     }
 }

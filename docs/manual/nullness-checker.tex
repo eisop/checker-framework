@@ -236,11 +236,9 @@ command-line option.)
   This is a shorthand for \code{-AonlyAnnotatedFor -AassumeInitialized
   -AassumeKeyFor -AjspecifyUnrecognizedLocations -AassumePure
   -AstoreInBytecode=false -AassumeAssertions=enabled
-  -AusePermissiveDefaultsForUncheckedCode=source,bytecode}.  The first five are on/off
-  flags with no negative form, so there is currently no way to enable this mode but turn
-  one of them back off.
-  The last three take a value, so writing one together with
-  \code{-Amode=jspecify} overrides what the mode assumes; for example,
+  -AusePermissiveDefaultsForUncheckedCode=source,bytecode}.  Writing one of these options
+  together with \code{-Amode=jspecify} overrides what the mode assumes; for example,
+  \code{-AassumeInitialized=false} checks initialization,
   \code{-AstoreInBytecode=true} stores the defaulted qualifiers after all,
   \code{-AassumeAssertions=neither} restores the default treatment of \code{assert}
   statements (Section~\ref{type-refinement-assertions}), and
@@ -485,6 +483,12 @@ are satisfied:
 \noindent
 If either of these two conditions is violated, then \<mymap.get(mykey)> has
 the possibility of returning \<null>.
+
+If the value type of \<mymap> is a type variable or wildcard that may be
+instantiated with a \<@Nullable> type, such as \<V> in \code{Map<K, V>} or
+\<?> in \code{Map<K, ?>}, and \<mykey> is a key in \<mymap>, then
+\<mymap.get(mykey)> has the value type itself, \<V> or the capture of \<?>:
+it is \<null> only if the map's values may be \<null>.
 
 If the key type of \<mymap> is non-\<null>, as in
 \code{HashMap<String, Integer>}, then \<null> is not a key of \<mymap>.

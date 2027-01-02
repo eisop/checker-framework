@@ -1,8 +1,8 @@
 /*
  * @test
  * @summary Test that the inferred type arguments of a diamond and of a constructor reference are
- * checked only for a class that -AonlyUses selects, as for written type arguments. An anonymous
- * class creation is not checked at all under -AonlyUses, so it is tested with -AskipUses only.
+ * checked only for a class that -AonlyUses selects, as for written type arguments.
+ * DiamondAnonymousOnlyUses tests an anonymous class creation.
  *
  * @compile/fail/ref=DiamondOnlyUses.out -XDrawDiagnostics -processor org.checkerframework.checker.nullness.NullnessChecker -AonlyUses=Checked -Anomsgtext DiamondOnlyUses.java
  */

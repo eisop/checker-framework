@@ -4,7 +4,6 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
-import com.sun.source.tree.MemberReferenceTree.ReferenceMode;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
@@ -26,6 +25,7 @@ import org.checkerframework.framework.type.AnnotatedTypeMirror;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedArrayType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedDeclaredType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedExecutableType;
+import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedIntersectionType;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
 import org.checkerframework.framework.type.GenericAnnotatedTypeFactory;
@@ -422,9 +422,12 @@ public class InferenceFactory {
         }
         TypeMirror type = TreeUtils.typeOf(receiverTree);
         if (type.getKind() == TypeKind.TYPEVAR) {
-            return (DeclaredType) ((TypeVariable) type).getUpperBound();
+            // The upper bound of a type variable can be another type variable.
+            type = TypesUtils.findConcreteUpperBound(type);
         }
-        return type.getKind() == TypeKind.DECLARED ? (DeclaredType) type : null;
+        // javac also represents a union type or an intersection type as a DeclaredType. Its
+        // supertypes are those of the least upper bound of the alternatives, or the bounds.
+        return type instanceof DeclaredType ? (DeclaredType) type : null;
     }
 
     /**
@@ -1032,9 +1035,9 @@ public class InferenceFactory {
         final MemberReferenceKind memRefKind = MemberReferenceKind.getMemberReferenceKind(memRef);
         AnnotatedTypeMirror enclosingType;
 
-        if (memRef.getMode() == ReferenceMode.NEW
-                || memRefKind == MemberReferenceKind.UNBOUND
-                || memRefKind == MemberReferenceKind.STATIC) {
+        if (memRefKind.hasExpressionQualifier()) {
+            enclosingType = typeFactory.getAnnotatedType(preColonTree);
+        } else {
             // The tree before :: is a type tree.
             enclosingType = typeFactory.getAnnotatedTypeFromTypeTree(preColonTree);
             if (TreeUtils.isDiamondMemberReference(memRef)
@@ -1044,14 +1047,10 @@ public class InferenceFactory {
                 TypeElement typeEle = TypesUtils.getTypeElement(enclosingType.getUnderlyingType());
                 enclosingType = typeFactory.getAnnotatedType(typeEle);
             }
-        } else { // memRefKind == MemberReferenceKind.BOUND
-            // The tree before :: is an expression.
-            enclosingType = typeFactory.getAnnotatedType(preColonTree);
         }
 
         // The ::method element, see JLS 15.13.1 Compile-Time Declaration of a Method Reference
-        ExecutableElement compileTimeDeclaration =
-                (ExecutableElement) TreeUtils.elementFromTree(memRef);
+        ExecutableElement compileTimeDeclaration = TreeUtils.elementFromUse(memRef);
 
         // For an unbound method reference, the first parameter of the function type is a subtype
         // of ReferenceType itself (JLS 18.2.1), as FB<?> for FB<?>::m, not of its non-wildcard
@@ -1317,10 +1316,11 @@ public class InferenceFactory {
         AnnotatedTypeMirror bAtm = b.getAnnotatedType();
         AnnotatedTypeMirror glbATM = AnnotatedTypes.annotatedGLB(typeFactory, aAtm, bAtm);
         if (a.ignoreAnnotations != b.ignoreAnnotations) {
-            if (a.ignoreAnnotations) {
-                glbATM.replaceAnnotations(bAtm.getAnnotations());
+            AnnotationMirrorSet annos = (a.ignoreAnnotations ? bAtm : aAtm).getAnnotations();
+            if (glbATM.getKind() == TypeKind.INTERSECTION) {
+                ((AnnotatedIntersectionType) glbATM).restrictBounds(annos);
             } else {
-                glbATM.replaceAnnotations(aAtm.getAnnotations());
+                glbATM.replaceAnnotations(annos);
             }
         }
         // annotatedGLB need not return a subtype of a type variable without a primary annotation.

@@ -32,7 +32,10 @@ import com.sun.tools.javac.comp.Env;
 import com.sun.tools.javac.comp.Resolve;
 import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.tree.JCTree.JCClassDecl;
+import com.sun.tools.javac.tree.JCTree.JCCompilationUnit;
 import com.sun.tools.javac.tree.TreeInfo;
+import com.sun.tools.javac.tree.TreeMaker;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.JCDiagnostic.DiagnosticPosition;
 import com.sun.tools.javac.util.List;
@@ -60,6 +63,7 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 
@@ -75,6 +79,9 @@ public class Resolver {
 
     /** Instance of {@link Names} for access to the compiler's name table. */
     private final Names names;
+
+    /** Used by {@link #envInClass}. */
+    private final TreeMaker treeMaker;
 
     /** Instance of {@link Trees}. */
     private final Trees trees;
@@ -135,6 +142,12 @@ public class Resolver {
     // Note that currently access(...) is defined in InvalidSymbolError, a superclass of AccessError
     private static final Method ACCESSERROR_ACCESS;
 
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError} class. */
+    private static final Class<?> AMBIGUITYERROR;
+
+    /** {@code com.sun.tools.javac.comp.Resolve$AmbiguityError#mergeAbstracts} method. */
+    private static final Method AMBIGUITYERROR_MERGE_ABSTRACTS;
+
     /**
      * {@code com.sun.tools.javac.comp.Resolve$MethodResolutionContext} no-arg-style constructor.
      */
@@ -151,6 +164,12 @@ public class Resolver {
 
     /** {@code Resolve#methodResolutionSteps} field. */
     private static final Field RESOLVE_METHOD_RESOLUTION_STEPS;
+
+    /**
+     * The index of the step BASIC, which only allows strict invocation, in {@code
+     * Resolve#methodResolutionSteps}, whose steps are BASIC, BOX, and VARARITY.
+     */
+    private static final int BASIC_STEP_INDEX = 0;
 
     /**
      * The index of the step BOX, which allows strict and loose invocation, in {@code
@@ -317,6 +336,20 @@ public class Resolver {
         }
 
         try {
+            AMBIGUITYERROR = Class.forName("com.sun.tools.javac.comp.Resolve$AmbiguityError");
+            AMBIGUITYERROR_MERGE_ABSTRACTS =
+                    AMBIGUITYERROR.getDeclaredMethod("mergeAbstracts", Type.class);
+            AMBIGUITYERROR_MERGE_ABSTRACTS.setAccessible(true);
+        } catch (ClassNotFoundException e) {
+            throw new BugInCF("Compiler 'Resolve$AmbiguityError' class could not be retrieved.", e);
+        } catch (NoSuchMethodException e) {
+            throw new BugInCF(
+                    "Compiler 'Resolve$AmbiguityError' class doesn't contain required"
+                            + " 'mergeAbstracts' method",
+                    e);
+        }
+
+        try {
             Class<?> methCtxClss =
                     Class.forName("com.sun.tools.javac.comp.Resolve$MethodResolutionContext");
             // TODO: this assumes only one constructor. Could be improved.
@@ -348,6 +381,7 @@ public class Resolver {
         Context context = ((JavacProcessingEnvironment) env).getContext();
         this.resolve = Resolve.instance(context);
         this.names = Names.instance(context);
+        this.treeMaker = TreeMaker.instance(context);
         this.trees = Trees.instance(env);
         this.log = Log.instance(context);
         Map<Tree, Env<AttrContext>> cache = context.get(ENV_CACHE_KEY);
@@ -922,7 +956,8 @@ public class Resolver {
      * <p>The method adheres to all the rules of Java's scoping (while also considering the imports)
      * for name resolution.
      *
-     * <p>(This method takes into account autoboxing.)
+     * <p>As JLS 15.12.2 specifies, a method that is applicable by strict invocation is preferred
+     * over one that is only applicable by loose invocation, that is, with autoboxing.
      *
      * <p>This method is a wrapper around {@code com.sun.tools.javac.comp.Resolve.findMethod}.
      *
@@ -945,9 +980,40 @@ public class Resolver {
      * #findMethod(String, TypeMirror, TreePath, java.util.List)}, optionally as a variable-arity
      * invocation (JLS 15.12.2.4).
      *
+     * <p>The call is resolved as if it were written at {@code path}: a method that is not
+     * accessible there does not hide one that is. Use {@link #findMethod(String, TypeMirror,
+     * TreePath, TypeElement, java.util.List, boolean)} for a call that is written in another class.
+     *
      * @param methodName name of the method to find
      * @param receiverType type of the receiver of the method
      * @param path tree path
+     * @param argumentTypes types of arguments passed to the method call
+     * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
+     *     which also finds one that is applicable by strict or loose invocation
+     * @return the method element (if found)
+     */
+    public @Nullable ExecutableElement findMethod(
+            String methodName,
+            TypeMirror receiverType,
+            TreePath path,
+            java.util.List<TypeMirror> argumentTypes,
+            boolean useVarargs) {
+        return findMethod(methodName, receiverType, path, null, argumentTypes, useVarargs);
+    }
+
+    /**
+     * Finds the method element for a given name and list of expected parameter types, as {@link
+     * #findMethod(String, TypeMirror, TreePath, java.util.List, boolean)}, but resolves the call as
+     * if it were written in {@code accessingClass}, which determines the methods that are
+     * accessible. This finds the method that an expression in an annotation of {@code
+     * accessingClass} calls, also if {@code path} is in another class or package, or if {@code
+     * accessingClass} is from a class file and has no path.
+     *
+     * @param methodName name of the method to find
+     * @param receiverType type of the receiver of the method
+     * @param path tree path
+     * @param accessingClass the class that contains the method call, or null to use the class that
+     *     contains {@code path}
      * @param argumentTypes types of arguments passed to the method call
      * @param useVarargs whether to find a method that is applicable by variable-arity invocation,
      *     which also finds one that is applicable by strict or loose invocation
@@ -962,11 +1028,15 @@ public class Resolver {
             String methodName,
             TypeMirror receiverType,
             TreePath path,
+            @Nullable TypeElement accessingClass,
             java.util.List<TypeMirror> argumentTypes,
             boolean useVarargs) {
         Log.DiagnosticHandler discardDiagnosticHandler = newDiagnosticHandler();
         try {
             Env<AttrContext> env = getEnvForPath(path);
+            if (accessingClass != null) {
+                env = envInClass(env, (ClassSymbol) accessingClass);
+            }
 
             Type site = (Type) receiverType;
             Name name = names.fromString(methodName);
@@ -976,41 +1046,48 @@ public class Resolver {
             }
             List<Type> argtypes = argtypesBuf.toList();
             List<Type> typeargtypes = List.nil();
-            boolean allowBoxing = true;
 
             try {
-                // For some reason we have to set our own method context, which is rather ugly.
-                // TODO: find a nicer way to do this.
-                Object methodContext =
-                        buildMethodContext(useVarargs ? VARARITY_STEP_INDEX : BOX_STEP_INDEX);
-                Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
-                RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
-                Element resolveResult =
-                        resolve(
-                                FIND_METHOD,
-                                env,
-                                site,
-                                name,
-                                argtypes,
-                                typeargtypes,
-                                allowBoxing,
-                                useVarargs);
-                RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, oldContext);
-                ExecutableElement methodResult;
-                if (resolveResult.getKind() == ElementKind.METHOD
-                        || resolveResult.getKind() == ElementKind.CONSTRUCTOR) {
-                    methodResult = (ExecutableElement) resolveResult;
-                } else if (resolveResult.getKind() == ElementKind.OTHER
-                        && ACCESSERROR.isInstance(resolveResult)) {
-                    // Return the inaccessible method that was found.
-                    methodResult =
-                            (ExecutableElement)
-                                    invokeNoException(
-                                            resolveResult, ACCESSERROR_ACCESS, null, null);
-                } else {
-                    methodResult = null;
+                ExecutableElement inaccessible = null;
+                int lastStep = useVarargs ? VARARITY_STEP_INDEX : BOX_STEP_INDEX;
+                for (int step = BASIC_STEP_INDEX; step <= lastStep; step++) {
+                    // For some reason we have to set our own method context, which is rather ugly.
+                    // TODO: find a nicer way to do this.
+                    Object methodContext = buildMethodContext(step);
+                    Object oldContext = RESOLVE_CURRENT_RESOLUTION_CONTEXT.get(resolve);
+                    RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, methodContext);
+                    Element resolveResult =
+                            resolve(
+                                    FIND_METHOD,
+                                    env,
+                                    site,
+                                    name,
+                                    argtypes,
+                                    typeargtypes,
+                                    step >= BOX_STEP_INDEX,
+                                    step == VARARITY_STEP_INDEX);
+                    RESOLVE_CURRENT_RESOLUTION_CONTEXT.set(resolve, oldContext);
+                    if (AMBIGUITYERROR.isInstance(resolveResult)) {
+                        // Abstract methods with the same signature, such as those of two
+                        // interfaces, are not ambiguous (JLS 15.12.2.5).
+                        resolveResult =
+                                invokeNoException(
+                                        resolveResult, AMBIGUITYERROR_MERGE_ABSTRACTS, site);
+                    }
+                    if (resolveResult.getKind() == ElementKind.METHOD
+                            || resolveResult.getKind() == ElementKind.CONSTRUCTOR) {
+                        return (ExecutableElement) resolveResult;
+                    } else if (AMBIGUITYERROR.isInstance(resolveResult)) {
+                        return null;
+                    } else if (inaccessible == null && ACCESSERROR.isInstance(resolveResult)) {
+                        inaccessible =
+                                (ExecutableElement)
+                                        invokeNoException(
+                                                resolveResult, ACCESSERROR_ACCESS, null, null);
+                    }
                 }
-                return methodResult;
+                // If there is no accessible method, return the inaccessible one that was found.
+                return inaccessible;
             } catch (Throwable t) {
                 Error err =
                         new AssertionError(
@@ -1027,6 +1104,36 @@ public class Resolver {
         } finally {
             log.popDiagnosticHandler(discardDiagnosticHandler);
         }
+    }
+
+    /**
+     * Returns a copy of an environment whose enclosing class and package are those of the given
+     * class. javac uses them to determine whether a member is accessible. If no method is
+     * accessible, then javac finds an inaccessible method only if it has no overloads.
+     *
+     * @param env an environment
+     * @param enclosingClass a class, which need not have source code
+     * @return a copy of {@code env} whose enclosing class is {@code enclosingClass}
+     */
+    private Env<AttrContext> envInClass(Env<AttrContext> env, ClassSymbol enclosingClass) {
+        Env<AttrContext> result = env.dup(env.tree, env.info);
+        JCClassDecl classTree =
+                treeMaker.ClassDef(
+                        treeMaker.Modifiers(0),
+                        enclosingClass.name,
+                        List.nil(),
+                        null,
+                        List.nil(),
+                        List.nil());
+        classTree.sym = enclosingClass;
+        result.enclClass = classTree;
+        PackageSymbol enclosingPackage = enclosingClass.packge();
+        if (!env.toplevel.packge.equals(enclosingPackage)) {
+            JCCompilationUnit toplevel = (JCCompilationUnit) env.toplevel.clone();
+            toplevel.packge = enclosingPackage;
+            result.toplevel = toplevel;
+        }
+        return result;
     }
 
     /**

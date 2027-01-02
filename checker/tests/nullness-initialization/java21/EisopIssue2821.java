@@ -171,27 +171,25 @@ class EisopIssue2821 {
     // The lambda is analyzed again when its result type changes, and the types of the pattern
     // variables are computed again.
     String inLambda() {
-        return call(
-                () -> {
-                    String s = "a";
-                    if (box(single(s)) instanceof Box(var l)) {
-                        return l.get(0);
-                    }
-                    return switch (box(single(s))) {
-                        case Box(var l) -> l.get(0);
-                    };
-                });
+        return call(() -> {
+            String s = "a";
+            if (box(single(s)) instanceof Box(var l)) {
+                return l.get(0);
+            }
+            return switch (box(single(s))) {
+                case Box(var l) -> l.get(0);
+            };
+        });
     }
 
     void inLambdaNullable(@Nullable String n) {
-        call(
-                () -> {
-                    if (box(single(n)) instanceof Box(var l)) {
-                        // :: error: (dereference.of.nullable)
-                        return l.get(0).length();
-                    }
-                    return 0;
-                });
+        call(() -> {
+            if (box(single(n)) instanceof Box(var l)) {
+                // :: error: (dereference.of.nullable)
+                return l.get(0).length();
+            }
+            return 0;
+        });
     }
 
     void conditionalOperand(boolean b, @Nullable String s, @Nullable String t) {

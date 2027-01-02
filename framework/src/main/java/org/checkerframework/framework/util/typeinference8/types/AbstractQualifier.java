@@ -1,6 +1,7 @@
 package org.checkerframework.framework.util.typeinference8.types;
 
 import org.checkerframework.checker.interning.qual.Interned;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signature.qual.CanonicalName;
 import org.checkerframework.framework.util.typeinference8.util.Java8InferenceContext;
 import org.checkerframework.javacutil.AnnotationMirrorMap;
@@ -57,11 +58,12 @@ public abstract class AbstractQualifier {
     }
 
     /**
-     * Returns the instantiation of this.
+     * Returns the instantiation of this, or null if this is a {@link QualifierVar} whose
+     * instantiation is not known.
      *
-     * @return the instantiation of this
+     * @return the instantiation of this, or null if it is not known
      */
-    abstract AnnotationMirror getInstantiation();
+    abstract @Nullable AnnotationMirror getInstantiation();
 
     /**
      * Returns the least upper bounds of {@code quals}.
@@ -93,7 +95,8 @@ public abstract class AbstractQualifier {
     }
 
     /**
-     * Returns the result of applying the {@code combine} function on {@code quals}.
+     * Returns the result of applying the {@code combine} function on {@code quals}. Ignores a
+     * qualifier whose instantiation is not known.
      *
      * @param quals a set of qualifiers; can contain multiple qualifiers for multiple hierarchies
      *     and multiple qualifiers for a hierarchy
@@ -106,13 +109,10 @@ public abstract class AbstractQualifier {
         Map<String, AnnotationMirror> m = new HashMap<>();
 
         for (AbstractQualifier qual : quals) {
-            AnnotationMirror lub = m.get(qual.hierarchyName);
-            if (lub != null) {
-                lub = combine.apply(lub, qual.getInstantiation());
-            } else {
-                lub = qual.getInstantiation();
+            AnnotationMirror instantiation = qual.getInstantiation();
+            if (instantiation != null) {
+                m.merge(qual.hierarchyName, instantiation, combine);
             }
-            m.put(qual.hierarchyName, lub);
         }
         return new AnnotationMirrorSet(m.values());
     }

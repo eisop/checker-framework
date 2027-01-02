@@ -12,6 +12,7 @@ import org.checkerframework.dataflow.cfg.block.ExceptionBlock;
 import org.checkerframework.dataflow.cfg.node.ArrayCreationNode;
 import org.checkerframework.dataflow.cfg.node.MethodInvocationNode;
 import org.checkerframework.dataflow.cfg.node.Node;
+import org.checkerframework.dataflow.expression.InvocationActuals;
 import org.checkerframework.dataflow.expression.JavaExpression;
 import org.checkerframework.dataflow.expression.JavaExpressionParseException;
 import org.checkerframework.framework.flow.CFAbstractStore;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -51,7 +53,7 @@ public class CalledMethodsTransfer extends AccumulationTransfer {
     protected final TypeMirror javaLangExceptionType;
 
     /* NO-AFU
-     * True if -AenableWpiForRlc was passed on the command line. See {@link
+     * True if -AenableWpiForRlc is enabled. See {@link
      * ResourceLeakChecker#ENABLE_WPI_FOR_RLC}.
      *
     private final boolean enableWpiForRlc;
@@ -67,7 +69,7 @@ public class CalledMethodsTransfer extends AccumulationTransfer {
         calledMethodsValueElement =
                 ((CalledMethodsAnnotatedTypeFactory) atypeFactory).calledMethodsValueElement;
         // enableWpiForRlc =
-        // atypeFactory.getChecker().hasOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
+        // atypeFactory.getChecker().getBooleanOption(ResourceLeakChecker.ENABLE_WPI_FOR_RLC);
 
         ProcessingEnvironment env = atypeFactory.getProcessingEnv();
         javaLangExceptionType =
@@ -281,15 +283,23 @@ public class CalledMethodsTransfer extends AccumulationTransfer {
             ExecutableElement method,
             Map<TypeMirror, AccumulationStore> exceptionalStores) {
         Types types = atypeFactory.getProcessingEnv().getTypeUtils();
-        for (EnsuresCalledMethodOnExceptionContract postcond :
+        Set<EnsuresCalledMethodOnExceptionContract> postconditions =
                 ((CalledMethodsAnnotatedTypeFactory) atypeFactory)
-                        .getExceptionalPostconditions(method)) {
+                        .getExceptionalPostconditions(method);
+        if (postconditions.isEmpty()) {
+            return;
+        }
+        InvocationActuals actuals =
+                StringToJavaExpression.invocationActuals(node.getTree(), atypeFactory.getChecker());
+        for (EnsuresCalledMethodOnExceptionContract postcond : postconditions) {
             JavaExpression e;
             try {
                 e =
-                        StringToJavaExpression.atMethodInvocation(
+                        StringToJavaExpression.atInvocation(
                                 postcond.getExpression(),
                                 node.getTree(),
+                                actuals,
+                                actuals.timeAfterInvocation(),
                                 atypeFactory.getChecker());
             } catch (JavaExpressionParseException ex) {
                 // This parse error will be reported later. For now, we'll skip this malformed
