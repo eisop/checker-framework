@@ -27,6 +27,9 @@
   class that `implements General, Specific` inherited the contract in `General`. If the types are
   unrelated, the method still inherits only one of the contracts, but the order in which the types
   are written no longer determines which one.
+- The Index Checker no longer assumes that two calls of a method return the same value if the method
+  is not `@Pure`. So for a method `next` without a purity annotation, `a[i + next()]` is an error also
+  after the test `i + next() < a.length`.
 - With `-Aignorejdkastub`, a call of `Map.put` or `Map.containsKey` no longer makes its argument a
   key for the map. The Map Key Checker uses the contracts of these methods in the annotated JDK.
 - More methods are `@SideEffectFree`, so a call no longer discards what is known about fields and
@@ -94,6 +97,7 @@
 eisop#2039
 eisop#2923
 eisop#3013
+eisop#3199
 eisop#3201
 eisop#3204
 eisop#3205

@@ -538,7 +538,8 @@ public class OffsetEquation {
      *
      * <p>Otherwise the return equation is created by converting the node to a {@link
      * org.checkerframework.dataflow.expression.JavaExpression} and then added as a term to the
-     * returned equation. If op is '-' then it is a subtracted term.
+     * returned equation. If op is '-' then it is a subtracted term. If the expression contains a
+     * call of a method that is not pure, then the equation has an error.
      *
      * @param node the Node from which to create an offset equation
      * @param factory an AnnotationTypeFactory
@@ -586,7 +587,12 @@ public class OffsetEquation {
             return;
         }
         JavaExpression je = JavaExpression.fromNode(node);
-        ExpressionTree tree = je == null || je instanceof Unknown ? null : parse(je.toString());
+        // The equation denotes the same value later only if the methods that `je` calls are
+        // deterministic and have no side effects.
+        ExpressionTree tree =
+                je == null || je instanceof Unknown || !je.isPure(factory)
+                        ? null
+                        : parse(je.toString());
         if (tree == null) {
             eq.error = node.toString();
         } else {
