@@ -1,6 +1,7 @@
 import org.checkerframework.common.value.qual.ArrayLen;
 import org.checkerframework.common.value.qual.ArrayLenRange;
 import org.checkerframework.common.value.qual.BottomVal;
+import org.checkerframework.common.value.qual.IntRange;
 
 import java.util.Arrays;
 
@@ -25,5 +26,10 @@ public class NegativeArrayLen {
     void test3(int @ArrayLenRange(from = -5, to = -3) [] range, int[] array) {
         int @BottomVal [] a = range;
         int @BottomVal [] b = Arrays.copyOf(array, -4096);
+    }
+
+    void test4(@IntRange(from = -5, to = -3) int negative, int[] array) {
+        int @BottomVal [] a = new int[negative];
+        int @BottomVal [] b = Arrays.copyOf(array, negative);
     }
 }

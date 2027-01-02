@@ -56,9 +56,10 @@ class ValueTypeAnnotator extends TypeAnnotator {
      * {@link ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree, Void)} raises an
      * error to users if the annotation was user-written.
      *
-     * <p>If any @ArrayLen annotation has a negative number, replaces the annotation by {@code
-     * BottomVal}. The {@link ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree,
-     * Void)} raises an error to users if the annotation was user-written.
+     * <p>If any @ArrayLen annotation has a negative number, or the value "to" of an @ArrayLenRange
+     * annotation is negative, replaces the annotation by {@code BottomVal}. The {@link
+     * ValueVisitor#visitAnnotation(com.sun.source.tree.AnnotationTree, Void)} raises an error to
+     * users if the annotation was user-written.
      *
      * <p>If a user only writes one side of an {@code IntRange} annotation, this method also
      * computes an appropriate default based on the underlying type for the other side of the range.
