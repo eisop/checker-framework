@@ -48,8 +48,9 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
-- More JDK factory methods are `@SideEffectFree`, for example in `java.time` and `java.util.function`.
-  A call no longer discards what is known about fields and method calls.
+- More static JDK methods are `@SideEffectFree` or `@Pure`, for example factory methods in `java.time`
+  and `java.util.function`, and `Runtime.getRuntime`. A call no longer discards what is known about
+  fields and method calls.
 
 ### Implementation details
 
