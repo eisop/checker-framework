@@ -39,6 +39,9 @@
   a method that is now `@SideEffectFree` may need the key `purity.not.deterministic.call` instead of
   `purity.not.deterministic.not.sideeffectfree.call`, and one for a method that is now `@Pure` is no
   longer needed.
+- Fixed crashes ("Missing primary annotations" and "StructuralEqualityComparer: unexpected
+  combination") for a class whose superclass is raw, if it overrides a method that the superclass
+  inherits and whose parameter or return type contains a wildcard such as `? extends T`.
 - More static JDK methods are `@SideEffectFree` or `@Pure`, for example factory methods in `java.time`
   and `java.util.function`, and `Runtime.getRuntime`. A call no longer discards what is known about
   fields and method calls.
@@ -97,6 +100,7 @@ eisop#3013
 eisop#3201
 eisop#3204
 eisop#3205
+eisop#3247
 eisop#3253
 eisop#3256
 eisop#3264

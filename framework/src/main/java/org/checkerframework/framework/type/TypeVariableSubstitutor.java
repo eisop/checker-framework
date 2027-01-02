@@ -3,6 +3,7 @@ package org.checkerframework.framework.type;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedTypeVariable;
 import org.checkerframework.framework.type.AnnotatedTypeMirror.AnnotatedWildcardType;
+import org.checkerframework.framework.util.AnnotatedTypes;
 import org.checkerframework.javacutil.AnnotationMirrorSet;
 import org.checkerframework.javacutil.TypesUtils;
 
@@ -270,6 +271,29 @@ public class TypeVariableSubstitutor {
                                     s, original.atypeFactory, original.isDeclaration());
             maybeCopyPrimaryAnnotations(original, copy);
 
+            return copy;
+        }
+
+        /**
+         * {@inheritDoc}
+         *
+         * <p>If a type variable in a bound is replaced by the type argument of a raw type, then the
+         * wildcard is also a type argument of a raw type: the erasure of a member of a raw type has
+         * no type arguments (JLS 4.8).
+         */
+        @Override
+        public AnnotatedTypeMirror visitWildcard(
+                AnnotatedWildcardType original,
+                IdentityHashMap<AnnotatedTypeMirror, AnnotatedTypeMirror> originalToCopy) {
+            AnnotatedWildcardType copy =
+                    (AnnotatedWildcardType) super.visitWildcard(original, originalToCopy);
+            // A bound that has not been computed yet is null.
+            AnnotatedTypeMirror extendsBound = copy.getExtendsBoundField();
+            AnnotatedTypeMirror superBound = copy.getSuperBoundField();
+            if ((extendsBound != null && AnnotatedTypes.isTypeArgOfRawType(extendsBound))
+                    || (superBound != null && AnnotatedTypes.isTypeArgOfRawType(superBound))) {
+                copy.setTypeArgOfRawType();
+            }
             return copy;
         }
 
