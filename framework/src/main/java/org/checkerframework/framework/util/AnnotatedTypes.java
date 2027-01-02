@@ -1534,11 +1534,11 @@ public class AnnotatedTypes {
      */
     public static AnnotatedDeclaredType componentWithMethod(
             AnnotatedIntersectionType intersection, ExecutableElement method, Types types) {
-        TypeMirror declaringType = types.erasure(method.getEnclosingElement().asType());
+        TypeMirror declaringType = method.getEnclosingElement().asType();
         for (AnnotatedTypeMirror component : intersection.getBounds()) {
             if (component.getKind() == TypeKind.DECLARED
-                    && types.isSubtype(
-                            types.erasure(component.getUnderlyingType()), declaringType)) {
+                    && TypesUtils.isErasedSubtype(
+                            component.getUnderlyingType(), declaringType, types)) {
                 return (AnnotatedDeclaredType) component;
             }
         }

@@ -5766,13 +5766,6 @@ public class BaseTypeVisitor<Factory extends GenericAnnotatedTypeFactory<?, ?, ?
         AnnotatedTypeMirror functionalInterface = result.first;
         // The type of the single method that is declared by the functional interface.
         AnnotatedExecutableType functionType = result.second;
-        if (functionalInterface.getKind() == TypeKind.INTERSECTION) {
-            functionalInterface =
-                    AnnotatedTypes.componentWithMethod(
-                            (AnnotatedIntersectionType) functionalInterface,
-                            functionType.getElement(),
-                            types);
-        }
 
         // ========= Overriding Type =========
         // The tree before :: is an expression or type use.

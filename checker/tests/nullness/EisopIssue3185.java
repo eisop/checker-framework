@@ -8,6 +8,8 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class EisopIssue3185 {
@@ -69,6 +71,42 @@ public class EisopIssue3185 {
         consumeFunctional(EisopIssue3185::toNonNull);
         // :: error: (methodref.return.invalid)
         consumeFunctional(EisopIssue3185::identity);
+    }
+
+    interface Accept<T> extends C {
+        void accept(T t);
+    }
+
+    // The function type of a component with a wildcard type argument is the one of its non-wildcard
+    // parameterization (JLS 9.9).
+
+    static <T extends Consumer<? super String> & Serializable> void consumeSuper(T t) {}
+
+    static <T extends Object & Function<? super String, ? extends @Nullable String> & Serializable>
+            void consumeExtends(T t) {}
+
+    static <T extends Object & Supplier<?> & Serializable> void consumeUnbounded(T t) {}
+
+    static void take(String s) {}
+
+    static void wildcards() {
+        consumeSuper(EisopIssue3185::take);
+        consumeSuper(s -> s.toString());
+        consumeExtends(EisopIssue3185::identity);
+        consumeExtends(s -> null);
+        consumeUnbounded(() -> null);
+
+        Object ok1 = (Accept<? super String> & B) EisopIssue3185::take;
+        Object ok2 = (Accept<? super String> & B) s -> s.toString();
+        Object ok3 = (A<? extends String> & B) EisopIssue3185::toNonNull;
+        // :: error: (methodref.return.invalid)
+        Object o1 = (A<? extends String> & B) EisopIssue3185::identity;
+        // :: error: (return.type.incompatible)
+        Object o2 = (A<? extends String> & B) s -> s;
+        // :: error: (methodref.param.invalid)
+        Object o3 = (Accept<? super @Nullable String> & B) EisopIssue3185::take;
+        // :: error: (dereference.of.nullable)
+        Object o4 = (Accept<? super @Nullable String> & B) s -> s.toString();
     }
 
     // Test case for https://github.com/eisop/checker-framework/issues/3272 :

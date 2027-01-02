@@ -7624,15 +7624,26 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
             rawType.addAnnotations(functionalInterfaceType.getEffectiveAnnotations());
             functionalInterfaceType = rawType;
         }
+
+        // Functional method
+        ExecutableElement fnElement = TreeUtils.findFunction(tree, processingEnv);
+
+        if (functionalInterfaceType.getKind() == TypeKind.INTERSECTION) {
+            // Use the component that has the function method, which need not be a functional
+            // interface.
+            functionalInterfaceType =
+                    AnnotatedTypes.componentWithMethod(
+                            (AnnotatedIntersectionType) functionalInterfaceType, fnElement, types);
+            // The type of the tree is the intersection type. For a type without type arguments,
+            // makeGroundTargetType computes them from the bounds of the wildcards.
+            javaType = types.erasure(functionalInterfaceType.getUnderlyingType());
+        }
         if (functionalInterfaceType.getKind() == TypeKind.DECLARED) {
             functionalInterfaceType =
                     makeGroundTargetType(
                             (AnnotatedDeclaredType) functionalInterfaceType,
                             (DeclaredType) javaType);
         }
-
-        // Functional method
-        ExecutableElement fnElement = TreeUtils.findFunction(tree, processingEnv);
 
         // Function type
         AnnotatedExecutableType functionType =
@@ -7650,7 +7661,8 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *
      * @param tree the lambda or method reference, or a parenthesized, conditional, or switch
      *     expression that has it as a result
-     * @return the functional interface type or a type argument from a raw type
+     * @return the functional interface type, an intersection type that is a functional interface,
+     *     or a type argument from a raw type
      */
     private AnnotatedTypeMirror getFunctionalInterfaceType(Tree tree) {
         TreePath parentPath = getPath(tree).getParentPath();
@@ -7663,18 +7675,7 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
                 TypeCastTree cast = (TypeCastTree) parentTree;
                 assertIsFunctionalInterface(
                         trees.getTypeMirror(getPath(cast.getType())), parentTree, tree);
-                AnnotatedTypeMirror castATM = getAnnotatedTypeFromTypeTree(cast.getType());
-                if (castATM.getKind() == TypeKind.INTERSECTION) {
-                    AnnotatedIntersectionType itype = (AnnotatedIntersectionType) castATM;
-                    for (AnnotatedTypeMirror t : itype.directSupertypes()) {
-                        if (TypesUtils.isFunctionalInterface(
-                                t.getUnderlyingType(), getProcessingEnv())) {
-                            return t;
-                        }
-                    }
-                    // None of the components is a functional interface, but the intersection is.
-                }
-                return castATM;
+                return getAnnotatedTypeFromTypeTree(cast.getType());
 
             case NEW_CLASS:
                 NewClassTree newClass = (NewClassTree) parentTree;
