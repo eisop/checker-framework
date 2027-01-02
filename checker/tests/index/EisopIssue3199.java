@@ -15,6 +15,9 @@ abstract class EisopIssue3199 {
     @Pure
     abstract @NonNegative int offset();
 
+    @Pure
+    abstract @NonNegative int twice(int n);
+
     int unannotated(int[] a, @NonNegative int i) {
         if (i + next() < a.length) {
             // :: error: (array.access.unsafe.high)
@@ -35,6 +38,22 @@ abstract class EisopIssue3199 {
         if (i < a.length - random()) {
             // :: error: (array.access.unsafe.high)
             return a[i + random()];
+        }
+        return 0;
+    }
+
+    int product(int[] a, @NonNegative int i) {
+        if (i + next() * 2 < a.length) {
+            // :: error: (array.access.unsafe.high)
+            return a[i + next() * 2];
+        }
+        return 0;
+    }
+
+    int impureArgument(int[] a, @NonNegative int i) {
+        if (i + twice(next()) < a.length) {
+            // :: error: (array.access.unsafe.high)
+            return a[i + twice(next())];
         }
         return 0;
     }
