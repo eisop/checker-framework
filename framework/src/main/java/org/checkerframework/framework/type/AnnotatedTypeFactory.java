@@ -1449,6 +1449,10 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         }
 
         if (root != null && checker.hasOption("ajava")) {
+            // Another checker that shares the control flow graph can have asked for declaration
+            // annotations before the ajava file for this compilation unit was read.
+            cacheDeclAnnos.clear();
+
             // Search for an ajava file with annotations for the current source file and the current
             // checker. It will be in a directory specified by the "ajava" option in a subdirectory
             // corresponding to this file's package. For example, a file in package a.b would be in
@@ -7112,37 +7116,55 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
      *     the element itself.
      */
     private void inheritOverriddenDeclAnnos(ExecutableElement elt, AnnotationMirrorSet results) {
-        Map<AnnotatedDeclaredType, ExecutableElement> overriddenMethods =
-                AnnotatedTypes.overriddenMethods(elements, this, elt);
+        // Do not use AnnotatedTypes#overriddenMethods, which computes the annotated types of the
+        // supertypes. Checkers that share a control flow graph need declaration annotations to
+        // build it, and at that time, some of them do not have the current compilation unit, which
+        // an annotated type requires.
+        //
+        // A method in a subtype comes before those in its supertypes, so its annotations take
+        // precedence.
+        for (ExecutableElement superElt : ElementUtils.getOverriddenMethods(elt, types)) {
+            inheritDeclAnnosFromOverridden(elt, superElt, results);
+        }
+    }
 
-        if (overriddenMethods != null) {
-            for (ExecutableElement superElt : overriddenMethods.values()) {
-                AnnotationMirrorSet superAnnos = getDeclAnnotations(superElt);
-
-                for (AnnotationMirror annotation : superAnnos) {
-                    List<? extends AnnotationMirror> annotationsOnAnnotation;
-                    try {
-                        annotationsOnAnnotation =
-                                annotation.getAnnotationType().asElement().getAnnotationMirrors();
-                    } catch (com.sun.tools.javac.code.Symbol.CompletionFailure cf) {
-                        // Fix for Issue 348: If a CompletionFailure occurs, issue a warning.
-                        checker.reportWarning(
-                                annotation.getAnnotationType().asElement(),
-                                "annotation.not.completed",
-                                ElementUtils.getQualifiedName(elt),
-                                annotation);
-                        continue;
-                    }
-                    if (containsSameByClass(annotationsOnAnnotation, InheritedAnnotation.class)
-                            || AnnotationUtils.containsSameByName(
-                                    inheritedAnnotations, annotation)) {
-                        addOrMerge(results, annotation);
-                    }
-                }
+    /**
+     * Adds into {@code results} the declaration annotations that a method inherits from a method
+     * that it overrides.
+     *
+     * @param elt method element
+     * @param superElt a method that {@code elt} overrides
+     * @param results the declaration annotations of {@code elt}
+     */
+    private void inheritDeclAnnosFromOverridden(
+            ExecutableElement elt, ExecutableElement superElt, AnnotationMirrorSet results) {
+        for (AnnotationMirror annotation : getDeclAnnotations(superElt)) {
+            List<? extends AnnotationMirror> annotationsOnAnnotation;
+            try {
+                annotationsOnAnnotation =
+                        annotation.getAnnotationType().asElement().getAnnotationMirrors();
+            } catch (com.sun.tools.javac.code.Symbol.CompletionFailure cf) {
+                // Fix for Issue 348: If a CompletionFailure occurs, issue a warning.
+                checker.reportWarning(
+                        annotation.getAnnotationType().asElement(),
+                        "annotation.not.completed",
+                        ElementUtils.getQualifiedName(elt),
+                        annotation);
+                continue;
+            }
+            if (containsSameByClass(annotationsOnAnnotation, InheritedAnnotation.class)
+                    || AnnotationUtils.containsSameByName(inheritedAnnotations, annotation)) {
+                addOrMerge(results, annotation);
             }
         }
     }
 
+    /**
+     * Adds a declaration annotation to a set, unless the set contains one with the same name.
+     *
+     * @param results the set to add to
+     * @param annotation the annotation to add
+     */
     private void addOrMerge(AnnotationMirrorSet results, AnnotationMirror annotation) {
         if (AnnotationUtils.containsSameByName(results, annotation)) {
             /*
@@ -9569,8 +9591,27 @@ public class AnnotatedTypeFactory implements AnnotationProvider {
         return TypesUtils.isImmutableTypeInJdk(type);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A subclass can override this method to accept a method whose side effects do not matter to
+     * its type system. See {@link #hasNoVisibleSideEffects}.
+     */
     @Override
     public boolean isSideEffectFree(ExecutableElement methodElement) {
+        return hasNoVisibleSideEffects(methodElement);
+    }
+
+    /**
+     * Returns true if the given method has no visible side effects, as defined by {@link
+     * org.checkerframework.dataflow.qual.SideEffectFree}, according to its annotations and the
+     * command-line options. Unlike {@link #isSideEffectFree}, this does not depend on the type
+     * system.
+     *
+     * @param methodElement a method
+     * @return true if the method has no visible side effects
+     */
+    public final boolean hasNoVisibleSideEffects(ExecutableElement methodElement) {
         if (assumeSideEffectFree || (assumePureGetters && ElementUtils.isGetter(methodElement))) {
             return true;
         }

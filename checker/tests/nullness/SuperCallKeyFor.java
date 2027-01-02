@@ -4,12 +4,15 @@
 
 import org.checkerframework.checker.nullness.qual.KeyFor;
 import org.checkerframework.dataflow.qual.Pure;
+import org.checkerframework.dataflow.qual.SideEffectFree;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+// The key methods call `next` on a new iterator, which is not a visible side effect.
+@SuppressWarnings("purity.not.sideeffectfree.call")
 public class SuperCallKeyFor {
     static class Base {
         private final Map<String, String> good = Collections.singletonMap("key", "value");
@@ -24,11 +27,13 @@ public class SuperCallKeyFor {
             return good;
         }
 
+        @SideEffectFree
         @KeyFor("map(\"x\")")
         String key() {
             return map("x").keySet().iterator().next();
         }
 
+        @SideEffectFree
         @KeyFor("vmap(\"x\")")
         String vkey() {
             return vmap("x").keySet().iterator().next();

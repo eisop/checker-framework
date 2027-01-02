@@ -12,6 +12,7 @@ import com.sun.tools.javac.processing.JavacProcessingEnvironment;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.TreeInfo;
 
+import org.checkerframework.framework.testutil.InMemoryJavac;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Before;
@@ -19,17 +20,11 @@ import org.junit.Test;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.net.URI;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import javax.lang.model.element.VariableElement;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 /**
  * Unit tests for how {@link Resolver} finds local variables at a path to a tree of the compilation
@@ -159,27 +154,7 @@ public class ResolverTest {
      * @throws IOException if the source cannot be parsed
      */
     private void compile(String className, String source) throws IOException {
-        JavaFileObject file =
-                new SimpleJavaFileObject(
-                        URI.create("string:///" + className + ".java"),
-                        JavaFileObject.Kind.SOURCE) {
-                    @Override
-                    public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                        return source;
-                    }
-                };
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        // Assign to CompilationTask before downcasting: a direct cast on getTask(...) is flagged
-        // as a redundant cast by compilers whose getTask is declared to return JavacTask.
-        JavaCompiler.CompilationTask compilationTask =
-                compiler.getTask(
-                        null,
-                        null,
-                        null,
-                        Collections.singletonList("-proc:none"),
-                        null,
-                        Collections.singletonList(file));
-        JavacTask task = (JavacTask) compilationTask;
+        JavacTask task = InMemoryJavac.task(className, source);
         cu = task.parse().iterator().next();
         task.analyze();
         resolver =
