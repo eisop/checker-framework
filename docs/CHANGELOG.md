@@ -48,6 +48,10 @@
   `-Amode=jspecify -AassumeInitialized=false`.
 - `-AconservativeArgumentNullnessAfterInvocation` and `-AcountFrameworkBuildCalls` have an effect
   without `=true`. Without a value, they were ignored.
+- The Value Checker, and the checkers that use it, no longer skip the checks of an unannotated use of
+  a type variable: returning an `@IntVal(2) T` as a `T` is an error. The result of
+  `Enum.valueOf(Class<T>, String)` in the annotated JDK is a plain `T`, no longer `@PolyValue`, so a
+  generic method can return `Enum.valueOf(enumClass, name)` as its `T`.
 - `Math.random` is no longer `@Pure`, but `@SideEffectFree`, and so is `StrictMath.random`. So a checker
   no longer assumes that two calls return the same value: testing `get(Math.random()) != null` does
   not refine the result of another `get(Math.random())`.
@@ -85,6 +89,7 @@
 ### Closed issues
 
 eisop#2039
+eisop#2923
 eisop#3013
 eisop#3201
 eisop#3204
