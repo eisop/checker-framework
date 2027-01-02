@@ -5,6 +5,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -58,6 +59,31 @@ public class EisopIssue2740 {
         // :: error: (argument.type.incompatible)
         id(sup("a")).add(null);
         id(sup(orNull())).add(null);
+    }
+
+    static <T> List<? super T> same(List<T> l) {
+        return l;
+    }
+
+    static <A> void addTo(List<? super A> l, A a) {
+        l.add(a);
+    }
+
+    static <T> Consumer<? super T> consumer(T t) {
+        throw new Error();
+    }
+
+    static <A> void accept(Consumer<? super A> c, A a) {
+        c.accept(a);
+    }
+
+    void lowerThroughOtherVariable(List<String> strings) {
+        addTo(same(strings), "b");
+        // :: error: (argument.type.incompatible)
+        addTo(same(strings), null);
+        accept(consumer("a"), "b");
+        // :: error: (argument.type.incompatible)
+        accept(consumer("a"), null);
     }
 
     int entry() {
